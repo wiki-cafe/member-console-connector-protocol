@@ -177,6 +177,21 @@ var provedTwice = map[string]func() proto.Message{
 	decode.OpForget:   func() proto.Message { return &v0_1.ForgetResult{} },
 }
 
+// endpointOfProcedure finds the endpoint of a procedure as connect-go reports it,
+// which keeps only the last two segments of a path: `/feed/answers` for
+// `/connectors/feed/answers`.
+func endpointOfProcedure(procedure string) (endpoint, bool) {
+	if ep, ok := endpoints[procedure]; ok {
+		return ep, true
+	}
+	for path, ep := range endpoints {
+		if strings.HasSuffix(path, procedure) && strings.Count(procedure, "/") == 2 {
+			return ep, true
+		}
+	}
+	return endpoint{}, false
+}
+
 type connectionKey struct{}
 
 // connectionOf is the identifier an answer is written under: the one the guard
@@ -241,7 +256,7 @@ func (c Config) interceptor() connect.Interceptor {
 			setString(m, "protocol_version", Version)
 			setString(m, "connection_id", c.connectionOf(ctx))
 			setString(m, "in_reply_to", req.Header().Get("webhook-id"))
-			if ep, ok := endpoints[req.Spec().Procedure]; ok {
+			if ep, ok := endpointOfProcedure(req.Spec().Procedure); ok {
 				switch got := getString(m, "op"); {
 				case got == "":
 					setString(m, "op", ep.answer())

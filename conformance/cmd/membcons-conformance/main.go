@@ -1,19 +1,25 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Command membcons-conformance checks a connector against the connector protocol.
-//
-// The cases come with the conformance suite's own tasks; until then the command
-// only names the protocol version it speaks.
+// It plays the console toward one connector; see the conformance suite's
+// requirements in the specification repository for the command line.
 package main
 
 import (
-	"fmt"
+	"context"
 	"os"
+	"os/signal"
+	"syscall"
 
-	v0_1 "membcons.dev/connector/protocol/v0_1"
+	"membcons.dev/connector/conformance/suite"
 )
 
 func main() {
-	fmt.Fprintf(os.Stderr, "membcons-conformance: no cases yet; protocol %s\n", v0_1.Version)
-	os.Exit(2)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	// After the first signal the default action comes back, so a second one ends a run
+	// that does not stop for the first.
+	go func() { <-ctx.Done(); stop() }()
+	code := suite.Main(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
+	stop()
+	os.Exit(code)
 }

@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package suite
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// The two transports a run can play.
+const (
+	Push = "push"
+	Pull = "pull"
+)
+
+// Release is the conformance suite's release, set when the program is built.
+var Release = "development"
+
+// Config is a run's command line.
+type Config struct {
+	// Transport is `push` or `pull`.
+	Transport string
+	// Address is the push connector's address: an https URL that may carry a path,
+	// without user information, query or fragment, stored without a trailing slash.
+	Address string
+	// Code is the pairing code the push connector shows.
+	Code string
+	// Listen is the host:port the suite serves the console's endpoints on. It
+	// defaults to the host and port of PublicURL.
+	Listen string
+	// PublicURL is the console's base the connector reaches: the base the pull code
+	// carries, the `console_base` of the push `pair` call, and the name the test
+	// authority's certificate carries.
+	PublicURL string
+	// Report is a file the JSON report is also written to.
+	Report string
+	// CAOut is a file the test authority's certificate is written to as soon as the
+	// suite has made it, so a connector can trust it before the run pairs.
+	CAOut string
+	// PairTimeout is how long a pull run waits for the connector to pair.
+	PairTimeout time.Duration
+}
+
+// ParseArgs reads the command line. Usage and flag errors go to errOut.
+func ParseArgs(args []string, errOut io.Writer) (Config, error) {
+	var c Config
+	fs := flag.NewFlagSet("membcons-conformance", flag.ContinueOnError)
+	fs.SetOutput(errOut)
+	fs.StringVar(&c.Transport, "transport", "", "the transport to play: push or pull")
+	fs.StringVar(&c.Address, "address", "", "push: the connector's address, an https URL that may carry a path")
+	fs.StringVar(&c.Code, "code", "", "push: the pairing code the connector shows")
+	fs.StringVar(&c.Listen, "listen", "", "host:port the console's endpoints are served on (default: the host and port of --public-url)")
+	fs.StringVar(&c.PublicURL, "public-url", "", "the console's base the connector reaches, an https URL")
+	fs.StringVar(&c.Report, "report", "", "write the JSON report to this file")
+	fs.StringVar(&c.CAOut, "ca-out", "", "write the test authority's certificate to this file")
+	fs.DurationVar(&c.PairTimeout, "pair-timeout", 10*time.Minute, "pull: how long to wait for the connector to pair")
+	if err := fs.Parse(args); err != nil {
+		return Config{}, err
+	}
+	if fs.NArg() > 0 {
+		return Config{}, fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	if err := c.Normalise(); err != nil {
+		return Config{}, err
+	}
+	return c, nil
+}
+
+// Normalise checks the configuration and fills what it defaults.
+func (c *Config) Normalise() error {
+	switch c.Transport {
+	case Push:
+		if c.Address == "" {
+			return errors.New("--transport push needs --address")
+		}
+		if strings.TrimSpace(c.Code) == "" {
+			return errors.New("--transport push needs --code")
+		}
+		addr, err := httpsURL("--address", c.Address)
+		if err != nil {
+			return err
+		}
+		c.Address = addr
+	case Pull:
+		if c.Address != "" || c.Code != "" {
+			return errors.New("--address and --code belong to --transport push")
+		}
+	default:
+		return errors.New("--transport is push or pull")
+	}
+	if c.PublicURL == "" {
+		return errors.New("--public-url is needed: the console's base the connector reaches")
+	}
+	base, err := httpsURL("--public-url", c.PublicURL)
+	if err != nil {
+		return err
+	}
+	c.PublicURL = base
+	if c.Listen == "" {
+		u, _ := url.Parse(base)
+		port := u.Port()
+		if port == "" {
+			port = "443"
+		}
+		c.Listen = net.JoinHostPort(u.Hostname(), port)
+	}
+	if c.PairTimeout <= 0 {
+		c.PairTimeout = 10 * time.Minute
+	}
+	return nil
+}
+
+// httpsURL checks an https URL with no user information, query or fragment and
+// returns it without a trailing slash.
+func httpsURL(flagName, s string) (string, error) {
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.Hostname() == "" {
+		return "", fmt.Errorf("%s is an https URL", flagName)
+	}
+	if u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(s, "#") {
+		return "", fmt.Errorf("%s carries no user information, query or fragment", flagName)
+	}
+	return strings.TrimRight(s, "/"), nil
+}

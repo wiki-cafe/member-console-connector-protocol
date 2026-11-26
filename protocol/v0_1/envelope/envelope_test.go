@@ -47,6 +47,10 @@ func (s *service) Feed(context.Context, *connect.Request[v0_1.Feed]) (*connect.R
 	return connect.NewResponse(&v0_1.FeedItems{Op: s.feedOp}), nil
 }
 
+func (s *service) FeedAnswer(context.Context, *connect.Request[v0_1.FeedAnswer]) (*connect.Response[v0_1.FeedAnswerResult], error) {
+	return connect.NewResponse(&v0_1.FeedAnswerResult{}), nil
+}
+
 func (s *service) FullRead(context.Context, *connect.Request[v0_1.FullRead]) (*connect.Response[v0_1.FullReadPage], error) {
 	return connect.NewResponse(&v0_1.FullReadPage{Op: s.readOp}), nil
 }
@@ -722,5 +726,18 @@ func TestMajor(t *testing.T) {
 		if _, ok := envelope.Major(v); ok {
 			t.Errorf("Major(%q) read as a version", v)
 		}
+	}
+}
+
+// connect-go reports a procedure by its last two path segments, so the path of the
+// feed answers reaches the interceptor as `/feed/answers`; the answer still names
+// its operation.
+func TestFeedAnswersAreAnsweredWithTheirOperation(t *testing.T) {
+	srv, _ := server(t)
+	res := request{path: v0_1.PathFeedAnswers, body: plainBody("feed_answer"), id: "msg_fa"}.do(t, srv)
+	body := readAll(t, res)
+	got, op, err := answers().VerifyAnswer("feed_answer", "msg_fa", res.Header, body)
+	if err != nil || op != "feed_answer_result" || !strings.Contains(string(got), `"op":"feed_answer_result"`) {
+		t.Fatalf("op %q, err %v: %s", op, err, body)
 	}
 }

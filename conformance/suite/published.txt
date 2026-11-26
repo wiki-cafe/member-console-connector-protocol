@@ -1,0 +1,5 @@
+# The identifiers a release has published, each with its group.
+#
+# No release has published a case yet. The groups' cases come in later changes;
+# each line is added when a release publishes the case, and no line is ever removed
+# or given to another check. The registry's test fails when one is.
