@@ -1,0 +1,394 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
+# What a connector does
+
+This page fixes what a connector carries out, what it reports, and what it never
+does. The key words MUST, MUST NOT, SHOULD and MAY are used as RFC 2119 and RFC 8174
+use them. `limit-entry.md` fixes a limit entry's word and step, `json-spelling.md`
+how a message is written, `signatures.md` the checks that run before any rule below,
+and `transports.md` how a record arrives.
+
+The conformance suite checks each rule of this page against a connector. A connector
+passes only if it satisfies every rule that applies to the keys and the classes its
+manifest declares.
+
+## The minimum connector
+
+Every connector does six things:
+
+1. declares a manifest (`manifest.md`);
+2. pairs with the console (`pairing.md`);
+3. signs what it sends and verifies what it receives (`signatures.md`);
+4. applies the records it is sent;
+5. answers the read-back; and
+6. carries out a forget.
+
+A connector that does these six things and declares `"classes": []` is a complete
+connector. Everything else is an optional class that the manifest declares: `reports`,
+`lifecycle`, `usage`, `names`, `regions`, `sign_on`, `observe_only`, `adoption` and
+`export`. A connector is never asked for a class it did not declare, so a connector
+that does not list `usage` is sent no acquire case and no commit.
+
+## A key a record does not list is not held
+
+A record lists every key the connection's approved manifest declares for that kind of
+holder. A connector treats a declared key that a record does not list as not held: a
+switch is off and a limit is 0. It MUST NOT keep, and MUST NOT fall back to, the
+application's own default for that key, and it MUST NOT keep what an earlier record
+gave. A record at generation 4 that lists `wikifarm_editing` on and a record at
+generation 5 that omits it leave editing off after generation 5, and the read-back
+reports `granted` present and `false`. A holder that held 3 things whose limit is
+omitted has a limit of 0, never the application's own quota.
+
+A key counts as declared, for "not held", only once a record for that kind of holder
+has listed it. A key no record has listed is left alone: the connector changes nothing
+the application holds under it.
+
+## Every entry names its kind
+
+Every entry of a record carries `kind`, `switch` or `limit`. `allowance` and `balance`
+are reserved for later versions. A connector applies nothing of a record whose entry
+kind or recipient kind is absent, empty, `null` or unknown to it, and answers with a
+protocol error and not `applied`. It does not guess a kind from the entry's other
+fields. A record that holds one valid switch entry and one entry whose `kind` is
+`balance` has neither entry applied. The recipient kinds are `person` and `workspace`.
+
+## A switch entry
+
+A switch entry carries `kind` `switch`, `key` and `granted`, and nothing else:
+
+```json
+{"kind": "switch", "key": "wikifarm_editing", "granted": false}
+```
+
+An entry whose `granted` is `true` is on. One whose `granted` is `false`, absent or
+`null` is off, and the read-back then reports `granted` present and `false`.
+
+When a switch goes off the recipient can no longer act through it. On receipt the
+connector:
+
+- ends the recipient's sign-in, open sessions and every token, key and application
+  password the recipient holds through the switch;
+- stops anything that would act later in the recipient's name through it, such as a
+  scheduled post or job;
+- ends use to publish or share, where that is the switch's own use;
+- ends links the recipient made to what is not otherwise public, where the application
+  can turn them off and restore them.
+
+The connector MUST NOT end publishing by an act the application cannot undo
+completely, such as a suspension that purges data, or a change of visibility that
+deletes stars or detaches forks. What the recipient made public stays reachable as the
+key's `while_off` says (`manifest.md`). The connector answers `applied` only once the
+application has ended these.
+
+Nothing held through the switch is taken or destroyed because it went off. A thing its
+holder cannot reach because the access is off, other than one in the state the
+manifest names as `before_delete`, stays held, counts toward every limit that counts
+it, and is reported as `locked`. A switch that goes off for a holder with 3 things
+behind it and none in use leaves `held` 3, `restricted` 0 and `locked` 3. The things
+come back when the access does, as far as their limit allows. A switch that is on does
+not undo a limit's step.
+
+## A limit entry and its word
+
+A limit entry carries `kind` `limit`, `key`, `limit`, `over_limit` and, under the word
+`step`, `step` (`limit-entry.md`). `limit` is a whole number of 0 or more, written as a
+string, with explicit presence.
+
+- A connector applies the named step only when `over_limit` is `step` and its key
+  declares the identifier.
+- On `keep`, on a missing, empty or `null` word, on a word it does not know, and under
+  `step` with a missing, empty, `null` or undeclared identifier, it applies no step and
+  leaves what is restricted as it is.
+- A limit that is absent, `null` or below 0 is read as a limit of 0 with no step.
+- A connector does not refuse a record because `over_limit` and `step` disagree, and
+  does not keep what an earlier record gave.
+- Of the values a record may lack, only its generation makes the connector refuse it:
+  a record whose generation is absent or below 1 is refused and nothing of it is
+  applied. An entry or recipient kind the connector does not know is refused as above.
+
+## Restricting only the number a step requires
+
+Under a step that does `restrict`, a connector keeps in use the smaller of the limit
+and what is held, restricts the excess in the order its key declared (`order`), and
+brings things back in that order as room opens. It moves as few things as the record
+requires and changes nothing else.
+
+- A repeat of a record, a new generation with the same entry, and a member's own choice
+  of what is in use are never undone. When a member changes which thing is in use, the
+  member names both the one brought in and the one set aside.
+- A connector does not add up a holder's siblings: a workspace's limit is that
+  workspace's own number.
+- A `restrict` step leaves each thing readable and deletable by its holder.
+- A holder with 8 things in use that receives a limit of 3 under a restricting step
+  has 3 in use and 5 restricted, and all 8 held. The same record pushed twice after
+  `applied` reports `moved` 0 the second time. A thing added in the application
+  between two pushes of a record, when the limit is already reached, is restricted by
+  the second push, which reports `moved` 1.
+
+## Under `keep`, nothing in use is restricted
+
+Under `keep`, and under anything a connector reads as `keep`, a connector restricts
+nothing that is in use. A holder with 8 things in use that receives a lowered limit of
+3 with `over_limit` `keep` keeps all 8 in use.
+
+A thing its holder comes to hold, while the holder holds as many things as its limit or
+more, is put in the key's first step that does `restrict`, unless the key's order is
+`everything`. A holder comes to hold a thing when the thing is made, given, restored
+from a backup, moved in from another holder, or brought out of the state the manifest
+names as `before_delete`. A connector that cannot gate the path puts the new thing in
+that step.
+
+Under any instruction, while fewer things are in use or locked than the limit, the
+connector brings restricted things back, up to the limit. A raise to a number between
+those in use and held brings back exactly the difference. It does not bring a thing
+out of the `before_delete` state on its own, so a raised limit leaves the thing in it
+and `before_delete` stays as it was.
+
+Under `keep` the connector also brings back everything it restricted under a record
+whose limit was 0, and it keeps, beside each restricted thing, whether a limit of 0
+restricted it. A holder with a `keep` at limit 3 and 8 things held, that receives a
+record with limit 0 and then a record with limit 3 under `keep`, ends with 8 things in
+use.
+
+A connector that learns of things only by reading compares each read with the one
+before. After losing its store it compares its next read with its first.
+
+## What a reclaim took is destroyed no sooner than the longest length and 30 days
+
+A connector destroys what a `reclaim` step took at the moment it took the thing, plus
+the longest length before destruction any record has carried for that holder and key
+since then, and never sooner than 30 days after it took it, whatever a later record or
+the manifest says.
+
+- Every limit entry of a key whose steps end in a `reclaim` carries that length as
+  `delete_after`, under any word, as a duration of 30 days or more.
+- A record with a length of one second still waits 30 days. A later record with a
+  longer length moves the moment later. A shorter or absent length, `keep` with a
+  length, or the next restricting record moves nothing.
+- A connector counts each thing from the moment it took it. A connector that cannot
+  tell when it took a thing counts from when it finds it, and keeps what it took
+  beyond the reach of any rule of its application that would destroy it sooner.
+- What a `reclaim` took is not held.
+- An explicit delete request, a forget and the holder's own deletion are not bound by
+  this rule. A forget under `on_forget` `delete` destroys the things a `reclaim` took
+  at once.
+
+## A date is never a trigger
+
+A connector applies the step a record gives, from whichever step it is in, and keeps
+on an identifier it does not know. It never acts on a date. It MAY show the dates in
+`coming_steps` where it can write to what the holder sees. A record that arrives after
+the date it gave for a coming step is the only thing that moves a step. Where a member
+region names a limited key, the console draws the date of the coming `reclaim`, or of
+the next step when none is coming. A connector brings back, as room opens, things that
+are in a step its manifest no longer declares. While a holder's clock is paused a record
+carries no date.
+
+## The counts every answer and read-back carries
+
+Every apply answer and every read-back item names, as `applied_generation`, the highest
+generation the connector carried out whole, and 0 when it has carried out none. For each
+limit entry the item and the answer carry `held`, `restricted`, `locked` and
+`before_delete`, and the answer also `moved`, each a whole number written as a string,
+present when 0. For each switch entry they carry `granted` with presence.
+
+```json
+{"key": "wikifarm_sites", "limit": "1", "held": "8", "restricted": "7", "locked": "0", "before_delete": "0"}
+```
+
+One function builds the counts of an answer and of a read-back item, so that they agree.
+
+- A limit counts every thing the connector attributes to the holder, whoever made or
+  gave it: what lies inside the holder's thing, and what was made for the holder, an
+  administrator's act included. A thing that belongs to no recipient counts toward no
+  limit.
+- Held means in use, restricted or locked. A deleted thing, a thing a `reclaim` took,
+  and a thing in the state the manifest names as `before_delete` with what lies inside
+  it are not held. Bringing a thing back from an archive, or from that state, is coming
+  to hold it.
+- `before_delete` counts, in the limit's own unit, what the limit would count of the
+  things in that state and inside them, however they came there. It is 0 when the
+  manifest names no such state, and what it counts is in no other count. A holder with 3
+  things under a limit of 3 whose one thing moves into that state reports `held` 2 and
+  `before_delete` 1.
+- A count that is absent, `null` or below 0 changes nothing the console stores.
+
+## What `applied` covers, and the other answers
+
+A connector answers `applied` at a generation only when the application holds every
+entry of that record as the record says.
+
+- It carries out every entry it can, whatever another entry does, and undoes none. A
+  record of three entries whose second the application refuses has the first and third
+  carried out, and is answered `failed`.
+- It never carries out any part of a generation below the highest generation it has
+  begun for that recipient, and answers such a record `stale`.
+- A repeated push is carried out again, never answered from a stored result.
+- `failed` is the answer for a record not carried out whole. It carries no reason and
+  says nothing about whether a retry helps; the console decides when and how often to
+  send again, and a connector does not rely on it (`transports.md`).
+- A `failed` or `unlinked` answer that names the pushed generation or a higher one as
+  applied is a protocol error.
+
+The other answers are:
+
+| Answer | When |
+| --- | --- |
+| `unlinked` | the recipient has no account in the application yet; carries the generation the connector keeps |
+| `linked_elsewhere` | the identity the console sent for the recipient resolves to an account linked to another recipient |
+| `conflict` | the application holds the pushed generation with other content |
+| `forgotten` | the recipient was forgotten (below) |
+
+A connector that answers `unlinked` or `linked_elsewhere` for a recipient carries out
+none of that recipient's entries, so neither answer comes with `failed`.
+
+An `unlinked` answer MAY carry `next_action` `sign_in`, only when the member signs in
+to the application with the identity the record carries. An application that makes
+accounts at first sign-in makes the account then. `next_action` is read only on an
+`unlinked` answer, a read-back item carries none, and an absent, empty or `null`
+value, the reserved value and any value outside the list mean none.
+
+## Linking an account to a recipient
+
+A connector changes what recipients hold and its own things at its connection, the
+things it made there and those an operator gave it, and no other account or thing. It
+changes the application's permission settings only when an operator asks.
+
+- It links an account to a recipient only by an identity the console sent for that
+  recipient, and only when the recipient's record holds a switch that is on or a limit
+  above 0 that names no `through` key. A record that holds only switches that are off
+  links no account.
+- An account stays with the recipient it is linked to. Another recipient whose identity
+  resolves to it gets nothing through it, and its apply result is `linked_elsewhere`.
+- A link ends with a forget, when the connector finds that the application no longer
+  has the account, or when an operator ends or moves it.
+- A connector takes no account out because no record covers it, except those an
+  operator named in a confirmed request, and never the application's administrators or
+  its own credentials. Until it has read the last page of a full read after losing its
+  store, it takes out no account because no record covers it.
+
+### No key through a role that changes credentials
+
+No key gives its holder a role or group that can change the connector's own
+credentials, or the application's permission settings beyond what the holder's own
+workspaces hold. A connector refuses configuration that would deliver a key through
+one, where it can tell. Application administrators become so by hand or through the
+application's identity provider.
+
+## The store, and a loss of it
+
+A connector keeps its store under the connection identifier it was paired to and uses
+it for no other connection. After losing its store, or restoring it from a backup, it
+reads every record of its connection (`transports.md`). As it reads, it applies, by
+generation, what each record it has read or been sent gives or takes away, finding the
+account by the resolution it uses. It finds each thing it made, and that thing's
+holder, by identifiers the console sent, kept in the application where the application
+allows, and makes nothing twice. A connector paired to a second connection identifier
+applies nothing from the first. A connector that restarts keeps its key and its store
+and announces its manifest again.
+
+### One connector per connection
+
+However many processes run a connector, its connection has one connector:
+
+- one key, made once before the first proof;
+- one store; and
+- one recipient's records carried out one at a time across all of the processes, so
+  that the rule on the highest generation begun holds across them. A process that
+  receives a retried generation 17 for a recipient for which another has begun
+  generation 18 answers `stale` and carries out nothing of 17.
+
+Under push, every process knows which key proved the code, so that the code is not
+ended as proved under a second key (`pairing.md`).
+
+## A reserved test recipient
+
+A connector reads a record for a recipient the specification reserves for tests
+(`reservations.md`) as it reads any record, and keeps what it would carry out in its
+own store instead of changing its application. For that recipient it makes no account,
+links no identity and keeps none, and changes nothing in the application. It answers
+that record, and reports that recipient in a read-back, from its store, as it would for
+a recipient whose account holds what the store holds. Only the write to the application
+and the read from it differ from an ordinary recipient's. The Go helpers and the sidecar
+do this themselves, so that a connector built on them needs no code for it.
+
+The conformance suite sends the same records to the reserved person and to an ordinary
+recipient the connector has linked, and the two read-backs must match. A connector that
+answers the reserved person before it reads the record fails the case
+`connector-obligations/reserved-recipient-matches`.
+
+## A forget, and what each side keeps
+
+Every connector carries out a forget for a recipient identifier whatever it holds for
+it, nothing included, and answers `forgotten` to the forget and to every repeat,
+carrying it out again each time. A forget of an identifier the connector never held is
+answered `forgotten`.
+
+- It answers `forgotten` only once what its `on_forget` value requires is done. Where
+  the application offers no call for part of it, the connector answers once a person has
+  done that part in the application, and until then gives no answer: under push it
+  answers the forget with HTTP 503, and under pull it leaves the item unanswered, and
+  the console sends the forget again.
+- It removes the person's identity and every data item the console sent about them from
+  everything it keeps, a workspace's things included, and keeps only the identifier. It
+  lists the identifier in no read-back and names it in no later message.
+- It carries out its `on_forget` value as `manifest.md` reads it:
+  - under `delete`, it deletes the account the application keeps for the cooperative
+    and what the application holds in the person's name, whichever limit counts it;
+  - under `detach`, it keeps them with the identity and personal data removed;
+  - under `unlink`, and for any account the application does not keep for the
+    cooperative, it ends every membership, seat and role the connection gave, deletes
+    what the application holds for the cooperative in the person's name, and changes
+    nothing else.
+- What the person wrote into a space other people share stays without the person,
+  unless the manifest's sentence says otherwise. It touches nothing else the
+  application holds in a workspace's name.
+- It answers any later record, and any later request other than a lifecycle request,
+  that names the identifier `forgotten`, with nothing applied. A new recipient with the
+  same identity gets an account.
+- In a version that defines lifecycle requests, a lifecycle request that names the
+  identifier as the person who acted, when the connector does not already hold that
+  request by instance and generation, is answered `declined` with the reason
+  `forgotten`, and nothing is carried out. A repeat of a request the connector holds,
+  open while the answer is `working` or answered finally, is answered from what it
+  holds, never `forgotten`.
+- A running `reclaim` for that person is destroyed at once.
+- A recipient whose identity is pending, because the answer was `unlinked`, never links
+  once a forget arrives.
+- A request of another operation posted to the forget endpoint is refused with nothing
+  applied (`signatures.md`).
+
+The console's side of a forget is this. When it erases a person it cuts the person off
+everywhere at once. After the erasure's wait it sends a forget request for that person
+to every connection that holds a record for them, a retired connection when it is paired
+again, without waiting for any record to be applied. It sends it again until a signed
+answer says `forgotten`. It keeps, per connection, only the identifier and when the
+forget was sent and answered, sends no later record for that identifier, and answers any
+read-back item that names it with the forget again. It deletes the region data of the
+person's records.
+
+## Silence changes nothing
+
+A connector does not end any access, take any account out or apply any step because it
+has not heard from the console. However long it has not heard from the console, its
+read-back reports every key as the last record gave. A console that sends nothing for
+twice the read-back interval leaves every key as the last record gave and nothing
+ended.
+
+## A connector that declares usage
+
+A connector that declares `usage` treats an acquire that gets no answer within its own
+deadline, or an answer it does not act on, as a refusal, and sends that acquire no more.
+A manifest declares nothing about a console that cannot be reached: every key the
+console counts refuses while the console cannot answer. A `key_replaced` answer to an
+acquire is a refusal too (`signatures.md`).
+
+- A commit and a release name the lease the console granted, and no application
+  identifier for a thing.
+- On a key the console counts, a connector acquires before it brings a thing out of
+  the state the manifest names as `before_delete`, through a path it gates.
+- A connector that committed a lease for a thing sends its release when the thing moves
+  into that state, or when it learns of the move, and not at the delete.
+- No usage figure carries the field `period` in this version, and a usage report moves
+  no count the console keeps.

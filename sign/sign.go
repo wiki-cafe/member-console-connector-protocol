@@ -1,0 +1,297 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package sign
+
+import (
+	"bytes"
+	"compress/flate"
+	"compress/gzip"
+	"compress/zlib"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"io"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Tolerance is the largest difference, in either direction, between a message's
+// timestamp and the receiver's clock that a receiver accepts. A difference of
+// exactly Tolerance is accepted.
+const Tolerance = 5 * time.Minute
+
+// MaxBodyBytes is the largest body a receiver reads after removing a content
+// coding. A larger body is refused as a coding failure, so that a small coded
+// body cannot be made to fill memory.
+const MaxBodyBytes = 16 << 20
+
+// Prefix begins every entry of the `webhook-signature` header that this package
+// reads or writes.
+const Prefix = "v2a,"
+
+// The reasons Verify gives. Each names the check that refuses, as the vectors'
+// `refusal` member does.
+var (
+	ErrWebhookID  = errors.New("sign: webhook-id is outside its shape")
+	ErrTimestamp  = errors.New("sign: webhook-timestamp is not whole seconds in decimal, or is more than five minutes from the clock")
+	ErrUnsigned   = errors.New("sign: no v2a entry: the message is unsigned")
+	ErrSignature  = errors.New("sign: no v2a entry verifies under a key of the list")
+	ErrCoding     = errors.New("sign: the body's content coding cannot be removed")
+	ErrKey        = errors.New("sign: a public key is 32 bytes written as 43 characters of unpadded base64url")
+	ErrNoSigners  = errors.New("sign: at least one key is needed to sign")
+	errWhpkPrefix = errors.New("sign: a whpk_ key starts with whpk_")
+)
+
+var webhookID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,256}$`)
+
+// ValidWebhookID reports whether s is a message identifier: 1 to 256 characters
+// from A-Z, a-z, 0-9, `-` and `_`. It holds no full stop, because the signed
+// string joins its parts with full stops.
+func ValidWebhookID(s string) bool { return webhookID.MatchString(s) }
+
+// Digest returns the 32 bytes a signature covers: the SHA-256 hash of
+// `<connection identifier>.<webhook-id>.<webhook-timestamp>.<body>`, each part as
+// sent and the body as its bytes before any content coding.
+func Digest(connectionID, webhookID, timestamp string, body []byte) [32]byte {
+	var b bytes.Buffer
+	b.Grow(len(connectionID) + len(webhookID) + len(timestamp) + len(body) + 3)
+	b.WriteString(connectionID)
+	b.WriteByte('.')
+	b.WriteString(webhookID)
+	b.WriteByte('.')
+	b.WriteString(timestamp)
+	b.WriteByte('.')
+	b.Write(body)
+	return sha256.Sum256(b.Bytes())
+}
+
+// Timestamp writes a time as the header carries it: whole seconds since the Unix
+// epoch, in decimal.
+func Timestamp(t time.Time) string { return strconv.FormatInt(t.Unix(), 10) }
+
+// Sign returns the signature of one message: pure Ed25519 (RFC 8032, section 5.1)
+// over Digest. It is the 64 signature bytes and not a header entry; Entry writes
+// one.
+func Sign(key ed25519.PrivateKey, connectionID, webhookID, timestamp string, body []byte) ([]byte, error) {
+	if !ValidWebhookID(webhookID) {
+		return nil, ErrWebhookID
+	}
+	if _, ok := parseTimestamp(timestamp); !ok {
+		return nil, ErrTimestamp
+	}
+	if len(key) != ed25519.PrivateKeySize {
+		return nil, ErrKey
+	}
+	d := Digest(connectionID, webhookID, timestamp, body)
+	return ed25519.Sign(key, d[:]), nil
+}
+
+// Entry writes one header entry: `v2a,` and the standard base64 alphabet with
+// padding (RFC 4648, section 4) of the 64 signature bytes.
+func Entry(signature []byte) string {
+	return Prefix + base64.StdEncoding.EncodeToString(signature)
+}
+
+// Headers are the three headers every message carries.
+type Headers struct {
+	ID        string // webhook-id
+	Timestamp string // webhook-timestamp
+	Signature string // webhook-signature
+}
+
+// SignMessage signs a message with each key given and returns its three headers.
+// The header holds one entry for each key, separated by single spaces: one key
+// outside an overlap and two during it. The body is signed as the bytes that will
+// be sent, before any content coding, and the request is sent with no
+// Content-Encoding header.
+func SignMessage(keys []ed25519.PrivateKey, connectionID, webhookID string, at time.Time, body []byte) (Headers, error) {
+	if len(keys) == 0 {
+		return Headers{}, ErrNoSigners
+	}
+	ts := Timestamp(at)
+	entries := make([]string, 0, len(keys))
+	for _, k := range keys {
+		sig, err := Sign(k, connectionID, webhookID, ts, body)
+		if err != nil {
+			return Headers{}, err
+		}
+		entries = append(entries, Entry(sig))
+	}
+	return Headers{ID: webhookID, Timestamp: ts, Signature: strings.Join(entries, " ")}, nil
+}
+
+// ParseHeader reads a `webhook-signature` header: entries separated by single
+// spaces. It returns the signatures of the entries that begin `v2a,` and decode to
+// 64 bytes, and skips every other entry, whatever its prefix (`v1`, `v1a` or a
+// prefix not yet defined). sawV2a reports whether any entry began `v2a,`, so that a
+// message whose only entries are skipped can be told from one whose entries do not
+// verify.
+func ParseHeader(header string) (signatures [][]byte, sawV2a bool) {
+	for _, entry := range strings.Split(header, " ") {
+		enc, ok := strings.CutPrefix(entry, Prefix)
+		if !ok {
+			continue
+		}
+		sawV2a = true
+		sig, err := base64.StdEncoding.DecodeString(enc)
+		if err != nil || len(sig) != ed25519.SignatureSize {
+			continue
+		}
+		signatures = append(signatures, sig)
+	}
+	return signatures, sawV2a
+}
+
+// Message is a message as a receiver holds it.
+type Message struct {
+	// ConnectionID is the identifier of the connection whose keys the receiver
+	// holds. It is never read from the request.
+	ConnectionID string
+	// WebhookID, Timestamp and Signature are the three headers as received.
+	WebhookID, Timestamp, Signature string
+	// Body is the body as received, and ContentEncoding the request's or answer's
+	// Content-Encoding header, if any.
+	Body            []byte
+	ContentEncoding string
+}
+
+// Keys is a receiver's list of public keys for one connection. A message is
+// accepted when any `v2a` entry verifies under any key of the list.
+type Keys []ed25519.PublicKey
+
+// Verify checks a message as every receiver does, in the order of
+// `spec/signatures.md`: the identifier's shape, the timestamp's tolerance against
+// now, the removal of the content coding, and then each `v2a` entry under each key,
+// over the decoded body. It does not refuse a message whose webhook-id it has seen.
+func (k Keys) Verify(m Message, now time.Time) error {
+	if !ValidWebhookID(m.WebhookID) {
+		return ErrWebhookID
+	}
+	ts, ok := parseTimestamp(m.Timestamp)
+	if !ok {
+		return ErrTimestamp
+	}
+	if d := now.Unix() - ts; d > int64(Tolerance/time.Second) || d < -int64(Tolerance/time.Second) {
+		return ErrTimestamp
+	}
+	body, err := DecodeBody(m.ContentEncoding, m.Body)
+	if err != nil {
+		return err
+	}
+	sigs, saw := ParseHeader(m.Signature)
+	if !saw {
+		return ErrUnsigned
+	}
+	digest := Digest(m.ConnectionID, m.WebhookID, m.Timestamp, body)
+	for _, sig := range sigs {
+		for _, key := range k {
+			if len(key) == ed25519.PublicKeySize && ed25519.Verify(key, digest[:], sig) {
+				return nil
+			}
+		}
+	}
+	return ErrSignature
+}
+
+// Verify is Keys.Verify.
+func Verify(m Message, keys []ed25519.PublicKey, now time.Time) error {
+	return Keys(keys).Verify(m, now)
+}
+
+// parseTimestamp reads whole seconds in decimal and nothing else: no sign, no
+// leading zero, no space.
+func parseTimestamp(s string) (int64, bool) {
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || strconv.FormatInt(n, 10) != s {
+		return 0, false
+	}
+	return n, true
+}
+
+// DecodeBody removes a content coding: none, `identity`, `gzip`, `deflate` or
+// their `x-` spellings. Any other coding, a stacked one and a body that decodes to
+// more than MaxBodyBytes fail with ErrCoding.
+func DecodeBody(contentEncoding string, body []byte) ([]byte, error) {
+	var r io.Reader
+	switch strings.ToLower(strings.TrimSpace(contentEncoding)) {
+	case "", "identity":
+		return body, nil
+	case "gzip", "x-gzip":
+		zr, err := gzip.NewReader(bytes.NewReader(body))
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrCoding, err)
+		}
+		r = zr
+	case "deflate":
+		// RFC 9110 section 8.4.1.2 means zlib; some senders write raw deflate.
+		if zr, err := zlib.NewReader(bytes.NewReader(body)); err == nil {
+			r = zr
+		} else {
+			r = flate.NewReader(bytes.NewReader(body))
+		}
+	default:
+		return nil, ErrCoding
+	}
+	out, err := io.ReadAll(io.LimitReader(r, MaxBodyBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrCoding, err)
+	}
+	if len(out) > MaxBodyBytes {
+		return nil, fmt.Errorf("%w: more than %d bytes", ErrCoding, MaxBodyBytes)
+	}
+	return out, nil
+}
+
+// EncodeKey writes a public key as the pull code's `k` does: unpadded base64url
+// (RFC 4648, section 5) of its 32 bytes, 43 characters.
+func EncodeKey(pub ed25519.PublicKey) string {
+	return base64.RawURLEncoding.EncodeToString(pub)
+}
+
+// DecodeKey reads a public key written as EncodeKey writes it. A padded value, a
+// value in the standard alphabet, a `whpk_` value and a value that does not decode
+// to 32 bytes are refused.
+func DecodeKey(s string) (ed25519.PublicKey, error) {
+	if len(s) != 43 {
+		return nil, ErrKey
+	}
+	b, err := base64.RawURLEncoding.Strict().DecodeString(s)
+	if err != nil || len(b) != ed25519.PublicKeySize {
+		return nil, ErrKey
+	}
+	return ed25519.PublicKey(b), nil
+}
+
+// Whpk writes a public key in the form Standard Webhooks' libraries read: `whpk_`
+// and the standard base64 alphabet with padding. No signed input and no proof of the
+// protocol uses it.
+func Whpk(pub ed25519.PublicKey) string {
+	return "whpk_" + base64.StdEncoding.EncodeToString(pub)
+}
+
+// WhpkFromKey converts a public key written as unpadded base64url to the padded
+// `whpk_` form.
+func WhpkFromKey(b64url string) (string, error) {
+	pub, err := DecodeKey(b64url)
+	if err != nil {
+		return "", err
+	}
+	return Whpk(pub), nil
+}
+
+// KeyFromWhpk converts the `whpk_` form to unpadded base64url.
+func KeyFromWhpk(whpk string) (string, error) {
+	rest, ok := strings.CutPrefix(whpk, "whpk_")
+	if !ok {
+		return "", errWhpkPrefix
+	}
+	b, err := base64.StdEncoding.DecodeString(rest)
+	if err != nil || len(b) != ed25519.PublicKeySize {
+		return "", ErrKey
+	}
+	return EncodeKey(b), nil
+}

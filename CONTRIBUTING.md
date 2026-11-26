@@ -40,9 +40,10 @@ Open an issue first when a change to those directories is what you have in mind.
   `GOWORK=off go tool -modfile=tools.mod buf generate`, and commit the generated
   files: a check fails when a committed generated file differs from what
   `buf generate` produces.
-- Run `go run ./cmd/membcons-check all` and `go run ./cmd/membcons-check generated`:
-  the repository's checks of the definitions and the drift check of the generated
-  files. A new singular scalar field without `optional` fails `scalar-presence`
+- Run `go run ./cmd/membcons-check all`, `go run ./cmd/membcons-check generated` and
+  `go run ./cmd/membcons-check dependencies`: the repository's checks of the
+  definitions, the drift check of the generated files, and the check that no module
+  depends on a Temporal SDK. A new singular scalar field without `optional` fails `scalar-presence`
   until `spec/scalar-presence.txt` lists it in a reviewed change.
 - Run `go test ./...` in the root module and in `conformance/` and `sidecar/`.
 - Do not report a vulnerability in a public issue or pull request: see

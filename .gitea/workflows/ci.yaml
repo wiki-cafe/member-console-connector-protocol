@@ -39,6 +39,8 @@ jobs:
         run: |
           tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)
           go run ./cmd/membcons-check -against "$tag" breaking
+      - name: No Temporal SDK among the dependencies
+        run: go run ./cmd/membcons-check dependencies
       - name: Test the root module
         run: go test ./...
       - name: Test the conformance module

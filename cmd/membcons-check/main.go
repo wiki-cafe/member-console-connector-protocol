@@ -7,8 +7,8 @@
 //
 // Commands: all (the five checks of the definitions), closed-lists,
 // scalar-presence, reserved-names, personal-data-marks, version-package-kept,
-// generated (the drift check of the generated files) and breaking (buf breaking
-// from 1.0). Run from the repository's root, or give -root.
+// generated (the drift check of the generated files), dependencies (no module of
+// the repository depends on a Temporal SDK) and breaking (buf breaking from 1.0). Run from the repository's root, or give -root.
 package main
 
 import (
@@ -35,7 +35,7 @@ func main() {
 	against := flag.String("against", "", "the last published tag, as a git ref; from 1.0 the baseline of closed-lists and breaking")
 	update := flag.Bool("update", false, "rewrite the committed list of scalar-presence or version-package-kept")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: membcons-check [-root dir] [-against ref] [-update] all|closed-lists|scalar-presence|reserved-names|personal-data-marks|version-package-kept|generated|breaking")
+		fmt.Fprintln(os.Stderr, "usage: membcons-check [-root dir] [-against ref] [-update] all|closed-lists|scalar-presence|reserved-names|personal-data-marks|version-package-kept|generated|dependencies|breaking")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -106,6 +106,8 @@ func run(root, cmd, against string, update bool) error {
 		return reportRun(checks.CheckVersionPackageKept(fsys, baseline))
 	case "generated":
 		return generated(root)
+	case "dependencies":
+		return reportRun(checks.CheckDependencies(root))
 	case "breaking":
 		return breaking(root, against)
 	}

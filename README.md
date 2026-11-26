@@ -48,12 +48,53 @@ version. This table lists, for each release, the protocol versions it holds.
 2. `spec/limit-entry.md`: the limit entry's word, step and lengths.
 3. `spec/versions.md`: versions, and what a receiver does with a value it does not
    know.
-4. `spec/reservations.md`: what the specification reserves for tests.
-5. `proto/membcons/connector/v0_1/`: the definitions, whose comments list the
-   values of every closed-list field.
-6. `vectors/0.1/`: the fixed examples, and `vectors/0.1/README.md` for how to read them.
+4. `spec/signatures.md`: the headers, the signed bytes, the checks every endpoint
+   makes, and how an answer names its request.
+5. `spec/pairing.md`: the origins a console may call, the pairing code in its push and
+   pull forms, the proofs and their bytes, a second key, pairing again.
+6. `spec/transports.md`: push and pull, each operation's path, the feed, the full read,
+   the read-back, and what to do when a request gets no answer.
+7. `spec/manifest.md`: what a manifest declares, why a console refuses one, staging,
+   approval and the probe.
+8. `spec/obligations.md`: what a connector carries out, reports and never does.
+9. `spec/personal-data.md`: which fields carry personal data, what a connector may
+   send, and what a console keeps and logs.
+10. `spec/reservations.md`: what the specification reserves for tests.
+11. `proto/membcons/connector/v0_1/`: the definitions, whose comments list the values
+    of every closed-list field.
+12. `vectors/0.1/`: the fixed examples, and `vectors/0.1/README.md` for how to read
+    them.
 
 `spec/sample-manifest.json` is a complete manifest.
+
+## Writing a connector
+
+Everything a connector's author needs is in this repository. In order:
+
+1. Choose a transport (`spec/transports.md`). Under push the connector serves an
+   address and the console calls it; under pull the connector calls the console and
+   needs no address of its own.
+2. Write the manifest (`spec/manifest.md`, `spec/sample-manifest.json`). A connector
+   with one on/off key and no optional class declares `"classes": []`.
+3. Make one Ed25519 key before the first proof, and keep it with the connector's store
+   (`spec/pairing.md`, `spec/obligations.md`). Sign every message and verify every
+   message (`spec/signatures.md`); `sign/` holds the helper, and
+   `vectors/0.1/signatures.json` the vectors to test it against.
+4. Pair (`spec/pairing.md`). `pairing/` holds the secret, the proofs and the pull
+   code's parser, and `vectors/0.1/pairing.json` the vectors.
+5. Apply the records, answer the read-back and carry out a forget, as
+   `spec/obligations.md` says. `retry/` holds the wait before a request that got no
+   answer is sent again, and `protocol/` holds the generated messages of each version
+   with the helpers that exist once per version: for 0.1, `protocol/v0_1/envelope`
+   makes the checks every endpoint makes and signs each answer, `protocol/v0_1/decode`
+   reads the messages and holds the closed lists' values as constants, and
+   `protocol/v0_1/applyloop` carries out records, one recipient at a time, and
+   answers them.
+6. Run the conformance suite in `conformance/` against the connector; its reports are
+   kept in `reports/`.
+
+The sidecar in `sidecar/` carries the protocol's side for an application that cannot
+serve it itself.
 
 ## Generating code
 

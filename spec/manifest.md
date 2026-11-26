@@ -1,0 +1,349 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
+# The manifest
+
+A manifest is the one message in which a connector declares what it offers: its
+version, its provider, the keys it can carry out, how it forgets, and the optional
+classes it implements. `sample-manifest.json` is a complete manifest, and
+`vectors/0.1/manifest/` holds manifests a console reads and manifests it refuses. The
+key words MUST, MUST NOT, SHOULD and MAY are used as RFC 2119 and RFC 8174 use them.
+
+A connector announces its manifest as the `manifest` member of an `announce` message,
+and sends it as `manifest` in its pairing exchange (`transports.md`, `pairing.md`).
+Field names are snake_case (`json-spelling.md`), durations are Protobuf Durations
+written as decimal seconds with an `s`, and every closed list below is a list of
+strings.
+
+## The members
+
+A manifest carries `protocol_version`, `provider`, `display_name`, `classes`,
+`max_read_back_page`, `identity`, `keys` and `on_forget`, and, only with the class
+`lifecycle`, `operations`, `states` and, where it names one, `before_delete`. Every
+member but `operations`, `states` and `before_delete` is present, `classes` and
+`identity` as empty lists when they hold nothing, and `keys` lists at least one key.
+
+| Member | Holds |
+| --- | --- |
+| `protocol_version` | the version the declarations are written in, `"major.minor"` (`versions.md`) |
+| `provider` | the provider key, matching `^[a-z0-9]+$`, and the provider of the connection the manifest is announced on |
+| `display_name` | the provider's label on operator pages |
+| `classes` | the optional classes the connector implements |
+| `max_read_back_page` | the largest read-back page it serves, a whole number of 1 or more, a JSON number |
+| `identity` | the identity items it links a person's account by, possibly none |
+| `keys` | the keys it declares |
+| `on_forget` | what a forget does, once |
+| `operations`, `states`, `before_delete` | with `lifecycle` only |
+
+A manifest that names a provider other than the provider of the connection it is
+announced on is refused.
+
+```json
+{
+  "protocol_version": "0.1",
+  "provider": "wikifarm",
+  "display_name": "Wiki farm",
+  "classes": ["lifecycle"],
+  "max_read_back_page": 500,
+  "identity": ["email"],
+  "keys": [
+    {"key": "wikifarm_editing", "display_name": "Editing", "recipient": "person", "kind": "switch", "while_off": "The person's sites stay online and read-only."}
+  ],
+  "on_forget": {"value": "detach", "sentence": "The account stays without the person's name and email address."},
+  "operations": ["create", "delete"],
+  "states": []
+}
+```
+
+### The closed lists
+
+| Where | Values |
+| --- | --- |
+| `classes` | `reports`, `lifecycle`, `usage`, `names`, `regions`, `sign_on`, `observe_only`, `adoption`, `export` |
+| `identity` | `email`, `oidc_subject` |
+| a key's `recipient` | `person`, `workspace` |
+| a key's `kind` | `switch`, `limit` |
+| a key's `enforced_by` | `console`, `application` |
+| a key's `order` | `least_recently_used`, `newest`, `oldest`, `everything` |
+| a step's `does` | `restrict`, `reclaim` |
+| a `names` entry's `kind` | `host`, `domain` |
+| `on_forget.value` | `delete`, `detach`, `unlink` |
+| `operations` | `create`, `set_status`, `delete` |
+| the `problem` of a refusal | `unsupported_version`, `unknown_field`, `unknown_value`, `missing`, `not_allowed`, `duplicate`, `invalid_value` |
+
+A value outside its list is a value the console refuses. `allowance` and `balance` are
+reserved as key kinds for later versions, and a manifest that names one is refused. A
+forget is not a class, because every connector carries it out. The `states` are the
+application's own words and no closed list.
+
+## The classes
+
+`classes` lists the optional classes. A connector with no optional class declares
+`"classes": []`, and the minimum connector (`obligations.md`) needs none. A console asks
+a connector only for what it declared: it sends no request of a class the connector did
+not list, and a request of an undeclared class that reaches a connector is a protocol
+error. In this version the console acts on none of the classes. A manifest that lists a
+class twice or a name outside the list is refused. Until a console pairs observers, it
+refuses to approve a manifest that declares `observe_only`; the manifest stays staged
+and the page names the class.
+
+The class `lifecycle` carries:
+
+- `operations`, a list of `create`, `set_status` and `delete`, with at least one, none
+  twice;
+- `states`, the non-`active` states the connector supports, non-empty exactly when
+  `operations` holds `set_status`, none twice;
+- optionally `before_delete`, naming one of `states` in which the thing still exists
+  and nothing of its content shows at any of its names, and from which a `set_status`
+  to `active` brings it back whole. A manifest whose `before_delete` names a state that
+  `states` does not hold, or whose `operations` do not hold both `set_status` and
+  `delete`, is refused.
+
+A manifest that carries `operations`, `states` or `before_delete` without the class
+`lifecycle`, or that lists `list` or `describe`, is refused: the read-back is the
+connector's `list`, and every connector has one without declaring it.
+
+## The keys
+
+Each entry of `keys` carries `key`, `display_name`, `recipient` and `kind`.
+
+- `key` is prefixed `<provider>_` and is unique in the manifest. A key outside the
+  provider's prefix is refused.
+- `recipient` is the holder the key is delivered to through the connection: `person`
+  or `workspace`.
+- `kind` is `switch`, a key that is on or off, or `limit`, a whole number of zero or
+  more.
+- A `limit` carries `unit`, a short word the console shows beside its numbers, and a
+  `switch` carries none.
+- A `switch` carries `while_off`, one sentence saying what the recipient made public or
+  shared stays reachable while the switch is off, or that nothing does. A `limit`
+  carries none. The console shows a switch's `while_off` at approval and on each
+  cut-off confirmation.
+- A manifest carries no unlimited value and no default value for a key.
+- A key of recipient `person` that is a `limit` declares `enforced_by` `application`,
+  because an acquire names a workspace. A key of recipient `person` carries no `names`
+  and no `rename`, and a person's limit whose `through` names a key of recipient
+  `workspace` is refused.
+
+### A limited key's declarations
+
+A key of kind `limit` carries `enforced_by`, `order`, `steps` and, where its things are
+reached only through a switch of the same manifest, `through`. A key of kind `switch`
+carries none of them: it declares no word and no steps, and an on/off key that goes off
+ends its use at once.
+
+- `enforced_by` is `console`, when the connector asks the console to lease each unit of
+  use, or `application`, when the application enforces the limit it receives in the
+  record and reports absolute usage.
+- `order` is the order in which the connector restricts things when a record requires
+  it. `everything` means everything the holder has. No record names a thing.
+- `through` names a key of kind `switch` declared in the same manifest, and a limit's
+  steps are judged with that access on. A `through` that names a limit, or a key the
+  manifest does not declare, is refused.
+
+### The steps
+
+`steps` is a list, in the order the steps apply, of at least one step. Each step
+carries `id`, `does` and `sentence`.
+
+- `does` is `restrict` or `reclaim`. Any number of steps that do `restrict` come first,
+  and at most one step that does `reclaim`, always the last.
+- Every step but the first carries `after`, the application's proposed length of time
+  after the step before.
+- A step that does `reclaim` carries `delete_after`, the proposed length of time before
+  its connector destroys what it took, and its sentence says how the holder gets a thing
+  back until then. Neither field appears anywhere else.
+- Each length is a Protobuf Duration above 0, such as `"2592000s"`. The manifest fixes
+  no unit and no minimum; the lengths are the application's proposals, and the record's
+  `delete_after` is at least 30 days (`limit-entry.md`).
+- `sentence` is one sentence saying what the step means in the application and how it
+  comes back.
+- `id` is 1 to 64 bytes of lowercase ASCII letters, digits and `_`, begins with a
+  letter, is never `keep`, `null`, `undefined` or `constructor`, and is compared byte for
+  byte. A manifest that declares an identifier twice for a key is refused.
+- A `restrict` step leaves each thing readable and deletable by its holder and brings it
+  back as room opens. A state that cannot do that is declared as a `reclaim`.
+
+```json
+{"key": "wikifarm_sites", "display_name": "Sites", "recipient": "workspace", "kind": "limit", "unit": "sites",
+ "enforced_by": "application", "order": "least_recently_used", "through": "wikifarm_editing",
+ "steps": [
+   {"id": "read_only", "does": "restrict", "sentence": "A site stays online and can no longer be edited."},
+   {"id": "archived", "does": "reclaim", "after": "2592000s", "delete_after": "2592000s",
+    "sentence": "A site goes offline and is deleted after the delay unless the holder restores it."}
+ ]}
+```
+
+A manifest with a `reclaim` before a `restrict`, two `reclaim` steps, a later step
+without `after`, a `reclaim` without `delete_after`, a `restrict` with one, an
+identifier that is not allowed, or a length of `0s`, is refused.
+
+### The names a key's things take
+
+A key of kind `limit` whose things take names carries `names`, a list of one or two
+entries, each with `kind` and `required`.
+
+- `kind` is `host`, a name at which the thing is reached, or `domain`, a name the thing
+  uses without being reached at it, such as a mail domain. No kind appears twice.
+- `required` is present, `true` or `false`, saying whether every thing of the key takes a
+  name of that kind. It has explicit presence: a `false` is written and is not a zero
+  value the console refuses, and an entry whose `required` is absent or `null` is
+  refused.
+- A key that carries no `names` makes things that take no name. A key MAY carry
+  `rename`, a boolean, and only `"rename": true` offers a move. `rename` on a key
+  without `names` is refused.
+- A manifest that carries `names` on a key while `classes` lacks `names` or
+  `lifecycle`, whose `classes` hold `names` while no key carries `names`, or that
+  carries `names` or `rename` on a key of kind `switch`, is refused.
+- The manifest says nothing about where a name comes from. In this version the console
+  stores the declaration and acts on none of it.
+
+## The forget
+
+`on_forget` carries `value` and `sentence`, and each value is read by what the
+application keeps for the cooperative (`obligations.md`):
+
+- `delete`: the connector deletes the account the application keeps for the cooperative
+  and what the application holds in the person's name, whichever limit counts it;
+- `detach`: that account and those holdings stay, with the person's identity and
+  personal data removed;
+- `unlink`: the account is the person's own, and the connector ends every membership,
+  seat and role the connection gave, deletes what the application holds for the
+  cooperative in the person's name, and changes nothing else.
+
+Under every value, an account the application does not keep for the cooperative is
+handled as under `unlink`, and what the application holds for the cooperative in a
+space only that person reaches, such as files, a mailbox, repositories or a licence, is
+deleted. Under every value, what the person wrote into a space other people share
+stays without the person, unless the sentence says otherwise.
+
+`sentence` is one sentence saying what the application keeps and what it deletes, and
+naming any time during which the application can still restore what was deleted. A
+missing or empty sentence is refused. The declaration is shown at approval and to the
+operator who confirms an erasure; under `unlink` both also say "Accounts stay with the
+person."
+
+## The identity items
+
+`identity` lists the items a connector links a person's account by, from the list
+`email` and `oidc_subject`, each at most once. A console refuses an item outside the
+list, with the problem `unknown_value` and the `field` `/identity/0` for the first, and
+a repeat, with the problem `duplicate` and the `field` naming it, such as `/identity/1`.
+
+`oidc_subject` carries `iss` and `sub` as the console's issuer gave them to the
+console's client. A connector declares it only where its application signs in through
+that issuer and receives the same `sub`, under a public subject type or a pairwise one
+for a sector both clients share; otherwise it declares `email` or nothing. OpenID
+Connect Core 1.0 defines the types:
+
+> "A Subject Identifier is a locally unique and never reassigned identifier within the Issuer for the End-User, which is intended to be consumed by the Client." (OpenID Connect Core 1.0, section 8)
+
+A record for a person carries the items the approved manifest declares and no other
+(`personal-data.md`).
+
+## What a console refuses
+
+A console refuses a manifest that holds a field it does not know at any depth, a value
+outside its list in a field whose values come from a closed list, a `protocol_version`
+above the versions it speaks, a missing or zero value where a field is required, a
+number below its minimum, a `max_read_back_page` of 0 or less, a `classes` list that
+holds a name outside the list or a name twice, and every fault named above. It decodes
+a manifest strictly even where its transport's decoder discards unknown fields, and a
+manifest is read under the snake_case names only, so `displayName` is a field it does
+not know (`json-spelling.md`).
+
+A refused announcement stages nothing, leaves the approved manifest and any staged
+manifest as they were, and is answered with a signed answer that carries `problem` and
+`field` and never the value the connector sent. A pull connector's `pair` is refused the
+same way by a `pair_result` whose outcome is `refused`. Under push, a manifest refused in
+a `paired` answer is shown with its `problem` and `field` on the pairing page, and the
+operator pairs with a new code once the connector's manifest changes.
+
+### The problem classes
+
+`problem` is one of:
+
+| `problem` | Meaning |
+| --- | --- |
+| `unsupported_version` | the console does not speak the manifest's `protocol_version` |
+| `unknown_field` | the version does not define the field |
+| `unknown_value` | a value outside its closed list, or a `through` or `before_delete` that names something the manifest does not declare |
+| `missing` | a required field absent, `null` or empty, whether the version or another declaration requires it |
+| `not_allowed` | a known field or value that another declaration, the connection, or another connection forbids in that place, such as a provider another connection holds |
+| `duplicate` | a value repeated where values must be unique, `identity`, `operations` and `states` included; `field` names the repeat |
+| `invalid_value` | a value that breaks its own form: its grammar, its prefix, its JSON type or its minimum |
+
+A connector reads a class it does not know as a refusal it cannot correct by itself: it
+shows `problem` and `field`, and announces again only after its manifest changes
+(`versions.md`). The list's reserved test value is the one every closed list reserves
+(`reservations.md`).
+
+### The `field` pointer
+
+`field` is an RFC 6901 JSON Pointer into the manifest, built only from field names the
+version defines and list indices from 0, such as `/keys/1/steps/0/after`. RFC 6901
+defines the syntax:
+
+> "A JSON Pointer is a Unicode string (see [RFC4627], Section 3) containing a sequence of zero or more reference tokens, each prefixed by a '/' (%x2F) character." (RFC 6901, section 3)
+
+- For an unknown field, `field` names the object that holds the field: the manifest's
+  first key object that carries a field `colour` is refused with `unknown_field` and the
+  `field` `/keys/0`.
+- With `unsupported_version`, the `field` is `/protocol_version` and the answer also
+  carries `versions`, the versions the console speaks (`versions.md`). The console checks
+  the version first. Where there are other faults it names one, and a connector relies on
+  no order among them. A refusal over the version costs no pairing attempt.
+- The empty string names the whole manifest, and is written whenever `problem` is
+  (`json-spelling.md`).
+
+## Staging and approval
+
+A console holds, for each connection, the approved manifest and at most one staged
+manifest.
+
+- A manifest the console reads whole and that differs from the approved one is staged
+  and replaces any staged one. One equal to the approved manifest stages nothing, and
+  one equal to the staged manifest changes nothing.
+- The connection keeps acting on the approved manifest until an operator approves the
+  staged one: the records it sends list the keys of the approved manifest's key list for
+  the holder's kind, and no other. A connection with no approved manifest has no key
+  list and receives no record. A first manifest on a paired connection waits for
+  approval.
+- A console never judges an approved manifest again, so a console that later speaks
+  fewer versions keeps the connection on what was approved.
+- An operator's approval makes the staged manifest the approved one and registers the
+  provider's operations, states and keys. Every approval changes the key list the
+  records are built from, so every record lists the keys the new list names, and a
+  record whose content the approval does not change keeps its generation.
+- The approval page shows the manifest's version, `display_name` and classes, each
+  key's name, holder and kind and a switch's `while_off`, and `on_forget` with its
+  sentence. For a change it also shows each key added, each key left out, each key whose
+  holder, kind or `while_off` changed, `on_forget` where its value or sentence changed,
+  and, for each key left out, the number of recipients whose record at the connection
+  holds it.
+- Until a console builds limits, it refuses approval of a manifest that declares a key of
+  kind `limit`. The manifest stays staged and the page names each such key, and every
+  record an outside connector receives carries entries of kind `switch` only. The
+  specification still defines a limited key, its steps and the limit entry in full.
+- A person's limit the application enforces is read and staged like any limited key, and
+  its approval is refused in this version.
+
+## The probe
+
+Approval runs the console's probe against the connection before the approval takes
+effect, and a manifest is approved only when the probe passes. The probe sends only to
+the recipients this specification reserves for tests (`reservations.md`), so it moves
+nothing a member holds. A failed probe leaves the manifest staged and shows the case
+that failed.
+
+The cases for a switch key are:
+
+1. a switch pushed on reads back held, and a record that omits it reads back not held;
+2. an entry with `granted` absent, and then `null`, reads back off with `granted`
+   present;
+3. a record that carries the reserved test field is applied with the field discarded.
+
+The probe's cases for a limited key come with a console's limits; until then no
+manifest that declares one is approved. The probe runs again at each approval, and each
+probe sends generations above the highest an earlier run sent the reserved recipients on
+the connection, so the connector does not answer it `stale`. A connector that keeps an
+old grant, or that refuses the reserved field, fails.

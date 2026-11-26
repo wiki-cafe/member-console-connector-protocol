@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package decode
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	descriptorpb "google.golang.org/protobuf/types/descriptorpb"
+
+	"membcons.dev/connector/protocol/options"
+	v0_1 "membcons.dev/connector/protocol/v0_1"
+)
+
+// ManifestError is a fault the strict reading of a manifest finds, as the console
+// answers it: `problem`, one of the closed list, and `field`, an RFC 6901 JSON Pointer
+// into the manifest.
+type ManifestError struct {
+	Problem string
+	Field   string
+}
+
+func (e *ManifestError) Error() string {
+	return fmt.Sprintf("manifest: %s at %q", e.Problem, e.Field)
+}
+
+// Manifest reads a manifest strictly from the raw body, where Connect's reader
+// discards unknown fields: a field the version does not define at any depth, a
+// lowerCamelCase spelling of one included (a manifest is read under the snake_case
+// names only), and a value outside the closed list of its field refuse the
+// manifest. An unknown field names the object that holds it. The reading does not
+// make the console's other checks (a missing field, a duplicate, a rule between
+// declarations); the console makes those.
+func Manifest(raw []byte) (*v0_1.Manifest, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var top any
+	if err := dec.Decode(&top); err != nil {
+		return nil, &ManifestError{Problem: ProblemInvalidValue}
+	}
+	obj, ok := top.(map[string]any)
+	if !ok {
+		return nil, &ManifestError{Problem: ProblemInvalidValue}
+	}
+	md := (&v0_1.Manifest{}).ProtoReflect().Descriptor()
+	if e := strictObject(obj, md, ""); e != nil {
+		return nil, e
+	}
+	m := &v0_1.Manifest{}
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: false}).Unmarshal(raw, m); err != nil {
+		return nil, &ManifestError{Problem: ProblemInvalidValue}
+	}
+	return m, nil
+}
+
+func pointer(at string, part any) string {
+	s := fmt.Sprint(part)
+	s = strings.ReplaceAll(s, "~", "~0")
+	s = strings.ReplaceAll(s, "/", "~1")
+	return at + "/" + s
+}
+
+// strictObject walks one object of the manifest against its descriptor: first every
+// name must be one the version defines, then each value is checked against its
+// field's closed list and each nested object is walked.
+func strictObject(o map[string]any, md protoreflect.MessageDescriptor, at string) *ManifestError {
+	for name := range o {
+		if md.Fields().ByName(protoreflect.Name(name)) == nil {
+			return &ManifestError{Problem: ProblemUnknownField, Field: at}
+		}
+	}
+	for i := 0; i < md.Fields().Len(); i++ {
+		fd := md.Fields().Get(i)
+		v, ok := o[string(fd.Name())]
+		if !ok || v == nil {
+			continue
+		}
+		here := pointer(at, fd.Name())
+		switch {
+		case fd.Message() != nil && fd.IsList():
+			l, _ := v.([]any)
+			for j, el := range l {
+				if eo, ok := el.(map[string]any); ok {
+					if e := strictObject(eo, fd.Message(), pointer(here, strconv.Itoa(j))); e != nil {
+						return e
+					}
+				}
+			}
+		case fd.Message() != nil:
+			if eo, ok := v.(map[string]any); ok && fd.Message().FullName() != "google.protobuf.Duration" {
+				if e := strictObject(eo, fd.Message(), here); e != nil {
+					return e
+				}
+			}
+		case fd.Kind() == protoreflect.StringKind:
+			list, has := closedListOf(fd)
+			if !has {
+				continue
+			}
+			if fd.IsList() {
+				l, _ := v.([]any)
+				for j, el := range l {
+					if s, ok := el.(string); ok && !contains(list, s) {
+						return &ManifestError{Problem: ProblemUnknownValue, Field: pointer(here, strconv.Itoa(j))}
+					}
+				}
+			} else if s, ok := v.(string); ok && !contains(list, s) {
+				return &ManifestError{Problem: ProblemUnknownValue, Field: here}
+			}
+		}
+	}
+	return nil
+}
+
+func contains(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
+
+func closedListOf(fd protoreflect.FieldDescriptor) ([]string, bool) {
+	o, ok := fd.Options().(*descriptorpb.FieldOptions)
+	if !ok || o == nil || !proto.HasExtension(o, options.E_ClosedList) {
+		return nil, false
+	}
+	cl, _ := proto.GetExtension(o, options.E_ClosedList).(*options.ClosedList)
+	return cl.GetValues(), true
+}
