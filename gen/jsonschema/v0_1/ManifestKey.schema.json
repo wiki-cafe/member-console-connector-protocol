@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "membcons.connector.v0_1.ManifestKey",
+  "description": "ManifestKey is one key a connector declares. Every key's name begins with its\nprovider's prefix, `<provider>_`.",
+  "type": "object",
+  "properties": {
+    "key": {
+      "description": "key is the key's name, unique in the manifest.",
+      "type": "string"
+    },
+    "display_name": {
+      "description": "display_name is the key's label on operator pages.",
+      "type": "string"
+    },
+    "recipient": {
+      "description": "recipient is the holder the key is delivered to: `person` or `workspace`.\n\nThe console refuses a manifest whose value is outside the list.",
+      "type": "string",
+      "x-membcons-values": [
+        "person",
+        "workspace"
+      ]
+    },
+    "kind": {
+      "description": "kind is `switch`, a key that is on or off, or `limit`, a whole number of zero\nor more. `allowance` and `balance` are reserved for later versions.\n\nThe console refuses a manifest whose value is outside the list.",
+      "type": "string",
+      "x-membcons-values": [
+        "switch",
+        "limit"
+      ]
+    },
+    "while_off": {
+      "description": "while_off, on a switch only, is one sentence saying what the recipient made\npublic or shared stays reachable while the switch is off, or that nothing\ndoes.",
+      "type": "string"
+    },
+    "unit": {
+      "description": "unit, on a limit only, is a short word the console shows beside the limit's\nnumbers.",
+      "type": "string"
+    },
+    "enforced_by": {
+      "description": "enforced_by, on a limit only, is `console`, when the connector asks the\nconsole to lease each unit of use, or `application`, when the application\nenforces the limit it receives and reports absolute usage.\n\nThe console refuses a manifest whose value is outside the list.",
+      "type": "string",
+      "x-membcons-values": [
+        "console",
+        "application"
+      ]
+    },
+    "order": {
+      "description": "order, on a limit only, is the order in which the connector restricts things\nwhen a record requires it. `everything` means everything the holder has.\n\nThe console refuses a manifest whose value is outside the list.",
+      "type": "string",
+      "x-membcons-values": [
+        "least_recently_used",
+        "newest",
+        "oldest",
+        "everything"
+      ]
+    },
+    "steps": {
+      "description": "steps, on a limit only, lists the key's steps in the order they apply, at\nleast one.",
+      "type": "array",
+      "items": {
+        "$ref": "ManifestStep.schema.json"
+      }
+    },
+    "through": {
+      "description": "through, on a limit only and where its things are reached only through a\nswitch of the same manifest, names that switch.",
+      "type": "string"
+    },
+    "names": {
+      "description": "names, on a limit whose things take names, lists one or two kinds of name.",
+      "type": "array",
+      "items": {
+        "$ref": "ManifestName.schema.json"
+      }
+    },
+    "rename": {
+      "description": "rename is `true` on a key whose things can be moved to other names. An\nabsent or `false` value offers no move.",
+      "type": "boolean"
+    }
+  },
+  "additionalProperties": false
+}

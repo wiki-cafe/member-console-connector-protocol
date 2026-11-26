@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+version: v2
+# No managed mode: each .proto file sets its own go_package, and the generated
+# Go code is committed at membcons.dev/connector/protocol/<version>.
+plugins:
+  - local: [go, tool, -modfile=tools.mod, protoc-gen-go]
+    out: .
+    opt:
+      - module=membcons.dev/connector
+  # The JSON Schema and OpenAPI files and the personal-data mask. One run sees every
+  # file, because the files it writes are per version.
+  - local: [go, run, ./cmd/protoc-gen-membcons]
+    out: .
+    strategy: all
+inputs:
+  - directory: proto

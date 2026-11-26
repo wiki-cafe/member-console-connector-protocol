@@ -1,0 +1,2238 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Connector protocol 0.1",
+    "version": "0.1"
+  },
+  "paths": {
+    "/connectors/apply": {
+      "post": {
+        "operationId": "Apply",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Apply"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplyResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/connectors/feed": {
+      "post": {
+        "operationId": "Feed",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Feed"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedItems"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/connectors/feed/answers": {
+      "post": {
+        "operationId": "FeedAnswer",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedAnswer"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedAnswerResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/connectors/forget": {
+      "post": {
+        "operationId": "Forget",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Forget"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForgetResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/connectors/manifest": {
+      "post": {
+        "operationId": "Announce",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Announce"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnounceResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/connectors/pair": {
+      "post": {
+        "operationId": "Pair",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Pair"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/connectors/pair/{connection_id}": {
+      "post": {
+        "operationId": "PairPull",
+        "parameters": [
+          {
+            "name": "connection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Pair"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/connectors/read_back": {
+      "post": {
+        "operationId": "ReadBack",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadBack"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadBackResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/connectors/records": {
+      "post": {
+        "operationId": "FullRead",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FullRead"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FullReadPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ManifestStep": {
+        "title": "membcons.connector.v0_1.ManifestStep",
+        "description": "ManifestStep is one step of a limited key.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "description": "id is 1 to 64 bytes of lowercase ASCII letters, digits and underscore,\nbeginning with a letter, never `keep`, `null`, `undefined` or `constructor`,\ncompared byte for byte, and declared once for a key.",
+            "type": "string"
+          },
+          "does": {
+            "description": "does is `restrict` or `reclaim`. Any number of restrict steps come first and\nat most one reclaim, always last.\n\nThe console refuses a manifest whose value is outside the list.",
+            "type": "string",
+            "x-membcons-values": [
+              "restrict",
+              "reclaim"
+            ]
+          },
+          "sentence": {
+            "description": "sentence says in one sentence what the step means in the application and\nhow it comes back.",
+            "type": "string"
+          },
+          "after": {
+            "description": "after is the application's proposed length of time after the step before.\nEvery step but the first carries it.",
+            "type": "string",
+            "pattern": "^-?[0-9]+(\\.[0-9]{1,9})?s$"
+          },
+          "delete_after": {
+            "description": "delete_after is the proposed length of time before a reclaim's connector\ndestroys what it took. A reclaim carries it and no other step does.",
+            "type": "string",
+            "pattern": "^-?[0-9]+(\\.[0-9]{1,9})?s$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ManifestName": {
+        "title": "membcons.connector.v0_1.ManifestName",
+        "description": "ManifestName is one kind of name the things of a key take.",
+        "type": "object",
+        "properties": {
+          "kind": {
+            "description": "kind is `host`, a name at which the thing is reached, or `domain`, a name the\nthing uses without being reached at it, such as a mail domain. No kind\nappears twice in a key.\n\nThe console refuses a manifest whose value is outside the list.",
+            "type": "string",
+            "x-membcons-values": [
+              "host",
+              "domain"
+            ]
+          },
+          "required": {
+            "description": "required says whether every thing of the key takes a name of that kind. A\nsender writes it as `true` or `false`, and the console refuses a manifest\nwhere it is absent or `null`.",
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ManifestKey": {
+        "title": "membcons.connector.v0_1.ManifestKey",
+        "description": "ManifestKey is one key a connector declares. Every key's name begins with its\nprovider's prefix, `<provider>_`.",
+        "type": "object",
+        "properties": {
+          "key": {
+            "description": "key is the key's name, unique in the manifest.",
+            "type": "string"
+          },
+          "display_name": {
+            "description": "display_name is the key's label on operator pages.",
+            "type": "string"
+          },
+          "recipient": {
+            "description": "recipient is the holder the key is delivered to: `person` or `workspace`.\n\nThe console refuses a manifest whose value is outside the list.",
+            "type": "string",
+            "x-membcons-values": [
+              "person",
+              "workspace"
+            ]
+          },
+          "kind": {
+            "description": "kind is `switch`, a key that is on or off, or `limit`, a whole number of zero\nor more. `allowance` and `balance` are reserved for later versions.\n\nThe console refuses a manifest whose value is outside the list.",
+            "type": "string",
+            "x-membcons-values": [
+              "switch",
+              "limit"
+            ]
+          },
+          "while_off": {
+            "description": "while_off, on a switch only, is one sentence saying what the recipient made\npublic or shared stays reachable while the switch is off, or that nothing\ndoes.",
+            "type": "string"
+          },
+          "unit": {
+            "description": "unit, on a limit only, is a short word the console shows beside the limit's\nnumbers.",
+            "type": "string"
+          },
+          "enforced_by": {
+            "description": "enforced_by, on a limit only, is `console`, when the connector asks the\nconsole to lease each unit of use, or `application`, when the application\nenforces the limit it receives and reports absolute usage.\n\nThe console refuses a manifest whose value is outside the list.",
+            "type": "string",
+            "x-membcons-values": [
+              "console",
+              "application"
+            ]
+          },
+          "order": {
+            "description": "order, on a limit only, is the order in which the connector restricts things\nwhen a record requires it. `everything` means everything the holder has.\n\nThe console refuses a manifest whose value is outside the list.",
+            "type": "string",
+            "x-membcons-values": [
+              "least_recently_used",
+              "newest",
+              "oldest",
+              "everything"
+            ]
+          },
+          "steps": {
+            "description": "steps, on a limit only, lists the key's steps in the order they apply, at\nleast one.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ManifestStep"
+            }
+          },
+          "through": {
+            "description": "through, on a limit only and where its things are reached only through a\nswitch of the same manifest, names that switch.",
+            "type": "string"
+          },
+          "names": {
+            "description": "names, on a limit whose things take names, lists one or two kinds of name.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ManifestName"
+            }
+          },
+          "rename": {
+            "description": "rename is `true` on a key whose things can be moved to other names. An\nabsent or `false` value offers no move.",
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ManifestOnForget": {
+        "title": "membcons.connector.v0_1.ManifestOnForget",
+        "description": "ManifestOnForget declares what a forget does, once.",
+        "type": "object",
+        "properties": {
+          "value": {
+            "description": "value is `delete`, `detach` or `unlink`, each read by what the application\nkeeps for the cooperative.\n\nThe console refuses a manifest whose value is outside the list.",
+            "type": "string",
+            "x-membcons-values": [
+              "delete",
+              "detach",
+              "unlink"
+            ]
+          },
+          "sentence": {
+            "description": "sentence is one sentence saying what the application keeps and what it\ndeletes, and naming any time during which it can still restore what it\ndeleted.",
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Manifest": {
+        "title": "membcons.connector.v0_1.Manifest",
+        "description": "Manifest is what a connector declares.",
+        "type": "object",
+        "properties": {
+          "protocol_version": {
+            "description": "protocol_version is the version the declarations are written in, as\n\"major.minor\".",
+            "type": "string"
+          },
+          "provider": {
+            "description": "provider is the provider key, matching ^[a-z0-9]+$, and the provider of the\nconnection the manifest is announced on.",
+            "type": "string"
+          },
+          "display_name": {
+            "description": "display_name is the provider's label on operator pages.",
+            "type": "string"
+          },
+          "classes": {
+            "description": "classes lists the optional classes the connector implements. A connector\nwith none declares an empty list. Forget is not a class.\n\nThe console refuses a manifest whose list holds a value outside the list,\nor one twice.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "x-membcons-values": [
+              "reports",
+              "lifecycle",
+              "usage",
+              "names",
+              "regions",
+              "sign_on",
+              "observe_only",
+              "adoption",
+              "export"
+            ]
+          },
+          "max_read_back_page": {
+            "description": "max_read_back_page is the largest read-back page the connector serves, a\nwhole number of 1 or more, written as a JSON number.",
+            "type": "integer",
+            "minimum": -2147483648,
+            "maximum": 2147483647
+          },
+          "identity": {
+            "description": "identity lists the identity items the connector links a person's account by,\npossibly none. No item appears twice.\n\nThe console refuses a manifest whose list holds a value outside the list.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "x-membcons-values": [
+              "email",
+              "oidc_subject"
+            ]
+          },
+          "keys": {
+            "description": "keys lists the keys, at least one.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ManifestKey"
+            }
+          },
+          "on_forget": {
+            "description": "on_forget declares what a forget does.",
+            "$ref": "#/components/schemas/ManifestOnForget"
+          },
+          "operations": {
+            "description": "operations, only with the class `lifecycle`, lists the operations the\nconnector carries out, at least one, none twice.\n\nThe console refuses a manifest whose list holds a value outside the list.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "x-membcons-values": [
+              "create",
+              "set_status",
+              "delete"
+            ]
+          },
+          "states": {
+            "description": "states, only with the class `lifecycle`, lists the non-`active` states the\nconnector supports. It is non-empty exactly when operations holds\n`set_status`, and holds no state twice. The states are the application's\nown words and no closed list of the specification.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "before_delete": {
+            "description": "before_delete, only with the class `lifecycle` and optional, names one of\nstates in which the thing still exists and nothing of its content shows at\nany of its names, and from which a set_status to `active` brings it back\nwhole. The manifest's operations then hold both set_status and delete.",
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Recipient": {
+        "title": "membcons.connector.v0_1.Recipient",
+        "description": "Recipient names who a record is for, by the identifier the console gives that\nrecipient on the connection.",
+        "type": "object",
+        "properties": {
+          "kind": {
+            "description": "kind is `person` or `workspace`.\n\nA receiver that meets a kind it does not know, or an absent, empty or\n`null` one, applies nothing of the record and answers with an error.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-values": [
+              "person",
+              "workspace"
+            ]
+          },
+          "id": {
+            "description": "id is the identifier the console gave the recipient on this connection. It\nmeans nothing outside the connection.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "organization_id": {
+            "description": "organization_id is, for a workspace, the identifier the console gave the\nworkspace's organization on the same connection. A person has none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": true
+      },
+      "ComingStep": {
+        "title": "membcons.connector.v0_1.ComingStep",
+        "description": "ComingStep is one step of a limit entry's key that is still to come.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "description": "id is the step's id as its key declared it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "starts_at": {
+            "description": "starts_at is the moment the step is due. It is absent while the holder's\nclock is paused. A connector never acts on it: a date is never a trigger.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": true
+      },
+      "Entry": {
+        "title": "membcons.connector.v0_1.Entry",
+        "description": "Entry is one key of a record and what the record says about it.\n\nA switch entry carries `kind`, `key` and `granted`, and no `limit`,\n`over_limit` or `step`. A limit entry carries `kind`, `key`, a `limit` of 0 or\nmore and `over_limit`, no `granted`, and `step` exactly when `over_limit` is\n`step`.",
+        "type": "object",
+        "properties": {
+          "kind": {
+            "description": "kind is `switch`, for an on/off key, or `limit`, for a limited key.\n`allowance` and `balance` are reserved for later versions and are sent by\nnone before one that defines them.\n\nA connector that meets a kind it does not know, or an absent, empty or\n`null` one, applies nothing of the record and answers with an error.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-values": [
+              "switch",
+              "limit"
+            ]
+          },
+          "key": {
+            "description": "key is the key's name as its connector's manifest declares it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "granted": {
+            "description": "granted, on a switch entry, is whether the recipient holds the key. It is\nwritten whenever it applies, `false` included. An absent or `null` value\nreads off.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "limit, on a limit entry, is the recipient's limit. It is written whenever\nit applies, a limit of 0 included, and as a JSON string. An absent, `null`\nor negative value reads as a limit of 0 with no step.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^-?[0-9]+$"
+          },
+          "over_limit": {
+            "description": "over_limit, on a limit entry, holds `keep`, meaning no step, or `step`,\nmeaning that the step named in `step` is to be applied.\n\nA connector applies a step only under `step`. An absent, empty or `null`\nvalue, and a word it does not know, mean `keep`: no step. A later version\nthat adds a word carries that word's data in a field of its own, never in\n`step`.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-values": [
+              "keep",
+              "step"
+            ]
+          },
+          "step": {
+            "description": "step is, beside the word `step` and only there, the id of the step to apply\nas the key declared it. Its grammar is 1 to 64 bytes of lowercase ASCII\nletters, digits and underscore, beginning with a letter, never `keep`,\n`null`, `undefined` or `constructor`, compared byte for byte. A connector\napplies no step for an absent, empty, `null` or undeclared id, and never\nrefuses a record because over_limit and step disagree.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "delete_after": {
+            "description": "delete_after, on every limit entry of a key whose steps end in a `reclaim`\nand under any word, is the length before destruction the console holds, at\nleast 30 days. A connector reads an absent value, or one not above 0, as no\nstep and destroys nothing on that account.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^-?[0-9]+(\\.[0-9]{1,9})?s$"
+          },
+          "coming_steps": {
+            "description": "coming_steps, on a limit entry while its holder's clock counts or is paused,\nlists each step still to come in the order of the key's declared steps.\nWhile the clock is paused each element carries its `id` and no `starts_at`.\nAn entry with no step to come carries none.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ComingStep"
+            }
+          }
+        },
+        "additionalProperties": true
+      },
+      "OidcSubject": {
+        "title": "membcons.connector.v0_1.OidcSubject",
+        "description": "OidcSubject is a person's subject as the console's issuer gave it to the\nconsole's client. Only `iss` and `sub` together are stable.",
+        "type": "object",
+        "properties": {
+          "iss": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-personal-data": true
+          },
+          "sub": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-personal-data": true
+          }
+        },
+        "additionalProperties": true
+      },
+      "Record": {
+        "title": "membcons.connector.v0_1.Record",
+        "description": "Record is the whole state of one recipient on one connection.",
+        "type": "object",
+        "properties": {
+          "recipient": {
+            "description": "recipient is who the record is for.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Recipient"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "generation": {
+            "description": "generation is 1 or more, and rises with every change of the record. A\nrecord whose generation is absent or below 1 is refused.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^-?[0-9]+$"
+          },
+          "content_hash": {
+            "description": "content_hash is the record's content hash in lowercase hexadecimal. A\nconnector stores and compares it for equality and never computes it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "entitlements": {
+            "description": "entitlements lists the record's entries in the order the stored content\nlists them.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Entry"
+            }
+          },
+          "email": {
+            "description": "email is, for a person, the email address, only where the connection's\napproved manifest declares the identity item `email`.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-personal-data": true
+          },
+          "oidc_subject": {
+            "description": "oidc_subject is, for a person, the subject, only where the connection's\napproved manifest declares the identity item `oidc_subject`.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OidcSubject"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-membcons-personal-data": true
+          }
+        },
+        "additionalProperties": true
+      },
+      "ReportedEntry": {
+        "title": "membcons.connector.v0_1.ReportedEntry",
+        "description": "ReportedEntry is what a connector reports about one key of a recipient, in an\napply answer and in a read-back item.\n\nEach count is written whenever it applies, a 0 as \"0\". A count that is absent,\n`null` or negative changes nothing the receiver stores, and an absent\n`granted` is not reported.",
+        "type": "object",
+        "properties": {
+          "key": {
+            "description": "key is the key's name as the manifest declares it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "granted": {
+            "description": "granted is, for a switch, whether the connector's application gives the\nrecipient the key.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "limit is, for a limit, the limit the application holds for the recipient.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^-?[0-9]+$"
+          },
+          "held": {
+            "description": "held counts what the recipient holds under the key.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^-?[0-9]+$"
+          },
+          "restricted": {
+            "description": "restricted counts what the connector restricted.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^-?[0-9]+$"
+          },
+          "locked": {
+            "description": "locked counts what the recipient's use locks.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^-?[0-9]+$"
+          },
+          "before_delete": {
+            "description": "before_delete counts what waits in the manifest's before_delete state.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^-?[0-9]+$"
+          },
+          "moved": {
+            "description": "moved counts what the connector moved while carrying out the record. It is\nwritten on an apply answer only.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^-?[0-9]+$"
+          }
+        },
+        "additionalProperties": true
+      },
+      "Pair": {
+        "title": "membcons.connector.v0_1.Pair",
+        "description": "Pair is the first call of a pairing, from the side that makes it.",
+        "type": "object",
+        "properties": {
+          "protocol_version": {
+            "description": "protocol_version is the version the connection speaks, as \"major.minor\",\ninside the signed body. A receiver refuses a message of another major and\napplies nothing of it. (Of a manifest, it is the version the declarations\nare written in.)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "connection_id": {
+            "description": "connection_id is the connection's identifier: 36 lowercase ASCII characters\nin the 8-4-4-4-12 form, compared byte for byte.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "op": {
+            "description": "op is `pair`. A receiver refuses a body whose op is another value of the list\nor a value outside it, and applies nothing of it.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-values": [
+              "pair",
+              "pair_result",
+              "announce",
+              "announce_result",
+              "apply",
+              "apply_result",
+              "read_back",
+              "read_back_result",
+              "forget",
+              "forget_result",
+              "feed",
+              "feed_items",
+              "position_lost",
+              "feed_answer",
+              "feed_answer_result",
+              "full_read",
+              "full_read_page"
+            ]
+          },
+          "caller_key": {
+            "description": "caller_key is the caller's public key, unpadded base64url of its 32 bytes.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "proof": {
+            "description": "proof is the caller's proof of the code, unpadded base64url of 32 bytes.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "manifest": {
+            "description": "manifest is, under pull, the connector's manifest.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Manifest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "console_base": {
+            "description": "console_base is, under push, the console's `base-url` without a trailing\nslash.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": true
+      },
+      "PairResult": {
+        "title": "membcons.connector.v0_1.PairResult",
+        "description": "PairResult answers a Pair.",
+        "type": "object",
+        "properties": {
+          "protocol_version": {
+            "description": "protocol_version is the version the connection speaks, as \"major.minor\",\ninside the signed body. A receiver refuses a message of another major and\napplies nothing of it. (Of a manifest, it is the version the declarations\nare written in.)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "connection_id": {
+            "description": "connection_id is the connection's identifier: 36 lowercase ASCII characters\nin the 8-4-4-4-12 form, compared byte for byte.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "op": {
+            "description": "op is `pair_result`. A receiver refuses a body whose op is another value of the list\nor a value outside it, and applies nothing of it.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-values": [
+              "pair",
+              "pair_result",
+              "announce",
+              "announce_result",
+              "apply",
+              "apply_result",
+              "read_back",
+              "read_back_result",
+              "forget",
+              "forget_result",
+              "feed",
+              "feed_items",
+              "position_lost",
+              "feed_answer",
+              "feed_answer_result",
+              "full_read",
+              "full_read_page"
+            ]
+          },
+          "in_reply_to": {
+            "description": "in_reply_to is the message identifier of the request this body answers, or\nthe identifier of the feed item it answers. The requester refuses an answer\nwhose value is another identifier and counts it as not done.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "outcome": {
+            "description": "outcome is `paired`, `proof_failed`, `no_code`, `code_proved_twice` or,\nunder pull, `refused`.\n\nAn outcome the receiver does not know, and an absent, empty or `null` one,\nmean not paired: the receiver pins nothing, shows it, and makes no further\ncall with that code.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-values": [
+              "paired",
+              "proof_failed",
+              "no_code",
+              "code_proved_twice",
+              "refused"
+            ]
+          },
+          "answer_proof": {
+            "description": "answer_proof is, on `paired` only, the answerer's proof of the code over\nboth keys, unpadded base64url of 32 bytes.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "answer_key": {
+            "description": "answer_key is, on `paired` under push only, the connector's public key,\nunpadded base64url of its 32 bytes.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "manifest": {
+            "description": "manifest is, on `paired` under push only, the connector's manifest.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Manifest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "problem": {
+            "description": "problem is, on `refused`, the class of the refusal of the manifest. The list\nand its meaning are the same as in AnnounceResult: a connector reads a class\nit does not know as a refusal it cannot correct by itself.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-values": [
+              "unsupported_version",
+              "unknown_field",
+              "unknown_value",
+              "missing",
+              "not_allowed",
+              "duplicate",
+              "invalid_value"
+            ]
+          },
+          "field": {
+            "description": "field is, on `refused`, an RFC 6901 JSON Pointer into the manifest.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "versions": {
+            "description": "versions is, on `refused` with the problem `unsupported_version`, the\nversions the console speaks.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": true
+      },
+      "Announce": {
+        "title": "membcons.connector.v0_1.Announce",
+        "description": "Announce carries a connector's manifest to the console.",
+        "type": "object",
+        "properties": {
+          "protocol_version": {
+            "description": "protocol_version is the version the connection speaks, as \"major.minor\",\ninside the signed body. A receiver refuses a message of another major and\napplies nothing of it. (Of a manifest, it is the version the declarations\nare written in.)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "connection_id": {
+            "description": "connection_id is the connection's identifier: 36 lowercase ASCII characters\nin the 8-4-4-4-12 form, compared byte for byte.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "op": {
+            "description": "op is `announce`. A receiver refuses a body whose op is another value of the list\nor a value outside it, and applies nothing of it.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-values": [
+              "pair",
+              "pair_result",
+              "announce",
+              "announce_result",
+              "apply",
+              "apply_result",
+              "read_back",
+              "read_back_result",
+              "forget",
+              "forget_result",
+              "feed",
+              "feed_items",
+              "position_lost",
+              "feed_answer",
+              "feed_answer_result",
+              "full_read",
+              "full_read_page"
+            ]
+          },
+          "manifest": {
+            "description": "manifest is the connector's manifest.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Manifest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": true
+      },
+      "AnnounceResult": {
+        "title": "membcons.connector.v0_1.AnnounceResult",
+        "description": "AnnounceResult answers an Announce.",
+        "type": "object",
+        "properties": {
+          "protocol_version": {
+            "description": "protocol_version is the version the connection speaks, as \"major.minor\",\ninside the signed body. A receiver refuses a message of another major and\napplies nothing of it. (Of a manifest, it is the version the declarations\nare written in.)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "connection_id": {
+            "description": "connection_id is the connection's identifier: 36 lowercase ASCII characters\nin the 8-4-4-4-12 form, compared byte for byte.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "op": {
+            "description": "op is `announce_result`. A receiver refuses a body whose op is another value of the list\nor a value outside it, and applies nothing of it.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-values": [
+              "pair",
+              "pair_result",
+              "announce",
+              "announce_result",
+              "apply",
+              "apply_result",
+              "read_back",
+              "read_back_result",
+              "forget",
+              "forget_result",
+              "feed",
+              "feed_items",
+              "position_lost",
+              "feed_answer",
+              "feed_answer_result",
+              "full_read",
+              "full_read_page"
+            ]
+          },
+          "in_reply_to": {
+            "description": "in_reply_to is the message identifier of the request this body answers, or\nthe identifier of the feed item it answers. The requester refuses an answer\nwhose value is another identifier and counts it as not done.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "outcome": {
+            "description": "outcome is `staged`, `unchanged` or `refused`.\n\nA connector reads an outcome it does not know, or an absent, empty or `null`\none, as a refusal it cannot correct by itself.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-values": [
+              "staged",
+              "unchanged",
+              "refused"
+            ]
+          },
+          "problem": {
+            "description": "problem is, on `refused`, the class of the refusal:\n\n- `unsupported_version`: the console does not speak the manifest's\nprotocol_version;\n- `unknown_field`: the version does not define the field;\n- `unknown_value`: a value outside its closed list, or a `through` or\n`before_delete` that names something the manifest does not declare;\n- `missing`: a required field absent, `null` or empty;\n- `not_allowed`: a known field or value that another declaration, the\nconnection or another connection forbids in that place;\n- `duplicate`: a value repeated where values must be unique, `field`\nnaming the repeat;\n- `invalid_value`: a value that breaks its own form.\n\nA connector reads a class it does not know as a refusal it cannot correct by\nitself: it shows problem and field, and announces again only after its\nmanifest changes. The refusal never carries the value the connector sent.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-values": [
+              "unsupported_version",
+              "unknown_field",
+              "unknown_value",
+              "missing",
+              "not_allowed",
+              "duplicate",
+              "invalid_value"
+            ]
+          },
+          "field": {
+            "description": "field is, on `refused`, an RFC 6901 JSON Pointer into the manifest built only\nfrom field names the version defines and list indices from 0. For an unknown\nfield it names the object that holds it. With `unsupported_version` it is\n`/protocol_version`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "versions": {
+            "description": "versions is, with `unsupported_version`, the versions the console speaks.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": true
+      },
+      "Apply": {
+        "title": "membcons.connector.v0_1.Apply",
+        "description": "Apply carries one whole record to a connector.",
+        "type": "object",
+        "properties": {
+          "protocol_version": {
+            "description": "protocol_version is the version the connection speaks, as \"major.minor\",\ninside the signed body. A receiver refuses a message of another major and\napplies nothing of it. (Of a manifest, it is the version the declarations\nare written in.)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "connection_id": {
+            "description": "connection_id is the connection's identifier: 36 lowercase ASCII characters\nin the 8-4-4-4-12 form, compared byte for byte.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "op": {
+            "description": "op is `apply`. A receiver refuses a body whose op is another value of the list\nor a value outside it, and applies nothing of it.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-values": [
+              "pair",
+              "pair_result",
+              "announce",
+              "announce_result",
+              "apply",
+              "apply_result",
+              "read_back",
+              "read_back_result",
+              "forget",
+              "forget_result",
+              "feed",
+              "feed_items",
+              "position_lost",
+              "feed_answer",
+              "feed_answer_result",
+              "full_read",
+              "full_read_page"
+            ]
+          },
+          "record": {
+            "description": "record is the record, whole.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Record"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": true
+      },
+      "ApplyResult": {
+        "title": "membcons.connector.v0_1.ApplyResult",
+        "description": "ApplyResult answers an Apply.",
+        "type": "object",
+        "properties": {
+          "protocol_version": {
+            "description": "protocol_version is the version the connection speaks, as \"major.minor\",\ninside the signed body. A receiver refuses a message of another major and\napplies nothing of it. (Of a manifest, it is the version the declarations\nare written in.)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "connection_id": {
+            "description": "connection_id is the connection's identifier: 36 lowercase ASCII characters\nin the 8-4-4-4-12 form, compared byte for byte.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "op": {
+            "description": "op is `apply_result`. A receiver refuses a body whose op is another value of the list\nor a value outside it, and applies nothing of it.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-values": [
+              "pair",
+              "pair_result",
+              "announce",
+              "announce_result",
+              "apply",
+              "apply_result",
+              "read_back",
+              "read_back_result",
+              "forget",
+              "forget_result",
+              "feed",
+              "feed_items",
+              "position_lost",
+              "feed_answer",
+              "feed_answer_result",
+              "full_read",
+              "full_read_page"
+            ]
+          },
+          "in_reply_to": {
+            "description": "in_reply_to is the message identifier of the request this body answers, or\nthe identifier of the feed item it answers. The requester refuses an answer\nwhose value is another identifier and counts it as not done.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "outcome": {
+            "description": "outcome is what the connector did with the record: `applied`, `failed`,\n`unlinked`, `linked_elsewhere`, `stale` or `conflict`, and `key_replaced` or\n`code_proved_twice` where those rules give them. `failed` carries no reason\nand no text. A refusal for a wrong connection, operation or version carries\nno outcome.\n\nA console reads an outcome it does not know, or an absent, empty or `null`\none, as not done: it sends the record again and shows it.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-values": [
+              "applied",
+              "failed",
+              "unlinked",
+              "linked_elsewhere",
+              "stale",
+              "conflict",
+              "forgotten",
+              "key_replaced",
+              "code_proved_twice"
+            ]
+          },
+          "next_action": {
+            "description": "next_action is read only when the outcome is `unlinked`. `sign_in` means the\nmember signs in to the application with the identity the record carries, and\nan application that makes accounts at first sign-in makes the account then.\n\nAn absent, empty or `null` value, the reserved value and a value outside the\nlist mean none.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-values": [
+              "sign_in"
+            ]
+          },
+          "recipient": {
+            "description": "recipient is the recipient the answer is about.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Recipient"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "applied_generation": {
+            "description": "applied_generation is the highest generation the connector applied, 0 where\nit has applied none.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^-?[0-9]+$"
+          },
+          "applied_content_hash": {
+            "description": "applied_content_hash is the content hash of the record applied, where the\nconnector keeps it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "entitlements": {
+            "description": "entitlements has one entry for each key the answer reports.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportedEntry"
+            }
+          }
+        },
+        "additionalProperties": true
+      },
+      "ReadBack": {
+        "title": "membcons.connector.v0_1.ReadBack",
+        "description": "ReadBack asks for one page of the read-back.",
+        "type": "object",
+        "properties": {
+          "protocol_version": {
+            "description": "protocol_version is the version the connection speaks, as \"major.minor\",\ninside the signed body. A receiver refuses a message of another major and\napplies nothing of it. (Of a manifest, it is the version the declarations\nare written in.)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "connection_id": {
+            "description": "connection_id is the connection's identifier: 36 lowercase ASCII characters\nin the 8-4-4-4-12 form, compared byte for byte.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "op": {
+            "description": "op is `read_back`. A receiver refuses a body whose op is another value of the list\nor a value outside it, and applies nothing of it.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-values": [
+              "pair",
+              "pair_result",
+              "announce",
+              "announce_result",
+              "apply",
+              "apply_result",
+              "read_back",
+              "read_back_result",
+              "forget",
+              "forget_result",
+              "feed",
+              "feed_items",
+              "position_lost",
+              "feed_answer",
+              "feed_answer_result",
+              "full_read",
+              "full_read_page"
+            ]
+          },
+          "cursor": {
+            "description": "cursor is the connector's own cursor, absent for the first page, a string of\nat most 4,096 characters from `A-Z`, `a-z`, `0-9`, `-` and `_` that names no\naccount in any encoding.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "limit is the page size, the smaller of 200 and the manifest's\nmax_read_back_page, written as a JSON number. 0 means the default.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -2147483648,
+            "maximum": 2147483647
+          }
+        },
+        "additionalProperties": true
+      },
+      "ReadBackItem": {
+        "title": "membcons.connector.v0_1.ReadBackItem",
+        "description": "ReadBackItem is what a connector reports for one recipient.",
+        "type": "object",
+        "properties": {
+          "recipient": {
+            "description": "recipient is the recipient the item is about.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Recipient"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "applied_generation": {
+            "description": "applied_generation is the highest generation the connector applied, 0 where\nit has applied none.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^-?[0-9]+$"
+          },
+          "applied_content_hash": {
+            "description": "applied_content_hash is the content hash of the record applied, where the\nconnector keeps it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "entitlements": {
+            "description": "entitlements has one entry for each key the item reports.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportedEntry"
+            }
+          }
+        },
+        "additionalProperties": true
+      },
+      "ReadBackResult": {
+        "title": "membcons.connector.v0_1.ReadBackResult",
+        "description": "ReadBackResult answers a ReadBack.",
+        "type": "object",
+        "properties": {
+          "protocol_version": {
+            "description": "protocol_version is the version the connection speaks, as \"major.minor\",\ninside the signed body. A receiver refuses a message of another major and\napplies nothing of it. (Of a manifest, it is the version the declarations\nare written in.)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "connection_id": {
+            "description": "connection_id is the connection's identifier: 36 lowercase ASCII characters\nin the 8-4-4-4-12 form, compared byte for byte.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "op": {
+            "description": "op is `read_back_result`. A receiver refuses a body whose op is another value of the list\nor a value outside it, and applies nothing of it.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-values": [
+              "pair",
+              "pair_result",
+              "announce",
+              "announce_result",
+              "apply",
+              "apply_result",
+              "read_back",
+              "read_back_result",
+              "forget",
+              "forget_result",
+              "feed",
+              "feed_items",
+              "position_lost",
+              "feed_answer",
+              "feed_answer_result",
+              "full_read",
+              "full_read_page"
+            ]
+          },
+          "in_reply_to": {
+            "description": "in_reply_to is the message identifier of the request this body answers, or\nthe identifier of the feed item it answers. The requester refuses an answer\nwhose value is another identifier and counts it as not done.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "outcome": {
+            "description": "outcome is absent on a page. A push connector that dropped a console key\nanswers `code_proved_twice`. A value outside the list reads as not done.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-values": [
+              "applied",
+              "failed",
+              "unlinked",
+              "linked_elsewhere",
+              "stale",
+              "conflict",
+              "forgotten",
+              "key_replaced",
+              "code_proved_twice"
+            ]
+          },
+          "items": {
+            "description": "items reports the page's recipients.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReadBackItem"
+            }
+          },
+          "next_cursor": {
+            "description": "next_cursor is absent on the last page, and otherwise a string of at most\n4,096 characters from `A-Z`, `a-z`, `0-9`, `-` and `_`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": true
+      },
+      "Forget": {
+        "title": "membcons.connector.v0_1.Forget",
+        "description": "Forget asks a connector to forget a person.",
+        "type": "object",
+        "properties": {
+          "protocol_version": {
+            "description": "protocol_version is the version the connection speaks, as \"major.minor\",\ninside the signed body. A receiver refuses a message of another major and\napplies nothing of it. (Of a manifest, it is the version the declarations\nare written in.)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "connection_id": {
+            "description": "connection_id is the connection's identifier: 36 lowercase ASCII characters\nin the 8-4-4-4-12 form, compared byte for byte.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "op": {
+            "description": "op is `forget`. A receiver refuses a body whose op is another value of the list\nor a value outside it, and applies nothing of it.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-values": [
+              "pair",
+              "pair_result",
+              "announce",
+              "announce_result",
+              "apply",
+              "apply_result",
+              "read_back",
+              "read_back_result",
+              "forget",
+              "forget_result",
+              "feed",
+              "feed_items",
+              "position_lost",
+              "feed_answer",
+              "feed_answer_result",
+              "full_read",
+              "full_read_page"
+            ]
+          },
+          "recipient": {
+            "description": "recipient is the person to forget, and nothing else of the body besides the\nmembers every body carries.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Recipient"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": true
+      },
+      "ForgetResult": {
+        "title": "membcons.connector.v0_1.ForgetResult",
+        "description": "ForgetResult answers a Forget.",
+        "type": "object",
+        "properties": {
+          "protocol_version": {
+            "description": "protocol_version is the version the connection speaks, as \"major.minor\",\ninside the signed body. A receiver refuses a message of another major and\napplies nothing of it. (Of a manifest, it is the version the declarations\nare written in.)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "connection_id": {
+            "description": "connection_id is the connection's identifier: 36 lowercase ASCII characters\nin the 8-4-4-4-12 form, compared byte for byte.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "op": {
+            "description": "op is `forget_result`. A receiver refuses a body whose op is another value of the list\nor a value outside it, and applies nothing of it.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-values": [
+              "pair",
+              "pair_result",
+              "announce",
+              "announce_result",
+              "apply",
+              "apply_result",
+              "read_back",
+              "read_back_result",
+              "forget",
+              "forget_result",
+              "feed",
+              "feed_items",
+              "position_lost",
+              "feed_answer",
+              "feed_answer_result",
+              "full_read",
+              "full_read_page"
+            ]
+          },
+          "in_reply_to": {
+            "description": "in_reply_to is the message identifier of the request this body answers, or\nthe identifier of the feed item it answers. The requester refuses an answer\nwhose value is another identifier and counts it as not done.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "outcome": {
+            "description": "outcome is `forgotten`, answered only once what the manifest's on_forget\nvalue requires is done. A push connector that dropped a console key answers\n`code_proved_twice`. A value outside the list reads as not done.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-values": [
+              "applied",
+              "failed",
+              "unlinked",
+              "linked_elsewhere",
+              "stale",
+              "conflict",
+              "forgotten",
+              "key_replaced",
+              "code_proved_twice"
+            ]
+          }
+        },
+        "additionalProperties": true
+      },
+      "Feed": {
+        "title": "membcons.connector.v0_1.Feed",
+        "description": "Feed polls the console's feed, from a pull connector.",
+        "type": "object",
+        "properties": {
+          "protocol_version": {
+            "description": "protocol_version is the version the connection speaks, as \"major.minor\",\ninside the signed body. A receiver refuses a message of another major and\napplies nothing of it. (Of a manifest, it is the version the declarations\nare written in.)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "connection_id": {
+            "description": "connection_id is the connection's identifier: 36 lowercase ASCII characters\nin the 8-4-4-4-12 form, compared byte for byte.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "op": {
+            "description": "op is `feed`. A receiver refuses a body whose op is another value of the list\nor a value outside it, and applies nothing of it.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-values": [
+              "pair",
+              "pair_result",
+              "announce",
+              "announce_result",
+              "apply",
+              "apply_result",
+              "read_back",
+              "read_back_result",
+              "forget",
+              "forget_result",
+              "feed",
+              "feed_items",
+              "position_lost",
+              "feed_answer",
+              "feed_answer_result",
+              "full_read",
+              "full_read_page"
+            ]
+          },
+          "position": {
+            "description": "position is the position after the last item the connector was given, or\nabsent for the oldest item the console keeps.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": true
+      },
+      "FeedItem": {
+        "title": "membcons.connector.v0_1.FeedItem",
+        "description": "FeedItem is one offer in the feed.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "description": "id is the item's identifier, which the answer names as its in_reply_to. For\na record it is the message identifier a push would carry.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "op": {
+            "description": "op is `apply`, `read_back` or `forget`. A connector that meets a value\noutside the list answers nothing for the item and shows it.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-values": [
+              "apply",
+              "read_back",
+              "forget"
+            ]
+          },
+          "record": {
+            "description": "record is, for `apply`, the record as it stands when the item is served.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Record"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cursor": {
+            "description": "cursor is, for `read_back`, as in ReadBack.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "limit is, for `read_back`, as in ReadBack.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -2147483648,
+            "maximum": 2147483647
+          },
+          "recipient": {
+            "description": "recipient is, for `forget`, as in Forget.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Recipient"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": true
+      },
+      "FeedItems": {
+        "title": "membcons.connector.v0_1.FeedItems",
+        "description": "FeedItems answers a Feed, or, with the op `position_lost`, tells the connector\nthat the position it sent is one the console does not serve.\n\nOn `position_lost` the body carries no items and no position, and a connector\nreads every record again from the first page.",
+        "type": "object",
+        "properties": {
+          "protocol_version": {
+            "description": "protocol_version is the version the connection speaks, as \"major.minor\",\ninside the signed body. A receiver refuses a message of another major and\napplies nothing of it. (Of a manifest, it is the version the declarations\nare written in.)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "connection_id": {
+            "description": "connection_id is the connection's identifier: 36 lowercase ASCII characters\nin the 8-4-4-4-12 form, compared byte for byte.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "op": {
+            "description": "op is `feed_items`, or `position_lost` where the position is lost. A receiver refuses a body whose op is any other value, or a\nvalue outside the list, and applies nothing of it.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-values": [
+              "pair",
+              "pair_result",
+              "announce",
+              "announce_result",
+              "apply",
+              "apply_result",
+              "read_back",
+              "read_back_result",
+              "forget",
+              "forget_result",
+              "feed",
+              "feed_items",
+              "position_lost",
+              "feed_answer",
+              "feed_answer_result",
+              "full_read",
+              "full_read_page"
+            ]
+          },
+          "in_reply_to": {
+            "description": "in_reply_to is the message identifier of the request this body answers, or\nthe identifier of the feed item it answers. The requester refuses an answer\nwhose value is another identifier and counts it as not done.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "position": {
+            "description": "position is the position after the last item answered.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "items": {
+            "description": "items lists the items due after the position.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FeedItem"
+            }
+          }
+        },
+        "additionalProperties": true
+      },
+      "FeedAnswer": {
+        "title": "membcons.connector.v0_1.FeedAnswer",
+        "description": "FeedAnswer carries a pull connector's answer to one feed item. Its members\nafter in_reply_to are those of the answer to the item's operation: an\nApplyResult, a ReadBackResult or a ForgetResult.",
+        "type": "object",
+        "properties": {
+          "protocol_version": {
+            "description": "protocol_version is the version the connection speaks, as \"major.minor\",\ninside the signed body. A receiver refuses a message of another major and\napplies nothing of it. (Of a manifest, it is the version the declarations\nare written in.)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "connection_id": {
+            "description": "connection_id is the connection's identifier: 36 lowercase ASCII characters\nin the 8-4-4-4-12 form, compared byte for byte.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "op": {
+            "description": "op is `feed_answer`. A receiver refuses a body whose op is another value of the list\nor a value outside it, and applies nothing of it.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-values": [
+              "pair",
+              "pair_result",
+              "announce",
+              "announce_result",
+              "apply",
+              "apply_result",
+              "read_back",
+              "read_back_result",
+              "forget",
+              "forget_result",
+              "feed",
+              "feed_items",
+              "position_lost",
+              "feed_answer",
+              "feed_answer_result",
+              "full_read",
+              "full_read_page"
+            ]
+          },
+          "in_reply_to": {
+            "description": "in_reply_to is the id of the feed item the answer is for.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "outcome": {
+            "description": "outcome is as in ApplyResult and ForgetResult, and absent on the answer to a\nread-back page.\n\nA console reads an outcome it does not know, or an absent, empty or `null`\none, as not done, as it does in ApplyResult.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-values": [
+              "applied",
+              "failed",
+              "unlinked",
+              "linked_elsewhere",
+              "stale",
+              "conflict",
+              "forgotten",
+              "key_replaced",
+              "code_proved_twice"
+            ]
+          },
+          "next_action": {
+            "description": "next_action is as in ApplyResult: read only when the outcome is `unlinked`,\nand a value outside the list, like an absent, empty or `null` one, means none.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-values": [
+              "sign_in"
+            ]
+          },
+          "recipient": {
+            "description": "recipient is as in ApplyResult.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Recipient"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "applied_generation": {
+            "description": "applied_generation is as in ApplyResult.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^-?[0-9]+$"
+          },
+          "applied_content_hash": {
+            "description": "applied_content_hash is as in ApplyResult.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "entitlements": {
+            "description": "entitlements is as in ApplyResult.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportedEntry"
+            }
+          },
+          "items": {
+            "description": "items is as in ReadBackResult.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReadBackItem"
+            }
+          },
+          "next_cursor": {
+            "description": "next_cursor is as in ReadBackResult.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": true
+      },
+      "FeedAnswerResult": {
+        "title": "membcons.connector.v0_1.FeedAnswerResult",
+        "description": "FeedAnswerResult answers a FeedAnswer.",
+        "type": "object",
+        "properties": {
+          "protocol_version": {
+            "description": "protocol_version is the version the connection speaks, as \"major.minor\",\ninside the signed body. A receiver refuses a message of another major and\napplies nothing of it. (Of a manifest, it is the version the declarations\nare written in.)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "connection_id": {
+            "description": "connection_id is the connection's identifier: 36 lowercase ASCII characters\nin the 8-4-4-4-12 form, compared byte for byte.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "op": {
+            "description": "op is `feed_answer_result`. A receiver refuses a body whose op is another value of the list\nor a value outside it, and applies nothing of it.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-values": [
+              "pair",
+              "pair_result",
+              "announce",
+              "announce_result",
+              "apply",
+              "apply_result",
+              "read_back",
+              "read_back_result",
+              "forget",
+              "forget_result",
+              "feed",
+              "feed_items",
+              "position_lost",
+              "feed_answer",
+              "feed_answer_result",
+              "full_read",
+              "full_read_page"
+            ]
+          },
+          "in_reply_to": {
+            "description": "in_reply_to is the message identifier of the request this body answers, or\nthe identifier of the feed item it answers. The requester refuses an answer\nwhose value is another identifier and counts it as not done.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": true
+      },
+      "FullRead": {
+        "title": "membcons.connector.v0_1.FullRead",
+        "description": "FullRead asks for a page of every record of the connection.",
+        "type": "object",
+        "properties": {
+          "protocol_version": {
+            "description": "protocol_version is the version the connection speaks, as \"major.minor\",\ninside the signed body. A receiver refuses a message of another major and\napplies nothing of it. (Of a manifest, it is the version the declarations\nare written in.)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "connection_id": {
+            "description": "connection_id is the connection's identifier: 36 lowercase ASCII characters\nin the 8-4-4-4-12 form, compared byte for byte.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "op": {
+            "description": "op is `full_read`. A receiver refuses a body whose op is another value of the list\nor a value outside it, and applies nothing of it.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-values": [
+              "pair",
+              "pair_result",
+              "announce",
+              "announce_result",
+              "apply",
+              "apply_result",
+              "read_back",
+              "read_back_result",
+              "forget",
+              "forget_result",
+              "feed",
+              "feed_items",
+              "position_lost",
+              "feed_answer",
+              "feed_answer_result",
+              "full_read",
+              "full_read_page"
+            ]
+          },
+          "cursor": {
+            "description": "cursor names the last recipient identifier served. A request without one\nstarts a read and ends the connection's open read.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": true
+      },
+      "FullReadPage": {
+        "title": "membcons.connector.v0_1.FullReadPage",
+        "description": "FullReadPage answers a FullRead, or, with the op `position_lost`, tells the\nconnector that the cursor it sent is one the console never gave.\n\nOn `position_lost` the body carries no records, and a connector reads every\nrecord again from the first page.",
+        "type": "object",
+        "properties": {
+          "protocol_version": {
+            "description": "protocol_version is the version the connection speaks, as \"major.minor\",\ninside the signed body. A receiver refuses a message of another major and\napplies nothing of it. (Of a manifest, it is the version the declarations\nare written in.)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "connection_id": {
+            "description": "connection_id is the connection's identifier: 36 lowercase ASCII characters\nin the 8-4-4-4-12 form, compared byte for byte.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "op": {
+            "description": "op is `full_read_page`, or `position_lost` where the cursor is lost. A receiver refuses a body whose op is any other value, or a\nvalue outside the list, and applies nothing of it.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-values": [
+              "pair",
+              "pair_result",
+              "announce",
+              "announce_result",
+              "apply",
+              "apply_result",
+              "read_back",
+              "read_back_result",
+              "forget",
+              "forget_result",
+              "feed",
+              "feed_items",
+              "position_lost",
+              "feed_answer",
+              "feed_answer_result",
+              "full_read",
+              "full_read_page"
+            ]
+          },
+          "in_reply_to": {
+            "description": "in_reply_to is the message identifier of the request this body answers, or\nthe identifier of the feed item it answers. The requester refuses an answer\nwhose value is another identifier and counts it as not done.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "records": {
+            "description": "records holds up to 200 whole records in ascending order of recipient\nidentifier.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Record"
+            }
+          },
+          "next_cursor": {
+            "description": "next_cursor names the last recipient identifier served, absent on the last\npage.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last": {
+            "description": "last is written on every page: `true` on the last page, `false` on any other.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "feed_position": {
+            "description": "feed_position is, under pull and on the first page only, the position of the\nfeed taken before the read began.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": true
+      },
+      "KeyReplaced": {
+        "title": "membcons.connector.v0_1.KeyReplaced",
+        "description": "KeyReplaced is the console's answer to a message signed by a key that pairing\nagain replaced. It is signed with the console's key for the connection, and it\ncan answer any request a connector sends.",
+        "type": "object",
+        "properties": {
+          "protocol_version": {
+            "description": "protocol_version is the version the connection speaks, as \"major.minor\",\ninside the signed body. A receiver refuses a message of another major and\napplies nothing of it. (Of a manifest, it is the version the declarations\nare written in.)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "connection_id": {
+            "description": "connection_id is the connection's identifier: 36 lowercase ASCII characters\nin the 8-4-4-4-12 form, compared byte for byte.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "op": {
+            "description": "op is the answer name that belongs to the request this body answers, such as `apply_result`. A receiver refuses a body whose op is any other value, or a\nvalue outside the list, and applies nothing of it.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-values": [
+              "pair",
+              "pair_result",
+              "announce",
+              "announce_result",
+              "apply",
+              "apply_result",
+              "read_back",
+              "read_back_result",
+              "forget",
+              "forget_result",
+              "feed",
+              "feed_items",
+              "position_lost",
+              "feed_answer",
+              "feed_answer_result",
+              "full_read",
+              "full_read_page"
+            ]
+          },
+          "in_reply_to": {
+            "description": "in_reply_to is the message identifier of the request this body answers, or\nthe identifier of the feed item it answers. The requester refuses an answer\nwhose value is another identifier and counts it as not done.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "outcome": {
+            "description": "outcome is `key_replaced`. A receiver reads a value it does not know as not\ndone, as it does in ApplyResult.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-membcons-values": [
+              "key_replaced"
+            ]
+          },
+          "replaced_at": {
+            "description": "replaced_at is the time the key was replaced.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": true
+      }
+    }
+  }
+}

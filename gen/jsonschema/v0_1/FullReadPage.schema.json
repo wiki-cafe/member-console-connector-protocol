@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "membcons.connector.v0_1.FullReadPage",
+  "description": "FullReadPage answers a FullRead, or, with the op `position_lost`, tells the\nconnector that the cursor it sent is one the console never gave.\n\nOn `position_lost` the body carries no records, and a connector reads every\nrecord again from the first page.",
+  "type": "object",
+  "properties": {
+    "protocol_version": {
+      "description": "protocol_version is the version the connection speaks, as \"major.minor\",\ninside the signed body. A receiver refuses a message of another major and\napplies nothing of it. (Of a manifest, it is the version the declarations\nare written in.)",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "connection_id": {
+      "description": "connection_id is the connection's identifier: 36 lowercase ASCII characters\nin the 8-4-4-4-12 form, compared byte for byte.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "op": {
+      "description": "op is `full_read_page`, or `position_lost` where the cursor is lost. A receiver refuses a body whose op is any other value, or a\nvalue outside the list, and applies nothing of it.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-membcons-values": [
+        "pair",
+        "pair_result",
+        "announce",
+        "announce_result",
+        "apply",
+        "apply_result",
+        "read_back",
+        "read_back_result",
+        "forget",
+        "forget_result",
+        "feed",
+        "feed_items",
+        "position_lost",
+        "feed_answer",
+        "feed_answer_result",
+        "full_read",
+        "full_read_page"
+      ]
+    },
+    "in_reply_to": {
+      "description": "in_reply_to is the message identifier of the request this body answers, or\nthe identifier of the feed item it answers. The requester refuses an answer\nwhose value is another identifier and counts it as not done.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "records": {
+      "description": "records holds up to 200 whole records in ascending order of recipient\nidentifier.",
+      "type": "array",
+      "items": {
+        "$ref": "Record.schema.json"
+      }
+    },
+    "next_cursor": {
+      "description": "next_cursor names the last recipient identifier served, absent on the last\npage.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "last": {
+      "description": "last is written on every page: `true` on the last page, `false` on any other.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "feed_position": {
+      "description": "feed_position is, under pull and on the first page only, the position of the\nfeed taken before the read began.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "additionalProperties": true
+}

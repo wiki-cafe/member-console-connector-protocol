@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: Apache-2.0
+
+syntax = "proto3";
+
+package membcons.connector.v0_1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+import "membcons/connector/options.proto";
+
+option go_package = "membcons.dev/connector/protocol/v0_1";
+
+// The messages a record and a report share. The JSON spelling of every field
+// (snake_case names, a 64-bit integer as a string, a closed-list value as the
+// string the specification spells, times and durations in Protobuf's JSON
+// mapping) is fixed in spec/json-spelling.md. No message of this package uses
+// an enum or google.protobuf.Any.
+
+// Recipient names who a record is for, by the identifier the console gives that
+// recipient on the connection.
+message Recipient {
+  // kind is `person` or `workspace`.
+  //
+  // A receiver that meets a kind it does not know, or an absent, empty or
+  // `null` one, applies nothing of the record and answers with an error.
+  string kind = 1 [(membcons.connector.closed_list) = {values: ["person", "workspace"]}];
+
+  // id is the identifier the console gave the recipient on this connection. It
+  // means nothing outside the connection.
+  string id = 2;
+
+  // organization_id is, for a workspace, the identifier the console gave the
+  // workspace's organization on the same connection. A person has none.
+  string organization_id = 3;
+}
+
+// ComingStep is one step of a limit entry's key that is still to come.
+message ComingStep {
+  // id is the step's id as its key declared it.
+  string id = 1;
+
+  // starts_at is the moment the step is due. It is absent while the holder's
+  // clock is paused. A connector never acts on it: a date is never a trigger.
+  google.protobuf.Timestamp starts_at = 2;
+}
+
+// Entry is one key of a record and what the record says about it.
+//
+// A switch entry carries `kind`, `key` and `granted`, and no `limit`,
+// `over_limit` or `step`. A limit entry carries `kind`, `key`, a `limit` of 0 or
+// more and `over_limit`, no `granted`, and `step` exactly when `over_limit` is
+// `step`.
+message Entry {
+  // kind is `switch`, for an on/off key, or `limit`, for a limited key.
+  // `allowance` and `balance` are reserved for later versions and are sent by
+  // none before one that defines them.
+  //
+  // A connector that meets a kind it does not know, or an absent, empty or
+  // `null` one, applies nothing of the record and answers with an error.
+  string kind = 1 [(membcons.connector.closed_list) = {values: ["switch", "limit"]}];
+
+  // key is the key's name as its connector's manifest declares it.
+  string key = 2;
+
+  // granted, on a switch entry, is whether the recipient holds the key. It is
+  // written whenever it applies, `false` included. An absent or `null` value
+  // reads off.
+  optional bool granted = 3;
+
+  // limit, on a limit entry, is the recipient's limit. It is written whenever
+  // it applies, a limit of 0 included, and as a JSON string. An absent, `null`
+  // or negative value reads as a limit of 0 with no step.
+  optional int64 limit = 4;
+
+  // over_limit, on a limit entry, holds `keep`, meaning no step, or `step`,
+  // meaning that the step named in `step` is to be applied.
+  //
+  // A connector applies a step only under `step`. An absent, empty or `null`
+  // value, and a word it does not know, mean `keep`: no step. A later version
+  // that adds a word carries that word's data in a field of its own, never in
+  // `step`.
+  string over_limit = 5 [(membcons.connector.closed_list) = {values: ["keep", "step"]}];
+
+  // step is, beside the word `step` and only there, the id of the step to apply
+  // as the key declared it. Its grammar is 1 to 64 bytes of lowercase ASCII
+  // letters, digits and underscore, beginning with a letter, never `keep`,
+  // `null`, `undefined` or `constructor`, compared byte for byte. A connector
+  // applies no step for an absent, empty, `null` or undeclared id, and never
+  // refuses a record because over_limit and step disagree.
+  string step = 6;
+
+  // delete_after, on every limit entry of a key whose steps end in a `reclaim`
+  // and under any word, is the length before destruction the console holds, at
+  // least 30 days. A connector reads an absent value, or one not above 0, as no
+  // step and destroys nothing on that account.
+  google.protobuf.Duration delete_after = 7;
+
+  // coming_steps, on a limit entry while its holder's clock counts or is paused,
+  // lists each step still to come in the order of the key's declared steps.
+  // While the clock is paused each element carries its `id` and no `starts_at`.
+  // An entry with no step to come carries none.
+  repeated ComingStep coming_steps = 8;
+}
+
+// OidcSubject is a person's subject as the console's issuer gave it to the
+// console's client. Only `iss` and `sub` together are stable.
+message OidcSubject {
+  string iss = 1 [(membcons.connector.personal_data) = true];
+  string sub = 2 [(membcons.connector.personal_data) = true];
+}
+
+// Record is the whole state of one recipient on one connection.
+message Record {
+  // recipient is who the record is for.
+  Recipient recipient = 1;
+
+  // generation is 1 or more, and rises with every change of the record. A
+  // record whose generation is absent or below 1 is refused.
+  int64 generation = 2;
+
+  // content_hash is the record's content hash in lowercase hexadecimal. A
+  // connector stores and compares it for equality and never computes it.
+  string content_hash = 3;
+
+  // entitlements lists the record's entries in the order the stored content
+  // lists them.
+  repeated Entry entitlements = 4;
+
+  // email is, for a person, the email address, only where the connection's
+  // approved manifest declares the identity item `email`.
+  string email = 5 [(membcons.connector.personal_data) = true];
+
+  // oidc_subject is, for a person, the subject, only where the connection's
+  // approved manifest declares the identity item `oidc_subject`.
+  OidcSubject oidc_subject = 6 [(membcons.connector.personal_data) = true];
+}
+
+// ReportedEntry is what a connector reports about one key of a recipient, in an
+// apply answer and in a read-back item.
+//
+// Each count is written whenever it applies, a 0 as "0". A count that is absent,
+// `null` or negative changes nothing the receiver stores, and an absent
+// `granted` is not reported.
+message ReportedEntry {
+  // key is the key's name as the manifest declares it.
+  string key = 1;
+
+  // granted is, for a switch, whether the connector's application gives the
+  // recipient the key.
+  optional bool granted = 2;
+
+  // limit is, for a limit, the limit the application holds for the recipient.
+  optional int64 limit = 3;
+
+  // held counts what the recipient holds under the key.
+  optional int64 held = 4;
+
+  // restricted counts what the connector restricted.
+  optional int64 restricted = 5;
+
+  // locked counts what the recipient's use locks.
+  optional int64 locked = 6;
+
+  // before_delete counts what waits in the manifest's before_delete state.
+  optional int64 before_delete = 7;
+
+  // moved counts what the connector moved while carrying out the record. It is
+  // written on an apply answer only.
+  optional int64 moved = 8;
+}

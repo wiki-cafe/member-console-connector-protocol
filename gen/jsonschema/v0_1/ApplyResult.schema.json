@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "membcons.connector.v0_1.ApplyResult",
+  "description": "ApplyResult answers an Apply.",
+  "type": "object",
+  "properties": {
+    "protocol_version": {
+      "description": "protocol_version is the version the connection speaks, as \"major.minor\",\ninside the signed body. A receiver refuses a message of another major and\napplies nothing of it. (Of a manifest, it is the version the declarations\nare written in.)",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "connection_id": {
+      "description": "connection_id is the connection's identifier: 36 lowercase ASCII characters\nin the 8-4-4-4-12 form, compared byte for byte.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "op": {
+      "description": "op is `apply_result`. A receiver refuses a body whose op is another value of the list\nor a value outside it, and applies nothing of it.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-membcons-values": [
+        "pair",
+        "pair_result",
+        "announce",
+        "announce_result",
+        "apply",
+        "apply_result",
+        "read_back",
+        "read_back_result",
+        "forget",
+        "forget_result",
+        "feed",
+        "feed_items",
+        "position_lost",
+        "feed_answer",
+        "feed_answer_result",
+        "full_read",
+        "full_read_page"
+      ]
+    },
+    "in_reply_to": {
+      "description": "in_reply_to is the message identifier of the request this body answers, or\nthe identifier of the feed item it answers. The requester refuses an answer\nwhose value is another identifier and counts it as not done.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "outcome": {
+      "description": "outcome is what the connector did with the record: `applied`, `failed`,\n`unlinked`, `linked_elsewhere`, `stale` or `conflict`, and `key_replaced` or\n`code_proved_twice` where those rules give them. `failed` carries no reason\nand no text. A refusal for a wrong connection, operation or version carries\nno outcome.\n\nA console reads an outcome it does not know, or an absent, empty or `null`\none, as not done: it sends the record again and shows it.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-membcons-values": [
+        "applied",
+        "failed",
+        "unlinked",
+        "linked_elsewhere",
+        "stale",
+        "conflict",
+        "forgotten",
+        "key_replaced",
+        "code_proved_twice"
+      ]
+    },
+    "next_action": {
+      "description": "next_action is read only when the outcome is `unlinked`. `sign_in` means the\nmember signs in to the application with the identity the record carries, and\nan application that makes accounts at first sign-in makes the account then.\n\nAn absent, empty or `null` value, the reserved value and a value outside the\nlist mean none.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-membcons-values": [
+        "sign_in"
+      ]
+    },
+    "recipient": {
+      "description": "recipient is the recipient the answer is about.",
+      "oneOf": [
+        {
+          "$ref": "Recipient.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "applied_generation": {
+      "description": "applied_generation is the highest generation the connector applied, 0 where\nit has applied none.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^-?[0-9]+$"
+    },
+    "applied_content_hash": {
+      "description": "applied_content_hash is the content hash of the record applied, where the\nconnector keeps it.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "entitlements": {
+      "description": "entitlements has one entry for each key the answer reports.",
+      "type": "array",
+      "items": {
+        "$ref": "ReportedEntry.schema.json"
+      }
+    }
+  },
+  "additionalProperties": true
+}

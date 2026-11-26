@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "membcons.connector.v0_1.ReportedEntry",
+  "description": "ReportedEntry is what a connector reports about one key of a recipient, in an\napply answer and in a read-back item.\n\nEach count is written whenever it applies, a 0 as \"0\". A count that is absent,\n`null` or negative changes nothing the receiver stores, and an absent\n`granted` is not reported.",
+  "type": "object",
+  "properties": {
+    "key": {
+      "description": "key is the key's name as the manifest declares it.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "granted": {
+      "description": "granted is, for a switch, whether the connector's application gives the\nrecipient the key.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "limit": {
+      "description": "limit is, for a limit, the limit the application holds for the recipient.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^-?[0-9]+$"
+    },
+    "held": {
+      "description": "held counts what the recipient holds under the key.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^-?[0-9]+$"
+    },
+    "restricted": {
+      "description": "restricted counts what the connector restricted.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^-?[0-9]+$"
+    },
+    "locked": {
+      "description": "locked counts what the recipient's use locks.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^-?[0-9]+$"
+    },
+    "before_delete": {
+      "description": "before_delete counts what waits in the manifest's before_delete state.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^-?[0-9]+$"
+    },
+    "moved": {
+      "description": "moved counts what the connector moved while carrying out the record. It is\nwritten on an apply answer only.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^-?[0-9]+$"
+    }
+  },
+  "additionalProperties": true
+}

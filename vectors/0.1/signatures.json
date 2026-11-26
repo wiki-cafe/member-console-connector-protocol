@@ -1,0 +1,418 @@
+{
+  "description": "Signature vectors of protocol 0.1: Standard Webhooks v2a, pure Ed25519 over the SHA-256 hash of connection_id.webhook-id.webhook-timestamp.body. A verifier takes the vector's connection_id as the identifier of the connection whose keys it holds, public_keys as its list of keys, and verifier_clock as its clock, and reaches the verdict.",
+  "protocol_version": "0.1",
+  "standard_webhooks": {
+    "repository": "https://github.com/standard-webhooks/standard-webhooks",
+    "commit": "3d65b1824b6697f05a5a4584e7062bd23512fc8e",
+    "file": "spec/standard-webhooks.md",
+    "section": "Asymmetric signatures"
+  },
+  "signing": "Each signature entry is `v2a,` and the standard base64 of a pure Ed25519 signature (RFC 8032, section 5.1) over the 32 bytes of the SHA-256 hash of the signed string, the body being its bytes before any content coding. The header holds entries separated by single spaces. Keys are written as the pull code writes them, unpadded base64url of 32 bytes; the Standard Webhooks vector also names its key in the whpk_ form.",
+  "test_key_seeds_hex": {
+    "signature main": "711ff2572a03a0333147f88b2af8678817bbac07d163c9bdc94b507bdcb702b7",
+    "signature old": "c16ae28aed3ad2c587c78db8237d0deeabb3b81f2e19da5f6b9b67b75f0dff6b",
+    "signature stranger": "f87650434bbdadb78d98e8c7429f9aa45e91fe087e14403b29bca6e09b1bca40"
+  },
+  "vectors": [
+    {
+      "name": "standard webhooks vector",
+      "reason": "the vector of Standard Webhooks' specification at the commit above, under its endpoint identifier",
+      "connection_id": "ep_2fVZdC8Kx9TR4ZoCqHWt3NnLgRb",
+      "webhook_id": "msg_2KWPBgLlAfxdpx2AI54pPJ85f4W",
+      "webhook_timestamp": "1674087231",
+      "body": "{\"type\":\"contact.created\",\"timestamp\":\"2022-11-03T20:26:10.344522Z\",\"data\":{\"id\":\"1f81eb52-5198-4599-803e-771906343485\"}}",
+      "signed_string": "ep_2fVZdC8Kx9TR4ZoCqHWt3NnLgRb.msg_2KWPBgLlAfxdpx2AI54pPJ85f4W.1674087231.{\"type\":\"contact.created\",\"timestamp\":\"2022-11-03T20:26:10.344522Z\",\"data\":{\"id\":\"1f81eb52-5198-4599-803e-771906343485\"}}",
+      "digest_hex": "6170a2e6237eae307e8846fa6ef8355db59b5412feaf64be6acde4de7d4887f0",
+      "webhook_signature": "v2a,kG9XaxZjAEpKB8KeQQb5G1Xp73YH5Rf5gxoWe7cg1kYMiyspdtZXe9w+dAwKeOurAwxfqmlOG/QR4m9s37DzAg==",
+      "public_keys": [
+        "uWKK13PfwqyOgrqT0OrWKcS2uVD7e89-oUKnkoPjx7w"
+      ],
+      "verifier_clock": 1674087231,
+      "verdict": "valid"
+    },
+    {
+      "name": "standard webhooks vector under another endpoint",
+      "reason": "the same signature checked under another endpoint identifier",
+      "connection_id": "6f2e9d41-87ab-4c35-b0e8-5a1d3c7f9e24",
+      "webhook_id": "msg_2KWPBgLlAfxdpx2AI54pPJ85f4W",
+      "webhook_timestamp": "1674087231",
+      "body": "{\"type\":\"contact.created\",\"timestamp\":\"2022-11-03T20:26:10.344522Z\",\"data\":{\"id\":\"1f81eb52-5198-4599-803e-771906343485\"}}",
+      "signed_string": "6f2e9d41-87ab-4c35-b0e8-5a1d3c7f9e24.msg_2KWPBgLlAfxdpx2AI54pPJ85f4W.1674087231.{\"type\":\"contact.created\",\"timestamp\":\"2022-11-03T20:26:10.344522Z\",\"data\":{\"id\":\"1f81eb52-5198-4599-803e-771906343485\"}}",
+      "digest_hex": "b58761493b3eb50fc4368e44fed06a99a133194a897da8f918e478aabde44d45",
+      "webhook_signature": "v2a,kG9XaxZjAEpKB8KeQQb5G1Xp73YH5Rf5gxoWe7cg1kYMiyspdtZXe9w+dAwKeOurAwxfqmlOG/QR4m9s37DzAg==",
+      "public_keys": [
+        "uWKK13PfwqyOgrqT0OrWKcS2uVD7e89-oUKnkoPjx7w"
+      ],
+      "verifier_clock": 1674087231,
+      "verdict": "refused",
+      "refusal": "signature"
+    },
+    {
+      "name": "connection identifier",
+      "reason": "a push body signed under its connection's identifier",
+      "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+      "webhook_id": "msg_2f9Lk3",
+      "webhook_timestamp": "1767225600",
+      "body": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "signed_string": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12.msg_2f9Lk3.1767225600.{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "digest_hex": "4aef73e6d15066225eb08f233fa76eb31e9712062e94a0e7adfae557c0e70018",
+      "webhook_signature": "v2a,U/ZkBNh9Arci+Ya2nxISO+Yt3HSV9AplB68y7g7ekGdlIHwRFDYpBAgi0+3NxV+jZ6tdWxg/58VucZIj7EjWBA==",
+      "public_keys": [
+        "8mkHS9FUbev4kRisPeAxL3sqaUhfLahzefjXwfCBJjU"
+      ],
+      "verifier_clock": 1767225600,
+      "verdict": "valid"
+    },
+    {
+      "name": "another connection's identifier",
+      "reason": "the same signature checked under another connection's identifier",
+      "connection_id": "6f2e9d41-87ab-4c35-b0e8-5a1d3c7f9e24",
+      "webhook_id": "msg_2f9Lk3",
+      "webhook_timestamp": "1767225600",
+      "body": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "signed_string": "6f2e9d41-87ab-4c35-b0e8-5a1d3c7f9e24.msg_2f9Lk3.1767225600.{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "digest_hex": "df22d19e3e280c7187a2a3eb1344bf60389e70946f2b2d4d26ce3143f11fdac7",
+      "webhook_signature": "v2a,U/ZkBNh9Arci+Ya2nxISO+Yt3HSV9AplB68y7g7ekGdlIHwRFDYpBAgi0+3NxV+jZ6tdWxg/58VucZIj7EjWBA==",
+      "public_keys": [
+        "8mkHS9FUbev4kRisPeAxL3sqaUhfLahzefjXwfCBJjU"
+      ],
+      "verifier_clock": 1767225600,
+      "verdict": "refused",
+      "refusal": "signature"
+    },
+    {
+      "name": "identifier upper-cased",
+      "reason": "the identifier is compared byte for byte, so its upper-case form verifies nothing",
+      "connection_id": "0B8C7A14-5D3E-4F60-9A1B-2C4D6E8F0A12",
+      "webhook_id": "msg_2f9Lk3",
+      "webhook_timestamp": "1767225600",
+      "body": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "signed_string": "0B8C7A14-5D3E-4F60-9A1B-2C4D6E8F0A12.msg_2f9Lk3.1767225600.{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "digest_hex": "43a5461264687e29554798997cdacb1fa32592fb7daa7b31687c39dce18e8079",
+      "webhook_signature": "v2a,U/ZkBNh9Arci+Ya2nxISO+Yt3HSV9AplB68y7g7ekGdlIHwRFDYpBAgi0+3NxV+jZ6tdWxg/58VucZIj7EjWBA==",
+      "public_keys": [
+        "8mkHS9FUbev4kRisPeAxL3sqaUhfLahzefjXwfCBJjU"
+      ],
+      "verifier_clock": 1767225600,
+      "verdict": "refused",
+      "refusal": "signature"
+    },
+    {
+      "name": "v1a entry alone",
+      "reason": "a v1a entry, which signs msg_id.timestamp.payload as the earlier scheme did, is skipped, and a message whose only entries are skipped is unsigned",
+      "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+      "webhook_id": "msg_2f9Lk3",
+      "webhook_timestamp": "1767225600",
+      "body": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "signed_string": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12.msg_2f9Lk3.1767225600.{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "digest_hex": "4aef73e6d15066225eb08f233fa76eb31e9712062e94a0e7adfae557c0e70018",
+      "webhook_signature": "v1a,/1BfW8soYMOo8s09DiyiwM/ab1CoMWRIU8UIxOCNe4AOjai3aA8Jh7aFiSEzh+SBM9SDMDDP9WI7cocnrxYkDg==",
+      "public_keys": [
+        "8mkHS9FUbev4kRisPeAxL3sqaUhfLahzefjXwfCBJjU"
+      ],
+      "verifier_clock": 1767225600,
+      "verdict": "refused",
+      "refusal": "unsigned"
+    },
+    {
+      "name": "v1a entry beside a v2a entry",
+      "reason": "a receiver skips an entry with another prefix and accepts the message on its v2a entry",
+      "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+      "webhook_id": "msg_2f9Lk3",
+      "webhook_timestamp": "1767225600",
+      "body": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "signed_string": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12.msg_2f9Lk3.1767225600.{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "digest_hex": "4aef73e6d15066225eb08f233fa76eb31e9712062e94a0e7adfae557c0e70018",
+      "webhook_signature": "v1a,/1BfW8soYMOo8s09DiyiwM/ab1CoMWRIU8UIxOCNe4AOjai3aA8Jh7aFiSEzh+SBM9SDMDDP9WI7cocnrxYkDg== v2a,U/ZkBNh9Arci+Ya2nxISO+Yt3HSV9AplB68y7g7ekGdlIHwRFDYpBAgi0+3NxV+jZ6tdWxg/58VucZIj7EjWBA==",
+      "public_keys": [
+        "8mkHS9FUbev4kRisPeAxL3sqaUhfLahzefjXwfCBJjU"
+      ],
+      "verifier_clock": 1767225600,
+      "verdict": "valid"
+    },
+    {
+      "name": "ed25519ph signature",
+      "reason": "an Ed25519ph signature (RFC 8032, section 5.1) over the same 32 bytes, labelled v2a, is not a pure Ed25519 signature",
+      "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+      "webhook_id": "msg_2f9Lk3",
+      "webhook_timestamp": "1767225600",
+      "body": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "signed_string": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12.msg_2f9Lk3.1767225600.{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "digest_hex": "4aef73e6d15066225eb08f233fa76eb31e9712062e94a0e7adfae557c0e70018",
+      "webhook_signature": "v2a,Zqr+Nc7uVgrac+neVvh1AKfXPnmXDofTpojaGhfRzHdMgG7VAyEGlraZR6u3mA1aJnCK+Iz9vl4Lf2e1ASOVAw==",
+      "public_keys": [
+        "8mkHS9FUbev4kRisPeAxL3sqaUhfLahzefjXwfCBJjU"
+      ],
+      "verifier_clock": 1767225600,
+      "verdict": "refused",
+      "refusal": "signature"
+    },
+    {
+      "name": "no entry",
+      "reason": "a header with no entry",
+      "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+      "webhook_id": "msg_2f9Lk3",
+      "webhook_timestamp": "1767225600",
+      "body": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "signed_string": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12.msg_2f9Lk3.1767225600.{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "digest_hex": "4aef73e6d15066225eb08f233fa76eb31e9712062e94a0e7adfae557c0e70018",
+      "webhook_signature": "",
+      "public_keys": [
+        "8mkHS9FUbev4kRisPeAxL3sqaUhfLahzefjXwfCBJjU"
+      ],
+      "verifier_clock": 1767225600,
+      "verdict": "refused",
+      "refusal": "unsigned"
+    },
+    {
+      "name": "signature of another key",
+      "reason": "an entry that verifies under no key of the list",
+      "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+      "webhook_id": "msg_2f9Lk3",
+      "webhook_timestamp": "1767225600",
+      "body": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "signed_string": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12.msg_2f9Lk3.1767225600.{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "digest_hex": "4aef73e6d15066225eb08f233fa76eb31e9712062e94a0e7adfae557c0e70018",
+      "webhook_signature": "v2a,U/ZkBNh9Arci+Ya2nxISO+Yt3HSV9AplB68y7g7ekGdlIHwRFDYpBAgi0+3NxV+jZ6tdWxg/58VucZIj7EjWBA==",
+      "public_keys": [
+        "3aVaDEiHrCinDoQHOcVSJsky6ksUxqoucnLVoF-TtCg"
+      ],
+      "verifier_clock": 1767225600,
+      "verdict": "refused",
+      "refusal": "signature"
+    },
+    {
+      "name": "body changed by one byte",
+      "reason": "the body is not the signed body",
+      "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+      "webhook_id": "msg_2f9Lk3",
+      "webhook_timestamp": "1767225600",
+      "body": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":fals}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "signed_string": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12.msg_2f9Lk3.1767225600.{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":fals}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "digest_hex": "53ff77c9e9816fb752e40f8b71a2d704da6c44dc0166ae91a78be1df4f93f388",
+      "webhook_signature": "v2a,U/ZkBNh9Arci+Ya2nxISO+Yt3HSV9AplB68y7g7ekGdlIHwRFDYpBAgi0+3NxV+jZ6tdWxg/58VucZIj7EjWBA==",
+      "public_keys": [
+        "8mkHS9FUbev4kRisPeAxL3sqaUhfLahzefjXwfCBJjU"
+      ],
+      "verifier_clock": 1767225600,
+      "verdict": "refused",
+      "refusal": "signature"
+    },
+    {
+      "name": "two entries, receiver holds the new key",
+      "reason": "during an overlap of keys a sender sends one entry for each key, and a receiver holding either key accepts it",
+      "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+      "webhook_id": "msg_2f9Lk3",
+      "webhook_timestamp": "1767225600",
+      "body": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "signed_string": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12.msg_2f9Lk3.1767225600.{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "digest_hex": "4aef73e6d15066225eb08f233fa76eb31e9712062e94a0e7adfae557c0e70018",
+      "webhook_signature": "v2a,udlx1Ee+0N1uQ5dlTp6FUn2UX+9IIuaf5tz0JRhOzrzKasQqtKjTzd98l/5IALZMne9S4j/Z52Lo5rwYjgqcAg== v2a,U/ZkBNh9Arci+Ya2nxISO+Yt3HSV9AplB68y7g7ekGdlIHwRFDYpBAgi0+3NxV+jZ6tdWxg/58VucZIj7EjWBA==",
+      "public_keys": [
+        "8mkHS9FUbev4kRisPeAxL3sqaUhfLahzefjXwfCBJjU"
+      ],
+      "verifier_clock": 1767225600,
+      "verdict": "valid"
+    },
+    {
+      "name": "two entries, receiver holds the old key",
+      "reason": "during an overlap of keys a sender sends one entry for each key, and a receiver holding either key accepts it",
+      "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+      "webhook_id": "msg_2f9Lk3",
+      "webhook_timestamp": "1767225600",
+      "body": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "signed_string": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12.msg_2f9Lk3.1767225600.{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "digest_hex": "4aef73e6d15066225eb08f233fa76eb31e9712062e94a0e7adfae557c0e70018",
+      "webhook_signature": "v2a,udlx1Ee+0N1uQ5dlTp6FUn2UX+9IIuaf5tz0JRhOzrzKasQqtKjTzd98l/5IALZMne9S4j/Z52Lo5rwYjgqcAg== v2a,U/ZkBNh9Arci+Ya2nxISO+Yt3HSV9AplB68y7g7ekGdlIHwRFDYpBAgi0+3NxV+jZ6tdWxg/58VucZIj7EjWBA==",
+      "public_keys": [
+        "4Vh46BsLZm0hszNPWK74FYmouUOAMGcl3BRa7IF3bUc"
+      ],
+      "verifier_clock": 1767225600,
+      "verdict": "valid"
+    },
+    {
+      "name": "two entries, receiver holds both keys",
+      "reason": "during an overlap of keys a sender sends one entry for each key, and a receiver holding either key accepts it",
+      "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+      "webhook_id": "msg_2f9Lk3",
+      "webhook_timestamp": "1767225600",
+      "body": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "signed_string": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12.msg_2f9Lk3.1767225600.{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "digest_hex": "4aef73e6d15066225eb08f233fa76eb31e9712062e94a0e7adfae557c0e70018",
+      "webhook_signature": "v2a,udlx1Ee+0N1uQ5dlTp6FUn2UX+9IIuaf5tz0JRhOzrzKasQqtKjTzd98l/5IALZMne9S4j/Z52Lo5rwYjgqcAg== v2a,U/ZkBNh9Arci+Ya2nxISO+Yt3HSV9AplB68y7g7ekGdlIHwRFDYpBAgi0+3NxV+jZ6tdWxg/58VucZIj7EjWBA==",
+      "public_keys": [
+        "4Vh46BsLZm0hszNPWK74FYmouUOAMGcl3BRa7IF3bUc",
+        "8mkHS9FUbev4kRisPeAxL3sqaUhfLahzefjXwfCBJjU"
+      ],
+      "verifier_clock": 1767225600,
+      "verdict": "valid"
+    },
+    {
+      "name": "two entries, receiver holds neither key",
+      "reason": "during an overlap of keys a sender sends one entry for each key, and a receiver holding either key accepts it",
+      "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+      "webhook_id": "msg_2f9Lk3",
+      "webhook_timestamp": "1767225600",
+      "body": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "signed_string": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12.msg_2f9Lk3.1767225600.{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "digest_hex": "4aef73e6d15066225eb08f233fa76eb31e9712062e94a0e7adfae557c0e70018",
+      "webhook_signature": "v2a,udlx1Ee+0N1uQ5dlTp6FUn2UX+9IIuaf5tz0JRhOzrzKasQqtKjTzd98l/5IALZMne9S4j/Z52Lo5rwYjgqcAg== v2a,U/ZkBNh9Arci+Ya2nxISO+Yt3HSV9AplB68y7g7ekGdlIHwRFDYpBAgi0+3NxV+jZ6tdWxg/58VucZIj7EjWBA==",
+      "public_keys": [
+        "3aVaDEiHrCinDoQHOcVSJsky6ksUxqoucnLVoF-TtCg"
+      ],
+      "verifier_clock": 1767225600,
+      "verdict": "refused",
+      "refusal": "signature"
+    },
+    {
+      "name": "timestamp six minutes old",
+      "reason": "a timestamp more than five minutes before the verifier's clock",
+      "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+      "webhook_id": "msg_2f9Lk3",
+      "webhook_timestamp": "1767225600",
+      "body": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "signed_string": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12.msg_2f9Lk3.1767225600.{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "digest_hex": "4aef73e6d15066225eb08f233fa76eb31e9712062e94a0e7adfae557c0e70018",
+      "webhook_signature": "v2a,U/ZkBNh9Arci+Ya2nxISO+Yt3HSV9AplB68y7g7ekGdlIHwRFDYpBAgi0+3NxV+jZ6tdWxg/58VucZIj7EjWBA==",
+      "public_keys": [
+        "8mkHS9FUbev4kRisPeAxL3sqaUhfLahzefjXwfCBJjU"
+      ],
+      "verifier_clock": 1767225960,
+      "verdict": "refused",
+      "refusal": "timestamp"
+    },
+    {
+      "name": "timestamp four minutes ahead",
+      "reason": "a timestamp inside the tolerance, ahead of the verifier's clock",
+      "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+      "webhook_id": "msg_2f9Lk3",
+      "webhook_timestamp": "1767225600",
+      "body": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "signed_string": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12.msg_2f9Lk3.1767225600.{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "digest_hex": "4aef73e6d15066225eb08f233fa76eb31e9712062e94a0e7adfae557c0e70018",
+      "webhook_signature": "v2a,U/ZkBNh9Arci+Ya2nxISO+Yt3HSV9AplB68y7g7ekGdlIHwRFDYpBAgi0+3NxV+jZ6tdWxg/58VucZIj7EjWBA==",
+      "public_keys": [
+        "8mkHS9FUbev4kRisPeAxL3sqaUhfLahzefjXwfCBJjU"
+      ],
+      "verifier_clock": 1767225360,
+      "verdict": "valid"
+    },
+    {
+      "name": "timestamp five minutes old",
+      "reason": "exactly five minutes is not more than five minutes",
+      "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+      "webhook_id": "msg_2f9Lk3",
+      "webhook_timestamp": "1767225600",
+      "body": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "signed_string": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12.msg_2f9Lk3.1767225600.{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "digest_hex": "4aef73e6d15066225eb08f233fa76eb31e9712062e94a0e7adfae557c0e70018",
+      "webhook_signature": "v2a,U/ZkBNh9Arci+Ya2nxISO+Yt3HSV9AplB68y7g7ekGdlIHwRFDYpBAgi0+3NxV+jZ6tdWxg/58VucZIj7EjWBA==",
+      "public_keys": [
+        "8mkHS9FUbev4kRisPeAxL3sqaUhfLahzefjXwfCBJjU"
+      ],
+      "verifier_clock": 1767225900,
+      "verdict": "valid"
+    },
+    {
+      "name": "timestamp 301 seconds old",
+      "reason": "a second past the tolerance",
+      "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+      "webhook_id": "msg_2f9Lk3",
+      "webhook_timestamp": "1767225600",
+      "body": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "signed_string": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12.msg_2f9Lk3.1767225600.{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "digest_hex": "4aef73e6d15066225eb08f233fa76eb31e9712062e94a0e7adfae557c0e70018",
+      "webhook_signature": "v2a,U/ZkBNh9Arci+Ya2nxISO+Yt3HSV9AplB68y7g7ekGdlIHwRFDYpBAgi0+3NxV+jZ6tdWxg/58VucZIj7EjWBA==",
+      "public_keys": [
+        "8mkHS9FUbev4kRisPeAxL3sqaUhfLahzefjXwfCBJjU"
+      ],
+      "verifier_clock": 1767225901,
+      "verdict": "refused",
+      "refusal": "timestamp"
+    },
+    {
+      "name": "timestamp 301 seconds ahead",
+      "reason": "a second past the tolerance, ahead",
+      "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+      "webhook_id": "msg_2f9Lk3",
+      "webhook_timestamp": "1767225600",
+      "body": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "signed_string": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12.msg_2f9Lk3.1767225600.{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "digest_hex": "4aef73e6d15066225eb08f233fa76eb31e9712062e94a0e7adfae557c0e70018",
+      "webhook_signature": "v2a,U/ZkBNh9Arci+Ya2nxISO+Yt3HSV9AplB68y7g7ekGdlIHwRFDYpBAgi0+3NxV+jZ6tdWxg/58VucZIj7EjWBA==",
+      "public_keys": [
+        "8mkHS9FUbev4kRisPeAxL3sqaUhfLahzefjXwfCBJjU"
+      ],
+      "verifier_clock": 1767225299,
+      "verdict": "refused",
+      "refusal": "timestamp"
+    },
+    {
+      "name": "webhook-id with a full stop",
+      "reason": "a webhook-id holds no full stop",
+      "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+      "webhook_id": "msg.1",
+      "webhook_timestamp": "1767225600",
+      "body": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "signed_string": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12.msg.1.1767225600.{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "digest_hex": "0df237b90781de78d98157f988b609848ced40cfc2c30fcd42f62b3d57305f25",
+      "webhook_signature": "v2a,PwUwASD1Pe6f3EetEFBMpT+KnCv2o7Up/oCq7HqtgcETGrvMcLAndp/QNvaDrDYmx/7Yj6W+jUaM4IaqYKgnAA==",
+      "public_keys": [
+        "8mkHS9FUbev4kRisPeAxL3sqaUhfLahzefjXwfCBJjU"
+      ],
+      "verifier_clock": 1767225600,
+      "verdict": "refused",
+      "refusal": "webhook_id"
+    },
+    {
+      "name": "webhook-id msg_1",
+      "reason": "a webhook-id of letters, digits, hyphens and underscores",
+      "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+      "webhook_id": "msg_1",
+      "webhook_timestamp": "1767225600",
+      "body": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "signed_string": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12.msg_1.1767225600.{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "digest_hex": "bae33c1ac8db9b05b1423718ca71f8957015f155e7c867a01b1e72045dc6259d",
+      "webhook_signature": "v2a,FnFbxtgagLXek4kPYczn/nHzp9Menw4GMW32CC/nBnTzKokUQ94ydZ0GEu+oCXs8rRX3KtPuYpgCzrWVvj6TCg==",
+      "public_keys": [
+        "8mkHS9FUbev4kRisPeAxL3sqaUhfLahzefjXwfCBJjU"
+      ],
+      "verifier_clock": 1767225600,
+      "verdict": "valid"
+    },
+    {
+      "name": "gzipped body signed over its uncoded bytes",
+      "reason": "the signature covers the bytes before any content coding, and a receiver removes the coding before it verifies",
+      "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+      "webhook_id": "msg_2f9Lk3",
+      "webhook_timestamp": "1767225600",
+      "content_encoding": "gzip",
+      "body_base64": "H4sIAAAAAAAA/1SP3Y6bMBCF3+VcmywmBoKv+h5VhfwzJNOAbdmm29WKd69opFZ7N+dovtE3n0g51ujiOv+iXDgGaLQXCQEXQyBXOYaZ/dnamxuNVE3vr9SoZWibyUjbdE75gW5La2QHgZigYVJaPyCQycXsoT/PiRNTqGd4cjgvJsolBgjw/9SMy9XgELhToGzqy6h/+VQKdX6Y8jgrr6RqO2Odsp0ZBzuNcvKTlK0cXT91RtrOXb2ifhnaUd666WqU7d3gR7otUwsBCpXrShuFWqC///Mq71zdAwJP+oDGOz95MXmbyXPlcIfAPZtQyUPXvNPxQ4A2wys0Ntos5W/022xppUvM53Zk7+ay25/k/r7PpUDjUWsq+u2NS9kpX74iZbenyItplB0Jx3H8CQAA//+NxMxzrgEAAA==",
+      "signed_string": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12.msg_2f9Lk3.1767225600.{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}",
+      "digest_hex": "4aef73e6d15066225eb08f233fa76eb31e9712062e94a0e7adfae557c0e70018",
+      "webhook_signature": "v2a,U/ZkBNh9Arci+Ya2nxISO+Yt3HSV9AplB68y7g7ekGdlIHwRFDYpBAgi0+3NxV+jZ6tdWxg/58VucZIj7EjWBA==",
+      "public_keys": [
+        "8mkHS9FUbev4kRisPeAxL3sqaUhfLahzefjXwfCBJjU"
+      ],
+      "verifier_clock": 1767225600,
+      "verdict": "valid"
+    },
+    {
+      "name": "gzipped body signed over its coded bytes",
+      "reason": "a signature over the gzipped bytes does not cover the uncoded body",
+      "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+      "webhook_id": "msg_2f9Lk3",
+      "webhook_timestamp": "1767225600",
+      "content_encoding": "gzip",
+      "body_base64": "H4sIAAAAAAAA/1SP3Y6bMBCF3+VcmywmBoKv+h5VhfwzJNOAbdmm29WKd69opFZ7N+dovtE3n0g51ujiOv+iXDgGaLQXCQEXQyBXOYaZ/dnamxuNVE3vr9SoZWibyUjbdE75gW5La2QHgZigYVJaPyCQycXsoT/PiRNTqGd4cjgvJsolBgjw/9SMy9XgELhToGzqy6h/+VQKdX6Y8jgrr6RqO2Odsp0ZBzuNcvKTlK0cXT91RtrOXb2ifhnaUd666WqU7d3gR7otUwsBCpXrShuFWqC///Mq71zdAwJP+oDGOz95MXmbyXPlcIfAPZtQyUPXvNPxQ4A2wys0Ntos5W/022xppUvM53Zk7+ay25/k/r7PpUDjUWsq+u2NS9kpX74iZbenyItplB0Jx3H8CQAA//+NxMxzrgEAAA==",
+      "digest_hex": "4c572d2a1fbc62e443ad60c9ae1d9d208279621f89952435249c9922bb24b109",
+      "webhook_signature": "v2a,5eSysQhXvNEW+g5bRgCCLaKLg3GrjPI8Gnhg8cyvZro+2J2Jwjd0hDmqJYR4xVx7E6mN9LqFY3puM/fLky01DQ==",
+      "public_keys": [
+        "8mkHS9FUbev4kRisPeAxL3sqaUhfLahzefjXwfCBJjU"
+      ],
+      "verifier_clock": 1767225600,
+      "verdict": "refused",
+      "refusal": "signature"
+    }
+  ]
+}

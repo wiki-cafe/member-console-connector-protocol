@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: Apache-2.0
+
+syntax = "proto3";
+
+package membcons.connector.v0_1;
+
+import "membcons/connector/v0_1/operations.proto";
+
+option go_package = "membcons.dev/connector/protocol/v0_1";
+
+// ConnectorService names the procedures of the connector protocol and the
+// message each takes and answers.
+//
+// JSON over HTTP is the only binding of this version: the definition serves no
+// gRPC and no gRPC-Web. The paths do not derive from this definition, because a
+// Protobuf package name never travels on the wire. The helpers register each
+// procedure with connect-go's NewUnaryHandler under the procedure string beside
+// it, and a client takes the same strings as paths:
+//
+//   - Pair, on a connector under push at `/connectors/pair`, and on the console
+//     under pull at `/connectors/pair/<connection identifier>`;
+//   - Announce at `/connectors/manifest` on the console;
+//   - Apply, ReadBack and Forget at `/connectors/apply`, `/connectors/read_back`
+//     and `/connectors/forget` on a push connector, and as feed items under pull;
+//   - Feed at `/connectors/feed` on the console;
+//   - FeedAnswer at `/connectors/feed/answers` on the console;
+//   - FullRead at `/connectors/records` on the console.
+//
+// Where an answer can also be `position_lost`, the same message answers with
+// that `op`. The console's answer KeyReplaced is signed before any procedure
+// runs and belongs to none.
+service ConnectorService {
+  rpc Pair(membcons.connector.v0_1.Pair) returns (membcons.connector.v0_1.PairResult);
+  rpc Announce(membcons.connector.v0_1.Announce) returns (membcons.connector.v0_1.AnnounceResult);
+  rpc Apply(membcons.connector.v0_1.Apply) returns (membcons.connector.v0_1.ApplyResult);
+  rpc ReadBack(membcons.connector.v0_1.ReadBack) returns (membcons.connector.v0_1.ReadBackResult);
+  rpc Forget(membcons.connector.v0_1.Forget) returns (membcons.connector.v0_1.ForgetResult);
+  rpc Feed(membcons.connector.v0_1.Feed) returns (membcons.connector.v0_1.FeedItems);
+  rpc FeedAnswer(membcons.connector.v0_1.FeedAnswer) returns (membcons.connector.v0_1.FeedAnswerResult);
+  rpc FullRead(membcons.connector.v0_1.FullRead) returns (membcons.connector.v0_1.FullReadPage);
+}

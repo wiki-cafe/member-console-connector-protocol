@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: Apache-2.0
+
+syntax = "proto3";
+
+package membcons.connector;
+
+import "google/protobuf/descriptor.proto";
+
+option go_package = "membcons.dev/connector/protocol/options";
+
+// The options of the connector protocol's definitions. They are shared by every
+// protocol version and belong to none, so this file sits beside the versions'
+// directories and carries the per-file exception of buf's
+// PACKAGE_VERSION_SUFFIX rule (buf.yaml).
+//
+// Code generated from the definitions needs this file: the generated code of
+// every version imports it.
+
+// ClosedList is the documentation-only option that carries a closed list.
+//
+// A field whose values come from a list the specification states is a string
+// (spec/json-spelling.md), and this option lists the values the version
+// defines. It is documentation: no generator reads it as a constraint, and the
+// generated OpenAPI and JSON Schema files carry it as the field's description
+// and an `x-membcons-values` extension, never as an `enum`, which a JSON Schema
+// validator reads as a refusal of every other value.
+message ClosedList {
+  // values lists every value the version defines, each of 1 to 64 bytes of
+  // lowercase ASCII letters, digits and underscore beginning with a letter. The
+  // value the specification reserves for tests in every list (spec/reservations.md)
+  // is not listed.
+  repeated string values = 1;
+}
+
+extend google.protobuf.FieldOptions {
+  // closed_list marks a string field whose values come from a closed list.
+  //
+  // The number lies in the range protobuf.dev leaves to a single organization;
+  // no other extension of this repository uses it.
+  ClosedList closed_list = 50871;
+
+  // personal_data marks a field that carries personal data: the identity the
+  // console sends for a person and every data item it sends about a person.
+  //
+  // It is documentation and a mask: no sender or receiver reads it to decide
+  // what a message means. Whatever a console keeps of a message (a workflow
+  // input, a log line, a metric, an error) is written from the definition with
+  // every marked field left out. The repository's generated mask list and
+  // `ClearPersonalData` in the options package read it, and the check
+  // `personal-data-marks` refuses a field that looks personal and lacks it.
+  //
+  // The number lies in the same range as closed_list; no other extension of this
+  // repository uses it.
+  bool personal_data = 50872;
+}

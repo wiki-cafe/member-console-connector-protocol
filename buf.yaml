@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: Apache-2.0
+version: v2
+modules:
+  - path: proto
+lint:
+  use:
+    - STANDARD
+  except:
+    # The procedures take the operations' own messages, named for the operation
+    # (spec/transports.md), not "<Rpc>Request" and "<Rpc>Response".
+    - RPC_REQUEST_STANDARD_NAME
+    - RPC_RESPONSE_STANDARD_NAME
+  ignore_only:
+    # Each 0.y is a major spoken alone, so its package ends in v0_1 and not in a
+    # version of 1 or more; the shared options file belongs to no version.
+    PACKAGE_VERSION_SUFFIX:
+      - proto/membcons/connector/options.proto
+      - proto/membcons/connector/v0_1/manifest.proto
+      - proto/membcons/connector/v0_1/operations.proto
+      - proto/membcons/connector/v0_1/service.proto
+      - proto/membcons/connector/v0_1/shared.proto
+# Run by CI against the last published tag once a version folder v1 or later
+# exists (`go run ./cmd/membcons-check breaking`). FIELD_SAME_CARDINALITY is added
+# to WIRE_JSON because a field that gains or loses `optional` changes what an
+# absent value means (design.md, ruling 62; spec/json-spelling.md).
+breaking:
+  use:
+    - WIRE_JSON
+    - FIELD_SAME_CARDINALITY

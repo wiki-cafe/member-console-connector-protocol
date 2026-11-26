@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "membcons.connector.v0_1.ForgetResult",
+  "description": "ForgetResult answers a Forget.",
+  "type": "object",
+  "properties": {
+    "protocol_version": {
+      "description": "protocol_version is the version the connection speaks, as \"major.minor\",\ninside the signed body. A receiver refuses a message of another major and\napplies nothing of it. (Of a manifest, it is the version the declarations\nare written in.)",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "connection_id": {
+      "description": "connection_id is the connection's identifier: 36 lowercase ASCII characters\nin the 8-4-4-4-12 form, compared byte for byte.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "op": {
+      "description": "op is `forget_result`. A receiver refuses a body whose op is another value of the list\nor a value outside it, and applies nothing of it.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-membcons-values": [
+        "pair",
+        "pair_result",
+        "announce",
+        "announce_result",
+        "apply",
+        "apply_result",
+        "read_back",
+        "read_back_result",
+        "forget",
+        "forget_result",
+        "feed",
+        "feed_items",
+        "position_lost",
+        "feed_answer",
+        "feed_answer_result",
+        "full_read",
+        "full_read_page"
+      ]
+    },
+    "in_reply_to": {
+      "description": "in_reply_to is the message identifier of the request this body answers, or\nthe identifier of the feed item it answers. The requester refuses an answer\nwhose value is another identifier and counts it as not done.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "outcome": {
+      "description": "outcome is `forgotten`, answered only once what the manifest's on_forget\nvalue requires is done. A push connector that dropped a console key answers\n`code_proved_twice`. A value outside the list reads as not done.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-membcons-values": [
+        "applied",
+        "failed",
+        "unlinked",
+        "linked_elsewhere",
+        "stale",
+        "conflict",
+        "forgotten",
+        "key_replaced",
+        "code_proved_twice"
+      ]
+    }
+  },
+  "additionalProperties": true
+}

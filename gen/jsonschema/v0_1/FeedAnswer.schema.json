@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "membcons.connector.v0_1.FeedAnswer",
+  "description": "FeedAnswer carries a pull connector's answer to one feed item. Its members\nafter in_reply_to are those of the answer to the item's operation: an\nApplyResult, a ReadBackResult or a ForgetResult.",
+  "type": "object",
+  "properties": {
+    "protocol_version": {
+      "description": "protocol_version is the version the connection speaks, as \"major.minor\",\ninside the signed body. A receiver refuses a message of another major and\napplies nothing of it. (Of a manifest, it is the version the declarations\nare written in.)",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "connection_id": {
+      "description": "connection_id is the connection's identifier: 36 lowercase ASCII characters\nin the 8-4-4-4-12 form, compared byte for byte.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "op": {
+      "description": "op is `feed_answer`. A receiver refuses a body whose op is another value of the list\nor a value outside it, and applies nothing of it.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-membcons-values": [
+        "pair",
+        "pair_result",
+        "announce",
+        "announce_result",
+        "apply",
+        "apply_result",
+        "read_back",
+        "read_back_result",
+        "forget",
+        "forget_result",
+        "feed",
+        "feed_items",
+        "position_lost",
+        "feed_answer",
+        "feed_answer_result",
+        "full_read",
+        "full_read_page"
+      ]
+    },
+    "in_reply_to": {
+      "description": "in_reply_to is the id of the feed item the answer is for.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "outcome": {
+      "description": "outcome is as in ApplyResult and ForgetResult, and absent on the answer to a\nread-back page.\n\nA console reads an outcome it does not know, or an absent, empty or `null`\none, as not done, as it does in ApplyResult.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-membcons-values": [
+        "applied",
+        "failed",
+        "unlinked",
+        "linked_elsewhere",
+        "stale",
+        "conflict",
+        "forgotten",
+        "key_replaced",
+        "code_proved_twice"
+      ]
+    },
+    "next_action": {
+      "description": "next_action is as in ApplyResult: read only when the outcome is `unlinked`,\nand a value outside the list, like an absent, empty or `null` one, means none.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-membcons-values": [
+        "sign_in"
+      ]
+    },
+    "recipient": {
+      "description": "recipient is as in ApplyResult.",
+      "oneOf": [
+        {
+          "$ref": "Recipient.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "applied_generation": {
+      "description": "applied_generation is as in ApplyResult.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^-?[0-9]+$"
+    },
+    "applied_content_hash": {
+      "description": "applied_content_hash is as in ApplyResult.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "entitlements": {
+      "description": "entitlements is as in ApplyResult.",
+      "type": "array",
+      "items": {
+        "$ref": "ReportedEntry.schema.json"
+      }
+    },
+    "items": {
+      "description": "items is as in ReadBackResult.",
+      "type": "array",
+      "items": {
+        "$ref": "ReadBackItem.schema.json"
+      }
+    },
+    "next_cursor": {
+      "description": "next_cursor is as in ReadBackResult.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "additionalProperties": true
+}

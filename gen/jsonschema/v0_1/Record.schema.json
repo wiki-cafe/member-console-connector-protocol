@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "membcons.connector.v0_1.Record",
+  "description": "Record is the whole state of one recipient on one connection.",
+  "type": "object",
+  "properties": {
+    "recipient": {
+      "description": "recipient is who the record is for.",
+      "oneOf": [
+        {
+          "$ref": "Recipient.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "generation": {
+      "description": "generation is 1 or more, and rises with every change of the record. A\nrecord whose generation is absent or below 1 is refused.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^-?[0-9]+$"
+    },
+    "content_hash": {
+      "description": "content_hash is the record's content hash in lowercase hexadecimal. A\nconnector stores and compares it for equality and never computes it.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "entitlements": {
+      "description": "entitlements lists the record's entries in the order the stored content\nlists them.",
+      "type": "array",
+      "items": {
+        "$ref": "Entry.schema.json"
+      }
+    },
+    "email": {
+      "description": "email is, for a person, the email address, only where the connection's\napproved manifest declares the identity item `email`.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-membcons-personal-data": true
+    },
+    "oidc_subject": {
+      "description": "oidc_subject is, for a person, the subject, only where the connection's\napproved manifest declares the identity item `oidc_subject`.",
+      "oneOf": [
+        {
+          "$ref": "OidcSubject.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "x-membcons-personal-data": true
+    }
+  },
+  "additionalProperties": true
+}

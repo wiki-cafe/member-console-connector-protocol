@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "membcons.connector.v0_1.Entry",
+  "description": "Entry is one key of a record and what the record says about it.\n\nA switch entry carries `kind`, `key` and `granted`, and no `limit`,\n`over_limit` or `step`. A limit entry carries `kind`, `key`, a `limit` of 0 or\nmore and `over_limit`, no `granted`, and `step` exactly when `over_limit` is\n`step`.",
+  "type": "object",
+  "properties": {
+    "kind": {
+      "description": "kind is `switch`, for an on/off key, or `limit`, for a limited key.\n`allowance` and `balance` are reserved for later versions and are sent by\nnone before one that defines them.\n\nA connector that meets a kind it does not know, or an absent, empty or\n`null` one, applies nothing of the record and answers with an error.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-membcons-values": [
+        "switch",
+        "limit"
+      ]
+    },
+    "key": {
+      "description": "key is the key's name as its connector's manifest declares it.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "granted": {
+      "description": "granted, on a switch entry, is whether the recipient holds the key. It is\nwritten whenever it applies, `false` included. An absent or `null` value\nreads off.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "limit": {
+      "description": "limit, on a limit entry, is the recipient's limit. It is written whenever\nit applies, a limit of 0 included, and as a JSON string. An absent, `null`\nor negative value reads as a limit of 0 with no step.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^-?[0-9]+$"
+    },
+    "over_limit": {
+      "description": "over_limit, on a limit entry, holds `keep`, meaning no step, or `step`,\nmeaning that the step named in `step` is to be applied.\n\nA connector applies a step only under `step`. An absent, empty or `null`\nvalue, and a word it does not know, mean `keep`: no step. A later version\nthat adds a word carries that word's data in a field of its own, never in\n`step`.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-membcons-values": [
+        "keep",
+        "step"
+      ]
+    },
+    "step": {
+      "description": "step is, beside the word `step` and only there, the id of the step to apply\nas the key declared it. Its grammar is 1 to 64 bytes of lowercase ASCII\nletters, digits and underscore, beginning with a letter, never `keep`,\n`null`, `undefined` or `constructor`, compared byte for byte. A connector\napplies no step for an absent, empty, `null` or undeclared id, and never\nrefuses a record because over_limit and step disagree.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "delete_after": {
+      "description": "delete_after, on every limit entry of a key whose steps end in a `reclaim`\nand under any word, is the length before destruction the console holds, at\nleast 30 days. A connector reads an absent value, or one not above 0, as no\nstep and destroys nothing on that account.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^-?[0-9]+(\\.[0-9]{1,9})?s$"
+    },
+    "coming_steps": {
+      "description": "coming_steps, on a limit entry while its holder's clock counts or is paused,\nlists each step still to come in the order of the key's declared steps.\nWhile the clock is paused each element carries its `id` and no `starts_at`.\nAn entry with no step to come carries none.",
+      "type": "array",
+      "items": {
+        "$ref": "ComingStep.schema.json"
+      }
+    }
+  },
+  "additionalProperties": true
+}

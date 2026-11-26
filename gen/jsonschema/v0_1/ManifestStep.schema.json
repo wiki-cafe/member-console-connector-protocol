@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "membcons.connector.v0_1.ManifestStep",
+  "description": "ManifestStep is one step of a limited key.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "description": "id is 1 to 64 bytes of lowercase ASCII letters, digits and underscore,\nbeginning with a letter, never `keep`, `null`, `undefined` or `constructor`,\ncompared byte for byte, and declared once for a key.",
+      "type": "string"
+    },
+    "does": {
+      "description": "does is `restrict` or `reclaim`. Any number of restrict steps come first and\nat most one reclaim, always last.\n\nThe console refuses a manifest whose value is outside the list.",
+      "type": "string",
+      "x-membcons-values": [
+        "restrict",
+        "reclaim"
+      ]
+    },
+    "sentence": {
+      "description": "sentence says in one sentence what the step means in the application and\nhow it comes back.",
+      "type": "string"
+    },
+    "after": {
+      "description": "after is the application's proposed length of time after the step before.\nEvery step but the first carries it.",
+      "type": "string",
+      "pattern": "^-?[0-9]+(\\.[0-9]{1,9})?s$"
+    },
+    "delete_after": {
+      "description": "delete_after is the proposed length of time before a reclaim's connector\ndestroys what it took. A reclaim carries it and no other step does.",
+      "type": "string",
+      "pattern": "^-?[0-9]+(\\.[0-9]{1,9})?s$"
+    }
+  },
+  "additionalProperties": false
+}

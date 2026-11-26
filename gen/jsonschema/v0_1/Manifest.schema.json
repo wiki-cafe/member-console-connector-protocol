@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "membcons.connector.v0_1.Manifest",
+  "description": "Manifest is what a connector declares.",
+  "type": "object",
+  "properties": {
+    "protocol_version": {
+      "description": "protocol_version is the version the declarations are written in, as\n\"major.minor\".",
+      "type": "string"
+    },
+    "provider": {
+      "description": "provider is the provider key, matching ^[a-z0-9]+$, and the provider of the\nconnection the manifest is announced on.",
+      "type": "string"
+    },
+    "display_name": {
+      "description": "display_name is the provider's label on operator pages.",
+      "type": "string"
+    },
+    "classes": {
+      "description": "classes lists the optional classes the connector implements. A connector\nwith none declares an empty list. Forget is not a class.\n\nThe console refuses a manifest whose list holds a value outside the list,\nor one twice.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "x-membcons-values": [
+        "reports",
+        "lifecycle",
+        "usage",
+        "names",
+        "regions",
+        "sign_on",
+        "observe_only",
+        "adoption",
+        "export"
+      ]
+    },
+    "max_read_back_page": {
+      "description": "max_read_back_page is the largest read-back page the connector serves, a\nwhole number of 1 or more, written as a JSON number.",
+      "type": "integer",
+      "minimum": -2147483648,
+      "maximum": 2147483647
+    },
+    "identity": {
+      "description": "identity lists the identity items the connector links a person's account by,\npossibly none. No item appears twice.\n\nThe console refuses a manifest whose list holds a value outside the list.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "x-membcons-values": [
+        "email",
+        "oidc_subject"
+      ]
+    },
+    "keys": {
+      "description": "keys lists the keys, at least one.",
+      "type": "array",
+      "items": {
+        "$ref": "ManifestKey.schema.json"
+      }
+    },
+    "on_forget": {
+      "description": "on_forget declares what a forget does.",
+      "$ref": "ManifestOnForget.schema.json"
+    },
+    "operations": {
+      "description": "operations, only with the class `lifecycle`, lists the operations the\nconnector carries out, at least one, none twice.\n\nThe console refuses a manifest whose list holds a value outside the list.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "x-membcons-values": [
+        "create",
+        "set_status",
+        "delete"
+      ]
+    },
+    "states": {
+      "description": "states, only with the class `lifecycle`, lists the non-`active` states the\nconnector supports. It is non-empty exactly when operations holds\n`set_status`, and holds no state twice. The states are the application's\nown words and no closed list of the specification.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "before_delete": {
+      "description": "before_delete, only with the class `lifecycle` and optional, names one of\nstates in which the thing still exists and nothing of its content shows at\nany of its names, and from which a set_status to `active` brings it back\nwhole. The manifest's operations then hold both set_status and delete.",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false
+}

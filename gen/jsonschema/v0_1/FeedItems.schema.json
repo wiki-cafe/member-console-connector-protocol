@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "membcons.connector.v0_1.FeedItems",
+  "description": "FeedItems answers a Feed, or, with the op `position_lost`, tells the connector\nthat the position it sent is one the console does not serve.\n\nOn `position_lost` the body carries no items and no position, and a connector\nreads every record again from the first page.",
+  "type": "object",
+  "properties": {
+    "protocol_version": {
+      "description": "protocol_version is the version the connection speaks, as \"major.minor\",\ninside the signed body. A receiver refuses a message of another major and\napplies nothing of it. (Of a manifest, it is the version the declarations\nare written in.)",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "connection_id": {
+      "description": "connection_id is the connection's identifier: 36 lowercase ASCII characters\nin the 8-4-4-4-12 form, compared byte for byte.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "op": {
+      "description": "op is `feed_items`, or `position_lost` where the position is lost. A receiver refuses a body whose op is any other value, or a\nvalue outside the list, and applies nothing of it.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-membcons-values": [
+        "pair",
+        "pair_result",
+        "announce",
+        "announce_result",
+        "apply",
+        "apply_result",
+        "read_back",
+        "read_back_result",
+        "forget",
+        "forget_result",
+        "feed",
+        "feed_items",
+        "position_lost",
+        "feed_answer",
+        "feed_answer_result",
+        "full_read",
+        "full_read_page"
+      ]
+    },
+    "in_reply_to": {
+      "description": "in_reply_to is the message identifier of the request this body answers, or\nthe identifier of the feed item it answers. The requester refuses an answer\nwhose value is another identifier and counts it as not done.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "position": {
+      "description": "position is the position after the last item answered.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "items": {
+      "description": "items lists the items due after the position.",
+      "type": "array",
+      "items": {
+        "$ref": "FeedItem.schema.json"
+      }
+    }
+  },
+  "additionalProperties": true
+}

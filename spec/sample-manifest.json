@@ -1,0 +1,14 @@
+{
+  "protocol_version": "0.1",
+  "provider": "wikifarm",
+  "display_name": "Wiki farm",
+  "classes": ["lifecycle"],
+  "max_read_back_page": 500,
+  "identity": ["email"],
+  "keys": [
+    {"key": "wikifarm_editing", "display_name": "Editing", "recipient": "person", "kind": "switch", "while_off": "The person's sites stay online and read-only."}
+  ],
+  "on_forget": {"value": "detach", "sentence": "The account stays without the person's name and email address."},
+  "operations": ["create", "delete"],
+  "states": []
+}

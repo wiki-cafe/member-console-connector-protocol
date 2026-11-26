@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "membcons.connector.v0_1.AnnounceResult",
+  "description": "AnnounceResult answers an Announce.",
+  "type": "object",
+  "properties": {
+    "protocol_version": {
+      "description": "protocol_version is the version the connection speaks, as \"major.minor\",\ninside the signed body. A receiver refuses a message of another major and\napplies nothing of it. (Of a manifest, it is the version the declarations\nare written in.)",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "connection_id": {
+      "description": "connection_id is the connection's identifier: 36 lowercase ASCII characters\nin the 8-4-4-4-12 form, compared byte for byte.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "op": {
+      "description": "op is `announce_result`. A receiver refuses a body whose op is another value of the list\nor a value outside it, and applies nothing of it.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-membcons-values": [
+        "pair",
+        "pair_result",
+        "announce",
+        "announce_result",
+        "apply",
+        "apply_result",
+        "read_back",
+        "read_back_result",
+        "forget",
+        "forget_result",
+        "feed",
+        "feed_items",
+        "position_lost",
+        "feed_answer",
+        "feed_answer_result",
+        "full_read",
+        "full_read_page"
+      ]
+    },
+    "in_reply_to": {
+      "description": "in_reply_to is the message identifier of the request this body answers, or\nthe identifier of the feed item it answers. The requester refuses an answer\nwhose value is another identifier and counts it as not done.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "outcome": {
+      "description": "outcome is `staged`, `unchanged` or `refused`.\n\nA connector reads an outcome it does not know, or an absent, empty or `null`\none, as a refusal it cannot correct by itself.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-membcons-values": [
+        "staged",
+        "unchanged",
+        "refused"
+      ]
+    },
+    "problem": {
+      "description": "problem is, on `refused`, the class of the refusal:\n\n- `unsupported_version`: the console does not speak the manifest's\nprotocol_version;\n- `unknown_field`: the version does not define the field;\n- `unknown_value`: a value outside its closed list, or a `through` or\n`before_delete` that names something the manifest does not declare;\n- `missing`: a required field absent, `null` or empty;\n- `not_allowed`: a known field or value that another declaration, the\nconnection or another connection forbids in that place;\n- `duplicate`: a value repeated where values must be unique, `field`\nnaming the repeat;\n- `invalid_value`: a value that breaks its own form.\n\nA connector reads a class it does not know as a refusal it cannot correct by\nitself: it shows problem and field, and announces again only after its\nmanifest changes. The refusal never carries the value the connector sent.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-membcons-values": [
+        "unsupported_version",
+        "unknown_field",
+        "unknown_value",
+        "missing",
+        "not_allowed",
+        "duplicate",
+        "invalid_value"
+      ]
+    },
+    "field": {
+      "description": "field is, on `refused`, an RFC 6901 JSON Pointer into the manifest built only\nfrom field names the version defines and list indices from 0. For an unknown\nfield it names the object that holds it. With `unsupported_version` it is\n`/protocol_version`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "versions": {
+      "description": "versions is, with `unsupported_version`, the versions the console speaks.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "additionalProperties": true
+}

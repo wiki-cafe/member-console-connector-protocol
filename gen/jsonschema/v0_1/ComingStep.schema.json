@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "membcons.connector.v0_1.ComingStep",
+  "description": "ComingStep is one step of a limit entry's key that is still to come.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "description": "id is the step's id as its key declared it.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "starts_at": {
+      "description": "starts_at is the moment the step is due. It is absent while the holder's\nclock is paused. A connector never acts on it: a date is never a trigger.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    }
+  },
+  "additionalProperties": true
+}

@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "membcons.connector.v0_1.ManifestOnForget",
+  "description": "ManifestOnForget declares what a forget does, once.",
+  "type": "object",
+  "properties": {
+    "value": {
+      "description": "value is `delete`, `detach` or `unlink`, each read by what the application\nkeeps for the cooperative.\n\nThe console refuses a manifest whose value is outside the list.",
+      "type": "string",
+      "x-membcons-values": [
+        "delete",
+        "detach",
+        "unlink"
+      ]
+    },
+    "sentence": {
+      "description": "sentence is one sentence saying what the application keeps and what it\ndeletes, and naming any time during which it can still restore what it\ndeleted.",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false
+}

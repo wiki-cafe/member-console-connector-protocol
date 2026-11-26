@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "membcons.connector.v0_1.PairResult",
+  "description": "PairResult answers a Pair.",
+  "type": "object",
+  "properties": {
+    "protocol_version": {
+      "description": "protocol_version is the version the connection speaks, as \"major.minor\",\ninside the signed body. A receiver refuses a message of another major and\napplies nothing of it. (Of a manifest, it is the version the declarations\nare written in.)",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "connection_id": {
+      "description": "connection_id is the connection's identifier: 36 lowercase ASCII characters\nin the 8-4-4-4-12 form, compared byte for byte.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "op": {
+      "description": "op is `pair_result`. A receiver refuses a body whose op is another value of the list\nor a value outside it, and applies nothing of it.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-membcons-values": [
+        "pair",
+        "pair_result",
+        "announce",
+        "announce_result",
+        "apply",
+        "apply_result",
+        "read_back",
+        "read_back_result",
+        "forget",
+        "forget_result",
+        "feed",
+        "feed_items",
+        "position_lost",
+        "feed_answer",
+        "feed_answer_result",
+        "full_read",
+        "full_read_page"
+      ]
+    },
+    "in_reply_to": {
+      "description": "in_reply_to is the message identifier of the request this body answers, or\nthe identifier of the feed item it answers. The requester refuses an answer\nwhose value is another identifier and counts it as not done.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "outcome": {
+      "description": "outcome is `paired`, `proof_failed`, `no_code`, `code_proved_twice` or,\nunder pull, `refused`.\n\nAn outcome the receiver does not know, and an absent, empty or `null` one,\nmean not paired: the receiver pins nothing, shows it, and makes no further\ncall with that code.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-membcons-values": [
+        "paired",
+        "proof_failed",
+        "no_code",
+        "code_proved_twice",
+        "refused"
+      ]
+    },
+    "answer_proof": {
+      "description": "answer_proof is, on `paired` only, the answerer's proof of the code over\nboth keys, unpadded base64url of 32 bytes.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "answer_key": {
+      "description": "answer_key is, on `paired` under push only, the connector's public key,\nunpadded base64url of its 32 bytes.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "manifest": {
+      "description": "manifest is, on `paired` under push only, the connector's manifest.",
+      "oneOf": [
+        {
+          "$ref": "Manifest.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "problem": {
+      "description": "problem is, on `refused`, the class of the refusal of the manifest. The list\nand its meaning are the same as in AnnounceResult: a connector reads a class\nit does not know as a refusal it cannot correct by itself.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-membcons-values": [
+        "unsupported_version",
+        "unknown_field",
+        "unknown_value",
+        "missing",
+        "not_allowed",
+        "duplicate",
+        "invalid_value"
+      ]
+    },
+    "field": {
+      "description": "field is, on `refused`, an RFC 6901 JSON Pointer into the manifest.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "versions": {
+      "description": "versions is, on `refused` with the problem `unsupported_version`, the\nversions the console speaks.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "additionalProperties": true
+}

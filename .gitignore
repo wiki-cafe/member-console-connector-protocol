@@ -1,0 +1,4 @@
+# Local tool output
+/.bin/
+/conformance/membcons-conformance
+/sidecar/membcons-sidecar

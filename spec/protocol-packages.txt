@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+# The protocol versions' packages. A package is never deleted or renamed
+# (spec/versions.md); the check `version-package-kept` fails when a listed
+# version loses its directory under proto/ or its committed Go code under
+# protocol/. `go run ./cmd/membcons-check version-package-kept -update` adds a
+# version that exists and is not listed.
+v0_1

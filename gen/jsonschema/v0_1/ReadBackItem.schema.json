@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "membcons.connector.v0_1.ReadBackItem",
+  "description": "ReadBackItem is what a connector reports for one recipient.",
+  "type": "object",
+  "properties": {
+    "recipient": {
+      "description": "recipient is the recipient the item is about.",
+      "oneOf": [
+        {
+          "$ref": "Recipient.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "applied_generation": {
+      "description": "applied_generation is the highest generation the connector applied, 0 where\nit has applied none.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^-?[0-9]+$"
+    },
+    "applied_content_hash": {
+      "description": "applied_content_hash is the content hash of the record applied, where the\nconnector keeps it.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "entitlements": {
+      "description": "entitlements has one entry for each key the item reports.",
+      "type": "array",
+      "items": {
+        "$ref": "ReportedEntry.schema.json"
+      }
+    }
+  },
+  "additionalProperties": true
+}

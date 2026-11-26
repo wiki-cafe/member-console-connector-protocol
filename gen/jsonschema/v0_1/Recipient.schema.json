@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "membcons.connector.v0_1.Recipient",
+  "description": "Recipient names who a record is for, by the identifier the console gives that\nrecipient on the connection.",
+  "type": "object",
+  "properties": {
+    "kind": {
+      "description": "kind is `person` or `workspace`.\n\nA receiver that meets a kind it does not know, or an absent, empty or\n`null` one, applies nothing of the record and answers with an error.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-membcons-values": [
+        "person",
+        "workspace"
+      ]
+    },
+    "id": {
+      "description": "id is the identifier the console gave the recipient on this connection. It\nmeans nothing outside the connection.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "organization_id": {
+      "description": "organization_id is, for a workspace, the identifier the console gave the\nworkspace's organization on the same connection. A person has none.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "additionalProperties": true
+}

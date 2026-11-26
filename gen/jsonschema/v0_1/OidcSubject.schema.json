@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "membcons.connector.v0_1.OidcSubject",
+  "description": "OidcSubject is a person's subject as the console's issuer gave it to the\nconsole's client. Only `iss` and `sub` together are stable.",
+  "type": "object",
+  "properties": {
+    "iss": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-membcons-personal-data": true
+    },
+    "sub": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-membcons-personal-data": true
+    }
+  },
+  "additionalProperties": true
+}

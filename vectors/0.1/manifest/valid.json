@@ -1,0 +1,346 @@
+{
+  "description": "Manifests a console of protocol 0.1 reads whole. The first is vectors/0.1/manifest/sample.json.",
+  "protocol_version": "0.1",
+  "console_versions": [
+    "0.1"
+  ],
+  "manifests": [
+    {
+      "name": "sample manifest",
+      "note": "a lifecycle class with create and delete",
+      "manifest": {
+        "classes": [
+          "lifecycle"
+        ],
+        "display_name": "Wiki farm",
+        "identity": [
+          "email"
+        ],
+        "keys": [
+          {
+            "display_name": "Editing",
+            "key": "wikifarm_editing",
+            "kind": "switch",
+            "recipient": "person",
+            "while_off": "The person's sites stay online and read-only."
+          }
+        ],
+        "max_read_back_page": 500,
+        "on_forget": {
+          "sentence": "The account stays without the person's name and email address.",
+          "value": "detach"
+        },
+        "operations": [
+          "create",
+          "delete"
+        ],
+        "protocol_version": "0.1",
+        "provider": "wikifarm",
+        "states": []
+      }
+    },
+    {
+      "name": "minimal",
+      "note": "\"classes\": [] and \"identity\": [] with one switch for workspaces: the minimum connector declares no optional class and no identity",
+      "manifest": {
+        "classes": [],
+        "display_name": "Wiki farm",
+        "identity": [],
+        "keys": [
+          {
+            "display_name": "Hosting",
+            "key": "wikifarm_hosting",
+            "kind": "switch",
+            "recipient": "workspace",
+            "while_off": "Nothing the workspace made public stays reachable."
+          }
+        ],
+        "max_read_back_page": 500,
+        "on_forget": {
+          "sentence": "The account stays without the person's name and email address.",
+          "value": "detach"
+        },
+        "protocol_version": "0.1",
+        "provider": "wikifarm"
+      }
+    },
+    {
+      "name": "limited key with its steps",
+      "note": "a limit the application enforces, with a restrict step and a reclaim step, reached through a switch",
+      "manifest": {
+        "classes": [],
+        "display_name": "Wiki farm",
+        "identity": [
+          "email"
+        ],
+        "keys": [
+          {
+            "display_name": "Editing",
+            "key": "wikifarm_editing",
+            "kind": "switch",
+            "recipient": "person",
+            "while_off": "The person's sites stay online and read-only."
+          },
+          {
+            "display_name": "Sites",
+            "enforced_by": "application",
+            "key": "wikifarm_sites",
+            "kind": "limit",
+            "order": "least_recently_used",
+            "recipient": "workspace",
+            "steps": [
+              {
+                "does": "restrict",
+                "id": "read_only",
+                "sentence": "A site stays online and can no longer be edited."
+              },
+              {
+                "after": "2592000s",
+                "delete_after": "2592000s",
+                "does": "reclaim",
+                "id": "archived",
+                "sentence": "A site goes offline and is deleted after the delay unless the holder restores it."
+              }
+            ],
+            "through": "wikifarm_editing",
+            "unit": "sites"
+          }
+        ],
+        "max_read_back_page": 500,
+        "on_forget": {
+          "sentence": "The account stays without the person's name and email address.",
+          "value": "detach"
+        },
+        "protocol_version": "0.1",
+        "provider": "wikifarm"
+      }
+    },
+    {
+      "name": "lifecycle with before_delete",
+      "note": "before_delete names a declared state, and set_status and delete are both declared",
+      "manifest": {
+        "before_delete": "archived",
+        "classes": [
+          "lifecycle"
+        ],
+        "display_name": "Wiki farm",
+        "identity": [
+          "email"
+        ],
+        "keys": [
+          {
+            "display_name": "Editing",
+            "key": "wikifarm_editing",
+            "kind": "switch",
+            "recipient": "person",
+            "while_off": "The person's sites stay online and read-only."
+          }
+        ],
+        "max_read_back_page": 500,
+        "on_forget": {
+          "sentence": "The account stays without the person's name and email address.",
+          "value": "detach"
+        },
+        "operations": [
+          "create",
+          "set_status",
+          "delete"
+        ],
+        "protocol_version": "0.1",
+        "provider": "wikifarm",
+        "states": [
+          "archived"
+        ]
+      }
+    },
+    {
+      "name": "a key with names and rename",
+      "note": "a required host, an optional domain with required false present, and rename",
+      "manifest": {
+        "classes": [
+          "lifecycle",
+          "names"
+        ],
+        "display_name": "Wiki farm",
+        "identity": [
+          "email"
+        ],
+        "keys": [
+          {
+            "display_name": "Editing",
+            "key": "wikifarm_editing",
+            "kind": "switch",
+            "recipient": "person",
+            "while_off": "The person's sites stay online and read-only."
+          },
+          {
+            "display_name": "Sites",
+            "enforced_by": "application",
+            "key": "wikifarm_sites",
+            "kind": "limit",
+            "names": [
+              {
+                "kind": "host",
+                "required": true
+              },
+              {
+                "kind": "domain",
+                "required": false
+              }
+            ],
+            "order": "least_recently_used",
+            "recipient": "workspace",
+            "rename": true,
+            "steps": [
+              {
+                "does": "restrict",
+                "id": "read_only",
+                "sentence": "A site stays online and can no longer be edited."
+              },
+              {
+                "after": "2592000s",
+                "delete_after": "2592000s",
+                "does": "reclaim",
+                "id": "archived",
+                "sentence": "A site goes offline and is deleted after the delay unless the holder restores it."
+              }
+            ],
+            "through": "wikifarm_editing",
+            "unit": "sites"
+          }
+        ],
+        "max_read_back_page": 500,
+        "on_forget": {
+          "sentence": "The account stays without the person's name and email address.",
+          "value": "detach"
+        },
+        "operations": [
+          "create",
+          "delete"
+        ],
+        "protocol_version": "0.1",
+        "provider": "wikifarm",
+        "states": []
+      }
+    },
+    {
+      "name": "a person's limit the application enforces",
+      "note": "read and staged; the console refuses its approval in this version, which is not a refusal of the manifest",
+      "manifest": {
+        "classes": [],
+        "display_name": "Wiki farm",
+        "identity": [
+          "email"
+        ],
+        "keys": [
+          {
+            "display_name": "Editing",
+            "key": "wikifarm_editing",
+            "kind": "switch",
+            "recipient": "person",
+            "while_off": "The person's sites stay online and read-only."
+          },
+          {
+            "display_name": "Seats",
+            "enforced_by": "application",
+            "key": "wikifarm_seats",
+            "kind": "limit",
+            "order": "oldest",
+            "recipient": "person",
+            "steps": [
+              {
+                "does": "restrict",
+                "id": "read_only",
+                "sentence": "A seat stays and can no longer be used to edit."
+              }
+            ],
+            "unit": "seats"
+          }
+        ],
+        "max_read_back_page": 500,
+        "on_forget": {
+          "sentence": "The account stays without the person's name and email address.",
+          "value": "detach"
+        },
+        "protocol_version": "0.1",
+        "provider": "wikifarm"
+      }
+    },
+    {
+      "name": "two classes and four keys",
+      "manifest": {
+        "classes": [
+          "reports",
+          "usage"
+        ],
+        "display_name": "Wiki farm",
+        "identity": [
+          "email"
+        ],
+        "keys": [
+          {
+            "display_name": "Editing",
+            "key": "wikifarm_editing",
+            "kind": "switch",
+            "recipient": "person",
+            "while_off": "The person's sites stay online and read-only."
+          },
+          {
+            "display_name": "Hosting",
+            "key": "wikifarm_hosting",
+            "kind": "switch",
+            "recipient": "workspace",
+            "while_off": "Nothing the workspace made public stays reachable."
+          },
+          {
+            "display_name": "Sites",
+            "enforced_by": "application",
+            "key": "wikifarm_sites",
+            "kind": "limit",
+            "order": "least_recently_used",
+            "recipient": "workspace",
+            "steps": [
+              {
+                "does": "restrict",
+                "id": "read_only",
+                "sentence": "A site stays online and can no longer be edited."
+              },
+              {
+                "after": "2592000s",
+                "delete_after": "2592000s",
+                "does": "reclaim",
+                "id": "archived",
+                "sentence": "A site goes offline and is deleted after the delay unless the holder restores it."
+              }
+            ],
+            "through": "wikifarm_editing",
+            "unit": "sites"
+          },
+          {
+            "display_name": "Seats",
+            "enforced_by": "application",
+            "key": "wikifarm_seats",
+            "kind": "limit",
+            "order": "oldest",
+            "recipient": "person",
+            "steps": [
+              {
+                "does": "restrict",
+                "id": "read_only",
+                "sentence": "A seat stays and can no longer be used to edit."
+              }
+            ],
+            "unit": "seats"
+          }
+        ],
+        "max_read_back_page": 500,
+        "on_forget": {
+          "sentence": "The account stays without the person's name and email address.",
+          "value": "detach"
+        },
+        "protocol_version": "0.1",
+        "provider": "wikifarm"
+      }
+    }
+  ]
+}

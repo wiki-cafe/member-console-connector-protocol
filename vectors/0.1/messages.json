@@ -1,0 +1,2955 @@
+{
+  "description": "Message vectors of protocol 0.1. `messages` are well-formed bodies with the canonical bytes a signature covers. `refusals` are bodies a receiver refuses, applying nothing: a request is answered with the Connect error given, and an answer, which has nothing to answer, is a protocol error that the requester counts as not done, retries and shows. `readings` are bodies a receiver accepts and reads as stated. A reading is what the receiver takes from the body: an entry of a record reads as {key, kind, granted} for a switch and {key, kind, limit, step} for a limit, where step is the id of the step to apply or null; a read-back item reads as the counts and the `granted` it stores. `declares` names, for the key of a limit entry, the steps its manifest declared and what each does.",
+  "protocol_version": "0.1",
+  "messages": [
+    {
+      "name": "pair push",
+      "message": "Pair",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "pair",
+        "caller_key": "ibG_6IMT3P7t9W9PKLHVCpHivt4wUF12VQEgxqTmwmk",
+        "proof": "waGzmOpGIzUFPrO0QlvaYAMZKxIqPWPT7lVHyd4Q9ks",
+        "console_base": "https://console.example.org"
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"pair\",\"caller_key\":\"ibG_6IMT3P7t9W9PKLHVCpHivt4wUF12VQEgxqTmwmk\",\"proof\":\"waGzmOpGIzUFPrO0QlvaYAMZKxIqPWPT7lVHyd4Q9ks\",\"console_base\":\"https://console.example.org\"}"
+    },
+    {
+      "name": "pair pull",
+      "message": "Pair",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "pair",
+        "caller_key": "ibG_6IMT3P7t9W9PKLHVCpHivt4wUF12VQEgxqTmwmk",
+        "proof": "waGzmOpGIzUFPrO0QlvaYAMZKxIqPWPT7lVHyd4Q9ks",
+        "manifest": {
+          "protocol_version": "0.1",
+          "provider": "wikifarm",
+          "display_name": "Wiki farm",
+          "classes": [],
+          "max_read_back_page": 500,
+          "identity": [
+            "email"
+          ],
+          "keys": [
+            {
+              "key": "wikifarm_editing",
+              "display_name": "Editing",
+              "recipient": "person",
+              "kind": "switch",
+              "while_off": "The person's sites stay online and read-only."
+            }
+          ],
+          "on_forget": {
+            "value": "detach",
+            "sentence": "The account stays without the person's name and email address."
+          }
+        }
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"pair\",\"caller_key\":\"ibG_6IMT3P7t9W9PKLHVCpHivt4wUF12VQEgxqTmwmk\",\"proof\":\"waGzmOpGIzUFPrO0QlvaYAMZKxIqPWPT7lVHyd4Q9ks\",\"manifest\":{\"protocol_version\":\"0.1\",\"provider\":\"wikifarm\",\"display_name\":\"Wiki farm\",\"classes\":[],\"max_read_back_page\":500,\"identity\":[\"email\"],\"keys\":[{\"key\":\"wikifarm_editing\",\"display_name\":\"Editing\",\"recipient\":\"person\",\"kind\":\"switch\",\"while_off\":\"The person's sites stay online and read-only.\"}],\"on_forget\":{\"value\":\"detach\",\"sentence\":\"The account stays without the person's name and email address.\"}}}"
+    },
+    {
+      "name": "pair_result paired push",
+      "message": "PairResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "pair_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "outcome": "paired",
+        "answer_proof": "XPLok7iK6rEYnMfABUlGTZnXWzo5_G_yofesci35L6g",
+        "answer_key": "rM_XH7hamhrrdyHDGdCTkv0-POLBakYW-BiaCA6tGxA",
+        "manifest": {
+          "protocol_version": "0.1",
+          "provider": "wikifarm",
+          "display_name": "Wiki farm",
+          "classes": [],
+          "max_read_back_page": 500,
+          "identity": [
+            "email"
+          ],
+          "keys": [
+            {
+              "key": "wikifarm_editing",
+              "display_name": "Editing",
+              "recipient": "person",
+              "kind": "switch",
+              "while_off": "The person's sites stay online and read-only."
+            }
+          ],
+          "on_forget": {
+            "value": "detach",
+            "sentence": "The account stays without the person's name and email address."
+          }
+        }
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"pair_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"paired\",\"answer_proof\":\"XPLok7iK6rEYnMfABUlGTZnXWzo5_G_yofesci35L6g\",\"answer_key\":\"rM_XH7hamhrrdyHDGdCTkv0-POLBakYW-BiaCA6tGxA\",\"manifest\":{\"protocol_version\":\"0.1\",\"provider\":\"wikifarm\",\"display_name\":\"Wiki farm\",\"classes\":[],\"max_read_back_page\":500,\"identity\":[\"email\"],\"keys\":[{\"key\":\"wikifarm_editing\",\"display_name\":\"Editing\",\"recipient\":\"person\",\"kind\":\"switch\",\"while_off\":\"The person's sites stay online and read-only.\"}],\"on_forget\":{\"value\":\"detach\",\"sentence\":\"The account stays without the person's name and email address.\"}}}"
+    },
+    {
+      "name": "pair_result paired pull",
+      "message": "PairResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "pair_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "outcome": "paired",
+        "answer_proof": "XPLok7iK6rEYnMfABUlGTZnXWzo5_G_yofesci35L6g"
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"pair_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"paired\",\"answer_proof\":\"XPLok7iK6rEYnMfABUlGTZnXWzo5_G_yofesci35L6g\"}"
+    },
+    {
+      "name": "pair_result proof_failed",
+      "message": "PairResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "pair_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "outcome": "proof_failed"
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"pair_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"proof_failed\"}"
+    },
+    {
+      "name": "pair_result no_code",
+      "message": "PairResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "pair_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "outcome": "no_code"
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"pair_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"no_code\"}"
+    },
+    {
+      "name": "pair_result code_proved_twice",
+      "message": "PairResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "pair_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "outcome": "code_proved_twice"
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"pair_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"code_proved_twice\"}"
+    },
+    {
+      "name": "pair_result refused",
+      "message": "PairResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "pair_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "outcome": "refused",
+        "problem": "missing",
+        "field": "/on_forget/sentence"
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"pair_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"refused\",\"problem\":\"missing\",\"field\":\"/on_forget/sentence\"}"
+    },
+    {
+      "name": "announce",
+      "message": "Announce",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "announce",
+        "manifest": {
+          "protocol_version": "0.1",
+          "provider": "wikifarm",
+          "display_name": "Wiki farm",
+          "classes": [],
+          "max_read_back_page": 500,
+          "identity": [
+            "email"
+          ],
+          "keys": [
+            {
+              "key": "wikifarm_editing",
+              "display_name": "Editing",
+              "recipient": "person",
+              "kind": "switch",
+              "while_off": "The person's sites stay online and read-only."
+            }
+          ],
+          "on_forget": {
+            "value": "detach",
+            "sentence": "The account stays without the person's name and email address."
+          }
+        }
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"announce\",\"manifest\":{\"protocol_version\":\"0.1\",\"provider\":\"wikifarm\",\"display_name\":\"Wiki farm\",\"classes\":[],\"max_read_back_page\":500,\"identity\":[\"email\"],\"keys\":[{\"key\":\"wikifarm_editing\",\"display_name\":\"Editing\",\"recipient\":\"person\",\"kind\":\"switch\",\"while_off\":\"The person's sites stay online and read-only.\"}],\"on_forget\":{\"value\":\"detach\",\"sentence\":\"The account stays without the person's name and email address.\"}}}"
+    },
+    {
+      "name": "announce_result staged",
+      "message": "AnnounceResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "announce_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "outcome": "staged"
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"announce_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"staged\"}"
+    },
+    {
+      "name": "announce_result unchanged",
+      "message": "AnnounceResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "announce_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "outcome": "unchanged"
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"announce_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"unchanged\"}"
+    },
+    {
+      "name": "announce_result refused",
+      "message": "AnnounceResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "announce_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "outcome": "refused",
+        "problem": "unknown_field",
+        "field": "/keys/0"
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"announce_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"refused\",\"problem\":\"unknown_field\",\"field\":\"/keys/0\"}"
+    },
+    {
+      "name": "announce_result refused (2)",
+      "message": "AnnounceResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "announce_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "outcome": "refused",
+        "problem": "unknown_field",
+        "field": ""
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"announce_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"refused\",\"problem\":\"unknown_field\",\"field\":\"\"}"
+    },
+    {
+      "name": "announce_result refused (3)",
+      "message": "AnnounceResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "announce_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "outcome": "refused",
+        "problem": "unsupported_version",
+        "field": "/protocol_version",
+        "versions": [
+          "0.1"
+        ]
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"announce_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"refused\",\"problem\":\"unsupported_version\",\"field\":\"/protocol_version\",\"versions\":[\"0.1\"]}"
+    },
+    {
+      "name": "apply person switch",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "person",
+            "id": "person-7f3a"
+          },
+          "generation": "5",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "switch",
+              "key": "wikifarm_editing",
+              "granted": true
+            }
+          ],
+          "email": "member@example.org",
+          "oidc_subject": {
+            "iss": "https://issuer.example.org",
+            "sub": "subject-4b7e"
+          }
+        }
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}}"
+    },
+    {
+      "name": "apply workspace limit under keep",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "12",
+          "content_hash": "7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c",
+          "entitlements": [
+            {
+              "kind": "limit",
+              "key": "wikifarm_sites",
+              "limit": "3",
+              "over_limit": "keep",
+              "delete_after": "2592000s"
+            }
+          ]
+        }
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"workspace\",\"id\":\"ws-2c19\",\"organization_id\":\"org-91d4\"},\"generation\":\"12\",\"content_hash\":\"7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c\",\"entitlements\":[{\"kind\":\"limit\",\"key\":\"wikifarm_sites\",\"limit\":\"3\",\"over_limit\":\"keep\",\"delete_after\":\"2592000s\"}]}}"
+    },
+    {
+      "name": "apply workspace limit under step",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "13",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "limit",
+              "key": "wikifarm_sites",
+              "limit": "1",
+              "over_limit": "step",
+              "step": "read_only",
+              "delete_after": "2592000s"
+            }
+          ]
+        }
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"workspace\",\"id\":\"ws-2c19\",\"organization_id\":\"org-91d4\"},\"generation\":\"13\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"limit\",\"key\":\"wikifarm_sites\",\"limit\":\"1\",\"over_limit\":\"step\",\"step\":\"read_only\",\"delete_after\":\"2592000s\"}]}}"
+    },
+    {
+      "name": "apply workspace limit with coming steps, clock counting",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "14",
+          "content_hash": "7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c",
+          "entitlements": [
+            {
+              "kind": "limit",
+              "key": "wikifarm_sites",
+              "limit": "1",
+              "over_limit": "step",
+              "step": "read_only",
+              "delete_after": "2592000s",
+              "coming_steps": [
+                {
+                  "id": "archived",
+                  "starts_at": "2027-03-01T00:00:00Z"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"workspace\",\"id\":\"ws-2c19\",\"organization_id\":\"org-91d4\"},\"generation\":\"14\",\"content_hash\":\"7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c\",\"entitlements\":[{\"kind\":\"limit\",\"key\":\"wikifarm_sites\",\"limit\":\"1\",\"over_limit\":\"step\",\"step\":\"read_only\",\"delete_after\":\"2592000s\",\"coming_steps\":[{\"id\":\"archived\",\"starts_at\":\"2027-03-01T00:00:00Z\"}]}]}}"
+    },
+    {
+      "name": "apply workspace limit with coming steps, clock paused",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "15",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "limit",
+              "key": "wikifarm_sites",
+              "limit": "1",
+              "over_limit": "step",
+              "step": "read_only",
+              "delete_after": "2592000s",
+              "coming_steps": [
+                {
+                  "id": "archived"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"workspace\",\"id\":\"ws-2c19\",\"organization_id\":\"org-91d4\"},\"generation\":\"15\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"limit\",\"key\":\"wikifarm_sites\",\"limit\":\"1\",\"over_limit\":\"step\",\"step\":\"read_only\",\"delete_after\":\"2592000s\",\"coming_steps\":[{\"id\":\"archived\"}]}]}}"
+    },
+    {
+      "name": "apply workspace limit step reclaim with delete_after",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "16",
+          "content_hash": "7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c",
+          "entitlements": [
+            {
+              "kind": "limit",
+              "key": "wikifarm_sites",
+              "limit": "0",
+              "over_limit": "step",
+              "step": "archived",
+              "delete_after": "2592000s"
+            }
+          ]
+        }
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"workspace\",\"id\":\"ws-2c19\",\"organization_id\":\"org-91d4\"},\"generation\":\"16\",\"content_hash\":\"7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c\",\"entitlements\":[{\"kind\":\"limit\",\"key\":\"wikifarm_sites\",\"limit\":\"0\",\"over_limit\":\"step\",\"step\":\"archived\",\"delete_after\":\"2592000s\"}]}}"
+    },
+    {
+      "name": "apply_result applied",
+      "message": "ApplyResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "outcome": "applied",
+        "recipient": {
+          "kind": "person",
+          "id": "person-7f3a"
+        },
+        "applied_generation": "5",
+        "applied_content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "entitlements": [
+          {
+            "key": "wikifarm_editing",
+            "granted": true,
+            "held": "1"
+          }
+        ]
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"applied\",\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"applied_generation\":\"5\",\"applied_content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"key\":\"wikifarm_editing\",\"granted\":true,\"held\":\"1\"}]}"
+    },
+    {
+      "name": "apply_result applied (2)",
+      "message": "ApplyResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "outcome": "applied",
+        "recipient": {
+          "kind": "workspace",
+          "id": "ws-2c19",
+          "organization_id": "org-91d4"
+        },
+        "applied_generation": "12",
+        "applied_content_hash": "7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c",
+        "entitlements": [
+          {
+            "key": "wikifarm_sites",
+            "limit": "3",
+            "held": "2",
+            "restricted": "0",
+            "locked": "0",
+            "before_delete": "0",
+            "moved": "0"
+          }
+        ]
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"applied\",\"recipient\":{\"kind\":\"workspace\",\"id\":\"ws-2c19\",\"organization_id\":\"org-91d4\"},\"applied_generation\":\"12\",\"applied_content_hash\":\"7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c\",\"entitlements\":[{\"key\":\"wikifarm_sites\",\"limit\":\"3\",\"held\":\"2\",\"restricted\":\"0\",\"locked\":\"0\",\"before_delete\":\"0\",\"moved\":\"0\"}]}"
+    },
+    {
+      "name": "apply_result unlinked",
+      "message": "ApplyResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "outcome": "unlinked",
+        "next_action": "sign_in",
+        "recipient": {
+          "kind": "person",
+          "id": "person-7f3a"
+        },
+        "applied_generation": "0"
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"unlinked\",\"next_action\":\"sign_in\",\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"applied_generation\":\"0\"}"
+    },
+    {
+      "name": "apply_result failed",
+      "message": "ApplyResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "outcome": "failed",
+        "recipient": {
+          "kind": "person",
+          "id": "person-7f3a"
+        },
+        "applied_generation": "0"
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"failed\",\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"applied_generation\":\"0\"}"
+    },
+    {
+      "name": "apply_result linked_elsewhere",
+      "message": "ApplyResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "outcome": "linked_elsewhere",
+        "recipient": {
+          "kind": "person",
+          "id": "person-7f3a"
+        },
+        "applied_generation": "0"
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"linked_elsewhere\",\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"applied_generation\":\"0\"}"
+    },
+    {
+      "name": "apply_result stale",
+      "message": "ApplyResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "outcome": "stale",
+        "recipient": {
+          "kind": "person",
+          "id": "person-7f3a"
+        },
+        "applied_generation": "7"
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"stale\",\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"applied_generation\":\"7\"}"
+    },
+    {
+      "name": "apply_result conflict",
+      "message": "ApplyResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "outcome": "conflict",
+        "recipient": {
+          "kind": "person",
+          "id": "person-7f3a"
+        },
+        "applied_generation": "5",
+        "applied_content_hash": "7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c"
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"conflict\",\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"applied_generation\":\"5\",\"applied_content_hash\":\"7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c\"}"
+    },
+    {
+      "name": "read_back",
+      "message": "ReadBack",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "read_back"
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"read_back\"}"
+    },
+    {
+      "name": "read_back (2)",
+      "message": "ReadBack",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "read_back",
+        "cursor": "cur_Zm9v-_",
+        "limit": 200
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"read_back\",\"cursor\":\"cur_Zm9v-_\",\"limit\":200}"
+    },
+    {
+      "name": "read_back_result",
+      "message": "ReadBackResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "read_back_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "items": [
+          {
+            "recipient": {
+              "kind": "person",
+              "id": "person-7f3a"
+            },
+            "applied_generation": "5",
+            "applied_content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "entitlements": [
+              {
+                "key": "wikifarm_editing",
+                "granted": true,
+                "held": "1"
+              }
+            ]
+          },
+          {
+            "recipient": {
+              "kind": "workspace",
+              "id": "ws-2c19",
+              "organization_id": "org-91d4"
+            },
+            "applied_generation": "12",
+            "applied_content_hash": "7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c",
+            "entitlements": [
+              {
+                "key": "wikifarm_sites",
+                "limit": "3",
+                "held": "2",
+                "restricted": "0",
+                "locked": "0",
+                "before_delete": "0"
+              }
+            ]
+          }
+        ],
+        "next_cursor": "cur_YmFy"
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"read_back_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"items\":[{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"applied_generation\":\"5\",\"applied_content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"key\":\"wikifarm_editing\",\"granted\":true,\"held\":\"1\"}]},{\"recipient\":{\"kind\":\"workspace\",\"id\":\"ws-2c19\",\"organization_id\":\"org-91d4\"},\"applied_generation\":\"12\",\"applied_content_hash\":\"7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c\",\"entitlements\":[{\"key\":\"wikifarm_sites\",\"limit\":\"3\",\"held\":\"2\",\"restricted\":\"0\",\"locked\":\"0\",\"before_delete\":\"0\"}]}],\"next_cursor\":\"cur_YmFy\"}"
+    },
+    {
+      "name": "read_back_result (2)",
+      "message": "ReadBackResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "read_back_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "items": [
+          {
+            "recipient": {
+              "kind": "workspace",
+              "id": "ws-2c19",
+              "organization_id": "org-91d4"
+            },
+            "applied_generation": "12",
+            "applied_content_hash": "7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c",
+            "entitlements": [
+              {
+                "key": "wikifarm_sites",
+                "limit": "3",
+                "held": "2",
+                "restricted": "0",
+                "locked": "0",
+                "before_delete": "0"
+              }
+            ]
+          }
+        ]
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"read_back_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"items\":[{\"recipient\":{\"kind\":\"workspace\",\"id\":\"ws-2c19\",\"organization_id\":\"org-91d4\"},\"applied_generation\":\"12\",\"applied_content_hash\":\"7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c\",\"entitlements\":[{\"key\":\"wikifarm_sites\",\"limit\":\"3\",\"held\":\"2\",\"restricted\":\"0\",\"locked\":\"0\",\"before_delete\":\"0\"}]}]}"
+    },
+    {
+      "name": "forget",
+      "message": "Forget",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "forget",
+        "recipient": {
+          "kind": "person",
+          "id": "person-7f3a"
+        }
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"forget\",\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"}}"
+    },
+    {
+      "name": "forget_result forgotten",
+      "message": "ForgetResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "forget_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "outcome": "forgotten"
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"forget_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"forgotten\"}"
+    },
+    {
+      "name": "feed",
+      "message": "Feed",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "feed"
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"feed\"}"
+    },
+    {
+      "name": "feed (2)",
+      "message": "Feed",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "feed",
+        "position": "pos_100"
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"feed\",\"position\":\"pos_100\"}"
+    },
+    {
+      "name": "feed_items",
+      "message": "FeedItems",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "feed_items",
+        "in_reply_to": "msg_2f9Lk3",
+        "position": "pos_103",
+        "items": [
+          {
+            "id": "item_1",
+            "op": "apply",
+            "record": {
+              "recipient": {
+                "kind": "person",
+                "id": "person-7f3a"
+              },
+              "generation": "5",
+              "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+              "entitlements": [
+                {
+                  "kind": "switch",
+                  "key": "wikifarm_editing",
+                  "granted": true
+                }
+              ],
+              "email": "member@example.org",
+              "oidc_subject": {
+                "iss": "https://issuer.example.org",
+                "sub": "subject-4b7e"
+              }
+            }
+          },
+          {
+            "id": "item_2",
+            "op": "read_back",
+            "cursor": "cur_Zm9v-_",
+            "limit": 50
+          },
+          {
+            "id": "item_3",
+            "op": "forget",
+            "recipient": {
+              "kind": "person",
+              "id": "person-7f3a"
+            }
+          }
+        ]
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"feed_items\",\"in_reply_to\":\"msg_2f9Lk3\",\"position\":\"pos_103\",\"items\":[{\"id\":\"item_1\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}}},{\"id\":\"item_2\",\"op\":\"read_back\",\"cursor\":\"cur_Zm9v-_\",\"limit\":50},{\"id\":\"item_3\",\"op\":\"forget\",\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"}}]}"
+    },
+    {
+      "name": "position_lost",
+      "message": "FeedItems",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "position_lost",
+        "in_reply_to": "msg_2f9Lk3"
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"position_lost\",\"in_reply_to\":\"msg_2f9Lk3\"}"
+    },
+    {
+      "name": "feed_answer applied",
+      "message": "FeedAnswer",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "feed_answer",
+        "in_reply_to": "item_1",
+        "outcome": "applied",
+        "recipient": {
+          "kind": "person",
+          "id": "person-7f3a"
+        },
+        "applied_generation": "5",
+        "applied_content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "entitlements": [
+          {
+            "key": "wikifarm_editing",
+            "granted": true,
+            "held": "1"
+          }
+        ]
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"feed_answer\",\"in_reply_to\":\"item_1\",\"outcome\":\"applied\",\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"applied_generation\":\"5\",\"applied_content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"key\":\"wikifarm_editing\",\"granted\":true,\"held\":\"1\"}]}"
+    },
+    {
+      "name": "feed_answer",
+      "message": "FeedAnswer",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "feed_answer",
+        "in_reply_to": "item_2",
+        "applied_generation": "0",
+        "items": [
+          {
+            "recipient": {
+              "kind": "workspace",
+              "id": "ws-2c19",
+              "organization_id": "org-91d4"
+            },
+            "applied_generation": "12",
+            "applied_content_hash": "7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c",
+            "entitlements": [
+              {
+                "key": "wikifarm_sites",
+                "limit": "3",
+                "held": "2",
+                "restricted": "0",
+                "locked": "0",
+                "before_delete": "0"
+              }
+            ]
+          }
+        ],
+        "next_cursor": "cur_YmFy"
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"feed_answer\",\"in_reply_to\":\"item_2\",\"applied_generation\":\"0\",\"items\":[{\"recipient\":{\"kind\":\"workspace\",\"id\":\"ws-2c19\",\"organization_id\":\"org-91d4\"},\"applied_generation\":\"12\",\"applied_content_hash\":\"7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c\",\"entitlements\":[{\"key\":\"wikifarm_sites\",\"limit\":\"3\",\"held\":\"2\",\"restricted\":\"0\",\"locked\":\"0\",\"before_delete\":\"0\"}]}],\"next_cursor\":\"cur_YmFy\"}"
+    },
+    {
+      "name": "feed_answer forgotten",
+      "message": "FeedAnswer",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "feed_answer",
+        "in_reply_to": "item_3",
+        "outcome": "forgotten",
+        "applied_generation": "0"
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"feed_answer\",\"in_reply_to\":\"item_3\",\"outcome\":\"forgotten\",\"applied_generation\":\"0\"}"
+    },
+    {
+      "name": "feed_answer_result",
+      "message": "FeedAnswerResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "feed_answer_result",
+        "in_reply_to": "item_1"
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"feed_answer_result\",\"in_reply_to\":\"item_1\"}"
+    },
+    {
+      "name": "full_read",
+      "message": "FullRead",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "full_read"
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"full_read\"}"
+    },
+    {
+      "name": "full_read (2)",
+      "message": "FullRead",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "full_read",
+        "cursor": "page_2"
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"full_read\",\"cursor\":\"page_2\"}"
+    },
+    {
+      "name": "full_read_page",
+      "message": "FullReadPage",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "full_read_page",
+        "in_reply_to": "msg_2f9Lk3",
+        "records": [
+          {
+            "recipient": {
+              "kind": "person",
+              "id": "person-7f3a"
+            },
+            "generation": "5",
+            "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "entitlements": [
+              {
+                "kind": "switch",
+                "key": "wikifarm_editing",
+                "granted": true
+              }
+            ],
+            "email": "member@example.org",
+            "oidc_subject": {
+              "iss": "https://issuer.example.org",
+              "sub": "subject-4b7e"
+            }
+          },
+          {
+            "recipient": {
+              "kind": "workspace",
+              "id": "ws-2c19",
+              "organization_id": "org-91d4"
+            },
+            "generation": "12",
+            "content_hash": "7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c",
+            "entitlements": [
+              {
+                "kind": "limit",
+                "key": "wikifarm_sites",
+                "limit": "3",
+                "over_limit": "keep",
+                "delete_after": "2592000s"
+              }
+            ]
+          }
+        ],
+        "next_cursor": "page_2",
+        "last": false
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"full_read_page\",\"in_reply_to\":\"msg_2f9Lk3\",\"records\":[{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"5\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}],\"email\":\"member@example.org\",\"oidc_subject\":{\"iss\":\"https://issuer.example.org\",\"sub\":\"subject-4b7e\"}},{\"recipient\":{\"kind\":\"workspace\",\"id\":\"ws-2c19\",\"organization_id\":\"org-91d4\"},\"generation\":\"12\",\"content_hash\":\"7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c\",\"entitlements\":[{\"kind\":\"limit\",\"key\":\"wikifarm_sites\",\"limit\":\"3\",\"over_limit\":\"keep\",\"delete_after\":\"2592000s\"}]}],\"next_cursor\":\"page_2\",\"last\":false}"
+    },
+    {
+      "name": "full_read_page last",
+      "message": "FullReadPage",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "full_read_page",
+        "in_reply_to": "msg_2f9Lk3",
+        "records": [
+          {
+            "recipient": {
+              "kind": "workspace",
+              "id": "ws-2c19",
+              "organization_id": "org-91d4"
+            },
+            "generation": "13",
+            "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "entitlements": [
+              {
+                "kind": "limit",
+                "key": "wikifarm_sites",
+                "limit": "1",
+                "over_limit": "step",
+                "step": "read_only",
+                "delete_after": "2592000s"
+              }
+            ]
+          }
+        ],
+        "last": true,
+        "feed_position": "pos_103"
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"full_read_page\",\"in_reply_to\":\"msg_2f9Lk3\",\"records\":[{\"recipient\":{\"kind\":\"workspace\",\"id\":\"ws-2c19\",\"organization_id\":\"org-91d4\"},\"generation\":\"13\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"limit\",\"key\":\"wikifarm_sites\",\"limit\":\"1\",\"over_limit\":\"step\",\"step\":\"read_only\",\"delete_after\":\"2592000s\"}]}],\"last\":true,\"feed_position\":\"pos_103\"}"
+    },
+    {
+      "name": "apply_result key_replaced",
+      "message": "KeyReplaced",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "outcome": "key_replaced",
+        "replaced_at": "2027-01-15T00:00:00Z"
+      },
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"key_replaced\",\"replaced_at\":\"2027-01-15T00:00:00Z\"}"
+    }
+  ],
+  "refusals": [
+    {
+      "name": "entry kind absent",
+      "message": "Apply",
+      "note": "an entry with no kind: the connector applies nothing of the record",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "key": "wikifarm_editing",
+              "granted": true
+            }
+          ]
+        }
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "entry kind null",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": null,
+              "key": "wikifarm_editing",
+              "granted": true
+            }
+          ]
+        }
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "entry kind empty",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "",
+              "key": "wikifarm_editing",
+              "granted": true
+            }
+          ]
+        }
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "entry kind unknown",
+      "message": "Apply",
+      "note": "allowance and balance are reserved as kinds and no version before one that defines them sends either",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "allowance",
+              "key": "wikifarm_sites"
+            }
+          ]
+        }
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "entry kind in another case",
+      "message": "Apply",
+      "note": "SWITCH is not switch: a closed-list value is compared byte for byte, so this is a kind the receiver does not know",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "SWITCH",
+              "key": "wikifarm_editing",
+              "granted": true
+            }
+          ]
+        }
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "entry kind as a JSON number",
+      "message": "Apply",
+      "note": "a number where a closed-list string stands is out of specification",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": 1,
+              "key": "wikifarm_editing",
+              "granted": true
+            }
+          ]
+        }
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "over_limit as a JSON number",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "limit",
+              "key": "wikifarm_sites",
+              "limit": "1",
+              "over_limit": 1
+            }
+          ]
+        }
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "recipient kind unknown",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "organization",
+            "id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "switch",
+              "key": "wikifarm_editing",
+              "granted": true
+            }
+          ]
+        }
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "recipient kind absent",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "id": "person-7f3a"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "switch",
+              "key": "wikifarm_editing",
+              "granted": true
+            }
+          ]
+        }
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "recipient kind in another case",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "Person",
+            "id": "person-7f3a"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "switch",
+              "key": "wikifarm_editing",
+              "granted": true
+            }
+          ]
+        }
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "recipient kind as a JSON number",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": 2,
+            "id": "person-7f3a"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "switch",
+              "key": "wikifarm_editing",
+              "granted": true
+            }
+          ]
+        }
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "generation absent",
+      "message": "Apply",
+      "note": "a record without a generation is refused",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "person",
+            "id": "person-7f3a"
+          },
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "switch",
+              "key": "wikifarm_editing",
+              "granted": true
+            }
+          ]
+        }
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "generation 0",
+      "message": "Apply",
+      "note": "a generation of 0 is invalid",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "person",
+            "id": "person-7f3a"
+          },
+          "generation": "0",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "switch",
+              "key": "wikifarm_editing",
+              "granted": true
+            }
+          ]
+        }
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "generation below 0",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "person",
+            "id": "person-7f3a"
+          },
+          "generation": "-1",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "switch",
+              "key": "wikifarm_editing",
+              "granted": true
+            }
+          ]
+        }
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "generation null",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "person",
+            "id": "person-7f3a"
+          },
+          "generation": null,
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "switch",
+              "key": "wikifarm_editing",
+              "granted": true
+            }
+          ]
+        }
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "read-back cursor of 4,097 characters",
+      "message": "ReadBack",
+      "note": "a read-back cursor is at most 4,096 characters",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "read_back",
+        "cursor": "Ab3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYA",
+        "limit": 200
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "read-back cursor with =",
+      "message": "ReadBack",
+      "note": "a cursor is written from A-Z, a-z, 0-9, - and _, and padding is outside that alphabet",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "read_back",
+        "cursor": "Zm9vYg==",
+        "limit": 200
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "read-back cursor with a full stop",
+      "message": "ReadBack",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "read_back",
+        "cursor": "cur.1",
+        "limit": 200
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "read-back cursor with a space",
+      "message": "ReadBack",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "read_back",
+        "cursor": "cur 1",
+        "limit": 200
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "feed position of 257 characters",
+      "message": "Feed",
+      "note": "a feed position is at most 256 characters",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "feed",
+        "position": "Ab3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYA"
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "feed position with a plus sign",
+      "message": "Feed",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "feed",
+        "position": "pos+100"
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "full-read cursor of 257 characters",
+      "message": "FullRead",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "full_read",
+        "cursor": "Ab3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYA"
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "full-read cursor with a slash",
+      "message": "FullRead",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "full_read",
+        "cursor": "page/2"
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "read-back result cursor of 4,097 characters",
+      "message": "ReadBackResult",
+      "note": "a read-back page's cursor is at most 4,096 characters",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "read_back_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "next_cursor": "Ab3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYA"
+      },
+      "verdict": "protocol_error"
+    },
+    {
+      "name": "read-back result cursor with =",
+      "message": "ReadBackResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "read_back_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "next_cursor": "Zm9vYg=="
+      },
+      "verdict": "protocol_error"
+    }
+  ],
+  "readings": [
+    {
+      "name": "switch with granted absent",
+      "message": "Apply",
+      "note": "an absent granted reads off",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "switch",
+              "key": "wikifarm_editing"
+            }
+          ]
+        }
+      },
+      "verdict": "accepted",
+      "reading": {
+        "entries": [
+          {
+            "granted": false,
+            "key": "wikifarm_editing",
+            "kind": "switch"
+          }
+        ]
+      }
+    },
+    {
+      "name": "switch with granted null",
+      "message": "Apply",
+      "note": "a null granted reads off",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "switch",
+              "key": "wikifarm_editing",
+              "granted": null
+            }
+          ]
+        }
+      },
+      "verdict": "accepted",
+      "reading": {
+        "entries": [
+          {
+            "granted": false,
+            "key": "wikifarm_editing",
+            "kind": "switch"
+          }
+        ]
+      }
+    },
+    {
+      "name": "switch with granted false",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "switch",
+              "key": "wikifarm_editing",
+              "granted": false
+            }
+          ]
+        }
+      },
+      "verdict": "accepted",
+      "reading": {
+        "entries": [
+          {
+            "granted": false,
+            "key": "wikifarm_editing",
+            "kind": "switch"
+          }
+        ]
+      }
+    },
+    {
+      "name": "switch with granted true",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "switch",
+              "key": "wikifarm_editing",
+              "granted": true
+            }
+          ]
+        }
+      },
+      "verdict": "accepted",
+      "reading": {
+        "entries": [
+          {
+            "granted": true,
+            "key": "wikifarm_editing",
+            "kind": "switch"
+          }
+        ]
+      }
+    },
+    {
+      "name": "limit absent",
+      "message": "Apply",
+      "note": "an absent limit reads 0 with no step, though the word and the step are there",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "limit",
+              "key": "wikifarm_sites",
+              "over_limit": "step",
+              "step": "read_only"
+            }
+          ]
+        }
+      },
+      "declares": {
+        "wikifarm_sites": {
+          "archived": "reclaim",
+          "read_only": "restrict"
+        }
+      },
+      "verdict": "accepted",
+      "reading": {
+        "entries": [
+          {
+            "key": "wikifarm_sites",
+            "kind": "limit",
+            "limit": 0,
+            "step": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "limit null",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "limit",
+              "key": "wikifarm_sites",
+              "limit": null,
+              "over_limit": "step",
+              "step": "read_only"
+            }
+          ]
+        }
+      },
+      "declares": {
+        "wikifarm_sites": {
+          "archived": "reclaim",
+          "read_only": "restrict"
+        }
+      },
+      "verdict": "accepted",
+      "reading": {
+        "entries": [
+          {
+            "key": "wikifarm_sites",
+            "kind": "limit",
+            "limit": 0,
+            "step": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "limit below 0",
+      "message": "Apply",
+      "note": "a limit of -1 reads 0 with no step",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "limit",
+              "key": "wikifarm_sites",
+              "limit": "-1",
+              "over_limit": "step",
+              "step": "read_only"
+            }
+          ]
+        }
+      },
+      "declares": {
+        "wikifarm_sites": {
+          "archived": "reclaim",
+          "read_only": "restrict"
+        }
+      },
+      "verdict": "accepted",
+      "reading": {
+        "entries": [
+          {
+            "key": "wikifarm_sites",
+            "kind": "limit",
+            "limit": 0,
+            "step": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "limit 0 under a step",
+      "message": "Apply",
+      "note": "a limit of 0 is written as the string 0 and applies its step",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "limit",
+              "key": "wikifarm_sites",
+              "limit": "0",
+              "over_limit": "step",
+              "step": "read_only"
+            }
+          ]
+        }
+      },
+      "declares": {
+        "wikifarm_sites": {
+          "archived": "reclaim",
+          "read_only": "restrict"
+        }
+      },
+      "verdict": "accepted",
+      "reading": {
+        "entries": [
+          {
+            "key": "wikifarm_sites",
+            "kind": "limit",
+            "limit": 0,
+            "step": "read_only"
+          }
+        ]
+      }
+    },
+    {
+      "name": "limit under keep",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "limit",
+              "key": "wikifarm_sites",
+              "limit": "3",
+              "over_limit": "keep"
+            }
+          ]
+        }
+      },
+      "declares": {
+        "wikifarm_sites": {
+          "archived": "reclaim",
+          "read_only": "restrict"
+        }
+      },
+      "verdict": "accepted",
+      "reading": {
+        "entries": [
+          {
+            "key": "wikifarm_sites",
+            "kind": "limit",
+            "limit": 3,
+            "step": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "keep with a step",
+      "message": "Apply",
+      "note": "keep names no step and a connector never refuses a record because the two fields disagree",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "limit",
+              "key": "wikifarm_sites",
+              "limit": "3",
+              "over_limit": "keep",
+              "step": "read_only"
+            }
+          ]
+        }
+      },
+      "declares": {
+        "wikifarm_sites": {
+          "archived": "reclaim",
+          "read_only": "restrict"
+        }
+      },
+      "verdict": "accepted",
+      "reading": {
+        "entries": [
+          {
+            "key": "wikifarm_sites",
+            "kind": "limit",
+            "limit": 3,
+            "step": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "step without an id",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "limit",
+              "key": "wikifarm_sites",
+              "limit": "1",
+              "over_limit": "step"
+            }
+          ]
+        }
+      },
+      "declares": {
+        "wikifarm_sites": {
+          "archived": "reclaim",
+          "read_only": "restrict"
+        }
+      },
+      "verdict": "accepted",
+      "reading": {
+        "entries": [
+          {
+            "key": "wikifarm_sites",
+            "kind": "limit",
+            "limit": 1,
+            "step": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "step with an empty id",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "limit",
+              "key": "wikifarm_sites",
+              "limit": "1",
+              "over_limit": "step",
+              "step": ""
+            }
+          ]
+        }
+      },
+      "declares": {
+        "wikifarm_sites": {
+          "archived": "reclaim",
+          "read_only": "restrict"
+        }
+      },
+      "verdict": "accepted",
+      "reading": {
+        "entries": [
+          {
+            "key": "wikifarm_sites",
+            "kind": "limit",
+            "limit": 1,
+            "step": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "step with an id it did not declare",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "limit",
+              "key": "wikifarm_sites",
+              "limit": "1",
+              "over_limit": "step",
+              "step": "frozen"
+            }
+          ]
+        }
+      },
+      "declares": {
+        "wikifarm_sites": {
+          "archived": "reclaim",
+          "read_only": "restrict"
+        }
+      },
+      "verdict": "accepted",
+      "reading": {
+        "entries": [
+          {
+            "key": "wikifarm_sites",
+            "kind": "limit",
+            "limit": 1,
+            "step": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "step with a declared id",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "limit",
+              "key": "wikifarm_sites",
+              "limit": "1",
+              "over_limit": "step",
+              "step": "read_only"
+            }
+          ]
+        }
+      },
+      "declares": {
+        "wikifarm_sites": {
+          "archived": "reclaim",
+          "read_only": "restrict"
+        }
+      },
+      "verdict": "accepted",
+      "reading": {
+        "entries": [
+          {
+            "key": "wikifarm_sites",
+            "kind": "limit",
+            "limit": 1,
+            "step": "read_only"
+          }
+        ]
+      }
+    },
+    {
+      "name": "unknown over_limit",
+      "message": "Apply",
+      "note": "a word the receiver does not know means no step",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "limit",
+              "key": "wikifarm_sites",
+              "limit": "1",
+              "over_limit": "reserved_value",
+              "step": "read_only"
+            }
+          ]
+        }
+      },
+      "declares": {
+        "wikifarm_sites": {
+          "archived": "reclaim",
+          "read_only": "restrict"
+        }
+      },
+      "verdict": "accepted",
+      "reading": {
+        "entries": [
+          {
+            "key": "wikifarm_sites",
+            "kind": "limit",
+            "limit": 1,
+            "step": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "over_limit in another case",
+      "message": "Apply",
+      "note": "Step is not step",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "limit",
+              "key": "wikifarm_sites",
+              "limit": "1",
+              "over_limit": "Step",
+              "step": "read_only"
+            }
+          ]
+        }
+      },
+      "declares": {
+        "wikifarm_sites": {
+          "archived": "reclaim",
+          "read_only": "restrict"
+        }
+      },
+      "verdict": "accepted",
+      "reading": {
+        "entries": [
+          {
+            "key": "wikifarm_sites",
+            "kind": "limit",
+            "limit": 1,
+            "step": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "over_limit absent",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "limit",
+              "key": "wikifarm_sites",
+              "limit": "1",
+              "step": "read_only"
+            }
+          ]
+        }
+      },
+      "declares": {
+        "wikifarm_sites": {
+          "archived": "reclaim",
+          "read_only": "restrict"
+        }
+      },
+      "verdict": "accepted",
+      "reading": {
+        "entries": [
+          {
+            "key": "wikifarm_sites",
+            "kind": "limit",
+            "limit": 1,
+            "step": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "over_limit null",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "limit",
+              "key": "wikifarm_sites",
+              "limit": "1",
+              "over_limit": null,
+              "step": "read_only"
+            }
+          ]
+        }
+      },
+      "declares": {
+        "wikifarm_sites": {
+          "archived": "reclaim",
+          "read_only": "restrict"
+        }
+      },
+      "verdict": "accepted",
+      "reading": {
+        "entries": [
+          {
+            "key": "wikifarm_sites",
+            "kind": "limit",
+            "limit": 1,
+            "step": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "reclaim with delete_after",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "limit",
+              "key": "wikifarm_sites",
+              "limit": "0",
+              "over_limit": "step",
+              "step": "archived",
+              "delete_after": "2592000s"
+            }
+          ]
+        }
+      },
+      "declares": {
+        "wikifarm_sites": {
+          "archived": "reclaim",
+          "read_only": "restrict"
+        }
+      },
+      "verdict": "accepted",
+      "reading": {
+        "entries": [
+          {
+            "key": "wikifarm_sites",
+            "kind": "limit",
+            "limit": 0,
+            "step": "archived"
+          }
+        ]
+      }
+    },
+    {
+      "name": "reclaim with delete_after absent",
+      "message": "Apply",
+      "note": "a reclaim without a length before destruction reads as no step and destroys nothing",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "limit",
+              "key": "wikifarm_sites",
+              "limit": "0",
+              "over_limit": "step",
+              "step": "archived"
+            }
+          ]
+        }
+      },
+      "declares": {
+        "wikifarm_sites": {
+          "archived": "reclaim",
+          "read_only": "restrict"
+        }
+      },
+      "verdict": "accepted",
+      "reading": {
+        "entries": [
+          {
+            "key": "wikifarm_sites",
+            "kind": "limit",
+            "limit": 0,
+            "step": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "reclaim with delete_after null",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "limit",
+              "key": "wikifarm_sites",
+              "limit": "0",
+              "over_limit": "step",
+              "step": "archived",
+              "delete_after": null
+            }
+          ]
+        }
+      },
+      "declares": {
+        "wikifarm_sites": {
+          "archived": "reclaim",
+          "read_only": "restrict"
+        }
+      },
+      "verdict": "accepted",
+      "reading": {
+        "entries": [
+          {
+            "key": "wikifarm_sites",
+            "kind": "limit",
+            "limit": 0,
+            "step": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "reclaim with delete_after 0s",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "limit",
+              "key": "wikifarm_sites",
+              "limit": "0",
+              "over_limit": "step",
+              "step": "archived",
+              "delete_after": "0s"
+            }
+          ]
+        }
+      },
+      "declares": {
+        "wikifarm_sites": {
+          "archived": "reclaim",
+          "read_only": "restrict"
+        }
+      },
+      "verdict": "accepted",
+      "reading": {
+        "entries": [
+          {
+            "key": "wikifarm_sites",
+            "kind": "limit",
+            "limit": 0,
+            "step": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "restrict with delete_after 0s",
+      "message": "Apply",
+      "note": "a restrict step does not depend on delete_after",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "limit",
+              "key": "wikifarm_sites",
+              "limit": "1",
+              "over_limit": "step",
+              "step": "read_only",
+              "delete_after": "0s"
+            }
+          ]
+        }
+      },
+      "declares": {
+        "wikifarm_sites": {
+          "archived": "reclaim",
+          "read_only": "restrict"
+        }
+      },
+      "verdict": "accepted",
+      "reading": {
+        "entries": [
+          {
+            "key": "wikifarm_sites",
+            "kind": "limit",
+            "limit": 1,
+            "step": "read_only"
+          }
+        ]
+      }
+    },
+    {
+      "name": "reserved field at every level",
+      "message": "Apply",
+      "note": "a field the receiver does not know, the reserved one included, is discarded and the rest is applied",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "reserved_field": "reserved_value",
+        "record": {
+          "recipient": {
+            "kind": "person",
+            "id": "person-7f3a",
+            "reserved_field": "reserved_value"
+          },
+          "generation": "9",
+          "reserved_field": "reserved_value",
+          "entitlements": [
+            {
+              "kind": "switch",
+              "key": "wikifarm_editing",
+              "granted": true,
+              "reserved_field": "reserved_value"
+            }
+          ]
+        }
+      },
+      "verdict": "accepted",
+      "reading": {
+        "entries": [
+          {
+            "granted": true,
+            "key": "wikifarm_editing",
+            "kind": "switch"
+          }
+        ]
+      }
+    },
+    {
+      "name": "read-back count absent",
+      "message": "ReadBackResult",
+      "note": "an absent count changes nothing the console stores",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "read_back_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "items": [
+          {
+            "recipient": {
+              "kind": "workspace",
+              "id": "ws-2c19",
+              "organization_id": "org-91d4"
+            },
+            "applied_generation": "12",
+            "applied_content_hash": "7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c",
+            "entitlements": [
+              {
+                "key": "wikifarm_sites"
+              }
+            ]
+          }
+        ]
+      },
+      "verdict": "accepted",
+      "reading": {
+        "entries": [
+          {
+            "key": "wikifarm_sites",
+            "stores": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "read-back count null",
+      "message": "ReadBackResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "read_back_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "items": [
+          {
+            "recipient": {
+              "kind": "workspace",
+              "id": "ws-2c19",
+              "organization_id": "org-91d4"
+            },
+            "applied_generation": "12",
+            "applied_content_hash": "7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c",
+            "entitlements": [
+              {
+                "key": "wikifarm_sites",
+                "held": null
+              }
+            ]
+          }
+        ]
+      },
+      "verdict": "accepted",
+      "reading": {
+        "entries": [
+          {
+            "key": "wikifarm_sites",
+            "stores": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "read-back count below 0",
+      "message": "ReadBackResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "read_back_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "items": [
+          {
+            "recipient": {
+              "kind": "workspace",
+              "id": "ws-2c19",
+              "organization_id": "org-91d4"
+            },
+            "applied_generation": "12",
+            "applied_content_hash": "7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c",
+            "entitlements": [
+              {
+                "key": "wikifarm_sites",
+                "held": "-1"
+              }
+            ]
+          }
+        ]
+      },
+      "verdict": "accepted",
+      "reading": {
+        "entries": [
+          {
+            "key": "wikifarm_sites",
+            "stores": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "read-back count 0",
+      "message": "ReadBackResult",
+      "note": "a count of 0 is written as the string 0 and is stored",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "read_back_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "items": [
+          {
+            "recipient": {
+              "kind": "workspace",
+              "id": "ws-2c19",
+              "organization_id": "org-91d4"
+            },
+            "applied_generation": "12",
+            "applied_content_hash": "7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c",
+            "entitlements": [
+              {
+                "key": "wikifarm_sites",
+                "held": "0"
+              }
+            ]
+          }
+        ]
+      },
+      "verdict": "accepted",
+      "reading": {
+        "entries": [
+          {
+            "key": "wikifarm_sites",
+            "stores": {
+              "held": 0
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "read-back counts",
+      "message": "ReadBackResult",
+      "note": "a read-back item's moved is not stored: it is written on an apply answer only",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "read_back_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "items": [
+          {
+            "recipient": {
+              "kind": "workspace",
+              "id": "ws-2c19",
+              "organization_id": "org-91d4"
+            },
+            "applied_generation": "12",
+            "applied_content_hash": "7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c",
+            "entitlements": [
+              {
+                "key": "wikifarm_sites",
+                "limit": "3",
+                "held": "2",
+                "restricted": "1",
+                "locked": null,
+                "before_delete": "-1",
+                "moved": "0"
+              }
+            ]
+          }
+        ]
+      },
+      "verdict": "accepted",
+      "reading": {
+        "entries": [
+          {
+            "key": "wikifarm_sites",
+            "stores": {
+              "held": 2,
+              "limit": 3,
+              "restricted": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "read-back granted absent",
+      "message": "ReadBackResult",
+      "note": "a granted that is not reported is stored as not reported",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "read_back_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "items": [
+          {
+            "recipient": {
+              "kind": "workspace",
+              "id": "ws-2c19",
+              "organization_id": "org-91d4"
+            },
+            "applied_generation": "12",
+            "applied_content_hash": "7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c",
+            "entitlements": [
+              {
+                "key": "wikifarm_editing"
+              }
+            ]
+          }
+        ]
+      },
+      "verdict": "accepted",
+      "reading": {
+        "entries": [
+          {
+            "key": "wikifarm_editing",
+            "stores": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "read-back granted false",
+      "message": "ReadBackResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "read_back_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "items": [
+          {
+            "recipient": {
+              "kind": "workspace",
+              "id": "ws-2c19",
+              "organization_id": "org-91d4"
+            },
+            "applied_generation": "12",
+            "applied_content_hash": "7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c",
+            "entitlements": [
+              {
+                "key": "wikifarm_editing",
+                "granted": false
+              }
+            ]
+          }
+        ]
+      },
+      "verdict": "accepted",
+      "reading": {
+        "entries": [
+          {
+            "key": "wikifarm_editing",
+            "stores": {
+              "granted": false
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "read-back cursor of 4,096 characters",
+      "message": "ReadBack",
+      "note": "a read-back cursor of 4,096 characters is accepted",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "read_back",
+        "cursor": "Ab3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xY",
+        "limit": 200
+      },
+      "verdict": "accepted",
+      "reading": {}
+    },
+    {
+      "name": "read-back cursor absent",
+      "message": "ReadBack",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "read_back",
+        "limit": 200
+      },
+      "verdict": "accepted",
+      "reading": {}
+    },
+    {
+      "name": "read-back result cursor of 4,096 characters",
+      "message": "ReadBackResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "read_back_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "next_cursor": "Ab3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xY"
+      },
+      "verdict": "accepted",
+      "reading": {
+        "entries": null
+      }
+    },
+    {
+      "name": "feed position of 256 characters",
+      "message": "Feed",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "feed",
+        "position": "Ab3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xY"
+      },
+      "verdict": "accepted",
+      "reading": {}
+    },
+    {
+      "name": "full-read cursor of 256 characters",
+      "message": "FullRead",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "full_read",
+        "cursor": "Ab3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xYAb3_-9xY"
+      },
+      "verdict": "accepted",
+      "reading": {}
+    }
+  ]
+}

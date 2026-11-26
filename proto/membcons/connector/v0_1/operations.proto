@@ -1,0 +1,624 @@
+// SPDX-License-Identifier: Apache-2.0
+
+syntax = "proto3";
+
+package membcons.connector.v0_1;
+
+import "google/protobuf/timestamp.proto";
+import "membcons/connector/options.proto";
+import "membcons/connector/v0_1/manifest.proto";
+import "membcons/connector/v0_1/shared.proto";
+
+option go_package = "membcons.dev/connector/protocol/v0_1";
+
+// The envelope and the operations. Every body carries `protocol_version`,
+// `connection_id` and `op`, and every answer also `in_reply_to`. The message
+// identifier is the `webhook-id` header and no member of a body.
+//
+// A message identifier, a feed position and a full-read cursor are strings of at
+// most 256 characters, a read-back cursor a string of at most 4,096 characters,
+// each from `A-Z`, `a-z`, `0-9`, `-` and `_`. A token outside its shape is a
+// protocol error: not done, retried and shown.
+//
+// Every value from a closed list is a string. A receiver compares it byte for
+// byte, reads a string outside the list as a value it does not know, and treats
+// an absent, empty or `null` value as not set.
+
+// Pair is the first call of a pairing, from the side that makes it.
+message Pair {
+  // protocol_version is the version the connection speaks, as "major.minor",
+  // inside the signed body. A receiver refuses a message of another major and
+  // applies nothing of it. (Of a manifest, it is the version the declarations
+  // are written in.)
+  string protocol_version = 1;
+
+  // connection_id is the connection's identifier: 36 lowercase ASCII characters
+  // in the 8-4-4-4-12 form, compared byte for byte.
+  string connection_id = 2;
+
+  // op is `pair`. A receiver refuses a body whose op is another value of the list
+  // or a value outside it, and applies nothing of it.
+  string op = 3 [(membcons.connector.closed_list) = {values: ["pair", "pair_result", "announce", "announce_result", "apply", "apply_result", "read_back", "read_back_result", "forget", "forget_result", "feed", "feed_items", "position_lost", "feed_answer", "feed_answer_result", "full_read", "full_read_page"]}];
+
+  // caller_key is the caller's public key, unpadded base64url of its 32 bytes.
+  string caller_key = 4;
+
+  // proof is the caller's proof of the code, unpadded base64url of 32 bytes.
+  string proof = 5;
+
+  // manifest is, under pull, the connector's manifest.
+  Manifest manifest = 6;
+
+  // console_base is, under push, the console's `base-url` without a trailing
+  // slash.
+  string console_base = 7;
+}
+
+// PairResult answers a Pair.
+message PairResult {
+  // protocol_version is the version the connection speaks, as "major.minor",
+  // inside the signed body. A receiver refuses a message of another major and
+  // applies nothing of it. (Of a manifest, it is the version the declarations
+  // are written in.)
+  string protocol_version = 1;
+
+  // connection_id is the connection's identifier: 36 lowercase ASCII characters
+  // in the 8-4-4-4-12 form, compared byte for byte.
+  string connection_id = 2;
+
+  // op is `pair_result`. A receiver refuses a body whose op is another value of the list
+  // or a value outside it, and applies nothing of it.
+  string op = 3 [(membcons.connector.closed_list) = {values: ["pair", "pair_result", "announce", "announce_result", "apply", "apply_result", "read_back", "read_back_result", "forget", "forget_result", "feed", "feed_items", "position_lost", "feed_answer", "feed_answer_result", "full_read", "full_read_page"]}];
+
+  // in_reply_to is the message identifier of the request this body answers, or
+  // the identifier of the feed item it answers. The requester refuses an answer
+  // whose value is another identifier and counts it as not done.
+  string in_reply_to = 4;
+
+  // outcome is `paired`, `proof_failed`, `no_code`, `code_proved_twice` or,
+  // under pull, `refused`.
+  //
+  // An outcome the receiver does not know, and an absent, empty or `null` one,
+  // mean not paired: the receiver pins nothing, shows it, and makes no further
+  // call with that code.
+  string outcome = 5 [(membcons.connector.closed_list) = {values: ["paired", "proof_failed", "no_code", "code_proved_twice", "refused"]}];
+
+  // answer_proof is, on `paired` only, the answerer's proof of the code over
+  // both keys, unpadded base64url of 32 bytes.
+  string answer_proof = 6;
+
+  // answer_key is, on `paired` under push only, the connector's public key,
+  // unpadded base64url of its 32 bytes.
+  string answer_key = 7;
+
+  // manifest is, on `paired` under push only, the connector's manifest.
+  Manifest manifest = 8;
+
+  // problem is, on `refused`, the class of the refusal of the manifest. The list
+  // and its meaning are the same as in AnnounceResult: a connector reads a class
+  // it does not know as a refusal it cannot correct by itself.
+  string problem = 9 [(membcons.connector.closed_list) = {values: ["unsupported_version", "unknown_field", "unknown_value", "missing", "not_allowed", "duplicate", "invalid_value"]}];
+
+  // field is, on `refused`, an RFC 6901 JSON Pointer into the manifest.
+  string field = 10;
+
+  // versions is, on `refused` with the problem `unsupported_version`, the
+  // versions the console speaks.
+  repeated string versions = 11;
+}
+
+// Announce carries a connector's manifest to the console.
+message Announce {
+  // protocol_version is the version the connection speaks, as "major.minor",
+  // inside the signed body. A receiver refuses a message of another major and
+  // applies nothing of it. (Of a manifest, it is the version the declarations
+  // are written in.)
+  string protocol_version = 1;
+
+  // connection_id is the connection's identifier: 36 lowercase ASCII characters
+  // in the 8-4-4-4-12 form, compared byte for byte.
+  string connection_id = 2;
+
+  // op is `announce`. A receiver refuses a body whose op is another value of the list
+  // or a value outside it, and applies nothing of it.
+  string op = 3 [(membcons.connector.closed_list) = {values: ["pair", "pair_result", "announce", "announce_result", "apply", "apply_result", "read_back", "read_back_result", "forget", "forget_result", "feed", "feed_items", "position_lost", "feed_answer", "feed_answer_result", "full_read", "full_read_page"]}];
+
+  // manifest is the connector's manifest.
+  Manifest manifest = 4;
+}
+
+// AnnounceResult answers an Announce.
+message AnnounceResult {
+  // protocol_version is the version the connection speaks, as "major.minor",
+  // inside the signed body. A receiver refuses a message of another major and
+  // applies nothing of it. (Of a manifest, it is the version the declarations
+  // are written in.)
+  string protocol_version = 1;
+
+  // connection_id is the connection's identifier: 36 lowercase ASCII characters
+  // in the 8-4-4-4-12 form, compared byte for byte.
+  string connection_id = 2;
+
+  // op is `announce_result`. A receiver refuses a body whose op is another value of the list
+  // or a value outside it, and applies nothing of it.
+  string op = 3 [(membcons.connector.closed_list) = {values: ["pair", "pair_result", "announce", "announce_result", "apply", "apply_result", "read_back", "read_back_result", "forget", "forget_result", "feed", "feed_items", "position_lost", "feed_answer", "feed_answer_result", "full_read", "full_read_page"]}];
+
+  // in_reply_to is the message identifier of the request this body answers, or
+  // the identifier of the feed item it answers. The requester refuses an answer
+  // whose value is another identifier and counts it as not done.
+  string in_reply_to = 4;
+
+  // outcome is `staged`, `unchanged` or `refused`.
+  //
+  // A connector reads an outcome it does not know, or an absent, empty or `null`
+  // one, as a refusal it cannot correct by itself.
+  string outcome = 5 [(membcons.connector.closed_list) = {values: ["staged", "unchanged", "refused"]}];
+
+  // problem is, on `refused`, the class of the refusal:
+  //
+  //   - `unsupported_version`: the console does not speak the manifest's
+  //     protocol_version;
+  //   - `unknown_field`: the version does not define the field;
+  //   - `unknown_value`: a value outside its closed list, or a `through` or
+  //     `before_delete` that names something the manifest does not declare;
+  //   - `missing`: a required field absent, `null` or empty;
+  //   - `not_allowed`: a known field or value that another declaration, the
+  //     connection or another connection forbids in that place;
+  //   - `duplicate`: a value repeated where values must be unique, `field`
+  //     naming the repeat;
+  //   - `invalid_value`: a value that breaks its own form.
+  //
+  // A connector reads a class it does not know as a refusal it cannot correct by
+  // itself: it shows problem and field, and announces again only after its
+  // manifest changes. The refusal never carries the value the connector sent.
+  string problem = 6 [(membcons.connector.closed_list) = {values: ["unsupported_version", "unknown_field", "unknown_value", "missing", "not_allowed", "duplicate", "invalid_value"]}];
+
+  // field is, on `refused`, an RFC 6901 JSON Pointer into the manifest built only
+  // from field names the version defines and list indices from 0. For an unknown
+  // field it names the object that holds it. With `unsupported_version` it is
+  // `/protocol_version`.
+  string field = 7;
+
+  // versions is, with `unsupported_version`, the versions the console speaks.
+  repeated string versions = 8;
+}
+
+// Apply carries one whole record to a connector.
+message Apply {
+  // protocol_version is the version the connection speaks, as "major.minor",
+  // inside the signed body. A receiver refuses a message of another major and
+  // applies nothing of it. (Of a manifest, it is the version the declarations
+  // are written in.)
+  string protocol_version = 1;
+
+  // connection_id is the connection's identifier: 36 lowercase ASCII characters
+  // in the 8-4-4-4-12 form, compared byte for byte.
+  string connection_id = 2;
+
+  // op is `apply`. A receiver refuses a body whose op is another value of the list
+  // or a value outside it, and applies nothing of it.
+  string op = 3 [(membcons.connector.closed_list) = {values: ["pair", "pair_result", "announce", "announce_result", "apply", "apply_result", "read_back", "read_back_result", "forget", "forget_result", "feed", "feed_items", "position_lost", "feed_answer", "feed_answer_result", "full_read", "full_read_page"]}];
+
+  // record is the record, whole.
+  Record record = 4;
+}
+
+// ApplyResult answers an Apply.
+message ApplyResult {
+  // protocol_version is the version the connection speaks, as "major.minor",
+  // inside the signed body. A receiver refuses a message of another major and
+  // applies nothing of it. (Of a manifest, it is the version the declarations
+  // are written in.)
+  string protocol_version = 1;
+
+  // connection_id is the connection's identifier: 36 lowercase ASCII characters
+  // in the 8-4-4-4-12 form, compared byte for byte.
+  string connection_id = 2;
+
+  // op is `apply_result`. A receiver refuses a body whose op is another value of the list
+  // or a value outside it, and applies nothing of it.
+  string op = 3 [(membcons.connector.closed_list) = {values: ["pair", "pair_result", "announce", "announce_result", "apply", "apply_result", "read_back", "read_back_result", "forget", "forget_result", "feed", "feed_items", "position_lost", "feed_answer", "feed_answer_result", "full_read", "full_read_page"]}];
+
+  // in_reply_to is the message identifier of the request this body answers, or
+  // the identifier of the feed item it answers. The requester refuses an answer
+  // whose value is another identifier and counts it as not done.
+  string in_reply_to = 4;
+
+  // outcome is what the connector did with the record: `applied`, `failed`,
+  // `unlinked`, `linked_elsewhere`, `stale` or `conflict`, and `key_replaced` or
+  // `code_proved_twice` where those rules give them. `failed` carries no reason
+  // and no text. A refusal for a wrong connection, operation or version carries
+  // no outcome.
+  //
+  // A console reads an outcome it does not know, or an absent, empty or `null`
+  // one, as not done: it sends the record again and shows it.
+  string outcome = 5 [(membcons.connector.closed_list) = {values: ["applied", "failed", "unlinked", "linked_elsewhere", "stale", "conflict", "forgotten", "key_replaced", "code_proved_twice"]}];
+
+  // next_action is read only when the outcome is `unlinked`. `sign_in` means the
+  // member signs in to the application with the identity the record carries, and
+  // an application that makes accounts at first sign-in makes the account then.
+  //
+  // An absent, empty or `null` value, the reserved value and a value outside the
+  // list mean none.
+  string next_action = 6 [(membcons.connector.closed_list) = {values: ["sign_in"]}];
+
+  // recipient is the recipient the answer is about.
+  Recipient recipient = 7;
+
+  // applied_generation is the highest generation the connector applied, 0 where
+  // it has applied none.
+  int64 applied_generation = 8;
+
+  // applied_content_hash is the content hash of the record applied, where the
+  // connector keeps it.
+  string applied_content_hash = 9;
+
+  // entitlements has one entry for each key the answer reports.
+  repeated ReportedEntry entitlements = 10;
+}
+
+// ReadBack asks for one page of the read-back.
+message ReadBack {
+  // protocol_version is the version the connection speaks, as "major.minor",
+  // inside the signed body. A receiver refuses a message of another major and
+  // applies nothing of it. (Of a manifest, it is the version the declarations
+  // are written in.)
+  string protocol_version = 1;
+
+  // connection_id is the connection's identifier: 36 lowercase ASCII characters
+  // in the 8-4-4-4-12 form, compared byte for byte.
+  string connection_id = 2;
+
+  // op is `read_back`. A receiver refuses a body whose op is another value of the list
+  // or a value outside it, and applies nothing of it.
+  string op = 3 [(membcons.connector.closed_list) = {values: ["pair", "pair_result", "announce", "announce_result", "apply", "apply_result", "read_back", "read_back_result", "forget", "forget_result", "feed", "feed_items", "position_lost", "feed_answer", "feed_answer_result", "full_read", "full_read_page"]}];
+
+  // cursor is the connector's own cursor, absent for the first page, a string of
+  // at most 4,096 characters from `A-Z`, `a-z`, `0-9`, `-` and `_` that names no
+  // account in any encoding.
+  string cursor = 4;
+
+  // limit is the page size, the smaller of 200 and the manifest's
+  // max_read_back_page, written as a JSON number. 0 means the default.
+  int32 limit = 5;
+}
+
+// ReadBackItem is what a connector reports for one recipient.
+message ReadBackItem {
+  // recipient is the recipient the item is about.
+  Recipient recipient = 1;
+
+  // applied_generation is the highest generation the connector applied, 0 where
+  // it has applied none.
+  int64 applied_generation = 2;
+
+  // applied_content_hash is the content hash of the record applied, where the
+  // connector keeps it.
+  string applied_content_hash = 3;
+
+  // entitlements has one entry for each key the item reports.
+  repeated ReportedEntry entitlements = 4;
+}
+
+// ReadBackResult answers a ReadBack.
+message ReadBackResult {
+  // protocol_version is the version the connection speaks, as "major.minor",
+  // inside the signed body. A receiver refuses a message of another major and
+  // applies nothing of it. (Of a manifest, it is the version the declarations
+  // are written in.)
+  string protocol_version = 1;
+
+  // connection_id is the connection's identifier: 36 lowercase ASCII characters
+  // in the 8-4-4-4-12 form, compared byte for byte.
+  string connection_id = 2;
+
+  // op is `read_back_result`. A receiver refuses a body whose op is another value of the list
+  // or a value outside it, and applies nothing of it.
+  string op = 3 [(membcons.connector.closed_list) = {values: ["pair", "pair_result", "announce", "announce_result", "apply", "apply_result", "read_back", "read_back_result", "forget", "forget_result", "feed", "feed_items", "position_lost", "feed_answer", "feed_answer_result", "full_read", "full_read_page"]}];
+
+  // in_reply_to is the message identifier of the request this body answers, or
+  // the identifier of the feed item it answers. The requester refuses an answer
+  // whose value is another identifier and counts it as not done.
+  string in_reply_to = 4;
+
+  // outcome is absent on a page. A push connector that dropped a console key
+  // answers `code_proved_twice`. A value outside the list reads as not done.
+  string outcome = 5 [(membcons.connector.closed_list) = {values: ["applied", "failed", "unlinked", "linked_elsewhere", "stale", "conflict", "forgotten", "key_replaced", "code_proved_twice"]}];
+
+  // items reports the page's recipients.
+  repeated ReadBackItem items = 6;
+
+  // next_cursor is absent on the last page, and otherwise a string of at most
+  // 4,096 characters from `A-Z`, `a-z`, `0-9`, `-` and `_`.
+  string next_cursor = 7;
+}
+
+// Forget asks a connector to forget a person.
+message Forget {
+  // protocol_version is the version the connection speaks, as "major.minor",
+  // inside the signed body. A receiver refuses a message of another major and
+  // applies nothing of it. (Of a manifest, it is the version the declarations
+  // are written in.)
+  string protocol_version = 1;
+
+  // connection_id is the connection's identifier: 36 lowercase ASCII characters
+  // in the 8-4-4-4-12 form, compared byte for byte.
+  string connection_id = 2;
+
+  // op is `forget`. A receiver refuses a body whose op is another value of the list
+  // or a value outside it, and applies nothing of it.
+  string op = 3 [(membcons.connector.closed_list) = {values: ["pair", "pair_result", "announce", "announce_result", "apply", "apply_result", "read_back", "read_back_result", "forget", "forget_result", "feed", "feed_items", "position_lost", "feed_answer", "feed_answer_result", "full_read", "full_read_page"]}];
+
+  // recipient is the person to forget, and nothing else of the body besides the
+  // members every body carries.
+  Recipient recipient = 4;
+}
+
+// ForgetResult answers a Forget.
+message ForgetResult {
+  // protocol_version is the version the connection speaks, as "major.minor",
+  // inside the signed body. A receiver refuses a message of another major and
+  // applies nothing of it. (Of a manifest, it is the version the declarations
+  // are written in.)
+  string protocol_version = 1;
+
+  // connection_id is the connection's identifier: 36 lowercase ASCII characters
+  // in the 8-4-4-4-12 form, compared byte for byte.
+  string connection_id = 2;
+
+  // op is `forget_result`. A receiver refuses a body whose op is another value of the list
+  // or a value outside it, and applies nothing of it.
+  string op = 3 [(membcons.connector.closed_list) = {values: ["pair", "pair_result", "announce", "announce_result", "apply", "apply_result", "read_back", "read_back_result", "forget", "forget_result", "feed", "feed_items", "position_lost", "feed_answer", "feed_answer_result", "full_read", "full_read_page"]}];
+
+  // in_reply_to is the message identifier of the request this body answers, or
+  // the identifier of the feed item it answers. The requester refuses an answer
+  // whose value is another identifier and counts it as not done.
+  string in_reply_to = 4;
+
+  // outcome is `forgotten`, answered only once what the manifest's on_forget
+  // value requires is done. A push connector that dropped a console key answers
+  // `code_proved_twice`. A value outside the list reads as not done.
+  string outcome = 5 [(membcons.connector.closed_list) = {values: ["applied", "failed", "unlinked", "linked_elsewhere", "stale", "conflict", "forgotten", "key_replaced", "code_proved_twice"]}];
+}
+
+// Feed polls the console's feed, from a pull connector.
+message Feed {
+  // protocol_version is the version the connection speaks, as "major.minor",
+  // inside the signed body. A receiver refuses a message of another major and
+  // applies nothing of it. (Of a manifest, it is the version the declarations
+  // are written in.)
+  string protocol_version = 1;
+
+  // connection_id is the connection's identifier: 36 lowercase ASCII characters
+  // in the 8-4-4-4-12 form, compared byte for byte.
+  string connection_id = 2;
+
+  // op is `feed`. A receiver refuses a body whose op is another value of the list
+  // or a value outside it, and applies nothing of it.
+  string op = 3 [(membcons.connector.closed_list) = {values: ["pair", "pair_result", "announce", "announce_result", "apply", "apply_result", "read_back", "read_back_result", "forget", "forget_result", "feed", "feed_items", "position_lost", "feed_answer", "feed_answer_result", "full_read", "full_read_page"]}];
+
+  // position is the position after the last item the connector was given, or
+  // absent for the oldest item the console keeps.
+  string position = 4;
+}
+
+// FeedItem is one offer in the feed.
+message FeedItem {
+  // id is the item's identifier, which the answer names as its in_reply_to. For
+  // a record it is the message identifier a push would carry.
+  string id = 1;
+
+  // op is `apply`, `read_back` or `forget`. A connector that meets a value
+  // outside the list answers nothing for the item and shows it.
+  string op = 2 [(membcons.connector.closed_list) = {values: ["apply", "read_back", "forget"]}];
+
+  // record is, for `apply`, the record as it stands when the item is served.
+  Record record = 3;
+
+  // cursor is, for `read_back`, as in ReadBack.
+  string cursor = 4;
+
+  // limit is, for `read_back`, as in ReadBack.
+  int32 limit = 5;
+
+  // recipient is, for `forget`, as in Forget.
+  Recipient recipient = 6;
+}
+
+// FeedItems answers a Feed, or, with the op `position_lost`, tells the connector
+// that the position it sent is one the console does not serve.
+//
+// On `position_lost` the body carries no items and no position, and a connector
+// reads every record again from the first page.
+message FeedItems {
+  // protocol_version is the version the connection speaks, as "major.minor",
+  // inside the signed body. A receiver refuses a message of another major and
+  // applies nothing of it. (Of a manifest, it is the version the declarations
+  // are written in.)
+  string protocol_version = 1;
+
+  // connection_id is the connection's identifier: 36 lowercase ASCII characters
+  // in the 8-4-4-4-12 form, compared byte for byte.
+  string connection_id = 2;
+
+  // op is `feed_items`, or `position_lost` where the position is lost. A receiver refuses a body whose op is any other value, or a
+  // value outside the list, and applies nothing of it.
+  string op = 3 [(membcons.connector.closed_list) = {values: ["pair", "pair_result", "announce", "announce_result", "apply", "apply_result", "read_back", "read_back_result", "forget", "forget_result", "feed", "feed_items", "position_lost", "feed_answer", "feed_answer_result", "full_read", "full_read_page"]}];
+
+  // in_reply_to is the message identifier of the request this body answers, or
+  // the identifier of the feed item it answers. The requester refuses an answer
+  // whose value is another identifier and counts it as not done.
+  string in_reply_to = 4;
+
+  // position is the position after the last item answered.
+  string position = 5;
+
+  // items lists the items due after the position.
+  repeated FeedItem items = 6;
+}
+
+// FeedAnswer carries a pull connector's answer to one feed item. Its members
+// after in_reply_to are those of the answer to the item's operation: an
+// ApplyResult, a ReadBackResult or a ForgetResult.
+message FeedAnswer {
+  // protocol_version is the version the connection speaks, as "major.minor",
+  // inside the signed body. A receiver refuses a message of another major and
+  // applies nothing of it. (Of a manifest, it is the version the declarations
+  // are written in.)
+  string protocol_version = 1;
+
+  // connection_id is the connection's identifier: 36 lowercase ASCII characters
+  // in the 8-4-4-4-12 form, compared byte for byte.
+  string connection_id = 2;
+
+  // op is `feed_answer`. A receiver refuses a body whose op is another value of the list
+  // or a value outside it, and applies nothing of it.
+  string op = 3 [(membcons.connector.closed_list) = {values: ["pair", "pair_result", "announce", "announce_result", "apply", "apply_result", "read_back", "read_back_result", "forget", "forget_result", "feed", "feed_items", "position_lost", "feed_answer", "feed_answer_result", "full_read", "full_read_page"]}];
+
+  // in_reply_to is the id of the feed item the answer is for.
+  string in_reply_to = 4;
+
+  // outcome is as in ApplyResult and ForgetResult, and absent on the answer to a
+  // read-back page.
+  //
+  // A console reads an outcome it does not know, or an absent, empty or `null`
+  // one, as not done, as it does in ApplyResult.
+  string outcome = 5 [(membcons.connector.closed_list) = {values: ["applied", "failed", "unlinked", "linked_elsewhere", "stale", "conflict", "forgotten", "key_replaced", "code_proved_twice"]}];
+
+  // next_action is as in ApplyResult: read only when the outcome is `unlinked`,
+  // and a value outside the list, like an absent, empty or `null` one, means none.
+  string next_action = 6 [(membcons.connector.closed_list) = {values: ["sign_in"]}];
+
+  // recipient is as in ApplyResult.
+  Recipient recipient = 7;
+
+  // applied_generation is as in ApplyResult.
+  int64 applied_generation = 8;
+
+  // applied_content_hash is as in ApplyResult.
+  string applied_content_hash = 9;
+
+  // entitlements is as in ApplyResult.
+  repeated ReportedEntry entitlements = 10;
+
+  // items is as in ReadBackResult.
+  repeated ReadBackItem items = 11;
+
+  // next_cursor is as in ReadBackResult.
+  string next_cursor = 12;
+}
+
+// FeedAnswerResult answers a FeedAnswer.
+message FeedAnswerResult {
+  // protocol_version is the version the connection speaks, as "major.minor",
+  // inside the signed body. A receiver refuses a message of another major and
+  // applies nothing of it. (Of a manifest, it is the version the declarations
+  // are written in.)
+  string protocol_version = 1;
+
+  // connection_id is the connection's identifier: 36 lowercase ASCII characters
+  // in the 8-4-4-4-12 form, compared byte for byte.
+  string connection_id = 2;
+
+  // op is `feed_answer_result`. A receiver refuses a body whose op is another value of the list
+  // or a value outside it, and applies nothing of it.
+  string op = 3 [(membcons.connector.closed_list) = {values: ["pair", "pair_result", "announce", "announce_result", "apply", "apply_result", "read_back", "read_back_result", "forget", "forget_result", "feed", "feed_items", "position_lost", "feed_answer", "feed_answer_result", "full_read", "full_read_page"]}];
+
+  // in_reply_to is the message identifier of the request this body answers, or
+  // the identifier of the feed item it answers. The requester refuses an answer
+  // whose value is another identifier and counts it as not done.
+  string in_reply_to = 4;
+}
+
+// FullRead asks for a page of every record of the connection.
+message FullRead {
+  // protocol_version is the version the connection speaks, as "major.minor",
+  // inside the signed body. A receiver refuses a message of another major and
+  // applies nothing of it. (Of a manifest, it is the version the declarations
+  // are written in.)
+  string protocol_version = 1;
+
+  // connection_id is the connection's identifier: 36 lowercase ASCII characters
+  // in the 8-4-4-4-12 form, compared byte for byte.
+  string connection_id = 2;
+
+  // op is `full_read`. A receiver refuses a body whose op is another value of the list
+  // or a value outside it, and applies nothing of it.
+  string op = 3 [(membcons.connector.closed_list) = {values: ["pair", "pair_result", "announce", "announce_result", "apply", "apply_result", "read_back", "read_back_result", "forget", "forget_result", "feed", "feed_items", "position_lost", "feed_answer", "feed_answer_result", "full_read", "full_read_page"]}];
+
+  // cursor names the last recipient identifier served. A request without one
+  // starts a read and ends the connection's open read.
+  string cursor = 4;
+}
+
+// FullReadPage answers a FullRead, or, with the op `position_lost`, tells the
+// connector that the cursor it sent is one the console never gave.
+//
+// On `position_lost` the body carries no records, and a connector reads every
+// record again from the first page.
+message FullReadPage {
+  // protocol_version is the version the connection speaks, as "major.minor",
+  // inside the signed body. A receiver refuses a message of another major and
+  // applies nothing of it. (Of a manifest, it is the version the declarations
+  // are written in.)
+  string protocol_version = 1;
+
+  // connection_id is the connection's identifier: 36 lowercase ASCII characters
+  // in the 8-4-4-4-12 form, compared byte for byte.
+  string connection_id = 2;
+
+  // op is `full_read_page`, or `position_lost` where the cursor is lost. A receiver refuses a body whose op is any other value, or a
+  // value outside the list, and applies nothing of it.
+  string op = 3 [(membcons.connector.closed_list) = {values: ["pair", "pair_result", "announce", "announce_result", "apply", "apply_result", "read_back", "read_back_result", "forget", "forget_result", "feed", "feed_items", "position_lost", "feed_answer", "feed_answer_result", "full_read", "full_read_page"]}];
+
+  // in_reply_to is the message identifier of the request this body answers, or
+  // the identifier of the feed item it answers. The requester refuses an answer
+  // whose value is another identifier and counts it as not done.
+  string in_reply_to = 4;
+
+  // records holds up to 200 whole records in ascending order of recipient
+  // identifier.
+  repeated Record records = 5;
+
+  // next_cursor names the last recipient identifier served, absent on the last
+  // page.
+  string next_cursor = 6;
+
+  // last is written on every page: `true` on the last page, `false` on any other.
+  bool last = 7;
+
+  // feed_position is, under pull and on the first page only, the position of the
+  // feed taken before the read began.
+  string feed_position = 8;
+}
+
+// KeyReplaced is the console's answer to a message signed by a key that pairing
+// again replaced. It is signed with the console's key for the connection, and it
+// can answer any request a connector sends.
+message KeyReplaced {
+  // protocol_version is the version the connection speaks, as "major.minor",
+  // inside the signed body. A receiver refuses a message of another major and
+  // applies nothing of it. (Of a manifest, it is the version the declarations
+  // are written in.)
+  string protocol_version = 1;
+
+  // connection_id is the connection's identifier: 36 lowercase ASCII characters
+  // in the 8-4-4-4-12 form, compared byte for byte.
+  string connection_id = 2;
+
+  // op is the answer name that belongs to the request this body answers, such as `apply_result`. A receiver refuses a body whose op is any other value, or a
+  // value outside the list, and applies nothing of it.
+  string op = 3 [(membcons.connector.closed_list) = {values: ["pair", "pair_result", "announce", "announce_result", "apply", "apply_result", "read_back", "read_back_result", "forget", "forget_result", "feed", "feed_items", "position_lost", "feed_answer", "feed_answer_result", "full_read", "full_read_page"]}];
+
+  // in_reply_to is the message identifier of the request this body answers, or
+  // the identifier of the feed item it answers. The requester refuses an answer
+  // whose value is another identifier and counts it as not done.
+  string in_reply_to = 4;
+
+  // outcome is `key_replaced`. A receiver reads a value it does not know as not
+  // done, as it does in ApplyResult.
+  string outcome = 5 [(membcons.connector.closed_list) = {values: ["key_replaced"]}];
+
+  // replaced_at is the time the key was replaced.
+  google.protobuf.Timestamp replaced_at = 6;
+}

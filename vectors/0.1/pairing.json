@@ -1,0 +1,504 @@
+{
+  "description": "Pairing vectors of protocol 0.1: the secret's entry forms, one code with its salt, key K and both proofs, proofs that do not verify, pair messages refused before any stretching, pull codes and the two spellings of a public key.",
+  "protocol_version": "0.1",
+  "secret_forms": [
+    {
+      "name": "as shown",
+      "shown": "A0CDE-1GHJK",
+      "entered": "A0CDE-1GHJK",
+      "secret": "A0CDE1GHJK",
+      "verdict": "verifies"
+    },
+    {
+      "name": "lower case",
+      "shown": "A0CDE-1GHJK",
+      "entered": "a0cde1ghjk",
+      "secret": "A0CDE1GHJK",
+      "verdict": "verifies"
+    },
+    {
+      "name": "a dash in another place",
+      "shown": "A0CDE-1GHJK",
+      "entered": "A0-CDE1GHJK",
+      "secret": "A0CDE1GHJK",
+      "verdict": "verifies"
+    },
+    {
+      "name": "a space",
+      "shown": "A0CDE-1GHJK",
+      "entered": "A0CDE 1GHJK",
+      "secret": "A0CDE1GHJK",
+      "verdict": "verifies"
+    },
+    {
+      "name": "a tab",
+      "shown": "A0CDE-1GHJK",
+      "entered": "A0CDE\t1GHJK",
+      "secret": "A0CDE1GHJK",
+      "verdict": "verifies"
+    },
+    {
+      "name": "a non-breaking space",
+      "shown": "A0CDE-1GHJK",
+      "entered": "A0CDE\u00a01GHJK",
+      "secret": "A0CDE1GHJK",
+      "verdict": "verifies"
+    },
+    {
+      "name": "a trailing newline",
+      "shown": "A0CDE-1GHJK",
+      "entered": "A0CDE-1GHJK\n",
+      "secret": "A0CDE1GHJK",
+      "verdict": "verifies"
+    },
+    {
+      "name": "lower case with a dash",
+      "shown": "A0CDE-1GHJK",
+      "entered": "a0cde-1ghjk",
+      "secret": "A0CDE1GHJK",
+      "verdict": "verifies"
+    },
+    {
+      "name": "O for 0",
+      "shown": "A0CDE-1GHJK",
+      "entered": "AOCDE-1GHJK",
+      "secret": "A0CDE1GHJK",
+      "verdict": "verifies"
+    },
+    {
+      "name": "I for 1",
+      "shown": "A0CDE-1GHJK",
+      "entered": "A0CDE-IGHJK",
+      "secret": "A0CDE1GHJK",
+      "verdict": "verifies"
+    },
+    {
+      "name": "L for 1",
+      "shown": "A0CDE-1GHJK",
+      "entered": "A0CDE-LGHJK",
+      "secret": "A0CDE1GHJK",
+      "verdict": "verifies"
+    },
+    {
+      "name": "l in lower case for 1",
+      "shown": "A0CDE-1GHJK",
+      "entered": "a0cde-lghjk",
+      "secret": "A0CDE1GHJK",
+      "verdict": "verifies"
+    },
+    {
+      "name": "characters after the tenth",
+      "shown": "A0CDE-1GHJK",
+      "entered": "A0CDE-1GHJK-X9Z",
+      "secret": "A0CDE1GHJK",
+      "verdict": "verifies"
+    },
+    {
+      "name": "a U after the tenth",
+      "shown": "A0CDE-1GHJK",
+      "entered": "A0CDE-1GHJK-UUU",
+      "secret": "A0CDE1GHJK",
+      "verdict": "verifies"
+    },
+    {
+      "name": "i in lower case for 1",
+      "shown": "A0CDE-1GHJK",
+      "entered": "a0cde-ighjk",
+      "secret": "A0CDE1GHJK",
+      "verdict": "verifies"
+    },
+    {
+      "name": "a non-ASCII letter after the tenth",
+      "shown": "A0CDE-1GHJK",
+      "entered": "A0CDE-1GHJK\u0130",
+      "secret": "A0CDE1GHJK",
+      "verdict": "verifies"
+    },
+    {
+      "name": "nine characters",
+      "shown": "A0CDE-1GHJK",
+      "entered": "A0CDE-1GHJ",
+      "verdict": "refused",
+      "reason": "fewer than ten characters: refused with no proof sent and no attempt spent"
+    },
+    {
+      "name": "a U among the ten",
+      "shown": "A0CDE-1GHJK",
+      "entered": "A0CDE-1GHJU",
+      "verdict": "refused",
+      "reason": "a U: refused with no proof sent and no attempt spent"
+    },
+    {
+      "name": "nine characters and a non-ASCII letter",
+      "shown": "A0CDE-1GHJK",
+      "entered": "A0CDE-1GHJ\u0130",
+      "verdict": "refused",
+      "reason": "a non-ASCII letter is removed, which leaves nine characters"
+    }
+  ],
+  "code": {
+    "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+    "shown": "A0CDE-1GHJK",
+    "secret": "A0CDE1GHJK",
+    "salt_hex": "6d656d62636f6e7320706169722073616c742076310030623863376131342d356433652d346636302d396131622d326334643665386630613132",
+    "salt_length": 58,
+    "k_hex": "edf2fecf2c113e4b44bd5e28d72fed6f21e0652385d625c834d3265e4cf078e7",
+    "iterations": 100000,
+    "caller": {
+      "seed_hex": "99ac5c1586d2c2672e329d33be01dd31e7d2a17aca0fcd0a3d5f5b38537a792a",
+      "key": "ibG_6IMT3P7t9W9PKLHVCpHivt4wUF12VQEgxqTmwmk",
+      "whpk": "whpk_ibG/6IMT3P7t9W9PKLHVCpHivt4wUF12VQEgxqTmwmk=",
+      "input_hex": "6d656d62636f6e7320706169722063616c6c65722076310089b1bfe88313dcfeedf56f4f28b1d50a91e2bede30505d76550120c6a4e6c26930623863376131342d356433652d346636302d396131622d326334643665386630613132",
+      "input_length": 92,
+      "proof": "waGzmOpGIzUFPrO0QlvaYAMZKxIqPWPT7lVHyd4Q9ks"
+    },
+    "answerer": {
+      "seed_hex": "2580e1180498c78187631f3b15af943a40ca7943afd60363bb26659b7613b24b",
+      "key": "rM_XH7hamhrrdyHDGdCTkv0-POLBakYW-BiaCA6tGxA",
+      "whpk": "whpk_rM/XH7hamhrrdyHDGdCTkv0+POLBakYW+BiaCA6tGxA="
+    },
+    "answer": {
+      "input_hex": "6d656d62636f6e73207061697220616e737765722076310089b1bfe88313dcfeedf56f4f28b1d50a91e2bede30505d76550120c6a4e6c269accfd71fb85a9a1aeb7721c319d09392fd3e3ce2c16a4616f8189a080ead1b1030623863376131342d356433652d346636302d396131622d326334643665386630613132",
+      "input_length": 124,
+      "proof": "XPLok7iK6rEYnMfABUlGTZnXWzo5_G_yofesci35L6g"
+    }
+  },
+  "proofs_that_do_not_verify": [
+    {
+      "name": "caller, identifier as 16 bytes",
+      "whose": "caller",
+      "reason": "the identifier enters as its 16 bytes and not its 36 ASCII characters",
+      "input_hex": "6d656d62636f6e7320706169722063616c6c65722076310089b1bfe88313dcfeedf56f4f28b1d50a91e2bede30505d76550120c6a4e6c2690b8c7a145d3e4f609a1b2c4d6e8f0a12",
+      "input_length": 72,
+      "proof": "SvqCFhuq-YuK0-Miyn7LIKVjwM_k0bPLejwnVQjeMCY",
+      "verdict": "does_not_verify"
+    },
+    {
+      "name": "caller, identifier upper-case",
+      "whose": "caller",
+      "reason": "the identifier enters in upper case",
+      "input_hex": "6d656d62636f6e7320706169722063616c6c65722076310089b1bfe88313dcfeedf56f4f28b1d50a91e2bede30505d76550120c6a4e6c26930423843374131342d354433452d344636302d394131422d324334443645384630413132",
+      "input_length": 92,
+      "proof": "54yY6cBvDcRUpHnTmSXRMgsf1aqItFtJLTeRjb8IIVc",
+      "verdict": "does_not_verify"
+    },
+    {
+      "name": "caller, key as whpk_",
+      "whose": "caller",
+      "reason": "the caller's key enters in its whpk_ form and not as its 32 bytes",
+      "input_hex": "6d656d62636f6e7320706169722063616c6c6572207631007768706b5f6962472f36494d5433503774395739504b4c4856437048697674347755463132565145677871546d776d6b3d30623863376131342d356433652d346636302d396131622d326334643665386630613132",
+      "input_length": 109,
+      "proof": "5lB3uoVA-Kz6VFTYehRMSaMkWaawu_Xy4JAWzURq9EQ",
+      "verdict": "does_not_verify"
+    },
+    {
+      "name": "answer, identifier as 16 bytes",
+      "whose": "answerer",
+      "reason": "the identifier enters as its 16 bytes",
+      "input_hex": "6d656d62636f6e73207061697220616e737765722076310089b1bfe88313dcfeedf56f4f28b1d50a91e2bede30505d76550120c6a4e6c269accfd71fb85a9a1aeb7721c319d09392fd3e3ce2c16a4616f8189a080ead1b100b8c7a145d3e4f609a1b2c4d6e8f0a12",
+      "input_length": 104,
+      "proof": "Fp2QMS_JsZyLCmuriPMEHJswPsKpu6tWCcpDCZ5Ejyw",
+      "verdict": "does_not_verify"
+    },
+    {
+      "name": "answer, identifier upper-case",
+      "whose": "answerer",
+      "reason": "the identifier enters in upper case",
+      "input_hex": "6d656d62636f6e73207061697220616e737765722076310089b1bfe88313dcfeedf56f4f28b1d50a91e2bede30505d76550120c6a4e6c269accfd71fb85a9a1aeb7721c319d09392fd3e3ce2c16a4616f8189a080ead1b1030423843374131342d354433452d344636302d394131422d324334443645384630413132",
+      "input_length": 124,
+      "proof": "0R_Rcgt1_skz7q1Ddo9iEYH9I4--batfvQ_ZmEW5ru8",
+      "verdict": "does_not_verify"
+    },
+    {
+      "name": "answer, keys as whpk_",
+      "whose": "answerer",
+      "reason": "the keys enter in their whpk_ form",
+      "input_hex": "6d656d62636f6e73207061697220616e73776572207631007768706b5f6962472f36494d5433503774395739504b4c4856437048697674347755463132565145677871546d776d6b3d7768706b5f724d2f58483768616d68727264794844476443546b76302b504f4c42616b59572b426961434136744778413d30623863376131342d356433652d346636302d396131622d326334643665386630613132",
+      "input_length": 158,
+      "proof": "Qqt2NnVD_YvTEyCMGeY76t8OIWrX5f0KRtgonf5ts_0",
+      "verdict": "does_not_verify"
+    },
+    {
+      "name": "caller's input under the answer's label",
+      "whose": "answerer",
+      "reason": "an answer's proof over the caller's bytes: the labels keep a proof for one purpose from passing for another",
+      "input_hex": "6d656d62636f6e7320706169722063616c6c65722076310089b1bfe88313dcfeedf56f4f28b1d50a91e2bede30505d76550120c6a4e6c269accfd71fb85a9a1aeb7721c319d09392fd3e3ce2c16a4616f8189a080ead1b1030623863376131342d356433652d346636302d396131622d326334643665386630613132",
+      "input_length": 124,
+      "proof": "EdP97B5_UAXmi5nxlDupBM9mHx3cMqzYnRtjvuL6GIY",
+      "verdict": "does_not_verify"
+    }
+  ],
+  "pairs": [
+    {
+      "name": "well formed",
+      "reason": "a pair whose identifier, key and proof are in their forms is answered after the proof is checked",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "pair",
+        "caller_key": "ibG_6IMT3P7t9W9PKLHVCpHivt4wUF12VQEgxqTmwmk",
+        "proof": "waGzmOpGIzUFPrO0QlvaYAMZKxIqPWPT7lVHyd4Q9ks",
+        "console_base": "https://console.example.org"
+      },
+      "answer": {
+        "shape": "accepted"
+      }
+    },
+    {
+      "name": "caller_key of 31 bytes",
+      "reason": "the key decodes to 31 bytes",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "pair",
+        "caller_key": "ibG_6IMT3P7t9W9PKLHVCpHivt4wUF12VQEgxqTmwg",
+        "proof": "waGzmOpGIzUFPrO0QlvaYAMZKxIqPWPT7lVHyd4Q9ks",
+        "console_base": "https://console.example.org"
+      },
+      "answer": {
+        "body": null,
+        "http_status": 400,
+        "spends_attempt": false,
+        "stretches_secret": false
+      }
+    },
+    {
+      "name": "proof of 31 bytes",
+      "reason": "the proof decodes to 31 bytes",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "pair",
+        "caller_key": "ibG_6IMT3P7t9W9PKLHVCpHivt4wUF12VQEgxqTmwmk",
+        "proof": "waGzmOpGIzUFPrO0QlvaYAMZKxIqPWPT7lVHyd4Q9g",
+        "console_base": "https://console.example.org"
+      },
+      "answer": {
+        "body": null,
+        "http_status": 400,
+        "spends_attempt": false,
+        "stretches_secret": false
+      }
+    },
+    {
+      "name": "upper-case identifier",
+      "reason": "the identifier is not in the lowercase 8-4-4-4-12 form, though its proof is right for the lowercase one",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0B8C7A14-5D3E-4F60-9A1B-2C4D6E8F0A12",
+        "op": "pair",
+        "caller_key": "ibG_6IMT3P7t9W9PKLHVCpHivt4wUF12VQEgxqTmwmk",
+        "proof": "waGzmOpGIzUFPrO0QlvaYAMZKxIqPWPT7lVHyd4Q9ks",
+        "console_base": "https://console.example.org"
+      },
+      "answer": {
+        "body": null,
+        "http_status": 400,
+        "spends_attempt": false,
+        "stretches_secret": false
+      }
+    },
+    {
+      "name": "padded caller_key",
+      "reason": "a key travels as unpadded base64url",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "pair",
+        "caller_key": "ibG_6IMT3P7t9W9PKLHVCpHivt4wUF12VQEgxqTmwmk=",
+        "proof": "waGzmOpGIzUFPrO0QlvaYAMZKxIqPWPT7lVHyd4Q9ks",
+        "console_base": "https://console.example.org"
+      },
+      "answer": {
+        "body": null,
+        "http_status": 400,
+        "spends_attempt": false,
+        "stretches_secret": false
+      }
+    },
+    {
+      "name": "caller_key in its whpk_ form",
+      "reason": "a key travels as unpadded base64url of its 32 bytes, never in its whpk_ form",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "pair",
+        "caller_key": "whpk_ibG/6IMT3P7t9W9PKLHVCpHivt4wUF12VQEgxqTmwmk=",
+        "proof": "waGzmOpGIzUFPrO0QlvaYAMZKxIqPWPT7lVHyd4Q9ks",
+        "console_base": "https://console.example.org"
+      },
+      "answer": {
+        "body": null,
+        "http_status": 400,
+        "spends_attempt": false,
+        "stretches_secret": false
+      }
+    },
+    {
+      "name": "identifier without hyphens",
+      "reason": "the identifier is not in the 8-4-4-4-12 form",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a145d3e4f609a1b2c4d6e8f0a12",
+        "op": "pair",
+        "caller_key": "ibG_6IMT3P7t9W9PKLHVCpHivt4wUF12VQEgxqTmwmk",
+        "proof": "waGzmOpGIzUFPrO0QlvaYAMZKxIqPWPT7lVHyd4Q9ks",
+        "console_base": "https://console.example.org"
+      },
+      "answer": {
+        "body": null,
+        "http_status": 400,
+        "spends_attempt": false,
+        "stretches_secret": false
+      }
+    }
+  ],
+  "pull_codes": [
+    {
+      "name": "every part",
+      "code": "https://console.example.org/connectors/pair/0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12#k=rM_XH7hamhrrdyHDGdCTkv0-POLBakYW-BiaCA6tGxA&s=A0CDE-1GHJK",
+      "verdict": "read",
+      "base": "https://console.example.org",
+      "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+      "key_hex": "accfd71fb85a9a1aeb7721c319d09392fd3e3ce2c16a4616f8189a080ead1b10",
+      "secret": "A0CDE1GHJK"
+    },
+    {
+      "name": "parts it does not know",
+      "code": "https://console.example.org/connectors/pair/0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12#v=2&k=rM_XH7hamhrrdyHDGdCTkv0-POLBakYW-BiaCA6tGxA&x=1&s=A0CDE-1GHJK&flag",
+      "verdict": "read",
+      "base": "https://console.example.org",
+      "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+      "key_hex": "accfd71fb85a9a1aeb7721c319d09392fd3e3ce2c16a4616f8189a080ead1b10",
+      "secret": "A0CDE1GHJK"
+    },
+    {
+      "name": "a base that carries a path",
+      "code": "https://coop.example/console/connectors/pair/0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12#k=rM_XH7hamhrrdyHDGdCTkv0-POLBakYW-BiaCA6tGxA&s=A0CDE-1GHJK",
+      "verdict": "read",
+      "base": "https://coop.example/console",
+      "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+      "key_hex": "accfd71fb85a9a1aeb7721c319d09392fd3e3ce2c16a4616f8189a080ead1b10",
+      "secret": "A0CDE1GHJK"
+    },
+    {
+      "name": "the secret in lower case",
+      "code": "https://console.example.org/connectors/pair/0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12#s=a0cde1ghjk&k=rM_XH7hamhrrdyHDGdCTkv0-POLBakYW-BiaCA6tGxA",
+      "verdict": "read",
+      "base": "https://console.example.org",
+      "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+      "key_hex": "accfd71fb85a9a1aeb7721c319d09392fd3e3ce2c16a4616f8189a080ead1b10",
+      "secret": "A0CDE1GHJK"
+    },
+    {
+      "name": "scheme http",
+      "code": "http://console.example.org/connectors/pair/0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12#k=rM_XH7hamhrrdyHDGdCTkv0-POLBakYW-BiaCA6tGxA&s=A0CDE-1GHJK",
+      "verdict": "malformed",
+      "rule": "the scheme is not https"
+    },
+    {
+      "name": "no scheme",
+      "code": "console.example.org/connectors/pair/0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12#k=rM_XH7hamhrrdyHDGdCTkv0-POLBakYW-BiaCA6tGxA&s=A0CDE-1GHJK",
+      "verdict": "malformed",
+      "rule": "the scheme is not https"
+    },
+    {
+      "name": "path does not end in the pairing path",
+      "code": "https://console.example.org/connectors/pairing/0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12#k=rM_XH7hamhrrdyHDGdCTkv0-POLBakYW-BiaCA6tGxA&s=A0CDE-1GHJK",
+      "verdict": "malformed",
+      "rule": "the path does not end in /connectors/pair/<identifier>"
+    },
+    {
+      "name": "trailing slash after the identifier",
+      "code": "https://console.example.org/connectors/pair/0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12/#k=rM_XH7hamhrrdyHDGdCTkv0-POLBakYW-BiaCA6tGxA&s=A0CDE-1GHJK",
+      "verdict": "malformed",
+      "rule": "the path does not end in /connectors/pair/<identifier>"
+    },
+    {
+      "name": "upper-case identifier",
+      "code": "https://console.example.org/connectors/pair/0B8C7A14-5D3E-4F60-9A1B-2C4D6E8F0A12#k=rM_XH7hamhrrdyHDGdCTkv0-POLBakYW-BiaCA6tGxA&s=A0CDE-1GHJK",
+      "verdict": "malformed",
+      "rule": "the identifier is not a lowercase UUID"
+    },
+    {
+      "name": "identifier that is not a UUID",
+      "code": "https://console.example.org/connectors/pair/123#k=rM_XH7hamhrrdyHDGdCTkv0-POLBakYW-BiaCA6tGxA&s=A0CDE-1GHJK",
+      "verdict": "malformed",
+      "rule": "the identifier is not a lowercase UUID"
+    },
+    {
+      "name": "no fragment",
+      "code": "https://console.example.org/connectors/pair/0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+      "verdict": "malformed",
+      "rule": "the code has no fragment"
+    },
+    {
+      "name": "an empty fragment",
+      "code": "https://console.example.org/connectors/pair/0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12#",
+      "verdict": "malformed",
+      "rule": "the code has no fragment"
+    },
+    {
+      "name": "k absent",
+      "code": "https://console.example.org/connectors/pair/0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12#s=A0CDE-1GHJK",
+      "verdict": "malformed",
+      "rule": "k is absent"
+    },
+    {
+      "name": "k of 42 characters",
+      "code": "https://console.example.org/connectors/pair/0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12#k=rM_XH7hamhrrdyHDGdCTkv0-POLBakYW-BiaCA6tGx&s=A0CDE-1GHJK",
+      "verdict": "malformed",
+      "rule": "k is not 43 unpadded base64url characters that decode to 32 bytes"
+    },
+    {
+      "name": "k of 44 characters, padded",
+      "code": "https://console.example.org/connectors/pair/0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12#k=rM_XH7hamhrrdyHDGdCTkv0-POLBakYW-BiaCA6tGxA=&s=A0CDE-1GHJK",
+      "verdict": "malformed",
+      "rule": "k is not 43 unpadded base64url characters that decode to 32 bytes"
+    },
+    {
+      "name": "k in the standard alphabet",
+      "code": "https://console.example.org/connectors/pair/0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12#k=+M_XH7hamhrrdyHDGdCTkv0-POLBakYW-BiaCA6tGxA&s=A0CDE-1GHJK",
+      "verdict": "malformed",
+      "rule": "k is not 43 unpadded base64url characters that decode to 32 bytes"
+    },
+    {
+      "name": "s absent",
+      "code": "https://console.example.org/connectors/pair/0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12#k=rM_XH7hamhrrdyHDGdCTkv0-POLBakYW-BiaCA6tGxA",
+      "verdict": "malformed",
+      "rule": "s is absent"
+    },
+    {
+      "name": "s of nine characters",
+      "code": "https://console.example.org/connectors/pair/0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12#k=rM_XH7hamhrrdyHDGdCTkv0-POLBakYW-BiaCA6tGxA&s=A0CDE-1GHJ",
+      "verdict": "malformed",
+      "rule": "s fails the entry normalisation: fewer than ten characters"
+    },
+    {
+      "name": "s with a U",
+      "code": "https://console.example.org/connectors/pair/0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12#k=rM_XH7hamhrrdyHDGdCTkv0-POLBakYW-BiaCA6tGxA&s=A0CDE-1GHJU",
+      "verdict": "malformed",
+      "rule": "s fails the entry normalisation: a U"
+    }
+  ],
+  "key_forms": [
+    {
+      "name": "the caller's key of the code above",
+      "key_hex": "89b1bfe88313dcfeedf56f4f28b1d50a91e2bede30505d76550120c6a4e6c269",
+      "base64url": "ibG_6IMT3P7t9W9PKLHVCpHivt4wUF12VQEgxqTmwmk",
+      "whpk": "whpk_ibG/6IMT3P7t9W9PKLHVCpHivt4wUF12VQEgxqTmwmk="
+    },
+    {
+      "name": "the answerer's key of the code above",
+      "key_hex": "accfd71fb85a9a1aeb7721c319d09392fd3e3ce2c16a4616f8189a080ead1b10",
+      "base64url": "rM_XH7hamhrrdyHDGdCTkv0-POLBakYW-BiaCA6tGxA",
+      "whpk": "whpk_rM/XH7hamhrrdyHDGdCTkv0+POLBakYW+BiaCA6tGxA="
+    },
+    {
+      "name": "Standard Webhooks' public key",
+      "key_hex": "b9628ad773dfc2ac8e82ba93d0ead629c4b6b950fb7bcf7ea142a79283e3c7bc",
+      "base64url": "uWKK13PfwqyOgrqT0OrWKcS2uVD7e89-oUKnkoPjx7w",
+      "whpk": "whpk_uWKK13PfwqyOgrqT0OrWKcS2uVD7e89+oUKnkoPjx7w="
+    }
+  ]
+}

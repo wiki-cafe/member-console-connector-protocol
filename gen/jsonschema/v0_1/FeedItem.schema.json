@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "membcons.connector.v0_1.FeedItem",
+  "description": "FeedItem is one offer in the feed.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "description": "id is the item's identifier, which the answer names as its in_reply_to. For\na record it is the message identifier a push would carry.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "op": {
+      "description": "op is `apply`, `read_back` or `forget`. A connector that meets a value\noutside the list answers nothing for the item and shows it.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-membcons-values": [
+        "apply",
+        "read_back",
+        "forget"
+      ]
+    },
+    "record": {
+      "description": "record is, for `apply`, the record as it stands when the item is served.",
+      "oneOf": [
+        {
+          "$ref": "Record.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "cursor": {
+      "description": "cursor is, for `read_back`, as in ReadBack.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "limit": {
+      "description": "limit is, for `read_back`, as in ReadBack.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": -2147483648,
+      "maximum": 2147483647
+    },
+    "recipient": {
+      "description": "recipient is, for `forget`, as in Forget.",
+      "oneOf": [
+        {
+          "$ref": "Recipient.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "additionalProperties": true
+}

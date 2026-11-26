@@ -1,0 +1,14 @@
+{
+  "field_name": "reserved_field",
+  "list_value": "reserved_value",
+  "person_id": "reserved-test-person",
+  "workspace_id": "reserved-test-workspace",
+  "organization_id": "reserved-test-organization",
+  "person_identity": {
+    "email": "reserved-person@reserved.invalid",
+    "oidc_subject": {
+      "iss": "https://issuer.reserved.invalid",
+      "sub": "reserved-test-subject"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "membcons.connector.v0_1.ManifestName",
+  "description": "ManifestName is one kind of name the things of a key take.",
+  "type": "object",
+  "properties": {
+    "kind": {
+      "description": "kind is `host`, a name at which the thing is reached, or `domain`, a name the\nthing uses without being reached at it, such as a mail domain. No kind\nappears twice in a key.\n\nThe console refuses a manifest whose value is outside the list.",
+      "type": "string",
+      "x-membcons-values": [
+        "host",
+        "domain"
+      ]
+    },
+    "required": {
+      "description": "required says whether every thing of the key takes a name of that kind. A\nsender writes it as `true` or `false`, and the console refuses a manifest\nwhere it is absent or `null`.",
+      "type": "boolean"
+    }
+  },
+  "additionalProperties": false
+}

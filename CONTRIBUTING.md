@@ -1,0 +1,49 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
+# Contributing
+
+A change is a pull request on the repository's forge. `GOVERNANCE.md` describes the
+process, in which the member-console project keeps the final say.
+
+## No agreement is signed
+
+No contributor agreement is signed for this repository, and none is asked.
+
+## The licence of a contribution
+
+Contributions are received under Apache-2.0 section 5. See `LICENSE`. A file taken
+from another project's code keeps its own licence.
+
+## The sign-off
+
+Every commit but a merge commit carries a `Signed-off-by` line that certifies the
+[Developer Certificate of Origin 1.1](https://developercertificate.org/). Add it
+with `git commit -s`.
+
+- A sign-off under a known identity is accepted. The CNCF's
+  [DCO Guidelines](https://github.com/cncf/foundation/blob/main/dco-guidelines.md)
+  say what that means; this repository defines nothing of its own.
+- A sign-off is added only by the person it names. Nobody adds another person's.
+- A pull request whose commits, merge commits excepted, lack a `Signed-off-by` that
+  names the commit's author is refused by the repository's check.
+
+## Changes to the definitions, the text and the vectors
+
+Until the repository adopts a standard patent commitment for contributors, the
+repository's check refuses a change by anyone but the maintainer to a file under
+`proto/`, `spec/` or `vectors/`. Other directories take outside changes now.
+Open an issue first when a change to those directories is what you have in mind.
+
+## Before you open a pull request
+
+- Run `GOWORK=off go tool -modfile=tools.mod buf lint` and
+  `GOWORK=off go tool -modfile=tools.mod buf generate`, and commit the generated
+  files: a check fails when a committed generated file differs from what
+  `buf generate` produces.
+- Run `go run ./cmd/membcons-check all` and `go run ./cmd/membcons-check generated`:
+  the repository's checks of the definitions and the drift check of the generated
+  files. A new singular scalar field without `optional` fails `scalar-presence`
+  until `spec/scalar-presence.txt` lists it in a reviewed change.
+- Run `go test ./...` in the root module and in `conformance/` and `sidecar/`.
+- Do not report a vulnerability in a public issue or pull request: see
+  `SECURITY.md`.
