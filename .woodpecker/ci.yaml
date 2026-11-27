@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The repository's checks, run by Woodpecker on every push and pull request.
+# Every step runs from the repository's root. buf and protoc-gen-go are Go tools
+# pinned in tools.mod and the repository's own generator is run from source, so
+# the image needs Go and nothing else. GOWORK=off because -modfile does not work
+# in workspace mode.
+when:
+  - event: [push, pull_request]
+
+clone:
+  git:
+    image: woodpeckerci/plugin-git
+    settings:
+      # Tags are needed to find the last published version.
+      tags: true
+
+steps:
+  lint:
+    image: golang:1.26.7
+    environment:
+      GOWORK: "off"
+    commands:
+      - go tool -modfile=tools.mod buf lint
+
+  generated:
+    image: golang:1.26.7
+    commands:
+      - go run ./cmd/membcons-check generated
+
+  vectors:
+    image: golang:1.26.7
+    commands:
+      - go run ./cmd/membcons-vectors -check
+
+  definitions:
+    image: golang:1.26.7
+    commands:
+      - tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)
+      - go run ./cmd/membcons-check -against "$tag" all
+
+  breaking:
+    image: golang:1.26.7
+    commands:
+      - tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)
+      - go run ./cmd/membcons-check -against "$tag" breaking
+
+  dependencies:
+    image: golang:1.26.7
+    commands:
+      - go run ./cmd/membcons-check dependencies
+
+  test-root:
+    image: golang:1.26.7
+    commands:
+      - go test ./...
+
+  test-conformance:
+    image: golang:1.26.7
+    commands:
+      - cd conformance
+      - go test ./...
+
+  test-sidecar:
+    image: golang:1.26.7
+    commands:
+      - cd sidecar
+      - go test ./...

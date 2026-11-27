@@ -60,29 +60,29 @@ func TestStepProblemsFindsAStepThatCannotFail(t *testing.T) {
 // step is a plain command, none is allowed to fail, and none is conditional.
 func TestWorkflowRunsEveryCheck(t *testing.T) {
 	var wf struct {
-		Jobs map[string]struct {
-			Steps []struct {
-				Name            string `yaml:"name"`
-				Run             string `yaml:"run"`
-				WorkingDir      string `yaml:"working-directory"`
-				ContinueOnError any    `yaml:"continue-on-error"`
-				If              string `yaml:"if"`
-			} `yaml:"steps"`
-		} `yaml:"jobs"`
+		Steps map[string]struct {
+			Commands []string `yaml:"commands"`
+			Failure  string   `yaml:"failure"`
+			When     any      `yaml:"when"`
+		} `yaml:"steps"`
 	}
-	if err := yaml.Unmarshal(realFile(t, ".gitea/workflows/ci.yaml"), &wf); err != nil {
+	if err := yaml.Unmarshal(realFile(t, ".woodpecker/ci.yaml"), &wf); err != nil {
 		t.Fatal(err)
 	}
 	var runs []string
 	var tests []string
-	for _, job := range wf.Jobs {
-		for _, s := range job.Steps {
-			if s.ContinueOnError != nil || s.If != "" {
-				t.Errorf("step %q can pass without running", s.Name)
+	for name, s := range wf.Steps {
+		if s.Failure != "" || s.When != nil {
+			t.Errorf("step %q can pass without running", name)
+		}
+		dir := ""
+		for _, c := range s.Commands {
+			runs = append(runs, c)
+			if d, ok := strings.CutPrefix(c, "cd "); ok {
+				dir = strings.TrimSpace(d)
 			}
-			runs = append(runs, s.Run)
-			if strings.Contains(s.Run, "go test ./...") {
-				tests = append(tests, s.WorkingDir)
+			if strings.Contains(c, "go test ./...") {
+				tests = append(tests, dir)
 			}
 		}
 	}

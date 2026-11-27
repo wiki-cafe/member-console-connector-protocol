@@ -7,7 +7,7 @@ final say on what the repository holds.
 
 ## How a change is made
 
-1. A change starts as an issue on the repository's forge, or directly as a pull
+1. A change starts as an issue on git.wiki.cafe, or directly as a pull
    request when it is small. A change to a protocol version that has been
    published starts as an issue, because it can break connectors that already
    work.

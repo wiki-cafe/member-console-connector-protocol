@@ -8,7 +8,7 @@
 requests, or discussions.**
 
 Report them privately, by email, so that the issue can be assessed and fixed
-before it is disclosed. Reporting by email needs no account on the forge.
+before it is disclosed. Reporting by email needs no account on git.wiki.cafe.
 
 - Email **mail@wiki.cafe** with a description of the issue and, if possible, steps
   to reproduce.

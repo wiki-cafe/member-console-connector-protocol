@@ -11,9 +11,11 @@ every path under it, so that `membcons.dev/connector/conformance`,
 the domain can serve them from any host. The tags are:
 
 ```html
-<meta name="go-import" content="membcons.dev/connector git https://git.coopcloud.tech/wiki-cafe/member-console-connector-protocol">
-<meta name="go-source" content="membcons.dev/connector https://git.coopcloud.tech/wiki-cafe/member-console-connector-protocol https://git.coopcloud.tech/wiki-cafe/member-console-connector-protocol/src/branch/main{/dir} https://git.coopcloud.tech/wiki-cafe/member-console-connector-protocol/src/branch/main{/dir}/{file}#L{line}">
+<meta name="go-import" content="membcons.dev/connector git https://git.wiki.cafe/wiki-cafe/member-console-connector-protocol">
+<meta name="go-source" content="membcons.dev/connector https://git.wiki.cafe/wiki-cafe/member-console-connector-protocol https://git.wiki.cafe/wiki-cafe/member-console-connector-protocol/src/branch/main{/dir} https://git.wiki.cafe/wiki-cafe/member-console-connector-protocol/src/branch/main{/dir}/{file}#L{line}">
 ```
+
+The repository lives at git.wiki.cafe; git.coopcloud.tech holds a read-only mirror.
 
 A move of the repository to another forge carries every published tag, and only
 these two tags change. Another repository of the project gets a path of its own

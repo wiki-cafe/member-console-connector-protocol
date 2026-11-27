@@ -2,7 +2,7 @@
 
 # Contributing
 
-A change is a pull request on the repository's forge. `GOVERNANCE.md` describes the
+A change is a pull request on git.wiki.cafe. `GOVERNANCE.md` describes the
 process, in which the member-console project keeps the final say.
 
 ## No agreement is signed
