@@ -11,9 +11,11 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -156,11 +158,21 @@ type messageVector struct {
 	Message   string                       `json:"message"`
 	Note      string                       `json:"note"`
 	Body      json.RawMessage              `json:"body"`
+	BodyText  string                       `json:"body_text"`
 	Canonical string                       `json:"canonical"`
 	Declares  map[string]map[string]string `json:"declares"`
 	Verdict   string                       `json:"verdict"`
 	Reading   any                          `json:"reading"`
 	Error     *vectors.ErrorAnswer         `json:"error"`
+}
+
+// bytes is the body a receiver's test sends: the text where the spelling is one a
+// JSON parser does not keep, otherwise the body as written.
+func (v messageVector) bytes() []byte {
+	if v.BodyText != "" {
+		return []byte(v.BodyText)
+	}
+	return v.Body
 }
 
 type messagesFile struct {
@@ -197,7 +209,7 @@ func TestReadBackPagesCarryNoOutcomeAndNoMoved(t *testing.T) {
 				Entitlements []map[string]any `json:"entitlements"`
 			} `json:"items"`
 		}
-		if err := json.Unmarshal(v.Body, &body); err != nil {
+		if err := json.Unmarshal(v.bytes(), &body); err != nil {
 			t.Fatal(err)
 		}
 		if len(body.Items) == 0 && v.Message != "ReadBackResult" {
@@ -390,11 +402,11 @@ func TestMessageRefusalsAndReadings(t *testing.T) {
 	var f messagesFile
 	load(t, "vectors/0.1/messages.json", &f)
 	for _, v := range f.Refusals {
-		reading, ref := vectors.Read(v.Message, v.Body, v.Declares)
+		reading, ref := vectors.Read(v.Message, v.bytes(), v.Declares)
 		if ref == nil {
 			t.Errorf("refusal %q: the receiver accepts it and reads %v", v.Name, reading)
 		}
-		if v.Message == "ReadBackResult" {
+		if strings.HasSuffix(v.Message, "Result") || v.Message == "FeedItems" || v.Message == "FullReadPage" || v.Message == "KeyReplaced" {
 			// An answer is a response: nothing is answered to it.
 			if v.Verdict != vectors.VerdictProtocolError || v.Error != nil {
 				t.Errorf("refusal %q: verdict %q error %+v", v.Name, v.Verdict, v.Error)
@@ -404,7 +416,7 @@ func TestMessageRefusalsAndReadings(t *testing.T) {
 		}
 	}
 	for _, v := range f.Readings {
-		reading, ref := vectors.Read(v.Message, v.Body, v.Declares)
+		reading, ref := vectors.Read(v.Message, v.bytes(), v.Declares)
 		if ref != nil {
 			t.Errorf("reading %q: refused: %v", v.Name, ref)
 			continue
@@ -427,6 +439,15 @@ func TestMessageRefusalsAndReadings(t *testing.T) {
 		"switch with granted absent", "switch with granted null", "limit absent", "limit null", "limit below 0",
 		"keep with a step", "step without an id", "unknown over_limit", "reclaim with delete_after absent", "reclaim with delete_after 0s",
 		"read-back count absent", "read-back count null", "read-back count below 0", "feed position with a plus sign",
+		// design.md, ruling 83: one refused vector for each spelling it refuses.
+		"generation as a JSON number", "generation with a leading zero", "generation as minus zero", "generation with a plus sign",
+		"generation with a space", "generation with an exponent", "generation above its range",
+		"read-back limit as a string", "generation under a lowerCamelCase name", "generation given twice",
+		"starts_at with an offset", "starts_at with 2 fractional digits", "delete_after with 2 fractional digits", "delete_after without the suffix s",
+		// Minus zero where 0 is a valid value, so that only the spelling refuses it; a body
+		// a JSON parser does not keep is carried as text.
+		"limit of an entry as minus zero", "count of a report as minus zero", "limit given twice", "read-back limit with an exponent", "read-back limit with a fraction",
+		"applied_generation as a JSON number", "begun_generation as a JSON number",
 	} {
 		if !names[want] {
 			t.Errorf("no vector %q", want)
@@ -438,7 +459,7 @@ func TestMessageRefusalsAndReadings(t *testing.T) {
 			Cursor     string `json:"cursor"`
 			NextCursor string `json:"next_cursor"`
 		}
-		_ = json.Unmarshal(v.Body, &b)
+		_ = json.Unmarshal(v.bytes(), &b)
 		switch v.Name {
 		case "read-back result cursor of 4,097 characters":
 			if len(b.NextCursor) != 4097 {
@@ -475,6 +496,130 @@ func TestReferenceReaderDistinguishes(t *testing.T) {
 	r, _ := vectors.Read("Apply", body(`{"kind":"switch","key":"k"}`), nil)
 	if r.(map[string]any)["entries"].([]any)[0].(map[string]any)["granted"] != false {
 		t.Error("an absent granted does not read off")
+	}
+}
+
+// Each spelling ruling 83 refuses is refused by the reference reader, and the one
+// it writes is read: the refusals are not vacuous.
+func TestReferenceReaderRefusesEverySpellingRuling83Names(t *testing.T) {
+	apply := func(generation, extra string) []byte {
+		return []byte(`{"protocol_version":"0.1","connection_id":"` + vectors.ConnID + `","op":"apply","record":{"recipient":{"kind":"person","id":"p"},` + generation + extra + `"entitlements":[{"kind":"switch","key":"k","granted":true}]}}`)
+	}
+	for _, ok := range []string{`"generation":"9",`, `"generation":"9223372036854775807",`} {
+		if _, ref := vectors.Read("Apply", apply(ok, ""), nil); ref != nil {
+			t.Errorf("%s refused: %v", ok, ref)
+		}
+	}
+	for _, bad := range []string{`"generation":9,`, `"generation":"018",`, `"generation":"-0",`, `"generation":"+18",`,
+		`"generation":" 18",`, `"generation":"1.8e1",`, `"generation":"9223372036854775808",`, `"generation":"9","generation":"9",`,
+		`"generation":"9","contentHash":"x",`} {
+		if _, ref := vectors.Read("Apply", apply(bad, ""), nil); ref == nil {
+			t.Errorf("%s is read", bad)
+		}
+	}
+	page := func(limit string) []byte {
+		return []byte(`{"protocol_version":"0.1","connection_id":"` + vectors.ConnID + `","op":"read_back","limit":` + limit + `}`)
+	}
+	for _, ok := range []string{`200`, `0`, `2147483647`} {
+		if _, ref := vectors.Read("ReadBack", page(ok), nil); ref != nil {
+			t.Errorf("limit %s refused: %v", ok, ref)
+		}
+	}
+	for _, bad := range []string{`"200"`, `2e2`, `200.0`, `-0`, `2147483648`} {
+		if _, ref := vectors.Read("ReadBack", page(bad), nil); ref == nil {
+			t.Errorf("limit %s is read", bad)
+		}
+	}
+	// A field the receiver does not know is discarded, whatever its value, and an
+	// unknown name given twice is still a name given twice.
+	if _, ref := vectors.Read("ReadBack", []byte(`{"protocol_version":"0.1","connection_id":"`+vectors.ConnID+`","op":"read_back","reserved_field":{"a":[1,2.5e3]}}`), nil); ref != nil {
+		t.Errorf("an unknown field is refused: %v", ref)
+	}
+}
+
+// Every answer and every read-back item carries begun_generation, never below
+// applied_generation, and a stale answer's is above the generation it answers
+// (design.md, ruling 84).
+func TestAnswersCarryBegunGeneration(t *testing.T) {
+	var f messagesFile
+	load(t, "vectors/0.1/messages.json", &f)
+	n, raised := 0, false
+	check := func(name string, obj map[string]json.RawMessage) {
+		t.Helper()
+		var applied, begun string
+		if _, ok := obj["applied_generation"]; !ok {
+			t.Errorf("%s: no applied_generation", name)
+		}
+		if err := json.Unmarshal(obj["applied_generation"], &applied); err != nil {
+			t.Errorf("%s: applied_generation: %v", name, err)
+		}
+		if _, ok := obj["begun_generation"]; !ok {
+			t.Errorf("%s: no begun_generation, written on every answer and item", name)
+			return
+		}
+		if err := json.Unmarshal(obj["begun_generation"], &begun); err != nil {
+			t.Errorf("%s: begun_generation: %v", name, err)
+		}
+		a, _ := strconv.ParseInt(applied, 10, 64)
+		b, _ := strconv.ParseInt(begun, 10, 64)
+		if b < a {
+			t.Errorf("%s: begun_generation %d is below applied_generation %d", name, b, a)
+		}
+		if b > a {
+			raised = true
+		}
+		n++
+	}
+	for _, v := range f.Messages {
+		var body map[string]json.RawMessage
+		if err := json.Unmarshal(v.Body, &body); err != nil {
+			t.Fatal(err)
+		}
+		var op, outcome string
+		_ = json.Unmarshal(body["op"], &op)
+		_ = json.Unmarshal(body["outcome"], &outcome)
+		switch {
+		case op == "apply_result" && outcome != "key_replaced" && outcome != "code_proved_twice",
+			op == "feed_answer" && body["recipient"] != nil:
+			check(v.Name, body)
+			if outcome == "stale" {
+				var begun string
+				_ = json.Unmarshal(body["begun_generation"], &begun)
+				// The stale vector answers the push of the person's generation 5.
+				if g, _ := strconv.ParseInt(begun, 10, 64); g <= 5 {
+					t.Errorf("%s: a stale answer's begun_generation %d is not above the generation pushed", v.Name, g)
+				}
+			}
+			if outcome == "failed" {
+				// The failed vector answers the push of generation 5, begun and not
+				// carried out whole: it names 5 as begun and an earlier one as applied,
+				// since a failed answer naming the pushed generation as applied is a
+				// protocol error (spec/obligations.md).
+				var applied, begun string
+				_ = json.Unmarshal(body["applied_generation"], &applied)
+				_ = json.Unmarshal(body["begun_generation"], &begun)
+				a, _ := strconv.ParseInt(applied, 10, 64)
+				b, _ := strconv.ParseInt(begun, 10, 64)
+				if a >= 5 || b != 5 {
+					t.Errorf("%s: a failed answer to the push of 5 names applied_generation %d and begun_generation %d", v.Name, a, b)
+				}
+			}
+		}
+		var items []map[string]json.RawMessage
+		if raw, ok := body["items"]; ok && (op == "read_back_result" || op == "feed_answer") {
+			if err := json.Unmarshal(raw, &items); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for i, it := range items {
+			check(fmt.Sprintf("%s, item %d", v.Name, i), it)
+		}
+	}
+	if n < 6 {
+		t.Errorf("only %d answers and items checked", n)
+	}
+	if !raised {
+		t.Error("no vector has begun_generation above applied_generation")
 	}
 }
 
@@ -1039,6 +1184,7 @@ type refusedFile struct {
 	Refused         []struct {
 		Name     string          `json:"name"`
 		Manifest json.RawMessage `json:"manifest"`
+		Text     string          `json:"manifest_text"`
 		Problem  string          `json:"problem"`
 		Field    string          `json:"field"`
 		Versions []string        `json:"versions"`
@@ -1096,6 +1242,16 @@ func TestManifestVectors(t *testing.T) {
 	for _, r := range refused.Refused {
 		names[r.Name] = true
 		classes[r.Problem]++
+		if r.Text != "" {
+			// The bytes as written, where a parser would not keep the spelling.
+			if len(r.Manifest) != 0 {
+				t.Errorf("%s: a manifest and its text", r.Name)
+			}
+			r.Manifest = json.RawMessage(r.Text)
+			if json.Valid(r.Manifest) == false {
+				t.Errorf("%s: the text is not JSON", r.Name)
+			}
+		}
 		got := vectors.CheckManifest(r.Manifest, refused.ConsoleVersions)
 		if got == nil {
 			t.Errorf("%s: the console reads it", r.Name)
@@ -1144,7 +1300,7 @@ func TestManifestVectors(t *testing.T) {
 		"a step id of keep", "a step length of 0", "on_forget without a sentence", "empty keys", "no on_forget", "a switch with steps", "after on the first step",
 		"delete_after on a restrict step", "a step without a sentence", "a step without does", "states without set_status", "lifecycle without an operation",
 		"identity item outside the list", "an identity item twice", "an operation twice", "a state twice", "names without the class names or lifecycle",
-		"the class names with no key that carries names", "names with the class lifecycle only", "names with the class names only", "a lowerCamelCase name at the top", "a switch with names", "an empty names", "names kind outside the list", "a kind of names twice",
+		"the class names with no key that carries names", "names with the class lifecycle only", "names with the class names only", "a lowerCamelCase name at the top", "a member given twice", "max_read_back_page with an exponent", "max_read_back_page with a fraction", "a switch with names", "an empty names", "names kind outside the list", "a kind of names twice",
 		"a names entry without required", "rename true without names", "max_read_back_page of 0", "protocol_version above the console's",
 		"protocol_version above the console's with another fault", "a step id declared twice in one key", "a key declared twice",
 		"states without the class lifecycle", "before_delete without the class lifecycle", "a limit with empty steps", "a limit without enforced_by",
@@ -1181,5 +1337,40 @@ func TestReferenceManifestCheck(t *testing.T) {
 		if f := vectors.CheckManifest([]byte(c.body), []string{"0.1"}); f == nil || f.String() != c.want {
 			t.Errorf("got %v, want %s", f, c.want)
 		}
+	}
+}
+
+// A vector that refuses a time or a duration in another spelling refuses only the
+// spelling: the same body with the pinned form is read.
+func TestTimeAndDurationRefusalsFailOnlyForTheSpelling(t *testing.T) {
+	var f messagesFile
+	load(t, "vectors/0.1/messages.json", &f)
+	pinned := map[string][2]string{
+		"starts_at with an offset":              {`2027-03-01T00:00:00+00:00`, `2027-03-01T00:00:00Z`},
+		"starts_at with 2 fractional digits":    {`2027-03-01T00:00:00.12Z`, `2027-03-01T00:00:00.120Z`},
+		"delete_after with 2 fractional digits": {`1.50s`, `1.500s`},
+		"delete_after without the suffix s":     {`2592000"`, `2592000s"`},
+	}
+	seen := 0
+	for _, v := range f.Refusals {
+		p, ok := pinned[v.Name]
+		if !ok {
+			continue
+		}
+		seen++
+		body := string(v.bytes())
+		if !strings.Contains(body, p[0]) {
+			t.Fatalf("%s: the body does not hold %s", v.Name, p[0])
+		}
+		if _, ref := vectors.Read(v.Message, []byte(body), sitesDeclared); ref == nil {
+			t.Errorf("%s: read", v.Name)
+		}
+		ok2 := strings.Replace(body, p[0], p[1], 1)
+		if _, ref := vectors.Read(v.Message, []byte(ok2), sitesDeclared); ref != nil {
+			t.Errorf("%s: the pinned form is refused: %v", v.Name, ref)
+		}
+	}
+	if seen != len(pinned) {
+		t.Fatalf("%d of %d vectors found", seen, len(pinned))
 	}
 }

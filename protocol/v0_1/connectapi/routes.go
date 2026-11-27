@@ -11,6 +11,7 @@ import (
 	"connectrpc.com/connect"
 
 	v0_1 "membcons.dev/connector/protocol/v0_1"
+	"membcons.dev/connector/sign"
 )
 
 // Service is the set of procedures of protocol 0.1. A side serves the ones that
@@ -86,6 +87,8 @@ func Routes(svc Service, opts ...connect.HandlerOption) []Route {
 		connect.WithCodec(codec{name: "json"}),
 		connect.WithCodec(codec{name: "json; charset=utf-8"}),
 		connect.WithInterceptors(withoutDetails{}),
+		// No receiver reads a body past the largest one a signature layer reads.
+		connect.WithReadMaxBytes(sign.MaxBodyBytes),
 		// A signature covers the body's bytes before any content coding, so the
 		// handler compresses no response. A request's coding is removed by the
 		// layer that verifies its signature, before the handler reads it.

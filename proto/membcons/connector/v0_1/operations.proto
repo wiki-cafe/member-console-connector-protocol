@@ -245,8 +245,8 @@ message ApplyResult {
   // recipient is the recipient the answer is about.
   Recipient recipient = 7;
 
-  // applied_generation is the highest generation the connector applied, 0 where
-  // it has applied none.
+  // applied_generation is the highest generation the connector carried out
+  // whole, 0 where it has carried out none.
   int64 applied_generation = 8;
 
   // applied_content_hash is the content hash of the record applied, where the
@@ -255,6 +255,12 @@ message ApplyResult {
 
   // entitlements has one entry for each key the answer reports.
   repeated ReportedEntry entitlements = 10;
+
+  // begun_generation is the highest generation the connector has begun for the
+  // recipient, carried out whole or not, never below applied_generation, and 0
+  // where it has begun none. A `stale` answer's value is above the generation
+  // pushed.
+  int64 begun_generation = 11;
 }
 
 // ReadBack asks for one page of the read-back.
@@ -288,8 +294,8 @@ message ReadBackItem {
   // recipient is the recipient the item is about.
   Recipient recipient = 1;
 
-  // applied_generation is the highest generation the connector applied, 0 where
-  // it has applied none.
+  // applied_generation is the highest generation the connector carried out
+  // whole, 0 where it has carried out none.
   int64 applied_generation = 2;
 
   // applied_content_hash is the content hash of the record applied, where the
@@ -298,6 +304,10 @@ message ReadBackItem {
 
   // entitlements has one entry for each key the item reports.
   repeated ReportedEntry entitlements = 4;
+
+  // begun_generation is as in ApplyResult: the highest generation begun for the
+  // recipient, never below applied_generation, 0 where none.
+  int64 begun_generation = 5;
 }
 
 // ReadBackResult answers a ReadBack.
@@ -506,6 +516,9 @@ message FeedAnswer {
 
   // next_cursor is as in ReadBackResult.
   string next_cursor = 12;
+
+  // begun_generation is as in ApplyResult.
+  int64 begun_generation = 13;
 }
 
 // FeedAnswerResult answers a FeedAnswer.

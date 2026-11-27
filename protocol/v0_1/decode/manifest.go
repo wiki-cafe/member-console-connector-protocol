@@ -49,6 +49,9 @@ func Manifest(raw []byte) (*v0_1.Manifest, error) {
 		return nil, &ManifestError{Problem: ProblemInvalidValue}
 	}
 	md := (&v0_1.Manifest{}).ProtoReflect().Descriptor()
+	if f := scanSpelling(md, raw); f != nil {
+		return nil, manifestFault(f)
+	}
 	if e := strictObject(obj, md, ""); e != nil {
 		return nil, e
 	}
@@ -57,6 +60,26 @@ func Manifest(raw []byte) (*v0_1.Manifest, error) {
 		return nil, &ManifestError{Problem: ProblemInvalidValue}
 	}
 	return m, nil
+}
+
+// manifestFault names a spelling fault as the console answers it in a manifest: a
+// lowerCamelCase name is `unknown_field` at the object that holds it, a member given
+// twice is `duplicate` naming the repeat (or `unknown_field` at the object that holds
+// it, when the name is one the version does not define), and a number of the wrong form or JSON type
+// is `invalid_value` (design.md, rulings 82 and 83).
+func manifestFault(f *spellingFault) *ManifestError {
+	switch f.kind {
+	case spellingCamelCase:
+		return &ManifestError{Problem: ProblemUnknownField, Field: f.path}
+	case spellingDuplicate:
+		if f.undefined {
+			// A name the version does not define is an unknown field, which the
+			// console refuses first; `field` never holds a name the connector chose.
+			return &ManifestError{Problem: ProblemUnknownField, Field: f.path}
+		}
+		return &ManifestError{Problem: ProblemDuplicate, Field: f.path}
+	}
+	return &ManifestError{Problem: ProblemInvalidValue, Field: f.path}
 }
 
 func pointer(at string, part any) string {

@@ -294,3 +294,50 @@ func TestUnservedProcedureAndPath(t *testing.T) {
 		t.Errorf("a versioned path was served: %d", res.StatusCode)
 	}
 }
+
+// Scenario "A receiver refuses any other spelling": the handler answers
+// invalid_argument and the stub never sees the record.
+func TestARequestInAnotherSpellingIsRefusedWithStatus400(t *testing.T) {
+	srv := serve(t, stub{})
+	for name, body := range map[string]string{
+		"a generation as a number":      `{"record": {"generation": 18}}`,
+		"a lowerCamelCase name":         `{"record": {"contentHash": "h", "generation": "18"}}`,
+		"a name given twice":            `{"record": {"generation": "18", "generation": "18"}}`,
+		"a limit with an exponent":      `{"record": {"entitlements": [{"key": "k", "limit": "1e1"}], "generation": "18"}}`,
+		"a repeat in a discarded field": `{"x": {"a": 1, "a": 2}, "record": {"generation": "18"}}`,
+	} {
+		res, out := post(t, srv, v0_1.PathApply, "application/json", body)
+		if res.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s: status %d %s", name, res.StatusCode, out)
+		}
+	}
+}
+
+// A fault in the manifest of an `announce` or a `pair` is the console's to answer as
+// a refused manifest, so the codec does not refuse the message before the handler
+// (design.md, ruling 83): the handler runs and finds no manifest in the message.
+func TestAManifestOfAnotherSpellingReachesTheHandlerAsAMessage(t *testing.T) {
+	srv := serve(t, stub{})
+	for _, manifest := range []string{
+		`{"displayName":"x"}`,
+		`{"max_read_back_page":"200"}`,
+		`{"provider":"p","provider":"p"}`,
+	} {
+		for _, path := range []string{v0_1.PathPair, v0_1.PathManifest} {
+			res, body := post(t, srv, path, "application/json", `{"manifest":`+manifest+`}`)
+			if res.StatusCode != http.StatusOK {
+				t.Errorf("%s with %s: status %d %s", path, manifest, res.StatusCode, body)
+			}
+		}
+	}
+}
+
+// A body past the largest a receiver reads is refused before the codec reads it.
+func TestABodyPastTheLargestAReceiverReadsIsRefused(t *testing.T) {
+	srv := serve(t, stub{})
+	big := `{"x":"` + strings.Repeat("a", 17<<20) + `"}`
+	res, _ := post(t, srv, v0_1.PathApply, "application/json", big)
+	if res.StatusCode == http.StatusOK {
+		t.Fatal("a body of 17 MB was read")
+	}
+}

@@ -22,10 +22,10 @@
 // for every recipient of that kind and kept in the store; a key no record for the
 // kind has listed is left alone.
 //
-// A `stale` answer names the highest generation carried out whole, which is at or
-// below the pushed generation when the highest generation begun was not carried out
-// whole: the answer has no field for the highest begun. A console reads that as a
-// protocol error, which is open for the maintainer.
+// Every answer and every read-back item names the highest generation begun as
+// `begun_generation`, never below `applied_generation`, which keeps naming the
+// highest carried out whole (ruling 84). A `stale` answer's `begun_generation` is
+// above the pushed generation, since `stale` is decided from the highest begun.
 package applyloop
 
 import (
@@ -129,9 +129,12 @@ func New(cfg Config) *Loop {
 type Answer struct {
 	Outcome string
 	// NextAction is `sign_in` or "": it is set for `unlinked` alone.
-	NextAction         string
-	Recipient          *v0_1.Recipient
-	AppliedGeneration  int64
+	NextAction        string
+	Recipient         *v0_1.Recipient
+	AppliedGeneration int64
+	// BegunGeneration is the highest generation begun for the recipient, carried out
+	// whole or not: never below AppliedGeneration, and 0 when none was begun.
+	BegunGeneration    int64
 	AppliedContentHash string
 	Entries            []*v0_1.ReportedEntry
 }
@@ -177,7 +180,7 @@ func withOmitted(entries []decode.Entry, kept []KeyRef) []decode.Entry {
 }
 
 func (s State) answer(outcome string, r *v0_1.Recipient) Answer {
-	return Answer{Outcome: outcome, Recipient: r, AppliedGeneration: s.Whole, AppliedContentHash: s.WholeHash}
+	return Answer{Outcome: outcome, Recipient: r, AppliedGeneration: s.Whole, BegunGeneration: s.Begun, AppliedContentHash: s.WholeHash}
 }
 
 // Apply carries out a record and answers it. A record the connector refuses
@@ -453,6 +456,7 @@ func (l *Loop) ReadBack(ctx context.Context, cursor string, limit int) (items []
 		items = append(items, &v0_1.ReadBackItem{
 			Recipient:          who,
 			AppliedGeneration:  st.Whole,
+			BegunGeneration:    st.Begun,
 			AppliedContentHash: st.WholeHash,
 			Entitlements:       BuildCounts(counts, false),
 		})

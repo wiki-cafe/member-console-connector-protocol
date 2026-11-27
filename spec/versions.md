@@ -50,13 +50,13 @@ reading:
 | `over_limit` | `keep`, no step |
 | `step`, an id its key did not declare | no step |
 | a recipient kind or an entry kind | the connector applies nothing of that record and answers with an error |
-| an acquire's answer | a refusal |
+| an acquire's answer (a message of the version that first publishes the usage messages) | a refusal |
 | a connector's answer to a push or to a lifecycle request | not done, retried and shown |
 | `next_action` | none |
 | the `problem` of a refused manifest | a refusal the connector cannot correct by itself: it shows `problem` and `field` and announces again only after its manifest changes |
 | the `outcome` of a `pair_result` | not paired: the receiver pins nothing, shows it, and makes no further call with that code |
 | a report of whether the console is the only way in | not known |
-| region data | the element's declared fallback, or nothing |
+| region data (published by the version that first sends it) | the element's declared fallback, or nothing |
 
 No closed list gives an absent, empty or `null` value any other meaning.
 

@@ -5,6 +5,7 @@ package vectors
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -14,6 +15,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	v0_1 "membcons.dev/connector/protocol/v0_1"
+	"membcons.dev/connector/protocol/v0_1/decode"
 )
 
 // The classes of a refusal (design.md, ruling 82, part 3).
@@ -56,7 +58,7 @@ var (
 var (
 	providerForm = regexp.MustCompile(`^[a-z0-9]+$`)
 	stepIDForm   = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
-	durationForm = regexp.MustCompile(`^([0-9]+)(\.[0-9]{1,9})?s$`)
+	durationForm = regexp.MustCompile(`^([0-9]+)(\.[0-9]{3}|\.[0-9]{6}|\.[0-9]{9})?s$`)
 	versionForm  = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
 )
 
@@ -109,6 +111,12 @@ func CheckManifest(raw []byte, consoleVersions []string) *Fault {
 		return &Fault{Problem: Missing, Field: "/protocol_version"}
 	} else {
 		return &Fault{Problem: InvalidValue, Field: "/protocol_version"}
+	}
+	// A member given twice is read from the bytes as written: the parsed object above
+	// holds one of the two.
+	var me *decode.ManifestError
+	if _, err := decode.Manifest(raw); errors.As(err, &me) && me.Problem == decode.ProblemDuplicate {
+		return &Fault{Problem: Duplicate, Field: me.Field}
 	}
 	if f := unknownFields(m, (&v0_1.Manifest{}).ProtoReflect().Descriptor(), ""); f != nil {
 		return f

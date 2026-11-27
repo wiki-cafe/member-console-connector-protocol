@@ -10,6 +10,14 @@ binding can be added in a later version without changing a message.
 The key words MUST, MUST NOT, SHOULD and MAY are used as RFC 2119 and RFC 8174
 use them.
 
+Both sides write one spelling of an integer, a name, a time and a duration, and a
+receiver accepts only that one. Protobuf's JSON mapping accepts alternatives (a
+64-bit integer as a number, `"1.8e1"` for 18, a lowerCamelCase name, a time with an
+offset, a duration with any count of fractional digits), and no receiver relies on a
+runtime for any of them: it checks the body as received, before decoding it, and
+refuses a message that uses any other spelling of these (see "A receiver refuses any
+other spelling" and "Times and durations").
+
 No part of the spelling relies on a Protobuf runtime's default. The definitions
 in `proto/` say what a field is; this page says how it travels. The helpers, the
 sidecar and the console write with `protojson.MarshalOptions{UseProtoNames: true}`
@@ -21,14 +29,18 @@ another language writes the names this page gives, whatever its runtime does.
 
 - A field name on the wire is the snake_case name of the definition:
   `protocol_version`, `content_hash`, `over_limit`.
-- A sender MUST write the snake_case name. A reader MUST accept either Protobuf
-  field name for a field, the snake_case name or the lowerCamelCase one, except in
-  a manifest (see "Unknown fields").
+- A member travels under its snake_case name only. A receiver reads the snake_case
+  name and no other: a lowerCamelCase name such as `appliedGeneration` is not read
+  as the field, and the message is refused (see "A receiver refuses any other
+  spelling").
+- A name appears at most once in an object. A repeat is refused even when both
+  values are equal.
 - The name of every field that holds a moment ends in `_at` (`starts_at`,
   `replaced_at`). The rule is one rule: no field holds a moment under a name
   ending in `_time`, `_date` or `_on`.
-- An unknown field is discarded by every receiver and refused by the console
-  only in a manifest (see "Unknown fields" below).
+- A name the definition does not give, other than the lowerCamelCase spelling of one
+  it does, is an unknown field: every receiver discards it, and the console refuses
+  it only in a manifest (see "Unknown fields" below).
 
 ## Values from a closed list
 
@@ -55,14 +67,70 @@ string, and the definitions hold no enum.
 
 ## Numbers
 
-- Every 64-bit integer, which covers every limit, count, generation and sequence,
-  travels as a JSON string: `"generation": "18"`, `"limit": "0"`. A sender that
-  writes the JSON number 18 is out of specification.
-- A 32-bit integer travels as a JSON number: `max_read_back_page` in a manifest
-  and `limit` in a `read_back` request, such as `"limit": 200`.
+- Every 64-bit integer, which covers every count, every generation and the `limit` of
+  an entry or a report, travels as a JSON string of decimal digits: `"generation":
+  "18"`, `"limit": "0"`. The string has an optional leading `-`, no leading zero
+  except in `"0"`, and no other sign, no space, no exponent and no fraction, and it
+  is within the field's range (-9223372036854775808 to 9223372036854775807).
+  `"-0"` is refused. The form is `^(0|-?[1-9][0-9]*)$`, and the generated schemas state
+  it with the range as a pattern (see "A receiver refuses any other spelling").
+- A 32-bit integer travels as a JSON number of the same form: `max_read_back_page`
+  in a manifest and `limit` in a `read_back` request, such as `"limit": 200`. It is
+  within -2147483648 to 2147483647, and it is not a string, and not written with an
+  exponent or a fraction (`2e2` and `200.0` are refused).
 - A generation or a sequence of 0 is invalid. A page size or a wait of 0 means the
   default, except in a manifest, where `max_read_back_page` of 0 is refused.
 - `applied_generation` MAY be `"0"`, which means the connector has applied none.
+
+## A receiver refuses any other spelling
+
+A message that writes any of the following is refused, as any malformed message is,
+and nothing of it is applied:
+
+| Spelling | Example |
+| --- | --- |
+| a 64-bit integer as a JSON number | `"generation": 18` |
+| a 64-bit integer with a leading zero | `"018"` |
+| minus zero | `"-0"` |
+| a 64-bit integer with a plus sign, a space, an exponent or a fraction | `"+18"`, `" 18"`, `"1.8e1"`, `"18.0"` |
+| a 64-bit integer above its range | `"9223372036854775808"` |
+| a 32-bit integer as a string | `"limit": "200"` |
+| a 32-bit integer with an exponent or a fraction, or above its range | `2e2`, `200.0` |
+| a time with an offset other than `Z`, a lowercase `t` or `z`, or another count of fractional digits | `"2027-03-01T00:00:00+00:00"`, `".12Z"` |
+| a duration with another count of fractional digits, or without `s` | `"1.50s"`, `"2592000"` |
+| a member under its lowerCamelCase name | `appliedGeneration` |
+| a name given twice in an object | `"generation": "9", "generation": "9"` |
+
+- A refusal of a request is the Connect error code `invalid_argument` with HTTP status
+  400. A refusal of an answer counts as not done: the requester sends the request again
+  and shows the lag. A record a connector refuses is applied in nothing.
+- In a manifest, a lowerCamelCase name is `unknown_field`, a member given twice is
+  `duplicate` with `field` naming the repeat, and a number of the wrong form or JSON
+  type is `invalid_value` (`manifest.md`). A name given twice that the version does not
+  define is the `unknown_field` it is, at the object that holds it. The console reads the
+  `manifest` of an `announce` or a `pair` from the raw body, so a fault in it is answered
+  as `refused` with its `problem` and `field`, and is not a refused message.
+- A receiver records its own class for the refusal, never the decoder's text, which
+  can echo the sender's value.
+- A closed-list value in another case, such as `SWITCH`, is not a spelling refused
+  here: it is a value the receiver does not know, and reads as one (see "Values from
+  a closed list").
+- `null` where a field has explicit presence, or where a plain scalar is absent,
+  means "not set" as the presence rules below say, and is not one of these spellings.
+- The generated JSON Schema and OpenAPI file state the 64-bit form and its range as the
+  pattern below, and refuse a lowerCamelCase name as a property name. They cannot state
+  that a 32-bit integer is not written `2e2` or `200.0`, since a JSON Schema `integer`
+  is any number with a zero fractional part, or that a name is not given twice: only the
+  check of the raw body refuses these. The vectors hold one refused body for each
+  spelling in the table, and a body whose spelling a JSON parser does not keep (a name
+  given twice, a number with an exponent or a fraction) is carried as text
+  (`vectors/0.1/README.md`).
+
+The pattern of a signed 64-bit integer in the generated files:
+
+```
+^(0|[1-9][0-9]{0,17}|(?:[1-8][0-9]{18}|9(?:[0-1][0-9]{17}|2(?:[0-1][0-9]{16}|2(?:[0-2][0-9]{15}|3(?:[0-2][0-9]{14}|3(?:[0-6][0-9]{13}|7(?:[0-1][0-9]{12}|2(?:0(?:[0-2][0-9]{10}|3(?:[0-5][0-9]{9}|6(?:[0-7][0-9]{8}|8(?:[0-4][0-9]{7}|5(?:[0-3][0-9]{6}|4(?:[0-6][0-9]{5}|7(?:[0-6][0-9]{4}|7(?:[0-4][0-9]{3}|5(?:[0-7][0-9]{2}|8(?:0[0-7]))))))))))))))))))|-[1-9][0-9]{0,17}|-(?:[1-8][0-9]{18}|9(?:[0-1][0-9]{17}|2(?:[0-1][0-9]{16}|2(?:[0-2][0-9]{15}|3(?:[0-2][0-9]{14}|3(?:[0-6][0-9]{13}|7(?:[0-1][0-9]{12}|2(?:0(?:[0-2][0-9]{10}|3(?:[0-5][0-9]{9}|6(?:[0-7][0-9]{8}|8(?:[0-4][0-9]{7}|5(?:[0-3][0-9]{6}|4(?:[0-6][0-9]{5}|7(?:[0-6][0-9]{4}|7(?:[0-4][0-9]{3}|5(?:[0-7][0-9]{2}|8(?:0[0-8])))))))))))))))))))$
+```
 
 ## Times and durations
 
@@ -70,6 +138,20 @@ string, and the definitions hold no enum.
   such as `"2027-03-01T00:00:00Z"`.
 - A duration is a Protobuf `Duration` in its JSON mapping: decimal seconds followed
   by `s`, such as `"2592000s"`.
+- A time is written in UTC with the suffix `Z` and 0, 3, 6 or 9 fractional digits:
+  `^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{3}|\.[0-9]{6}|\.[0-9]{9})?Z$`.
+  It is a real date and time from `0001-01-01T00:00:00Z` to
+  `9999-12-31T23:59:59.999999999Z`. The shortest count of digits is not required:
+  `"2027-03-01T00:00:00.000Z"` is read.
+- A duration is written as decimal seconds with 0, 3, 6 or 9 fractional digits and the
+  suffix `s`: `^-?(0|[1-9][0-9]*)(\.[0-9]{3}|\.[0-9]{6}|\.[0-9]{9})?s$`. It is within
+  315576000000 seconds either way. A zero duration has no minus sign. `"1.000s"` is read.
+- A receiver refuses a time with an offset other than `Z` (`+00:00`), a lowercase `t` or
+  `z`, or another count of fractional digits (`.5`, `.12`), and a duration with another
+  count of fractional digits (`1.50s`), without `s` (`"2592000"`) or zero with a minus
+  sign (`"-0s"`), though Protobuf's
+  JSON mapping reads each. In a manifest the fault is `invalid_value` at the member.
+  The vectors hold a refused body for each (`vectors/0.1/README.md`).
 
 ## Presence
 
@@ -117,8 +199,8 @@ only with the class `lifecycle`.
 `last` on a full-read page is written on every page, `false` included. A reader
 reads an absent `last` as `false`.
 
-`applied_generation` on an apply answer, a read-back item and a feed answer is
-written on every one, `"0"` included. `field` on a refused announcement answer and
+`applied_generation` and `begun_generation` on an apply answer, a read-back item and
+a feed answer are written on every one, `"0"` included. `field` on a refused announcement answer and
 a refused pairing answer is written whenever `problem` is, and the empty string
 names the whole manifest. The Go helpers write all of these.
 
@@ -135,7 +217,9 @@ names the whole manifest. The Go helpers write all of these.
 ## Unknown fields
 
 - Every receiver discards a field it does not know and acts on the rest of the
-  message. The Go helpers discard them.
+  message. The Go helpers discard them. The lowerCamelCase spelling of a field it does
+  know is not an unknown field: it is refused (see "A receiver refuses any other
+  spelling").
 - The console decodes a manifest strictly, from the raw body where its HTTP stack
   discards unknown fields: a field it does not know at any depth refuses the
   manifest. A manifest is read under the snake_case names only, so a lowerCamelCase

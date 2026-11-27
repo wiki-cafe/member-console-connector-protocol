@@ -521,6 +521,44 @@ func TestPullConsoleRefusesAnAnnouncedManifestWithAnUnknownField(t *testing.T) {
 	}
 }
 
+// A manifest of another spelling reaches the console as a manifest to refuse with its
+// class and field, never as a message the codec refuses with HTTP status 400
+// (design.md, ruling 83).
+func TestPullConsoleAnswersAnAnnouncedManifestOfAnotherSpellingWithItsClass(t *testing.T) {
+	p := newPullPeer(t)
+	key := p.key()
+	if out, _ := p.pair(key, p.c.PullSecret(), true, nil); out != decode.PairPaired {
+		t.Fatalf("outcome %q", out)
+	}
+	announce := func(change func(manifest map[string]any)) (int, map[string]any) {
+		body, err := canonical.Marshal(&v0_1.Announce{
+			ProtocolVersion: v0_1.Version, ConnectionId: p.c.ID, Op: decode.OpAnnounce, Manifest: sampleManifest(t, "lifecycle"),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]any
+		_ = json.Unmarshal(body, &m)
+		change(m["manifest"].(map[string]any))
+		body, _ = json.Marshal(m)
+		return p.post(v0_1.PathManifest, key, body)
+	}
+	for name, c := range map[string]struct {
+		change         func(map[string]any)
+		problem, field string
+	}{
+		"a lowerCamelCase name": {func(m map[string]any) { m["displayName"] = "x" }, decode.ProblemUnknownField, ""},
+		"a 32-bit integer as a string": {func(m map[string]any) {
+			m["max_read_back_page"] = "200"
+		}, decode.ProblemInvalidValue, "/max_read_back_page"},
+	} {
+		status, ans := announce(c.change)
+		if status != http.StatusOK || ans["outcome"] != decode.AnnounceRefused || ans["problem"] != c.problem || ans["field"] != c.field {
+			t.Errorf("%s: HTTP status %d, answer %v", name, status, ans)
+		}
+	}
+}
+
 func TestMainPrintsAndWritesTheReportAndExitsFromIt(t *testing.T) {
 	pass := Case{ID: "connector-pairing/passes", Group: ConnectorPairing, Run: okRun}
 	fail := Case{ID: "connector-pairing/fails", Group: ConnectorPairing, Run: func(*T) error { return &Failure{Message: "accepted"} }}

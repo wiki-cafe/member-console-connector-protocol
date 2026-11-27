@@ -27,7 +27,9 @@ A connector that does these six things and declares `"classes": []` is a complet
 connector. Everything else is an optional class that the manifest declares: `reports`,
 `lifecycle`, `usage`, `names`, `regions`, `sign_on`, `observe_only`, `adoption` and
 `export`. A connector is never asked for a class it did not declare, so a connector
-that does not list `usage` is sent no acquire case and no commit.
+that does not list `usage` is sent no acquire case and no commit. Protocol 0.1 defines
+no usage message and no region data: they are published by the versions that first
+send them (see "A connector that declares usage" below).
 
 ## A key a record does not list is not held
 
@@ -187,8 +189,11 @@ carries no date.
 
 ## The counts every answer and read-back carries
 
-Every apply answer and every read-back item names, as `applied_generation`, the highest
-generation the connector carried out whole, and 0 when it has carried out none. For each
+Every apply answer, every feed answer to an apply and every read-back item names, as
+`applied_generation`, the highest generation the connector carried out whole, and 0 when
+it has carried out none, and, as `begun_generation`, the highest generation it has begun
+for the recipient, carried out whole or not, never below `applied_generation`, and 0 when
+it has begun none. Both are written on every one, `"0"` included. For each
 limit entry the item and the answer carry `held`, `restricted`, `locked` and
 `before_delete`, and the answer also `moved`, each a whole number written as a string,
 present when 0. For each switch entry they carry `granted` with presence.
@@ -198,6 +203,19 @@ present when 0. For each switch entry they carry `granted` with presence.
 ```
 
 One function builds the counts of an answer and of a read-back item, so that they agree.
+
+`begun_generation` is the number the connector already keeps to decide `stale`. A
+record restored at the console to a generation the application has gone past is what
+it is for: the console reads `begun_generation` above its record's generation, and
+pushes again.
+
+- A `stale` answer's `begun_generation` is above the generation pushed. A `stale`
+  answer whose `begun_generation` is at or below the pushed generation is a protocol
+  error.
+- A `failed` answer for a record the connector began and did not carry out whole
+  carries the generation it began as `begun_generation`, above `applied_generation`.
+- A read-back item whose `begun_generation` is above the generation the console holds
+  for the recipient raises that record, whatever `applied_generation` says.
 
 - A limit counts every thing the connector attributes to the holder, whoever made or
   gave it: what lies inside the holder's thing, and what was made for the holder, an
@@ -223,7 +241,8 @@ entry of that record as the record says.
   record of three entries whose second the application refuses has the first and third
   carried out, and is answered `failed`.
 - It never carries out any part of a generation below the highest generation it has
-  begun for that recipient, and answers such a record `stale`.
+  begun for that recipient, and answers such a record `stale` with that generation as
+  `begun_generation`.
 - A repeated push is carried out again, never answered from a stored result.
 - `failed` is the answer for a record not carried out whole. It carries no reason and
   says nothing about whether a retry helps; the console decides when and how often to
@@ -377,6 +396,11 @@ twice the read-back interval leaves every key as the last record gave and nothin
 ended.
 
 ## A connector that declares usage
+
+The acquire, its answer, the commit and the release are not defined in protocol 0.1.
+The version that first sends them publishes them, and a connector that declares
+`usage` has nothing to send under that class until then. The rules below already bind
+that version.
 
 A connector that declares `usage` treats an acquire that gets no answer within its own
 deadline, or an answer it does not act on, as a refusal, and sends that acquire no more.

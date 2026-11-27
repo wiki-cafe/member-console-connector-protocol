@@ -24,8 +24,8 @@ import (
 // writes them. A field is written when it is populated, and also where the JSON
 // spelling requires it (spec/json-spelling.md, "Fields written when empty"):
 // `classes` and `identity` of a manifest, `states` of a manifest that lists the
-// class `lifecycle`, `last` of a full-read page, `applied_generation` of an
-// apply answer, a read-back item and a feed answer, and `field` of a refused
+// class `lifecycle`, `last` of a full-read page, `applied_generation` and
+// `begun_generation` of an apply answer, a read-back item and a feed answer, and `field` of a refused
 // announcement or pairing answer.
 func Marshal(m proto.Message) ([]byte, error) {
 	var b bytes.Buffer
@@ -54,7 +54,7 @@ func forced(m protoreflect.Message, fd protoreflect.FieldDescriptor) bool {
 	case "membcons.connector.v0_1.FullReadPage":
 		return fd.Name() == "last"
 	case "membcons.connector.v0_1.ApplyResult", "membcons.connector.v0_1.ReadBackItem", "membcons.connector.v0_1.FeedAnswer":
-		return fd.Name() == "applied_generation"
+		return fd.Name() == "applied_generation" || fd.Name() == "begun_generation"
 	case "membcons.connector.v0_1.AnnounceResult", "membcons.connector.v0_1.PairResult":
 		return fd.Name() == "field" && m.Has(m.Descriptor().Fields().ByName("problem"))
 	}

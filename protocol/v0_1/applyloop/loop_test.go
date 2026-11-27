@@ -813,3 +813,97 @@ func TestTheServiceAnswersWithTheLoopsOutcomes(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAnAppliedAnswerNamesTheHighestBegunAtOrAboveTheHighestCarriedOutWhole(t *testing.T) {
+	l := newLoop(newApp(), applyloop.NewMemoryStore())
+	got := mustApply(t, l, record(person("p1"), 18, "h18", on("a")))
+	if got.AppliedGeneration != 18 || got.BegunGeneration != 18 {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestAStaleAnswerNamesTheHighestBegunAboveThePushedGenerationWhenItFailedPartway(t *testing.T) {
+	a := newApp()
+	l := newLoop(a, applyloop.NewMemoryStore())
+	mustApply(t, l, record(person("p1"), 8, "h8", on("a")))
+	a.failKeys["a"] = true
+	failed := mustApply(t, l, record(person("p1"), 12, "h12", on("a")))
+	if failed.Outcome != "failed" || failed.AppliedGeneration != 8 || failed.BegunGeneration != 12 {
+		t.Fatalf("%+v", failed)
+	}
+	// 9 is below the highest begun, 12: stale, and the answer names 12, which is
+	// above the pushed 9, though only 8 was carried out whole.
+	got := mustApply(t, l, record(person("p1"), 9, "h9", on("a")))
+	if got.Outcome != "stale" || got.AppliedGeneration != 8 || got.BegunGeneration != 12 || got.BegunGeneration <= 9 {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestEveryOutcomeNamesABegunGenerationAtOrAboveItsAppliedGeneration(t *testing.T) {
+	a := newApp()
+	l := newLoop(a, applyloop.NewMemoryStore())
+	answers := map[string]applyloop.Answer{}
+	answers["applied"] = mustApply(t, l, record(person("p1"), 5, "h5", on("a")))
+	answers["conflict"] = mustApply(t, l, record(person("p1"), 5, "other", on("a")))
+	answers["stale"] = mustApply(t, l, record(person("p1"), 4, "h4", on("a")))
+	a.failKeys["a"] = true
+	answers["failed"] = mustApply(t, l, record(person("p1"), 6, "h6", on("a")))
+	a.failKeys["a"] = false
+	a.link["p2"] = applyloop.LinkResult{Link: applyloop.Unlinked, NextAction: "sign_in"}
+	answers["unlinked"] = mustApply(t, l, record(person("p2"), 3, "h", on("a")))
+	a.link["p3"] = applyloop.LinkResult{Link: applyloop.LinkedElsewhere}
+	answers["linked_elsewhere"] = mustApply(t, l, record(person("p3"), 3, "h", on("a")))
+	if err := l.Forget(context.Background(), person("p4")); err != nil {
+		t.Fatal(err)
+	}
+	answers["forgotten"] = mustApply(t, l, record(person("p4"), 3, "h", on("a")))
+	for outcome, got := range answers {
+		if got.Outcome != outcome {
+			t.Errorf("%s: answered %s", outcome, got.Outcome)
+		}
+		if got.BegunGeneration < got.AppliedGeneration {
+			t.Errorf("%s: begun %d below applied %d", outcome, got.BegunGeneration, got.AppliedGeneration)
+		}
+	}
+	if got := answers["stale"]; got.BegunGeneration <= 4 {
+		t.Errorf("stale: begun %d, not above the pushed 4", got.BegunGeneration)
+	}
+	if got := answers["unlinked"]; got.BegunGeneration != 0 {
+		t.Errorf("unlinked: begun %d, and nothing was begun", got.BegunGeneration)
+	}
+}
+
+func TestAReadBackItemNamesTheHighestBegunWhateverWasCarriedOutWhole(t *testing.T) {
+	a := newApp()
+	l := newLoop(a, applyloop.NewMemoryStore())
+	mustApply(t, l, record(person("p1"), 8, "h8", on("a")))
+	a.failKeys["a"] = true
+	mustApply(t, l, record(person("p1"), 12, "h12", on("a")))
+	items, _, err := l.ReadBack(context.Background(), "", 10)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("%v %v", items, err)
+	}
+	if items[0].GetAppliedGeneration() != 8 || items[0].GetBegunGeneration() != 12 {
+		t.Fatalf("applied %d, begun %d", items[0].GetAppliedGeneration(), items[0].GetBegunGeneration())
+	}
+}
+
+func TestAReservedRecipientsAnswerAndItemNameTheHighestBegun(t *testing.T) {
+	l := newLoop(newApp(), applyloop.NewMemoryStore())
+	got := mustApply(t, l, record(person(applyloop.ReservedPerson), 7, "h7", on("a")))
+	if got.BegunGeneration != 7 {
+		t.Fatalf("%+v", got)
+	}
+	items, _, err := l.ReadBack(context.Background(), "", 10)
+	if err != nil || len(items) != 1 || items[0].GetBegunGeneration() != 7 {
+		t.Fatalf("%v %v", items, err)
+	}
+}
+
+func TestTheServiceWritesTheBegunGenerationOnTheAnswer(t *testing.T) {
+	svc := newLoop(newApp(), applyloop.NewMemoryStore()).Service()
+	res, err := svc.Apply(context.Background(), connect.NewRequest(&v0_1.Apply{Record: record(person("p1"), 3, "h", on("a"))}))
+	if err != nil || res.Msg.GetBegunGeneration() != 3 {
+		t.Fatalf("%v %v", res, err)
+	}
+}

@@ -8,6 +8,7 @@
 package decode
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"time"
@@ -21,14 +22,47 @@ import (
 // Version is the protocol version this package reads.
 const Version = v0_1.Version
 
-// Unmarshal reads body into m. It accepts either Protobuf name of a field, discards
-// a field it does not know at any depth, and refuses a JSON value of the wrong type,
-// such as a number where a closed-list string stands.
+// Unmarshal reads body into m. It first checks the raw body for every spelling
+// design.md, ruling 83, refuses (CheckSpelling), since protojson accepts each of
+// them, and returns that *Refusal. It then discards a field it does not know at any
+// depth and refuses a JSON value of the wrong type, such as a number where a
+// closed-list string stands.
 //
 // The one place a receiver does not discard an unknown field is a manifest the
-// console reads; see Manifest.
+// console reads; see Manifest. An `announce` or a `pair` is therefore read without its
+// `manifest` member, left nil: the console reads that member from the raw body with
+// Manifest, so that a fault in it is answered as the class `refused` with its
+// `problem` and `field` and not as a refused message (spec/json-spelling.md).
 func Unmarshal(body []byte, m proto.Message) error {
-	return protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(body, m)
+	md := m.ProtoReflect().Descriptor()
+	if r := CheckSpelling(md, body); r != nil {
+		return r
+	}
+	if holdsManifest(md) {
+		var err error
+		if body, err = withoutMember(body, "manifest"); err != nil {
+			return &Refusal{"the body does not decode"}
+		}
+	}
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(body, m); err != nil {
+		// protojson's text can echo a value of the body; the refusal does not.
+		return &Refusal{"the body does not decode"}
+	}
+	return nil
+}
+
+// withoutMember returns body, a JSON object CheckSpelling accepted, without its
+// member name.
+func withoutMember(body []byte, name string) ([]byte, error) {
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(body, &top); err != nil {
+		return nil, err
+	}
+	if _, ok := top[name]; !ok {
+		return body, nil
+	}
+	delete(top, name)
+	return json.Marshal(top)
 }
 
 // Refusal is a refusal a receiver gives: it applies nothing of the message and,

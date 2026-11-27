@@ -121,5 +121,10 @@
       }
     }
   },
-  "additionalProperties": true
+  "additionalProperties": true,
+  "propertyNames": {
+    "not": {
+      "pattern": "^(protocolVersion|connectionId|inReplyTo|answerProof|answerKey)$"
+    }
+  }
 }

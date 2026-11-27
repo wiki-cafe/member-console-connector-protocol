@@ -61,5 +61,10 @@
       "maximum": 2147483647
     }
   },
-  "additionalProperties": true
+  "additionalProperties": true,
+  "propertyNames": {
+    "not": {
+      "pattern": "^(protocolVersion|connectionId)$"
+    }
+  }
 }

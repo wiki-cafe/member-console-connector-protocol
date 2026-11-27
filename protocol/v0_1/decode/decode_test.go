@@ -4,10 +4,13 @@ package decode_test
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
+	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -26,6 +29,7 @@ var messages = map[string]func() proto.Message{
 	"Pair":           func() proto.Message { return new(v0_1.Pair) },
 	"PairResult":     func() proto.Message { return new(v0_1.PairResult) },
 	"Apply":          func() proto.Message { return new(v0_1.Apply) },
+	"ApplyResult":    func() proto.Message { return new(v0_1.ApplyResult) },
 	"ReadBack":       func() proto.Message { return new(v0_1.ReadBack) },
 	"ReadBackResult": func() proto.Message { return new(v0_1.ReadBackResult) },
 	"Feed":           func() proto.Message { return new(v0_1.Feed) },
@@ -34,10 +38,11 @@ var messages = map[string]func() proto.Message{
 
 type messageVectors struct {
 	Refusals []struct {
-		Name    string          `json:"name"`
-		Message string          `json:"message"`
-		Body    json.RawMessage `json:"body"`
-		Verdict string          `json:"verdict"`
+		Name     string          `json:"name"`
+		Message  string          `json:"message"`
+		Body     json.RawMessage `json:"body"`
+		BodyText string          `json:"body_text"`
+		Verdict  string          `json:"verdict"`
 	} `json:"refusals"`
 	Readings []struct {
 		Name     string                       `json:"name"`
@@ -79,7 +84,11 @@ func TestEveryRefusalVectorIsRefused(t *testing.T) {
 	}
 	for _, r := range v.Refusals {
 		t.Run(r.Name, func(t *testing.T) {
-			if _, err := read(r.Message, r.Body); err == nil {
+			body := []byte(r.Body)
+			if r.BodyText != "" {
+				body = []byte(r.BodyText)
+			}
+			if _, err := read(r.Message, body); err == nil {
 				t.Fatalf("the body of %s was read, and the vector says it is refused", r.Message)
 			}
 		})
@@ -354,6 +363,228 @@ func TestTheConstantsHoldEveryClosedListOfTheDefinitions(t *testing.T) {
 	for _, name := range names {
 		if !defined[join(decode.Lists[name])] {
 			t.Errorf("the constants' list %q is in no field of the definitions", name)
+		}
+	}
+}
+
+// Scenario "A receiver refuses any other spelling": the raw body is checked before
+// protojson, which accepts each of these, at every depth.
+func TestEverySpellingRulingEightyThreeRefusesIsRefusedAtEveryDepth(t *testing.T) {
+	rec := func(member string) string {
+		return `{"record": {"recipient": {"kind": "person", "id": "p"}, "generation": "1", "entitlements": [{"kind": "limit", "key": "k", ` + member + `}]}}`
+	}
+	for name, body := range map[string]string{
+		"a 64-bit integer as a number":            rec(`"limit": 3`),
+		"a leading zero":                          rec(`"limit": "03"`),
+		"minus zero":                              rec(`"limit": "-0"`),
+		"a plus sign":                             rec(`"limit": "+3"`),
+		"a space":                                 rec(`"limit": " 3"`),
+		"an exponent":                             rec(`"limit": "1.8e1"`),
+		"a fraction":                              rec(`"limit": "18.0"`),
+		"above the range":                         rec(`"limit": "9223372036854775808"`),
+		"an empty string":                         rec(`"limit": ""`),
+		"a lowerCamelCase name at depth":          rec(`"overLimit": "keep"`),
+		"a name given twice at depth":             rec(`"limit": "3", "limit": "3"`),
+		"a name given twice in a discarded field": `{"extra": {"a": 1, "a": 1}}`,
+		"a repeat inside a discarded list":        `{"extra": [{"a": 1, "a": 1}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := decode.Unmarshal([]byte(body), new(v0_1.Apply))
+			var ref *decode.Refusal
+			if !errors.As(err, &ref) {
+				t.Fatalf("read, or refused by something else: %v", err)
+			}
+		})
+	}
+	for name, body := range map[string]string{
+		"a 32-bit integer as a string":   `{"limit": "200"}`,
+		"a 32-bit exponent":              `{"limit": 2e2}`,
+		"a 32-bit fraction":              `{"limit": 200.0}`,
+		"a 32-bit integer above range":   `{"limit": 2147483648}`,
+		"a 32-bit integer, leading zero": `{"limit": 0200}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := decode.Unmarshal([]byte(body), new(v0_1.ReadBack)); err == nil {
+				t.Fatal("read")
+			}
+		})
+	}
+}
+
+func TestTheSpellingItWritesIsRead(t *testing.T) {
+	m := new(v0_1.ReadBack)
+	if err := decode.Unmarshal([]byte(`{"limit": 200, "unknown": {"a": 1}}`), m); err != nil || m.GetLimit() != 200 {
+		t.Fatalf("%v %d", err, m.GetLimit())
+	}
+	a := new(v0_1.ApplyResult)
+	if err := decode.Unmarshal([]byte(`{"applied_generation": "0", "begun_generation": "-5"}`), a); err != nil || a.GetBegunGeneration() != -5 {
+		t.Fatalf("%v", err)
+	}
+}
+
+// The refusal's text is the receiver's own and never holds a value of the body
+// (design.md, ruling 32).
+func TestARefusalOfASpellingNeverEchoesTheValue(t *testing.T) {
+	const marker = "marker-value-7f3a"
+	for _, body := range []string{
+		`{"limit": "` + marker + `"}`,
+		`{"` + marker + `Name": 1, "limit": 1}`,
+		`{"limit": 1, "kind": 5, "protocol_version": "` + marker + `", "x": ` + marker + `}`,
+	} {
+		err := decode.Unmarshal([]byte(body), new(v0_1.ReadBack))
+		if err != nil && strings.Contains(err.Error(), marker) {
+			t.Errorf("the refusal echoes the body: %v", err)
+		}
+	}
+	// These pass the spelling check and fail in protojson, whose own text echoes the
+	// value: the refusal is still the receiver's.
+	for _, c := range []struct {
+		body string
+		msg  proto.Message
+	}{
+		{`{"record": "` + marker + `"}`, new(v0_1.Apply)},
+		{`{"last": "` + marker + `"}`, new(v0_1.FullReadPage)},
+	} {
+		err := decode.Unmarshal([]byte(c.body), c.msg)
+		if err == nil {
+			t.Fatalf("%s: read", c.body)
+		}
+		if strings.Contains(err.Error(), marker) {
+			t.Errorf("the refusal echoes the body: %v", err)
+		}
+	}
+}
+
+// A body nested past protojson's limit is refused at once, and a body of many
+// deep siblings costs memory in proportion to its size, not to the square of its
+// depth (CheckSpelling keeps no pointer string per level).
+func TestADeepBodyIsRefusedAndCostsMemoryInProportionToItsSize(t *testing.T) {
+	deep := func(n int) string { return `{"x":` + strings.Repeat("[", n) + strings.Repeat("]", n) + `}` }
+	if err := decode.Unmarshal([]byte(deep(20000)), new(v0_1.Apply)); err == nil {
+		t.Fatal("a body 20000 levels deep was read")
+	}
+	objects := func(n int) string {
+		return `{"x":` + strings.Repeat(`{"`+strings.Repeat("n", 200)+`":`, n) + `1` + strings.Repeat("}", n) + `}`
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	body := []byte(objects(9000))
+	if err := decode.Unmarshal(body, new(v0_1.Apply)); err != nil {
+		t.Fatalf("a body 9000 levels deep: %v", err)
+	}
+	runtime.ReadMemStats(&after)
+	if used := after.TotalAlloc - before.TotalAlloc; used > uint64(len(body))*20 {
+		t.Fatalf("%d bytes of body cost %d bytes", len(body), used)
+	}
+}
+
+// An `announce` or a `pair` is read without its manifest, which the console reads
+// strictly itself, so that a fault in it is not a refused message.
+func TestAnAnnounceOrPairWithAMalformedManifestIsReadWithoutIt(t *testing.T) {
+	for _, member := range []string{
+		`"displayName":"x"`,
+		`"max_read_back_page":"200"`,
+		`"provider":"p","provider":"p"`,
+	} {
+		body := `{"op":"announce","manifest":{"protocol_version":"0.1",` + member + `}}`
+		for _, m := range []proto.Message{new(v0_1.Announce), new(v0_1.Pair)} {
+			if err := decode.Unmarshal([]byte(body), m); err != nil {
+				t.Fatalf("%T with %s: %v", m, member, err)
+			}
+			if m.ProtoReflect().Has(m.ProtoReflect().Descriptor().Fields().ByName("manifest")) {
+				t.Fatalf("%T carries the manifest", m)
+			}
+		}
+	}
+	// Its syntax is still checked, and so is everything outside it.
+	for _, body := range []string{
+		`{"manifest":{"a":}}`,
+		`{"manifest":{},"limit":3,"generation":3,"protocol_version":"0.1","connection_id":"a","connection_id":"a"}`,
+	} {
+		if err := decode.Unmarshal([]byte(body), new(v0_1.Announce)); err == nil {
+			t.Fatalf("%s: read", body)
+		}
+	}
+	// An answer carries its manifest under the spelling the console writes.
+	if err := decode.Unmarshal([]byte(`{"manifest":{"displayName":"x"}}`), new(v0_1.PairResult)); err == nil {
+		t.Fatal("a pair_result with a lowerCamelCase manifest was read")
+	}
+}
+
+// A time and a duration travel in one spelling of Protobuf's JSON mapping: the
+// mapping's parser also reads other offsets, a lowercase t or z and any count of
+// fractional digits, and a receiver refuses each.
+func TestATimeOrDurationInAnotherSpellingIsRefused(t *testing.T) {
+	step := func(member string) string {
+		return `{"record": {"recipient": {"kind": "person", "id": "p"}, "generation": "1", "entitlements": [{"kind": "limit", "key": "k", "limit": "0", "over_limit": "step", "step": "archived", ` + member + `}]}}`
+	}
+	coming := func(at string) string {
+		return `{"record": {"recipient": {"kind": "person", "id": "p"}, "generation": "1", "entitlements": [{"kind": "limit", "key": "k", "coming_steps": [{"id": "archived", "starts_at": ` + at + `}]}]}}`
+	}
+	accepted := func(body string) error { return decode.Unmarshal([]byte(body), new(v0_1.Apply)) }
+	for _, v := range []string{
+		`"2027-03-01T00:00:00+00:00"`, `"2027-03-01T00:00:00+01:00"`, `"2027-03-01T00:00:00-00:00"`,
+		`"2027-03-01t00:00:00Z"`, `"2027-03-01T00:00:00z"`, `"2027-03-01T00:00:00.5Z"`,
+		`"2027-03-01T00:00:00.12Z"`, `"2027-03-01T00:00:00.1234Z"`, `"2027-03-01T00:00:00.1234567890Z"`,
+		`"2027-03-01T00:00:00."`, `"2027-03-01T00:00:00.Z"`, `"2027-03-01 00:00:00Z"`, `"2027-03-01T00:00Z"`,
+		`"2027-03-01Z"`, `""`, `"2027-13-01T00:00:00Z"`, `"2027-02-30T00:00:00Z"`, `"2027-03-01T24:00:00Z"`,
+		`"2027-03-01T00:60:00Z"`, `"2027-03-01T00:00:60Z"`, `"0000-12-31T23:59:59Z"`,
+		`"2027-03-01T00:00:00Z "`, `"２０２７-03-01T00:00:00Z"`, `20270301`,
+	} {
+		if err := accepted(coming(v)); err == nil {
+			t.Errorf("a time %s was read", v)
+		} else if strings.Contains(err.Error(), "2027") {
+			t.Errorf("the refusal echoes the time: %v", err)
+		}
+	}
+	for _, v := range []string{
+		`"0001-01-01T00:00:00Z"`, `"9999-12-31T23:59:59.999999999Z"`, `"2027-03-01T00:00:00Z"`,
+		`"2027-03-01T00:00:00.123Z"`, `"2027-03-01T00:00:00.123456Z"`, `"2027-03-01T00:00:00.123456789Z"`,
+		`"2027-03-01T00:00:00.000Z"`, `"2028-02-29T00:00:00Z"`, `null`,
+	} {
+		if err := accepted(coming(v)); err != nil {
+			t.Errorf("the time %s was refused: %v", v, err)
+		}
+	}
+	for _, v := range []string{
+		`"1.5s"`, `"1.50s"`, `"1.1234s"`, `"1.1234567890s"`, `"1."`, `"1.s"`, `"1"`, `"2592000"`, `"2592000S"`,
+		`"2592000 s"`, `" 2592000s"`, `"+1s"`, `"01s"`, `"00s"`, `"-s"`, `"s"`, `""`, `"1e3s"`, `"--1s"`,
+		`"-01s"`, `".5s"`, `"315576000001s"`, `"315576000000.000000001s"`, `"-315576000001s"`, `"-0s"`, `"-0.000s"`,
+		`"99999999999999999999s"`, `"1m"`, `"1ms"`,
+	} {
+		if err := accepted(step(`"delete_after": ` + v)); err == nil {
+			t.Errorf("a duration %s was read", v)
+		}
+	}
+	for _, v := range []string{
+		`"0s"`, `"1s"`, `"2592000s"`, `"1.000s"`, `"1.500s"`, `"1.500000s"`, `"1.500000000s"`, `"-1s"`, `"-0.500s"`,
+		`"-1.500s"`, `"0.001s"`, `"315576000000s"`, `"315576000000.000000000s"`, `"-315576000000s"`, `null`,
+	} {
+		if err := accepted(step(`"delete_after": ` + v)); err != nil {
+			t.Errorf("the duration %s was refused: %v", v, err)
+		}
+	}
+}
+
+// In a manifest a time or duration in another spelling is an invalid value at the
+// member, as the other wrong-form values are.
+func TestAManifestDurationInAnotherSpellingIsAnInvalidValueAtTheMember(t *testing.T) {
+	manifest := func(after string) string {
+		return `{"protocol_version":"0.1","keys":[{"key":"p.a","steps":[{"id":"s"},{"id":"t","after":` + after + `}]}]}`
+	}
+	for _, v := range []string{`"1.50s"`, `"1.5s"`, `"86400"`, `"1.1234s"`, `"86400S"`, `"315576000001s"`} {
+		_, err := decode.Manifest([]byte(manifest(v)))
+		var me *decode.ManifestError
+		if !errors.As(err, &me) || me.Problem != decode.ProblemInvalidValue || me.Field != "/keys/0/steps/1/after" {
+			t.Errorf("%s: %v", v, err)
+		}
+	}
+	for _, v := range []string{`"86400s"`, `"86400.000s"`, `"1.000000s"`, `"1.000000000s"`} {
+		if _, err := decode.Manifest([]byte(manifest(v))); err != nil {
+			var me *decode.ManifestError
+			if errors.As(err, &me) && me.Problem == decode.ProblemInvalidValue && me.Field == "/keys/0/steps/1/after" {
+				t.Errorf("%s: %v", v, err)
+			}
 		}
 	}
 }

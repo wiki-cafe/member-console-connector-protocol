@@ -18,12 +18,15 @@ type validManifest struct {
 }
 
 type refusedManifest struct {
-	Name     string   `json:"name"`
-	Note     string   `json:"note,omitempty"`
-	Manifest rawJSON  `json:"manifest"`
-	Problem  string   `json:"problem"`
-	Field    string   `json:"field"`
-	Versions []string `json:"versions,omitempty"`
+	Name     string  `json:"name"`
+	Note     string  `json:"note,omitempty"`
+	Manifest rawJSON `json:"manifest,omitempty"`
+	// ManifestText is the manifest's exact bytes, where a JSON parser does not keep
+	// its spelling (a member given twice, a number with an exponent or a fraction).
+	ManifestText string   `json:"manifest_text,omitempty"`
+	Problem      string   `json:"problem"`
+	Field        string   `json:"field"`
+	Versions     []string `json:"versions,omitempty"`
 }
 
 type validManifestsFile struct {
@@ -373,6 +376,28 @@ func buildRefusedManifests() *refusedManifestsFile {
 	})
 	add("max_read_back_page of 0", InvalidValue, "/max_read_back_page", func(m obj) { m["max_read_back_page"] = 0 })
 	add("max_read_back_page as a string", InvalidValue, "/max_read_back_page", func(m obj) { m["max_read_back_page"] = "500" })
+	addText := func(name, problem, field string, mutate func(text string) string) {
+		b, err := json.Marshal(base())
+		if err != nil {
+			panic(err)
+		}
+		text := mutate(string(b))
+		if text == string(b) {
+			panic("the vector " + name + " changes nothing")
+		}
+		f.Refused = append(f.Refused, refusedManifest{Name: name, ManifestText: text, Problem: problem, Field: field})
+	}
+	// The spellings a JSON parser does not keep. A manifest is read from its bytes
+	// as written (spec/manifest.md), and the repeat is named by `field`.
+	addText("a member given twice", Duplicate, "/provider", func(t string) string {
+		return `{"provider":` + string(mustJSON(base()["provider"])) + `,` + t[1:]
+	})
+	addText("max_read_back_page with an exponent", InvalidValue, "/max_read_back_page", func(t string) string {
+		return strings.Replace(t, `"max_read_back_page":500`, `"max_read_back_page":5e2`, 1)
+	})
+	addText("max_read_back_page with a fraction", InvalidValue, "/max_read_back_page", func(t string) string {
+		return strings.Replace(t, `"max_read_back_page":500`, `"max_read_back_page":500.0`, 1)
+	})
 	add("a provider outside its form", InvalidValue, "/provider", func(m obj) { m["provider"] = "Wiki-Farm" })
 	for _, id := range []string{"keep", "null", "undefined", "constructor", "Read_Only", "1st", "read-only", strings.Repeat("a", 65)} {
 		id := id
@@ -386,4 +411,12 @@ func buildRefusedManifests() *refusedManifestsFile {
 	add("a delete_after of 0", InvalidValue, "/keys/1/steps/1/delete_after", func(m obj) { step(m, 1, 1)["delete_after"] = "0s" })
 	add("a step length without the unit", InvalidValue, "/keys/1/steps/1/after", func(m obj) { step(m, 1, 1)["after"] = "2592000" })
 	return f
+}
+
+func mustJSON(v any) []byte {
+	b, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	return b
 }

@@ -69,6 +69,8 @@ characters of unpadded base64url is returned unchanged in the request for the ne
 
 ### Commits, releases and failures
 
+Protocol 0.1 defines no acquire, commit or release: the usage messages are published
+by the version that first sends them, and the rules of this section bind that version.
 A commit and a release name the lease the console granted, and no message names the
 application's own identifier for a thing. A commit that names the application's
 identifier is refused. An acquire's idempotency key is the message identifier of its
@@ -77,7 +79,9 @@ field that carries a sentence is neither stored nor logged.
 
 ## Region data
 
-Region data is what a connector supplies for the console to draw in the regions of the
+Protocol 0.1 defines no region data and no manifest member that declares a region:
+the version that first sends region data publishes both, and this section binds that
+version. Region data is what a connector supplies for the console to draw in the regions of the
 `regions` class. It is the only text an application supplies, and the manifest, not the
 data, gives its labels.
 

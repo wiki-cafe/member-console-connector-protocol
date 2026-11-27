@@ -52,5 +52,10 @@
       ]
     }
   },
-  "additionalProperties": true
+  "additionalProperties": true,
+  "propertyNames": {
+    "not": {
+      "pattern": "^(protocolVersion|connectionId)$"
+    }
+  }
 }

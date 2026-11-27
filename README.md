@@ -42,9 +42,16 @@ package a connector imports, so a module release never changes it.
 The module's release numbers are its own and say nothing about the protocol
 version. This table lists, for each release, the protocol versions it holds.
 
+Protocol 0.1 defines the messages of pairing, announcing a manifest, applying a
+record, the read-back, a forget, the feed and the full read. It defines no usage
+message (an acquire, a commit and a release) and no region data: the versions that
+first send them publish them, and a connector that declares the class `usage` or
+`regions` has nothing to send under it until then.
+
 ## Reading order
 
-1. `spec/json-spelling.md`: how every message is written as JSON.
+1. `spec/json-spelling.md`: how every message is written as JSON, the one spelling
+   a receiver accepts.
 2. `spec/limit-entry.md`: the limit entry's word, step and lengths.
 3. `spec/versions.md`: versions, and what a receiver does with a value it does not
    know.
@@ -83,7 +90,10 @@ Everything a connector's author needs is in this repository. In order:
 4. Pair (`spec/pairing.md`). `pairing/` holds the secret, the proofs and the pull
    code's parser, and `vectors/0.1/pairing.json` the vectors.
 5. Apply the records, answer the read-back and carry out a forget, as
-   `spec/obligations.md` says. `retry/` holds the wait before a request that got no
+   `spec/obligations.md` says. Every answer and read-back item names the highest
+   generation carried out whole (`applied_generation`) and the highest begun
+   (`begun_generation`). Write every 64-bit integer as a JSON string and every name in
+   snake_case: a console refuses any other spelling. `retry/` holds the wait before a request that got no
    answer is sent again, and `protocol/` holds the generated messages of each version
    with the helpers that exist once per version: for 0.1, `protocol/v0_1/envelope`
    makes the checks every endpoint makes and signs each answer, `protocol/v0_1/decode`

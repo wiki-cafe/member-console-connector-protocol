@@ -4968,6 +4968,24 @@
       "field": "/max_read_back_page"
     },
     {
+      "name": "a member given twice",
+      "manifest_text": "{\"provider\":\"wikifarm\",\"classes\":[],\"display_name\":\"Wiki farm\",\"identity\":[\"email\"],\"keys\":[{\"display_name\":\"Editing\",\"key\":\"wikifarm_editing\",\"kind\":\"switch\",\"recipient\":\"person\",\"while_off\":\"The person's sites stay online and read-only.\"},{\"display_name\":\"Sites\",\"enforced_by\":\"application\",\"key\":\"wikifarm_sites\",\"kind\":\"limit\",\"order\":\"least_recently_used\",\"recipient\":\"workspace\",\"steps\":[{\"does\":\"restrict\",\"id\":\"read_only\",\"sentence\":\"A site stays online and can no longer be edited.\"},{\"after\":\"2592000s\",\"delete_after\":\"2592000s\",\"does\":\"reclaim\",\"id\":\"archived\",\"sentence\":\"A site goes offline and is deleted after the delay unless the holder restores it.\"}],\"through\":\"wikifarm_editing\",\"unit\":\"sites\"}],\"max_read_back_page\":500,\"on_forget\":{\"sentence\":\"The account stays without the person's name and email address.\",\"value\":\"detach\"},\"protocol_version\":\"0.1\",\"provider\":\"wikifarm\"}",
+      "problem": "duplicate",
+      "field": "/provider"
+    },
+    {
+      "name": "max_read_back_page with an exponent",
+      "manifest_text": "{\"classes\":[],\"display_name\":\"Wiki farm\",\"identity\":[\"email\"],\"keys\":[{\"display_name\":\"Editing\",\"key\":\"wikifarm_editing\",\"kind\":\"switch\",\"recipient\":\"person\",\"while_off\":\"The person's sites stay online and read-only.\"},{\"display_name\":\"Sites\",\"enforced_by\":\"application\",\"key\":\"wikifarm_sites\",\"kind\":\"limit\",\"order\":\"least_recently_used\",\"recipient\":\"workspace\",\"steps\":[{\"does\":\"restrict\",\"id\":\"read_only\",\"sentence\":\"A site stays online and can no longer be edited.\"},{\"after\":\"2592000s\",\"delete_after\":\"2592000s\",\"does\":\"reclaim\",\"id\":\"archived\",\"sentence\":\"A site goes offline and is deleted after the delay unless the holder restores it.\"}],\"through\":\"wikifarm_editing\",\"unit\":\"sites\"}],\"max_read_back_page\":5e2,\"on_forget\":{\"sentence\":\"The account stays without the person's name and email address.\",\"value\":\"detach\"},\"protocol_version\":\"0.1\",\"provider\":\"wikifarm\"}",
+      "problem": "invalid_value",
+      "field": "/max_read_back_page"
+    },
+    {
+      "name": "max_read_back_page with a fraction",
+      "manifest_text": "{\"classes\":[],\"display_name\":\"Wiki farm\",\"identity\":[\"email\"],\"keys\":[{\"display_name\":\"Editing\",\"key\":\"wikifarm_editing\",\"kind\":\"switch\",\"recipient\":\"person\",\"while_off\":\"The person's sites stay online and read-only.\"},{\"display_name\":\"Sites\",\"enforced_by\":\"application\",\"key\":\"wikifarm_sites\",\"kind\":\"limit\",\"order\":\"least_recently_used\",\"recipient\":\"workspace\",\"steps\":[{\"does\":\"restrict\",\"id\":\"read_only\",\"sentence\":\"A site stays online and can no longer be edited.\"},{\"after\":\"2592000s\",\"delete_after\":\"2592000s\",\"does\":\"reclaim\",\"id\":\"archived\",\"sentence\":\"A site goes offline and is deleted after the delay unless the holder restores it.\"}],\"through\":\"wikifarm_editing\",\"unit\":\"sites\"}],\"max_read_back_page\":500.0,\"on_forget\":{\"sentence\":\"The account stays without the person's name and email address.\",\"value\":\"detach\"},\"protocol_version\":\"0.1\",\"provider\":\"wikifarm\"}",
+      "problem": "invalid_value",
+      "field": "/max_read_back_page"
+    },
+    {
       "name": "a provider outside its form",
       "manifest": {
         "classes": [],

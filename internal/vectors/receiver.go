@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"regexp"
 
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
 	v0_1 "membcons.dev/connector/protocol/v0_1"
+	"membcons.dev/connector/protocol/v0_1/decode"
 )
 
 // ErrorCode is the Connect error code a receiver answers a refused message with.
@@ -53,18 +53,23 @@ var Messages = map[string]func() proto.Message{
 	"KeyReplaced":      func() proto.Message { return new(v0_1.KeyReplaced) },
 }
 
-// Decode reads a body the way every receiver of this version does: a JSON
-// decoder that accepts either name of a field, discards a field it does not
-// know, and refuses a JSON value of the wrong type, such as a number where a
-// closed-list string stands (spec/json-spelling.md).
+// Decode reads a body the way every receiver of this version does: it refuses a
+// spelling other than the one the specification writes (a 64-bit integer that is
+// not a string of the pinned form, a 32-bit integer that is not a number of that
+// form, a name other than the snake_case one, a name given twice; design.md,
+// ruling 83), discards a field it does not know, and refuses a JSON value of the
+// wrong type, such as a number where a closed-list string stands
+// (spec/json-spelling.md).
 func Decode(message string, body []byte) (proto.Message, *Refusal) {
 	mk, ok := Messages[message]
 	if !ok {
 		return nil, &Refusal{fmt.Sprintf("no message %q", message)}
 	}
 	m := mk()
-	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(body, m); err != nil {
-		return nil, &Refusal{"the body does not decode: " + err.Error()}
+	if err := decode.Unmarshal(body, m); err != nil {
+		// The reference reader's text is its own class of refusal, never the
+		// decoder's, which can echo a value of the body.
+		return nil, &Refusal{err.Error()}
 	}
 	return m, nil
 }

@@ -537,7 +537,12 @@
             ]
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "propertyNames": {
+          "not": {
+            "pattern": "^(organizationId)$"
+          }
+        }
       },
       "ComingStep": {
         "title": "membcons.connector.v0_1.ComingStep",
@@ -560,7 +565,12 @@
             "format": "date-time"
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "propertyNames": {
+          "not": {
+            "pattern": "^(startsAt)$"
+          }
+        }
       },
       "Entry": {
         "title": "membcons.connector.v0_1.Entry",
@@ -598,7 +608,7 @@
               "string",
               "null"
             ],
-            "pattern": "^-?[0-9]+$"
+            "pattern": "^(0|[1-9][0-9]{0,17}|(?:[1-8][0-9]{18}|9(?:[0-1][0-9]{17}|2(?:[0-1][0-9]{16}|2(?:[0-2][0-9]{15}|3(?:[0-2][0-9]{14}|3(?:[0-6][0-9]{13}|7(?:[0-1][0-9]{12}|2(?:0(?:[0-2][0-9]{10}|3(?:[0-5][0-9]{9}|6(?:[0-7][0-9]{8}|8(?:[0-4][0-9]{7}|5(?:[0-3][0-9]{6}|4(?:[0-6][0-9]{5}|7(?:[0-6][0-9]{4}|7(?:[0-4][0-9]{3}|5(?:[0-7][0-9]{2}|8(?:0[0-7]))))))))))))))))))|-[1-9][0-9]{0,17}|-(?:[1-8][0-9]{18}|9(?:[0-1][0-9]{17}|2(?:[0-1][0-9]{16}|2(?:[0-2][0-9]{15}|3(?:[0-2][0-9]{14}|3(?:[0-6][0-9]{13}|7(?:[0-1][0-9]{12}|2(?:0(?:[0-2][0-9]{10}|3(?:[0-5][0-9]{9}|6(?:[0-7][0-9]{8}|8(?:[0-4][0-9]{7}|5(?:[0-3][0-9]{6}|4(?:[0-6][0-9]{5}|7(?:[0-6][0-9]{4}|7(?:[0-4][0-9]{3}|5(?:[0-7][0-9]{2}|8(?:0[0-8])))))))))))))))))))$"
           },
           "over_limit": {
             "description": "over_limit, on a limit entry, holds `keep`, meaning no step, or `step`,\nmeaning that the step named in `step` is to be applied.\n\nA connector applies a step only under `step`. An absent, empty or `null`\nvalue, and a word it does not know, mean `keep`: no step. A later version\nthat adds a word carries that word's data in a field of its own, never in\n`step`.",
@@ -634,7 +644,12 @@
             }
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "propertyNames": {
+          "not": {
+            "pattern": "^(overLimit|deleteAfter|comingSteps)$"
+          }
+        }
       },
       "OidcSubject": {
         "title": "membcons.connector.v0_1.OidcSubject",
@@ -680,7 +695,7 @@
               "string",
               "null"
             ],
-            "pattern": "^-?[0-9]+$"
+            "pattern": "^(0|[1-9][0-9]{0,17}|(?:[1-8][0-9]{18}|9(?:[0-1][0-9]{17}|2(?:[0-1][0-9]{16}|2(?:[0-2][0-9]{15}|3(?:[0-2][0-9]{14}|3(?:[0-6][0-9]{13}|7(?:[0-1][0-9]{12}|2(?:0(?:[0-2][0-9]{10}|3(?:[0-5][0-9]{9}|6(?:[0-7][0-9]{8}|8(?:[0-4][0-9]{7}|5(?:[0-3][0-9]{6}|4(?:[0-6][0-9]{5}|7(?:[0-6][0-9]{4}|7(?:[0-4][0-9]{3}|5(?:[0-7][0-9]{2}|8(?:0[0-7]))))))))))))))))))|-[1-9][0-9]{0,17}|-(?:[1-8][0-9]{18}|9(?:[0-1][0-9]{17}|2(?:[0-1][0-9]{16}|2(?:[0-2][0-9]{15}|3(?:[0-2][0-9]{14}|3(?:[0-6][0-9]{13}|7(?:[0-1][0-9]{12}|2(?:0(?:[0-2][0-9]{10}|3(?:[0-5][0-9]{9}|6(?:[0-7][0-9]{8}|8(?:[0-4][0-9]{7}|5(?:[0-3][0-9]{6}|4(?:[0-6][0-9]{5}|7(?:[0-6][0-9]{4}|7(?:[0-4][0-9]{3}|5(?:[0-7][0-9]{2}|8(?:0[0-8])))))))))))))))))))$"
           },
           "content_hash": {
             "description": "content_hash is the record's content hash in lowercase hexadecimal. A\nconnector stores and compares it for equality and never computes it.",
@@ -717,7 +732,12 @@
             "x-membcons-personal-data": true
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "propertyNames": {
+          "not": {
+            "pattern": "^(contentHash|oidcSubject)$"
+          }
+        }
       },
       "ReportedEntry": {
         "title": "membcons.connector.v0_1.ReportedEntry",
@@ -744,7 +764,7 @@
               "string",
               "null"
             ],
-            "pattern": "^-?[0-9]+$"
+            "pattern": "^(0|[1-9][0-9]{0,17}|(?:[1-8][0-9]{18}|9(?:[0-1][0-9]{17}|2(?:[0-1][0-9]{16}|2(?:[0-2][0-9]{15}|3(?:[0-2][0-9]{14}|3(?:[0-6][0-9]{13}|7(?:[0-1][0-9]{12}|2(?:0(?:[0-2][0-9]{10}|3(?:[0-5][0-9]{9}|6(?:[0-7][0-9]{8}|8(?:[0-4][0-9]{7}|5(?:[0-3][0-9]{6}|4(?:[0-6][0-9]{5}|7(?:[0-6][0-9]{4}|7(?:[0-4][0-9]{3}|5(?:[0-7][0-9]{2}|8(?:0[0-7]))))))))))))))))))|-[1-9][0-9]{0,17}|-(?:[1-8][0-9]{18}|9(?:[0-1][0-9]{17}|2(?:[0-1][0-9]{16}|2(?:[0-2][0-9]{15}|3(?:[0-2][0-9]{14}|3(?:[0-6][0-9]{13}|7(?:[0-1][0-9]{12}|2(?:0(?:[0-2][0-9]{10}|3(?:[0-5][0-9]{9}|6(?:[0-7][0-9]{8}|8(?:[0-4][0-9]{7}|5(?:[0-3][0-9]{6}|4(?:[0-6][0-9]{5}|7(?:[0-6][0-9]{4}|7(?:[0-4][0-9]{3}|5(?:[0-7][0-9]{2}|8(?:0[0-8])))))))))))))))))))$"
           },
           "held": {
             "description": "held counts what the recipient holds under the key.",
@@ -752,7 +772,7 @@
               "string",
               "null"
             ],
-            "pattern": "^-?[0-9]+$"
+            "pattern": "^(0|[1-9][0-9]{0,17}|(?:[1-8][0-9]{18}|9(?:[0-1][0-9]{17}|2(?:[0-1][0-9]{16}|2(?:[0-2][0-9]{15}|3(?:[0-2][0-9]{14}|3(?:[0-6][0-9]{13}|7(?:[0-1][0-9]{12}|2(?:0(?:[0-2][0-9]{10}|3(?:[0-5][0-9]{9}|6(?:[0-7][0-9]{8}|8(?:[0-4][0-9]{7}|5(?:[0-3][0-9]{6}|4(?:[0-6][0-9]{5}|7(?:[0-6][0-9]{4}|7(?:[0-4][0-9]{3}|5(?:[0-7][0-9]{2}|8(?:0[0-7]))))))))))))))))))|-[1-9][0-9]{0,17}|-(?:[1-8][0-9]{18}|9(?:[0-1][0-9]{17}|2(?:[0-1][0-9]{16}|2(?:[0-2][0-9]{15}|3(?:[0-2][0-9]{14}|3(?:[0-6][0-9]{13}|7(?:[0-1][0-9]{12}|2(?:0(?:[0-2][0-9]{10}|3(?:[0-5][0-9]{9}|6(?:[0-7][0-9]{8}|8(?:[0-4][0-9]{7}|5(?:[0-3][0-9]{6}|4(?:[0-6][0-9]{5}|7(?:[0-6][0-9]{4}|7(?:[0-4][0-9]{3}|5(?:[0-7][0-9]{2}|8(?:0[0-8])))))))))))))))))))$"
           },
           "restricted": {
             "description": "restricted counts what the connector restricted.",
@@ -760,7 +780,7 @@
               "string",
               "null"
             ],
-            "pattern": "^-?[0-9]+$"
+            "pattern": "^(0|[1-9][0-9]{0,17}|(?:[1-8][0-9]{18}|9(?:[0-1][0-9]{17}|2(?:[0-1][0-9]{16}|2(?:[0-2][0-9]{15}|3(?:[0-2][0-9]{14}|3(?:[0-6][0-9]{13}|7(?:[0-1][0-9]{12}|2(?:0(?:[0-2][0-9]{10}|3(?:[0-5][0-9]{9}|6(?:[0-7][0-9]{8}|8(?:[0-4][0-9]{7}|5(?:[0-3][0-9]{6}|4(?:[0-6][0-9]{5}|7(?:[0-6][0-9]{4}|7(?:[0-4][0-9]{3}|5(?:[0-7][0-9]{2}|8(?:0[0-7]))))))))))))))))))|-[1-9][0-9]{0,17}|-(?:[1-8][0-9]{18}|9(?:[0-1][0-9]{17}|2(?:[0-1][0-9]{16}|2(?:[0-2][0-9]{15}|3(?:[0-2][0-9]{14}|3(?:[0-6][0-9]{13}|7(?:[0-1][0-9]{12}|2(?:0(?:[0-2][0-9]{10}|3(?:[0-5][0-9]{9}|6(?:[0-7][0-9]{8}|8(?:[0-4][0-9]{7}|5(?:[0-3][0-9]{6}|4(?:[0-6][0-9]{5}|7(?:[0-6][0-9]{4}|7(?:[0-4][0-9]{3}|5(?:[0-7][0-9]{2}|8(?:0[0-8])))))))))))))))))))$"
           },
           "locked": {
             "description": "locked counts what the recipient's use locks.",
@@ -768,7 +788,7 @@
               "string",
               "null"
             ],
-            "pattern": "^-?[0-9]+$"
+            "pattern": "^(0|[1-9][0-9]{0,17}|(?:[1-8][0-9]{18}|9(?:[0-1][0-9]{17}|2(?:[0-1][0-9]{16}|2(?:[0-2][0-9]{15}|3(?:[0-2][0-9]{14}|3(?:[0-6][0-9]{13}|7(?:[0-1][0-9]{12}|2(?:0(?:[0-2][0-9]{10}|3(?:[0-5][0-9]{9}|6(?:[0-7][0-9]{8}|8(?:[0-4][0-9]{7}|5(?:[0-3][0-9]{6}|4(?:[0-6][0-9]{5}|7(?:[0-6][0-9]{4}|7(?:[0-4][0-9]{3}|5(?:[0-7][0-9]{2}|8(?:0[0-7]))))))))))))))))))|-[1-9][0-9]{0,17}|-(?:[1-8][0-9]{18}|9(?:[0-1][0-9]{17}|2(?:[0-1][0-9]{16}|2(?:[0-2][0-9]{15}|3(?:[0-2][0-9]{14}|3(?:[0-6][0-9]{13}|7(?:[0-1][0-9]{12}|2(?:0(?:[0-2][0-9]{10}|3(?:[0-5][0-9]{9}|6(?:[0-7][0-9]{8}|8(?:[0-4][0-9]{7}|5(?:[0-3][0-9]{6}|4(?:[0-6][0-9]{5}|7(?:[0-6][0-9]{4}|7(?:[0-4][0-9]{3}|5(?:[0-7][0-9]{2}|8(?:0[0-8])))))))))))))))))))$"
           },
           "before_delete": {
             "description": "before_delete counts what waits in the manifest's before_delete state.",
@@ -776,7 +796,7 @@
               "string",
               "null"
             ],
-            "pattern": "^-?[0-9]+$"
+            "pattern": "^(0|[1-9][0-9]{0,17}|(?:[1-8][0-9]{18}|9(?:[0-1][0-9]{17}|2(?:[0-1][0-9]{16}|2(?:[0-2][0-9]{15}|3(?:[0-2][0-9]{14}|3(?:[0-6][0-9]{13}|7(?:[0-1][0-9]{12}|2(?:0(?:[0-2][0-9]{10}|3(?:[0-5][0-9]{9}|6(?:[0-7][0-9]{8}|8(?:[0-4][0-9]{7}|5(?:[0-3][0-9]{6}|4(?:[0-6][0-9]{5}|7(?:[0-6][0-9]{4}|7(?:[0-4][0-9]{3}|5(?:[0-7][0-9]{2}|8(?:0[0-7]))))))))))))))))))|-[1-9][0-9]{0,17}|-(?:[1-8][0-9]{18}|9(?:[0-1][0-9]{17}|2(?:[0-1][0-9]{16}|2(?:[0-2][0-9]{15}|3(?:[0-2][0-9]{14}|3(?:[0-6][0-9]{13}|7(?:[0-1][0-9]{12}|2(?:0(?:[0-2][0-9]{10}|3(?:[0-5][0-9]{9}|6(?:[0-7][0-9]{8}|8(?:[0-4][0-9]{7}|5(?:[0-3][0-9]{6}|4(?:[0-6][0-9]{5}|7(?:[0-6][0-9]{4}|7(?:[0-4][0-9]{3}|5(?:[0-7][0-9]{2}|8(?:0[0-8])))))))))))))))))))$"
           },
           "moved": {
             "description": "moved counts what the connector moved while carrying out the record. It is\nwritten on an apply answer only.",
@@ -784,10 +804,15 @@
               "string",
               "null"
             ],
-            "pattern": "^-?[0-9]+$"
+            "pattern": "^(0|[1-9][0-9]{0,17}|(?:[1-8][0-9]{18}|9(?:[0-1][0-9]{17}|2(?:[0-1][0-9]{16}|2(?:[0-2][0-9]{15}|3(?:[0-2][0-9]{14}|3(?:[0-6][0-9]{13}|7(?:[0-1][0-9]{12}|2(?:0(?:[0-2][0-9]{10}|3(?:[0-5][0-9]{9}|6(?:[0-7][0-9]{8}|8(?:[0-4][0-9]{7}|5(?:[0-3][0-9]{6}|4(?:[0-6][0-9]{5}|7(?:[0-6][0-9]{4}|7(?:[0-4][0-9]{3}|5(?:[0-7][0-9]{2}|8(?:0[0-7]))))))))))))))))))|-[1-9][0-9]{0,17}|-(?:[1-8][0-9]{18}|9(?:[0-1][0-9]{17}|2(?:[0-1][0-9]{16}|2(?:[0-2][0-9]{15}|3(?:[0-2][0-9]{14}|3(?:[0-6][0-9]{13}|7(?:[0-1][0-9]{12}|2(?:0(?:[0-2][0-9]{10}|3(?:[0-5][0-9]{9}|6(?:[0-7][0-9]{8}|8(?:[0-4][0-9]{7}|5(?:[0-3][0-9]{6}|4(?:[0-6][0-9]{5}|7(?:[0-6][0-9]{4}|7(?:[0-4][0-9]{3}|5(?:[0-7][0-9]{2}|8(?:0[0-8])))))))))))))))))))$"
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "propertyNames": {
+          "not": {
+            "pattern": "^(beforeDelete)$"
+          }
+        }
       },
       "Pair": {
         "title": "membcons.connector.v0_1.Pair",
@@ -867,7 +892,12 @@
             ]
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "propertyNames": {
+          "not": {
+            "pattern": "^(protocolVersion|connectionId|callerKey|consoleBase)$"
+          }
+        }
       },
       "PairResult": {
         "title": "membcons.connector.v0_1.PairResult",
@@ -991,7 +1021,12 @@
             }
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "propertyNames": {
+          "not": {
+            "pattern": "^(protocolVersion|connectionId|inReplyTo|answerProof|answerKey)$"
+          }
+        }
       },
       "Announce": {
         "title": "membcons.connector.v0_1.Announce",
@@ -1050,7 +1085,12 @@
             ]
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "propertyNames": {
+          "not": {
+            "pattern": "^(protocolVersion|connectionId)$"
+          }
+        }
       },
       "AnnounceResult": {
         "title": "membcons.connector.v0_1.AnnounceResult",
@@ -1147,7 +1187,12 @@
             }
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "propertyNames": {
+          "not": {
+            "pattern": "^(protocolVersion|connectionId|inReplyTo)$"
+          }
+        }
       },
       "Apply": {
         "title": "membcons.connector.v0_1.Apply",
@@ -1206,7 +1251,12 @@
             ]
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "propertyNames": {
+          "not": {
+            "pattern": "^(protocolVersion|connectionId)$"
+          }
+        }
       },
       "ApplyResult": {
         "title": "membcons.connector.v0_1.ApplyResult",
@@ -1300,12 +1350,12 @@
             ]
           },
           "applied_generation": {
-            "description": "applied_generation is the highest generation the connector applied, 0 where\nit has applied none.",
+            "description": "applied_generation is the highest generation the connector carried out\nwhole, 0 where it has carried out none.",
             "type": [
               "string",
               "null"
             ],
-            "pattern": "^-?[0-9]+$"
+            "pattern": "^(0|[1-9][0-9]{0,17}|(?:[1-8][0-9]{18}|9(?:[0-1][0-9]{17}|2(?:[0-1][0-9]{16}|2(?:[0-2][0-9]{15}|3(?:[0-2][0-9]{14}|3(?:[0-6][0-9]{13}|7(?:[0-1][0-9]{12}|2(?:0(?:[0-2][0-9]{10}|3(?:[0-5][0-9]{9}|6(?:[0-7][0-9]{8}|8(?:[0-4][0-9]{7}|5(?:[0-3][0-9]{6}|4(?:[0-6][0-9]{5}|7(?:[0-6][0-9]{4}|7(?:[0-4][0-9]{3}|5(?:[0-7][0-9]{2}|8(?:0[0-7]))))))))))))))))))|-[1-9][0-9]{0,17}|-(?:[1-8][0-9]{18}|9(?:[0-1][0-9]{17}|2(?:[0-1][0-9]{16}|2(?:[0-2][0-9]{15}|3(?:[0-2][0-9]{14}|3(?:[0-6][0-9]{13}|7(?:[0-1][0-9]{12}|2(?:0(?:[0-2][0-9]{10}|3(?:[0-5][0-9]{9}|6(?:[0-7][0-9]{8}|8(?:[0-4][0-9]{7}|5(?:[0-3][0-9]{6}|4(?:[0-6][0-9]{5}|7(?:[0-6][0-9]{4}|7(?:[0-4][0-9]{3}|5(?:[0-7][0-9]{2}|8(?:0[0-8])))))))))))))))))))$"
           },
           "applied_content_hash": {
             "description": "applied_content_hash is the content hash of the record applied, where the\nconnector keeps it.",
@@ -1320,9 +1370,22 @@
             "items": {
               "$ref": "#/components/schemas/ReportedEntry"
             }
+          },
+          "begun_generation": {
+            "description": "begun_generation is the highest generation the connector has begun for the\nrecipient, carried out whole or not, never below applied_generation, and 0\nwhere it has begun none. A `stale` answer's value is above the generation\npushed.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^(0|[1-9][0-9]{0,17}|(?:[1-8][0-9]{18}|9(?:[0-1][0-9]{17}|2(?:[0-1][0-9]{16}|2(?:[0-2][0-9]{15}|3(?:[0-2][0-9]{14}|3(?:[0-6][0-9]{13}|7(?:[0-1][0-9]{12}|2(?:0(?:[0-2][0-9]{10}|3(?:[0-5][0-9]{9}|6(?:[0-7][0-9]{8}|8(?:[0-4][0-9]{7}|5(?:[0-3][0-9]{6}|4(?:[0-6][0-9]{5}|7(?:[0-6][0-9]{4}|7(?:[0-4][0-9]{3}|5(?:[0-7][0-9]{2}|8(?:0[0-7]))))))))))))))))))|-[1-9][0-9]{0,17}|-(?:[1-8][0-9]{18}|9(?:[0-1][0-9]{17}|2(?:[0-1][0-9]{16}|2(?:[0-2][0-9]{15}|3(?:[0-2][0-9]{14}|3(?:[0-6][0-9]{13}|7(?:[0-1][0-9]{12}|2(?:0(?:[0-2][0-9]{10}|3(?:[0-5][0-9]{9}|6(?:[0-7][0-9]{8}|8(?:[0-4][0-9]{7}|5(?:[0-3][0-9]{6}|4(?:[0-6][0-9]{5}|7(?:[0-6][0-9]{4}|7(?:[0-4][0-9]{3}|5(?:[0-7][0-9]{2}|8(?:0[0-8])))))))))))))))))))$"
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "propertyNames": {
+          "not": {
+            "pattern": "^(protocolVersion|connectionId|inReplyTo|nextAction|appliedGeneration|appliedContentHash|begunGeneration)$"
+          }
+        }
       },
       "ReadBack": {
         "title": "membcons.connector.v0_1.ReadBack",
@@ -1386,7 +1449,12 @@
             "maximum": 2147483647
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "propertyNames": {
+          "not": {
+            "pattern": "^(protocolVersion|connectionId)$"
+          }
+        }
       },
       "ReadBackItem": {
         "title": "membcons.connector.v0_1.ReadBackItem",
@@ -1405,12 +1473,12 @@
             ]
           },
           "applied_generation": {
-            "description": "applied_generation is the highest generation the connector applied, 0 where\nit has applied none.",
+            "description": "applied_generation is the highest generation the connector carried out\nwhole, 0 where it has carried out none.",
             "type": [
               "string",
               "null"
             ],
-            "pattern": "^-?[0-9]+$"
+            "pattern": "^(0|[1-9][0-9]{0,17}|(?:[1-8][0-9]{18}|9(?:[0-1][0-9]{17}|2(?:[0-1][0-9]{16}|2(?:[0-2][0-9]{15}|3(?:[0-2][0-9]{14}|3(?:[0-6][0-9]{13}|7(?:[0-1][0-9]{12}|2(?:0(?:[0-2][0-9]{10}|3(?:[0-5][0-9]{9}|6(?:[0-7][0-9]{8}|8(?:[0-4][0-9]{7}|5(?:[0-3][0-9]{6}|4(?:[0-6][0-9]{5}|7(?:[0-6][0-9]{4}|7(?:[0-4][0-9]{3}|5(?:[0-7][0-9]{2}|8(?:0[0-7]))))))))))))))))))|-[1-9][0-9]{0,17}|-(?:[1-8][0-9]{18}|9(?:[0-1][0-9]{17}|2(?:[0-1][0-9]{16}|2(?:[0-2][0-9]{15}|3(?:[0-2][0-9]{14}|3(?:[0-6][0-9]{13}|7(?:[0-1][0-9]{12}|2(?:0(?:[0-2][0-9]{10}|3(?:[0-5][0-9]{9}|6(?:[0-7][0-9]{8}|8(?:[0-4][0-9]{7}|5(?:[0-3][0-9]{6}|4(?:[0-6][0-9]{5}|7(?:[0-6][0-9]{4}|7(?:[0-4][0-9]{3}|5(?:[0-7][0-9]{2}|8(?:0[0-8])))))))))))))))))))$"
           },
           "applied_content_hash": {
             "description": "applied_content_hash is the content hash of the record applied, where the\nconnector keeps it.",
@@ -1425,9 +1493,22 @@
             "items": {
               "$ref": "#/components/schemas/ReportedEntry"
             }
+          },
+          "begun_generation": {
+            "description": "begun_generation is as in ApplyResult: the highest generation begun for the\nrecipient, never below applied_generation, 0 where none.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^(0|[1-9][0-9]{0,17}|(?:[1-8][0-9]{18}|9(?:[0-1][0-9]{17}|2(?:[0-1][0-9]{16}|2(?:[0-2][0-9]{15}|3(?:[0-2][0-9]{14}|3(?:[0-6][0-9]{13}|7(?:[0-1][0-9]{12}|2(?:0(?:[0-2][0-9]{10}|3(?:[0-5][0-9]{9}|6(?:[0-7][0-9]{8}|8(?:[0-4][0-9]{7}|5(?:[0-3][0-9]{6}|4(?:[0-6][0-9]{5}|7(?:[0-6][0-9]{4}|7(?:[0-4][0-9]{3}|5(?:[0-7][0-9]{2}|8(?:0[0-7]))))))))))))))))))|-[1-9][0-9]{0,17}|-(?:[1-8][0-9]{18}|9(?:[0-1][0-9]{17}|2(?:[0-1][0-9]{16}|2(?:[0-2][0-9]{15}|3(?:[0-2][0-9]{14}|3(?:[0-6][0-9]{13}|7(?:[0-1][0-9]{12}|2(?:0(?:[0-2][0-9]{10}|3(?:[0-5][0-9]{9}|6(?:[0-7][0-9]{8}|8(?:[0-4][0-9]{7}|5(?:[0-3][0-9]{6}|4(?:[0-6][0-9]{5}|7(?:[0-6][0-9]{4}|7(?:[0-4][0-9]{3}|5(?:[0-7][0-9]{2}|8(?:0[0-8])))))))))))))))))))$"
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "propertyNames": {
+          "not": {
+            "pattern": "^(appliedGeneration|appliedContentHash|begunGeneration)$"
+          }
+        }
       },
       "ReadBackResult": {
         "title": "membcons.connector.v0_1.ReadBackResult",
@@ -1514,7 +1595,12 @@
             ]
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "propertyNames": {
+          "not": {
+            "pattern": "^(protocolVersion|connectionId|inReplyTo|nextCursor)$"
+          }
+        }
       },
       "Forget": {
         "title": "membcons.connector.v0_1.Forget",
@@ -1573,7 +1659,12 @@
             ]
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "propertyNames": {
+          "not": {
+            "pattern": "^(protocolVersion|connectionId)$"
+          }
+        }
       },
       "ForgetResult": {
         "title": "membcons.connector.v0_1.ForgetResult",
@@ -1646,7 +1737,12 @@
             ]
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "propertyNames": {
+          "not": {
+            "pattern": "^(protocolVersion|connectionId|inReplyTo)$"
+          }
+        }
       },
       "Feed": {
         "title": "membcons.connector.v0_1.Feed",
@@ -1701,7 +1797,12 @@
             ]
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "propertyNames": {
+          "not": {
+            "pattern": "^(protocolVersion|connectionId)$"
+          }
+        }
       },
       "FeedItem": {
         "title": "membcons.connector.v0_1.FeedItem",
@@ -1835,7 +1936,12 @@
             }
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "propertyNames": {
+          "not": {
+            "pattern": "^(protocolVersion|connectionId|inReplyTo)$"
+          }
+        }
       },
       "FeedAnswer": {
         "title": "membcons.connector.v0_1.FeedAnswer",
@@ -1934,7 +2040,7 @@
               "string",
               "null"
             ],
-            "pattern": "^-?[0-9]+$"
+            "pattern": "^(0|[1-9][0-9]{0,17}|(?:[1-8][0-9]{18}|9(?:[0-1][0-9]{17}|2(?:[0-1][0-9]{16}|2(?:[0-2][0-9]{15}|3(?:[0-2][0-9]{14}|3(?:[0-6][0-9]{13}|7(?:[0-1][0-9]{12}|2(?:0(?:[0-2][0-9]{10}|3(?:[0-5][0-9]{9}|6(?:[0-7][0-9]{8}|8(?:[0-4][0-9]{7}|5(?:[0-3][0-9]{6}|4(?:[0-6][0-9]{5}|7(?:[0-6][0-9]{4}|7(?:[0-4][0-9]{3}|5(?:[0-7][0-9]{2}|8(?:0[0-7]))))))))))))))))))|-[1-9][0-9]{0,17}|-(?:[1-8][0-9]{18}|9(?:[0-1][0-9]{17}|2(?:[0-1][0-9]{16}|2(?:[0-2][0-9]{15}|3(?:[0-2][0-9]{14}|3(?:[0-6][0-9]{13}|7(?:[0-1][0-9]{12}|2(?:0(?:[0-2][0-9]{10}|3(?:[0-5][0-9]{9}|6(?:[0-7][0-9]{8}|8(?:[0-4][0-9]{7}|5(?:[0-3][0-9]{6}|4(?:[0-6][0-9]{5}|7(?:[0-6][0-9]{4}|7(?:[0-4][0-9]{3}|5(?:[0-7][0-9]{2}|8(?:0[0-8])))))))))))))))))))$"
           },
           "applied_content_hash": {
             "description": "applied_content_hash is as in ApplyResult.",
@@ -1963,9 +2069,22 @@
               "string",
               "null"
             ]
+          },
+          "begun_generation": {
+            "description": "begun_generation is as in ApplyResult.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^(0|[1-9][0-9]{0,17}|(?:[1-8][0-9]{18}|9(?:[0-1][0-9]{17}|2(?:[0-1][0-9]{16}|2(?:[0-2][0-9]{15}|3(?:[0-2][0-9]{14}|3(?:[0-6][0-9]{13}|7(?:[0-1][0-9]{12}|2(?:0(?:[0-2][0-9]{10}|3(?:[0-5][0-9]{9}|6(?:[0-7][0-9]{8}|8(?:[0-4][0-9]{7}|5(?:[0-3][0-9]{6}|4(?:[0-6][0-9]{5}|7(?:[0-6][0-9]{4}|7(?:[0-4][0-9]{3}|5(?:[0-7][0-9]{2}|8(?:0[0-7]))))))))))))))))))|-[1-9][0-9]{0,17}|-(?:[1-8][0-9]{18}|9(?:[0-1][0-9]{17}|2(?:[0-1][0-9]{16}|2(?:[0-2][0-9]{15}|3(?:[0-2][0-9]{14}|3(?:[0-6][0-9]{13}|7(?:[0-1][0-9]{12}|2(?:0(?:[0-2][0-9]{10}|3(?:[0-5][0-9]{9}|6(?:[0-7][0-9]{8}|8(?:[0-4][0-9]{7}|5(?:[0-3][0-9]{6}|4(?:[0-6][0-9]{5}|7(?:[0-6][0-9]{4}|7(?:[0-4][0-9]{3}|5(?:[0-7][0-9]{2}|8(?:0[0-8])))))))))))))))))))$"
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "propertyNames": {
+          "not": {
+            "pattern": "^(protocolVersion|connectionId|inReplyTo|nextAction|appliedGeneration|appliedContentHash|nextCursor|begunGeneration)$"
+          }
+        }
       },
       "FeedAnswerResult": {
         "title": "membcons.connector.v0_1.FeedAnswerResult",
@@ -2020,7 +2139,12 @@
             ]
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "propertyNames": {
+          "not": {
+            "pattern": "^(protocolVersion|connectionId|inReplyTo)$"
+          }
+        }
       },
       "FullRead": {
         "title": "membcons.connector.v0_1.FullRead",
@@ -2075,7 +2199,12 @@
             ]
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "propertyNames": {
+          "not": {
+            "pattern": "^(protocolVersion|connectionId)$"
+          }
+        }
       },
       "FullReadPage": {
         "title": "membcons.connector.v0_1.FullReadPage",
@@ -2158,7 +2287,12 @@
             ]
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "propertyNames": {
+          "not": {
+            "pattern": "^(protocolVersion|connectionId|inReplyTo|nextCursor|feedPosition)$"
+          }
+        }
       },
       "KeyReplaced": {
         "title": "membcons.connector.v0_1.KeyReplaced",
@@ -2231,7 +2365,12 @@
             "format": "date-time"
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "propertyNames": {
+          "not": {
+            "pattern": "^(protocolVersion|connectionId|inReplyTo|replacedAt)$"
+          }
+        }
       }
     }
   }

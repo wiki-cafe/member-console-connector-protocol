@@ -43,6 +43,7 @@ func (s service) Apply(ctx context.Context, req *connect.Request[v0_1.Apply]) (*
 		NextAction:         a.NextAction,
 		Recipient:          a.Recipient,
 		AppliedGeneration:  a.AppliedGeneration,
+		BegunGeneration:    a.BegunGeneration,
 		AppliedContentHash: a.AppliedContentHash,
 		Entitlements:       a.Entries,
 	}), nil

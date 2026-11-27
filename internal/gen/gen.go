@@ -233,7 +233,54 @@ func messageSchema(m *protogen.Message, ref func(*protogen.Message) string, stri
 	}
 	s.set("properties", props)
 	s.set("additionalProperties", !inManifest)
+	if !inManifest {
+		// An unknown field is discarded, and a field under its lowerCamelCase name
+		// is a spelling a receiver refuses, not an unknown field (spec/json-spelling.md).
+		// It is a pattern and not an `enum`, which the schemas never carry.
+		var camel []string
+		for _, f := range m.Fields {
+			if f.Desc.JSONName() != string(f.Desc.Name()) {
+				camel = append(camel, f.Desc.JSONName())
+			}
+		}
+		if len(camel) > 0 {
+			s.set("propertyNames", obj{{"not", obj{{"pattern", "^(" + strings.Join(camel, "|") + ")$"}}}})
+		}
+	}
 	return s, nil
+}
+
+// The patterns of a 64-bit integer's one spelling, within the field's range:
+// 9223372036854775807 above -9223372036854775808 for a signed one and
+// 18446744073709551615 for an unsigned one.
+var (
+	int64Pattern = "^(0|[1-9][0-9]{0,17}|" + digits19("9", "223372036854775807") + "|-[1-9][0-9]{0,17}|-" + digits19("9", "223372036854775808") + ")$"
+	// An unsigned value of 20 digits starts with 1, the first digit of the maximum.
+	uint64Pattern = "^(0|[1-9][0-9]{0,18}|1" + upTo("8446744073709551615") + ")$"
+)
+
+// digits19 matches the 19-digit numbers with no leading zero that do not exceed the
+// number whose first digit is lead and whose other digits are rest.
+func digits19(lead, rest string) string {
+	return "(?:[1-" + string(lead[0]-1) + "][0-9]{18}|" + lead + upTo(rest) + ")"
+}
+
+// upTo matches the strings of len(max) decimal digits, leading zeros allowed, that
+// do not exceed max.
+func upTo(max string) string {
+	if len(max) == 1 {
+		return "[0-" + max + "]"
+	}
+	d, rest := max[0], max[1:]
+	alt := string(d) + upTo(rest)
+	if d > '0' {
+		below := "0"
+		if d > '1' {
+			below = "0-" + string(d-1)
+		}
+		alt = "[" + below + "][0-9]{" + fmt.Sprint(len(rest)) + "}|" + alt
+	}
+	return "(?:" + alt + ")"
 }
 
 func scalarSchema(f *protogen.Field) (obj, string, error) {
@@ -247,10 +294,12 @@ func scalarSchema(f *protogen.Field) (obj, string, error) {
 	case protoreflect.Uint32Kind, protoreflect.Fixed32Kind:
 		return obj{{"type", "integer"}, {"minimum", 0}, {"maximum", 4294967295}}, "integer", nil
 	case protoreflect.Int64Kind, protoreflect.Sint64Kind, protoreflect.Sfixed64Kind:
-		// A 64-bit integer travels as a JSON string (spec/json-spelling.md).
-		return obj{{"type", "string"}, {"pattern", "^-?[0-9]+$"}}, "string", nil
+		// A 64-bit integer travels as a JSON string of one form, with no leading
+		// zero, no "-0", no "+", no space, no exponent and no fraction
+		// (spec/json-spelling.md, design.md ruling 83).
+		return obj{{"type", "string"}, {"pattern", int64Pattern}}, "string", nil
 	case protoreflect.Uint64Kind, protoreflect.Fixed64Kind:
-		return obj{{"type", "string"}, {"pattern", "^[0-9]+$"}}, "string", nil
+		return obj{{"type", "string"}, {"pattern", uint64Pattern}}, "string", nil
 	case protoreflect.FloatKind, protoreflect.DoubleKind:
 		return obj{{"type", "number"}}, "number", nil
 	case protoreflect.BytesKind:

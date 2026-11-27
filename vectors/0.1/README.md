@@ -27,15 +27,30 @@ Every secret, key and seed in these files is a test value. None protects anythin
 space, the snake_case names of the definitions, members in field-number order, a
 64-bit integer as a string, a time and a duration as Protobuf's JSON mapping writes
 them. `classes` and `identity` of a manifest, `states` of a manifest that lists the
-class `lifecycle`, `last` of a full-read page, `applied_generation` of an apply
-answer, a read-back item and a feed answer, and `field` of a refused announcement or
-pairing answer are written when empty (`spec/json-spelling.md`).
+class `lifecycle`, `last` of a full-read page, `applied_generation` and
+`begun_generation` of an apply answer, a read-back item and a feed answer, and `field`
+of a refused announcement or pairing answer are written when empty
+(`spec/json-spelling.md`).
 
 A refusal of a request gives the Connect error code `invalid_argument` and HTTP
 status 400. The error carries `code` and `message` and no `details`; the wording of
 the message is the receiver's own. A refused answer (the connector's reply to a
 request) has nothing to answer: its verdict is `protocol_error`, and the requester
 counts it as not done, retries and shows it.
+
+The refusals hold one body for each spelling `spec/json-spelling.md` refuses: a 64-bit
+integer as a number, with a leading zero, as `"-0"`, with a plus sign, a space, an
+exponent or a fraction, and above its range; a 32-bit integer as a string, with an
+exponent or a fraction, and above its range; a time with an offset other than `Z` or
+another count of fractional digits, and a duration with another count of fractional
+digits or without `s`; a member under its lowerCamelCase name; and a name given twice. A receiver that reads any of them has not checked the body
+before decoding it.
+
+A body whose spelling a JSON parser does not keep is written as `body_text`, a string
+of its exact bytes, and has no `body`: a name given twice (a reader keeps one of the
+two) and a number written with an exponent or a fraction (`2e2` reads as 200). A
+receiver's test sends those bytes as they are. The same holds for `manifest_text` in
+`manifest/refused.json`, which a console reads strictly from the bytes as written.
 
 A reading is what a receiver takes from the body. A switch entry reads as
 `{key, kind, granted}`, a limit entry as `{key, kind, limit, step}`, where `step` is

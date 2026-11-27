@@ -397,12 +397,15 @@ A pairing again whose manifest names a provider other than the connection's is
 refused. A console also refuses to pair a connection that it serves from its own
 code and not through this protocol.
 
-A first pairing whose manifest names a provider that already has a connection,
-retired ones included, is refused with `problem` `not_allowed` and `field`
+A first pairing whose manifest names a provider the console already has, whether a
+connection holds it or not (a retired connection included, and a provider the console
+serves from its own code), is refused with `problem` `not_allowed` and `field`
 `/provider`: under pull as a `refused` answer, under push by ending the record
-`manifest_refused`. The console's page names the connection and shows that a second
-installation registers under a provider key of its own. A provider keeps one
-connection.
+`manifest_refused`. The console's page names the connection, or, for a provider no
+connection holds, the provider's display name, and shows that a second installation
+registers under a provider key of its own. A first pairing never attaches to a
+provider the console already has: a connector that names the key of a provider the
+console serves from its own code is refused, and no connection is made for it. A provider keeps one connection.
 
 ## Suspension
 

@@ -8,17 +8,18 @@ import (
 	"fmt"
 
 	"connectrpc.com/connect"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
 	"membcons.dev/connector/internal/canonical"
+	"membcons.dev/connector/protocol/v0_1/decode"
 )
 
 // codec is the JSON codec of the protocol. connect-go's own JSON codec writes
 // the lowerCamelCase names by default (protojson.MarshalOptions{} in connect-go
 // v1.21.1), and this protocol writes snake_case, so every name on the wire
-// comes from here and from no runtime default. It reads either Protobuf field
-// name, and discards a field it does not know: only the console's reading of a
+// comes from here and from no runtime default. It refuses every spelling
+// design.md, ruling 83, refuses and reads the snake_case name only
+// (decode.Unmarshal), and discards a field it does not know: only the console's reading of a
 // manifest is strict, and it is done from the raw body.
 //
 // It writes through internal/canonical, which leaves out an empty field except
@@ -44,7 +45,7 @@ func (codec) Unmarshal(data []byte, message any) error {
 	if !ok {
 		return fmt.Errorf("connectapi: %T is not a protobuf message", message)
 	}
-	return protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(data, m)
+	return decode.Unmarshal(data, m)
 }
 
 var _ connect.Codec = codec{}

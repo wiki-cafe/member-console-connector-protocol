@@ -82,3 +82,61 @@ func TestTheConnectsReaderWouldHaveDiscardedWhatTheStrictReadingRefuses(t *testi
 		t.Fatal("a manifest with an unknown field was read")
 	}
 }
+
+func TestAManifestSpellingFaultIsNamedAsTheConsoleAnswersIt(t *testing.T) {
+	for _, c := range []struct{ name, body, problem, field string }{
+		{"a lowerCamelCase name", `{"protocol_version":"0.1","displayName":"x"}`, decode.ProblemUnknownField, ""},
+		{"a lowerCamelCase name in a key", `{"protocol_version":"0.1","keys":[{"key":"p.a","renameable":true}]}`, decode.ProblemUnknownField, "/keys/0"},
+		{"a member given twice", `{"protocol_version":"0.1","provider":"p","provider":"p"}`, decode.ProblemDuplicate, "/provider"},
+		{"a member given twice in a key", `{"protocol_version":"0.1","keys":[{"key":"a","key":"a"}]}`, decode.ProblemDuplicate, "/keys/0/key"},
+		// `field` is built from names the version defines and never from a name the
+		// connector chose (spec/manifest.md): a repeat under an undefined name is the
+		// unknown field it is, at the object that holds it.
+		{"a repeat of a name the version does not define", `{"protocol_version":"0.1","colour":1,"colour":1}`, decode.ProblemUnknownField, ""},
+		{"a repeat inside a member the version does not define", `{"protocol_version":"0.1","colour":{"secretName":1,"secretName":2}}`, decode.ProblemUnknownField, ""},
+		{"a repeat inside an undefined member of a key", `{"protocol_version":"0.1","keys":[{"key":"a","marker-7f3a":{"x":1,"x":1}}]}`, decode.ProblemUnknownField, "/keys/0"},
+		{"a 32-bit integer as a string", `{"protocol_version":"0.1","max_read_back_page":"200"}`, decode.ProblemInvalidValue, "/max_read_back_page"},
+		{"a 32-bit integer with a fraction", `{"protocol_version":"0.1","max_read_back_page":200.0}`, decode.ProblemInvalidValue, "/max_read_back_page"},
+		{"a 32-bit integer with an exponent", `{"protocol_version":"0.1","max_read_back_page":2e2}`, decode.ProblemInvalidValue, "/max_read_back_page"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := decode.Manifest([]byte(c.body))
+			var me *decode.ManifestError
+			if !errors.As(err, &me) {
+				t.Fatalf("the manifest was read: %v", err)
+			}
+			if me.Problem != c.problem || me.Field != c.field {
+				t.Fatalf("refused as %s at %q, want %s at %q", me.Problem, me.Field, c.problem, c.field)
+			}
+		})
+	}
+}
+
+// A manifest whose spelling a JSON parser does not keep is carried as text in the
+// vectors, and is refused as the vector says.
+func TestTheManifestVectorsWrittenAsTextAreRefusedAsTheyState(t *testing.T) {
+	var v struct {
+		Refused []struct {
+			Name         string `json:"name"`
+			ManifestText string `json:"manifest_text"`
+			Problem      string `json:"problem"`
+			Field        string `json:"field"`
+		} `json:"refused"`
+	}
+	load(t, "manifest/refused.json", &v)
+	checked := 0
+	for _, r := range v.Refused {
+		if r.ManifestText == "" {
+			continue
+		}
+		checked++
+		_, err := decode.Manifest([]byte(r.ManifestText))
+		var me *decode.ManifestError
+		if !errors.As(err, &me) || me.Problem != r.Problem || me.Field != r.Field {
+			t.Errorf("%s: refused as %v, vector says %s at %q", r.Name, err, r.Problem, r.Field)
+		}
+	}
+	if checked < 3 {
+		t.Fatalf("%d manifests written as text", checked)
+	}
+}

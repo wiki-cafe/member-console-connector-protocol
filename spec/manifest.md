@@ -10,7 +10,7 @@ key words MUST, MUST NOT, SHOULD and MAY are used as RFC 2119 and RFC 8174 use t
 
 A connector announces its manifest as the `manifest` member of an `announce` message,
 and sends it as `manifest` in its pairing exchange (`transports.md`, `pairing.md`).
-Field names are snake_case (`json-spelling.md`), durations are Protobuf Durations
+Field names are snake_case and no other spelling is read (`json-spelling.md`), durations are Protobuf Durations
 written as decimal seconds with an `s`, and every closed list below is a list of
 strings.
 
@@ -265,12 +265,12 @@ operator pairs with a new code once the connector's manifest changes.
 | `problem` | Meaning |
 | --- | --- |
 | `unsupported_version` | the console does not speak the manifest's `protocol_version` |
-| `unknown_field` | the version does not define the field |
+| `unknown_field` | the version does not define the field, or the field is written under its lowerCamelCase name |
 | `unknown_value` | a value outside its closed list, or a `through` or `before_delete` that names something the manifest does not declare |
 | `missing` | a required field absent, `null` or empty, whether the version or another declaration requires it |
-| `not_allowed` | a known field or value that another declaration, the connection, or another connection forbids in that place, such as a provider another connection holds |
-| `duplicate` | a value repeated where values must be unique, `identity`, `operations` and `states` included; `field` names the repeat |
-| `invalid_value` | a value that breaks its own form: its grammar, its prefix, its JSON type or its minimum |
+| `not_allowed` | a known field or value that another declaration, the connection, or another connection forbids in that place, such as a provider the console already has, whether a connection holds it or not |
+| `duplicate` | a value repeated where values must be unique, `identity`, `operations` and `states` included, or a member given twice in one object that the version defines; `field` names the repeat |
+| `invalid_value` | a value that breaks its own form: its grammar, its prefix, its JSON type (a `max_read_back_page` written as a string, say) or its minimum |
 
 A connector reads a class it does not know as a refusal it cannot correct by itself: it
 shows `problem` and `field`, and announces again only after its manifest changes

@@ -371,8 +371,8 @@ func (c Config) guard(ep endpoint, next http.Handler) http.Handler {
 // not lowercase 8-4-4-4-12, or its `caller_key` or `proof` is absent or does not
 // decode to 32 bytes.
 func pairCall(fields map[string]json.RawMessage) (pairing.Call, bool) {
-	id, ok1 := stringField(fields, "connection_id", "connectionId")
-	key, ok2 := stringField(fields, "caller_key", "callerKey")
+	id, ok1 := stringField(fields, "connection_id")
+	key, ok2 := stringField(fields, "caller_key")
 	proof, ok3 := stringField(fields, "proof")
 	if !ok1 || !ok2 || !ok3 {
 		return pairing.Call{}, false
@@ -446,15 +446,6 @@ func (c Config) droppedKey(w http.ResponseWriter, ep endpoint, msg sign.Message,
 	return true
 }
 
-func first(fields map[string]json.RawMessage, names ...string) json.RawMessage {
-	for _, n := range names {
-		if v, ok := fields[n]; ok {
-			return v
-		}
-	}
-	return nil
-}
-
 func parseEnvelope(body []byte) (map[string]json.RawMessage, error) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(body, &fields); err != nil || fields == nil {
@@ -463,9 +454,11 @@ func parseEnvelope(body []byte) (map[string]json.RawMessage, error) {
 	return fields, nil
 }
 
-func stringField(fields map[string]json.RawMessage, names ...string) (string, bool) {
+// stringField reads the member under its snake_case name, the only name a receiver
+// reads (design.md, ruling 83).
+func stringField(fields map[string]json.RawMessage, name string) (string, bool) {
 	var s string
-	if err := json.Unmarshal(first(fields, names...), &s); err != nil {
+	if err := json.Unmarshal(fields[name], &s); err != nil {
 		return "", false
 	}
 	return s, true
@@ -473,13 +466,13 @@ func stringField(fields map[string]json.RawMessage, names ...string) (string, bo
 
 // checkFields makes the checks of version, connection and operation on a body.
 func checkFields(fields map[string]json.RawMessage, connectionID, op string) error {
-	if id, ok := stringField(fields, "connection_id", "connectionId"); !ok || id != connectionID {
+	if id, ok := stringField(fields, "connection_id"); !ok || id != connectionID {
 		return ErrConnection
 	}
 	if got, ok := stringField(fields, "op"); !ok || got != op {
 		return ErrOperation
 	}
-	v, ok := stringField(fields, "protocol_version", "protocolVersion")
+	v, ok := stringField(fields, "protocol_version")
 	if !ok {
 		return ErrVersion
 	}
@@ -607,7 +600,7 @@ func (a Answers) VerifyAnswer(op, requestID string, h http.Header, body []byte) 
 	if err := checkFields(fields, a.ConnectionID, got); err != nil {
 		return nil, "", err
 	}
-	if got, ok := stringField(fields, "in_reply_to", "inReplyTo"); !ok || got != requestID {
+	if got, ok := stringField(fields, "in_reply_to"); !ok || got != requestID {
 		return nil, "", ErrInReplyTo
 	}
 	return decoded, got, nil

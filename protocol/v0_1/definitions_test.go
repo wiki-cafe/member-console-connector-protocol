@@ -4,6 +4,7 @@ package v0_1_test
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"reflect"
 	"regexp"
@@ -18,6 +19,7 @@ import (
 	"membcons.dev/connector/internal/canonical"
 	"membcons.dev/connector/protocol/options"
 	v0_1 "membcons.dev/connector/protocol/v0_1"
+	decodepkg "membcons.dev/connector/protocol/v0_1/decode"
 )
 
 const pkg = "membcons.connector.v0_1"
@@ -223,7 +225,22 @@ func TestReadBackCountsAreWritten(t *testing.T) {
 			{Key: "sites", Limit: proto.Int64(3), Held: zero, Restricted: zero, Locked: zero, BeforeDelete: zero},
 		},
 	}
-	equalJSON(t, mustJSON(t, item), `{"recipient": {"kind": "person", "id": "p1"}, "applied_generation": "0", "entitlements": [{"key": "sites", "limit": "3", "held": "0", "restricted": "0", "locked": "0", "before_delete": "0"}]}`)
+	equalJSON(t, mustJSON(t, item), `{"recipient": {"kind": "person", "id": "p1"}, "applied_generation": "0", "begun_generation": "0", "entitlements": [{"key": "sites", "limit": "3", "held": "0", "restricted": "0", "locked": "0", "before_delete": "0"}]}`)
+}
+
+// Scenario "Every answer names the highest generation begun": the field is written
+// on every apply answer, read-back item and feed answer, 0 included, beside
+// applied_generation, and carries a generation above it where one was begun.
+func TestBegunGenerationIsWrittenOnEveryAnswer(t *testing.T) {
+	p := &v0_1.Recipient{Kind: "person", Id: "p1"}
+	equalJSON(t, mustJSON(t, &v0_1.ApplyResult{Outcome: "failed", Recipient: p}),
+		`{"outcome": "failed", "recipient": {"kind": "person", "id": "p1"}, "applied_generation": "0", "begun_generation": "0"}`)
+	equalJSON(t, mustJSON(t, &v0_1.ApplyResult{Outcome: "stale", Recipient: p, AppliedGeneration: 7, BegunGeneration: 9}),
+		`{"outcome": "stale", "recipient": {"kind": "person", "id": "p1"}, "applied_generation": "7", "begun_generation": "9"}`)
+	equalJSON(t, mustJSON(t, &v0_1.ReadBackItem{Recipient: p, AppliedGeneration: 7, BegunGeneration: 9}),
+		`{"recipient": {"kind": "person", "id": "p1"}, "applied_generation": "7", "begun_generation": "9"}`)
+	equalJSON(t, mustJSON(t, &v0_1.FeedAnswer{Recipient: p, Outcome: "applied", AppliedGeneration: 7, BegunGeneration: 7}),
+		`{"outcome": "applied", "recipient": {"kind": "person", "id": "p1"}, "applied_generation": "7", "begun_generation": "7"}`)
 }
 
 // Scenario "An absent count changes nothing": absence stays absent.
@@ -254,7 +271,7 @@ func TestClosedListValueIsAStringCompareByteForByte(t *testing.T) {
 }
 
 // Scenario "A generation is a string": a sender writes a 64-bit integer as a
-// string. The reader tolerates the JSON number 18 too, and no vector refuses it.
+// string, and a receiver refuses the JSON number 18 (decode.Unmarshal).
 func TestSixtyFourBitIntegersAreWrittenAsStrings(t *testing.T) {
 	b, err := wire.Marshal(&v0_1.Record{Generation: 18})
 	if err != nil {
@@ -265,14 +282,19 @@ func TestSixtyFourBitIntegersAreWrittenAsStrings(t *testing.T) {
 	}
 }
 
-// A reader accepts either Protobuf field name and a sender writes snake_case.
-func TestEitherFieldNameIsReadAndSnakeCaseIsWritten(t *testing.T) {
-	a := parse(t, &v0_1.Record{}, `{"content_hash": "ab"}`)
-	b := parse(t, &v0_1.Record{}, `{"contentHash": "ab"}`)
-	if !proto.Equal(a, b) {
-		t.Error("the two names are not read alike")
+// A receiver reads the snake_case name only and refuses a lowerCamelCase one
+// (design.md, ruling 83), and a sender writes snake_case.
+func TestOnlySnakeCaseIsReadAndWritten(t *testing.T) {
+	err := decodepkg.Unmarshal([]byte(`{"record": {"contentHash": "ab", "generation": "1"}}`), &v0_1.Apply{})
+	var ref *decodepkg.Refusal
+	if !errors.As(err, &ref) {
+		t.Fatalf("a lowerCamelCase name was read: %v", err)
 	}
-	if out, _ := wire.Marshal(b); !strings.Contains(string(out), "content_hash") || strings.Contains(string(out), "contentHash") {
+	b := &v0_1.Apply{}
+	if err := decodepkg.Unmarshal([]byte(`{"record": {"content_hash": "ab", "generation": "1"}}`), b); err != nil || b.GetRecord().GetContentHash() != "ab" {
+		t.Fatalf("snake_case was not read: %v", err)
+	}
+	if out, _ := wire.Marshal(b.GetRecord()); !strings.Contains(string(out), "content_hash") || strings.Contains(string(out), "contentHash") {
 		t.Errorf("wrote %s", out)
 	}
 }

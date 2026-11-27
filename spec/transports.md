@@ -72,7 +72,9 @@ such as `targets`, is refused with nothing applied (`signatures.md`).
   speaks.
 - The answers to `apply` carry an `outcome` from the answer vocabulary of
   `obligations.md`: `applied`, `failed`, `unlinked`, `linked_elsewhere`, `stale`,
-  `conflict` or `forgotten`. The console MAY answer any request a connector sends with
+  `conflict` or `forgotten`. An answer to an `apply` also carries `recipient`,
+  `applied_generation` and `begun_generation`, written on every one
+  (`obligations.md`). The console MAY answer any request a connector sends with
   `key_replaced` (`signatures.md`), and `code_proved_twice` answers a message signed by
   a dropped console key (`pairing.md`).
 

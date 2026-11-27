@@ -458,9 +458,10 @@
             "granted": true,
             "held": "1"
           }
-        ]
+        ],
+        "begun_generation": "5"
       },
-      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"applied\",\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"applied_generation\":\"5\",\"applied_content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"key\":\"wikifarm_editing\",\"granted\":true,\"held\":\"1\"}]}"
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"applied\",\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"applied_generation\":\"5\",\"applied_content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"key\":\"wikifarm_editing\",\"granted\":true,\"held\":\"1\"}],\"begun_generation\":\"5\"}"
     },
     {
       "name": "apply_result applied (2)",
@@ -488,9 +489,10 @@
             "before_delete": "0",
             "moved": "0"
           }
-        ]
+        ],
+        "begun_generation": "12"
       },
-      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"applied\",\"recipient\":{\"kind\":\"workspace\",\"id\":\"ws-2c19\",\"organization_id\":\"org-91d4\"},\"applied_generation\":\"12\",\"applied_content_hash\":\"7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c\",\"entitlements\":[{\"key\":\"wikifarm_sites\",\"limit\":\"3\",\"held\":\"2\",\"restricted\":\"0\",\"locked\":\"0\",\"before_delete\":\"0\",\"moved\":\"0\"}]}"
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"applied\",\"recipient\":{\"kind\":\"workspace\",\"id\":\"ws-2c19\",\"organization_id\":\"org-91d4\"},\"applied_generation\":\"12\",\"applied_content_hash\":\"7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c\",\"entitlements\":[{\"key\":\"wikifarm_sites\",\"limit\":\"3\",\"held\":\"2\",\"restricted\":\"0\",\"locked\":\"0\",\"before_delete\":\"0\",\"moved\":\"0\"}],\"begun_generation\":\"12\"}"
     },
     {
       "name": "apply_result unlinked",
@@ -506,9 +508,10 @@
           "kind": "person",
           "id": "person-7f3a"
         },
-        "applied_generation": "0"
+        "applied_generation": "0",
+        "begun_generation": "0"
       },
-      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"unlinked\",\"next_action\":\"sign_in\",\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"applied_generation\":\"0\"}"
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"unlinked\",\"next_action\":\"sign_in\",\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"applied_generation\":\"0\",\"begun_generation\":\"0\"}"
     },
     {
       "name": "apply_result failed",
@@ -523,9 +526,10 @@
           "kind": "person",
           "id": "person-7f3a"
         },
-        "applied_generation": "0"
+        "applied_generation": "4",
+        "begun_generation": "5"
       },
-      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"failed\",\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"applied_generation\":\"0\"}"
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"failed\",\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"applied_generation\":\"4\",\"begun_generation\":\"5\"}"
     },
     {
       "name": "apply_result linked_elsewhere",
@@ -540,9 +544,10 @@
           "kind": "person",
           "id": "person-7f3a"
         },
-        "applied_generation": "0"
+        "applied_generation": "0",
+        "begun_generation": "0"
       },
-      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"linked_elsewhere\",\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"applied_generation\":\"0\"}"
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"linked_elsewhere\",\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"applied_generation\":\"0\",\"begun_generation\":\"0\"}"
     },
     {
       "name": "apply_result stale",
@@ -557,9 +562,10 @@
           "kind": "person",
           "id": "person-7f3a"
         },
-        "applied_generation": "7"
+        "applied_generation": "7",
+        "begun_generation": "8"
       },
-      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"stale\",\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"applied_generation\":\"7\"}"
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"stale\",\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"applied_generation\":\"7\",\"begun_generation\":\"8\"}"
     },
     {
       "name": "apply_result conflict",
@@ -575,9 +581,10 @@
           "id": "person-7f3a"
         },
         "applied_generation": "5",
-        "applied_content_hash": "7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c"
+        "applied_content_hash": "7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c",
+        "begun_generation": "5"
       },
-      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"conflict\",\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"applied_generation\":\"5\",\"applied_content_hash\":\"7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c\"}"
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"conflict\",\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"applied_generation\":\"5\",\"applied_content_hash\":\"7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c\",\"begun_generation\":\"5\"}"
     },
     {
       "name": "read_back",
@@ -623,7 +630,8 @@
                 "granted": true,
                 "held": "1"
               }
-            ]
+            ],
+            "begun_generation": "5"
           },
           {
             "recipient": {
@@ -642,12 +650,13 @@
                 "locked": "0",
                 "before_delete": "0"
               }
-            ]
+            ],
+            "begun_generation": "12"
           }
         ],
         "next_cursor": "cur_YmFy"
       },
-      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"read_back_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"items\":[{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"applied_generation\":\"5\",\"applied_content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"key\":\"wikifarm_editing\",\"granted\":true,\"held\":\"1\"}]},{\"recipient\":{\"kind\":\"workspace\",\"id\":\"ws-2c19\",\"organization_id\":\"org-91d4\"},\"applied_generation\":\"12\",\"applied_content_hash\":\"7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c\",\"entitlements\":[{\"key\":\"wikifarm_sites\",\"limit\":\"3\",\"held\":\"2\",\"restricted\":\"0\",\"locked\":\"0\",\"before_delete\":\"0\"}]}],\"next_cursor\":\"cur_YmFy\"}"
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"read_back_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"items\":[{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"applied_generation\":\"5\",\"applied_content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"key\":\"wikifarm_editing\",\"granted\":true,\"held\":\"1\"}],\"begun_generation\":\"5\"},{\"recipient\":{\"kind\":\"workspace\",\"id\":\"ws-2c19\",\"organization_id\":\"org-91d4\"},\"applied_generation\":\"12\",\"applied_content_hash\":\"7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c\",\"entitlements\":[{\"key\":\"wikifarm_sites\",\"limit\":\"3\",\"held\":\"2\",\"restricted\":\"0\",\"locked\":\"0\",\"before_delete\":\"0\"}],\"begun_generation\":\"12\"}],\"next_cursor\":\"cur_YmFy\"}"
     },
     {
       "name": "read_back_result (2)",
@@ -675,11 +684,12 @@
                 "locked": "0",
                 "before_delete": "0"
               }
-            ]
+            ],
+            "begun_generation": "12"
           }
         ]
       },
-      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"read_back_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"items\":[{\"recipient\":{\"kind\":\"workspace\",\"id\":\"ws-2c19\",\"organization_id\":\"org-91d4\"},\"applied_generation\":\"12\",\"applied_content_hash\":\"7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c\",\"entitlements\":[{\"key\":\"wikifarm_sites\",\"limit\":\"3\",\"held\":\"2\",\"restricted\":\"0\",\"locked\":\"0\",\"before_delete\":\"0\"}]}]}"
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"read_back_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"items\":[{\"recipient\":{\"kind\":\"workspace\",\"id\":\"ws-2c19\",\"organization_id\":\"org-91d4\"},\"applied_generation\":\"12\",\"applied_content_hash\":\"7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c\",\"entitlements\":[{\"key\":\"wikifarm_sites\",\"limit\":\"3\",\"held\":\"2\",\"restricted\":\"0\",\"locked\":\"0\",\"before_delete\":\"0\"}],\"begun_generation\":\"12\"}]}"
     },
     {
       "name": "forget",
@@ -812,9 +822,10 @@
             "granted": true,
             "held": "1"
           }
-        ]
+        ],
+        "begun_generation": "5"
       },
-      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"feed_answer\",\"in_reply_to\":\"item_1\",\"outcome\":\"applied\",\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"applied_generation\":\"5\",\"applied_content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"key\":\"wikifarm_editing\",\"granted\":true,\"held\":\"1\"}]}"
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"feed_answer\",\"in_reply_to\":\"item_1\",\"outcome\":\"applied\",\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"applied_generation\":\"5\",\"applied_content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"key\":\"wikifarm_editing\",\"granted\":true,\"held\":\"1\"}],\"begun_generation\":\"5\"}"
     },
     {
       "name": "feed_answer",
@@ -843,12 +854,14 @@
                 "locked": "0",
                 "before_delete": "0"
               }
-            ]
+            ],
+            "begun_generation": "12"
           }
         ],
-        "next_cursor": "cur_YmFy"
+        "next_cursor": "cur_YmFy",
+        "begun_generation": "0"
       },
-      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"feed_answer\",\"in_reply_to\":\"item_2\",\"applied_generation\":\"0\",\"items\":[{\"recipient\":{\"kind\":\"workspace\",\"id\":\"ws-2c19\",\"organization_id\":\"org-91d4\"},\"applied_generation\":\"12\",\"applied_content_hash\":\"7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c\",\"entitlements\":[{\"key\":\"wikifarm_sites\",\"limit\":\"3\",\"held\":\"2\",\"restricted\":\"0\",\"locked\":\"0\",\"before_delete\":\"0\"}]}],\"next_cursor\":\"cur_YmFy\"}"
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"feed_answer\",\"in_reply_to\":\"item_2\",\"applied_generation\":\"0\",\"items\":[{\"recipient\":{\"kind\":\"workspace\",\"id\":\"ws-2c19\",\"organization_id\":\"org-91d4\"},\"applied_generation\":\"12\",\"applied_content_hash\":\"7d793037a0760186574b0282f2f435e7c3d4e5f60718293a4b5c6d7e8f9a0b1c\",\"entitlements\":[{\"key\":\"wikifarm_sites\",\"limit\":\"3\",\"held\":\"2\",\"restricted\":\"0\",\"locked\":\"0\",\"before_delete\":\"0\"}],\"begun_generation\":\"12\"}],\"next_cursor\":\"cur_YmFy\",\"begun_generation\":\"0\"}"
     },
     {
       "name": "feed_answer forgotten",
@@ -859,9 +872,10 @@
         "op": "feed_answer",
         "in_reply_to": "item_3",
         "outcome": "forgotten",
-        "applied_generation": "0"
+        "applied_generation": "0",
+        "begun_generation": "0"
       },
-      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"feed_answer\",\"in_reply_to\":\"item_3\",\"outcome\":\"forgotten\",\"applied_generation\":\"0\"}"
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"feed_answer\",\"in_reply_to\":\"item_3\",\"outcome\":\"forgotten\",\"applied_generation\":\"0\",\"begun_generation\":\"0\"}"
     },
     {
       "name": "feed_answer_result",
@@ -1441,6 +1455,830 @@
         "code": "invalid_argument",
         "http_status": 400
       }
+    },
+    {
+      "name": "generation as a JSON number",
+      "message": "Apply",
+      "note": "a 64-bit integer is a JSON string: the number 9 is out of specification",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "person",
+            "id": "person-7f3a"
+          },
+          "generation": 9,
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "switch",
+              "key": "wikifarm_editing",
+              "granted": true
+            }
+          ]
+        }
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "generation with a leading zero",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "person",
+            "id": "person-7f3a"
+          },
+          "generation": "018",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "switch",
+              "key": "wikifarm_editing",
+              "granted": true
+            }
+          ]
+        }
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "generation as minus zero",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "person",
+            "id": "person-7f3a"
+          },
+          "generation": "-0",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "switch",
+              "key": "wikifarm_editing",
+              "granted": true
+            }
+          ]
+        }
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "limit of an entry as minus zero",
+      "message": "Apply",
+      "note": "a limit of 0 is valid, so only the spelling refuses -0",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "limit",
+              "key": "wikifarm_sites",
+              "limit": "-0"
+            }
+          ]
+        }
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "generation with a plus sign",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "person",
+            "id": "person-7f3a"
+          },
+          "generation": "+18",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "switch",
+              "key": "wikifarm_editing",
+              "granted": true
+            }
+          ]
+        }
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "generation with a space",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "person",
+            "id": "person-7f3a"
+          },
+          "generation": " 18",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "switch",
+              "key": "wikifarm_editing",
+              "granted": true
+            }
+          ]
+        }
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "generation with an exponent",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "person",
+            "id": "person-7f3a"
+          },
+          "generation": "1.8e1",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "switch",
+              "key": "wikifarm_editing",
+              "granted": true
+            }
+          ]
+        }
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "generation with a fraction",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "person",
+            "id": "person-7f3a"
+          },
+          "generation": "18.0",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "switch",
+              "key": "wikifarm_editing",
+              "granted": true
+            }
+          ]
+        }
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "generation above its range",
+      "message": "Apply",
+      "note": "9223372036854775808 is one above the largest 64-bit integer",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "person",
+            "id": "person-7f3a"
+          },
+          "generation": "9223372036854775808",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "switch",
+              "key": "wikifarm_editing",
+              "granted": true
+            }
+          ]
+        }
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "generation as an empty string",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "person",
+            "id": "person-7f3a"
+          },
+          "generation": "",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "switch",
+              "key": "wikifarm_editing",
+              "granted": true
+            }
+          ]
+        }
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "generation under a lowerCamelCase name",
+      "message": "Apply",
+      "note": "a member travels under its snake_case name only",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "person",
+            "id": "person-7f3a"
+          },
+          "generation": "9",
+          "contentHash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "switch",
+              "key": "wikifarm_editing",
+              "granted": true
+            }
+          ]
+        }
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "entry member under a lowerCamelCase name",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "limit",
+              "key": "wikifarm_sites",
+              "limit": "1",
+              "overLimit": "keep"
+            }
+          ]
+        }
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "generation given twice",
+      "message": "Apply",
+      "note": "a name appears at most once in an object, even with the same value",
+      "body_text": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"generation\":\"9\",\"generation\":\"9\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"switch\",\"key\":\"wikifarm_editing\",\"granted\":true}]}}",
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "limit given twice",
+      "message": "Apply",
+      "body_text": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply\",\"record\":{\"recipient\":{\"kind\":\"workspace\",\"id\":\"ws-2c19\",\"organization_id\":\"org-91d4\"},\"generation\":\"9\",\"content_hash\":\"5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"entitlements\":[{\"kind\":\"limit\",\"key\":\"wikifarm_sites\",\"limit\":\"1\",\"limit\":\"2\"}]}}",
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "limit of an entry as a JSON number",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "limit",
+              "key": "wikifarm_sites",
+              "limit": 1
+            }
+          ]
+        }
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "limit of an entry with a leading zero",
+      "message": "Apply",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "limit",
+              "key": "wikifarm_sites",
+              "limit": "01"
+            }
+          ]
+        }
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "applied_generation as a JSON number",
+      "message": "ApplyResult",
+      "note": "an answer with a number where a 64-bit integer belongs counts as not done",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "outcome": "applied",
+        "recipient": {
+          "kind": "person",
+          "id": "person-7f3a"
+        },
+        "applied_generation": 18,
+        "begun_generation": "18"
+      },
+      "verdict": "protocol_error"
+    },
+    {
+      "name": "begun_generation as a JSON number",
+      "message": "ApplyResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "outcome": "applied",
+        "recipient": {
+          "kind": "person",
+          "id": "person-7f3a"
+        },
+        "applied_generation": "18",
+        "begun_generation": 18
+      },
+      "verdict": "protocol_error"
+    },
+    {
+      "name": "begun_generation with a leading zero",
+      "message": "ApplyResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "outcome": "applied",
+        "recipient": {
+          "kind": "person",
+          "id": "person-7f3a"
+        },
+        "applied_generation": "18",
+        "begun_generation": "018"
+      },
+      "verdict": "protocol_error"
+    },
+    {
+      "name": "applied_generation under a lowerCamelCase name",
+      "message": "ApplyResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "outcome": "applied",
+        "recipient": {
+          "kind": "person",
+          "id": "person-7f3a"
+        },
+        "appliedGeneration": "18",
+        "begun_generation": "18"
+      },
+      "verdict": "protocol_error"
+    },
+    {
+      "name": "begun_generation under a lowerCamelCase name",
+      "message": "ApplyResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "outcome": "applied",
+        "recipient": {
+          "kind": "person",
+          "id": "person-7f3a"
+        },
+        "applied_generation": "18",
+        "begunGeneration": "18"
+      },
+      "verdict": "protocol_error"
+    },
+    {
+      "name": "count of a report as minus zero",
+      "message": "ApplyResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "outcome": "applied",
+        "recipient": {
+          "kind": "person",
+          "id": "person-7f3a"
+        },
+        "applied_generation": "18",
+        "begun_generation": "18",
+        "entitlements": [
+          {
+            "key": "wikifarm_sites",
+            "held": "-0"
+          }
+        ]
+      },
+      "verdict": "protocol_error"
+    },
+    {
+      "name": "count of a report as a JSON number",
+      "message": "ApplyResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "outcome": "applied",
+        "recipient": {
+          "kind": "person",
+          "id": "person-7f3a"
+        },
+        "applied_generation": "18",
+        "begun_generation": "18",
+        "entitlements": [
+          {
+            "key": "wikifarm_sites",
+            "held": 2
+          }
+        ]
+      },
+      "verdict": "protocol_error"
+    },
+    {
+      "name": "count of a report with a plus sign",
+      "message": "ApplyResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "outcome": "applied",
+        "recipient": {
+          "kind": "person",
+          "id": "person-7f3a"
+        },
+        "applied_generation": "18",
+        "begun_generation": "18",
+        "entitlements": [
+          {
+            "key": "wikifarm_sites",
+            "held": "+2"
+          }
+        ]
+      },
+      "verdict": "protocol_error"
+    },
+    {
+      "name": "answer member given twice",
+      "message": "ApplyResult",
+      "body_text": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"applied\",\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"applied_generation\":\"18\",\"begun_generation\":\"18\",\"applied_generation\":\"18\"}",
+      "verdict": "protocol_error"
+    },
+    {
+      "name": "starts_at with an offset",
+      "message": "Apply",
+      "note": "a time is written in UTC with the suffix Z: Protobuf's parser also reads +00:00",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "limit",
+              "key": "wikifarm_sites",
+              "limit": "1",
+              "over_limit": "step",
+              "step": "read_only",
+              "coming_steps": [
+                {
+                  "id": "archived",
+                  "starts_at": "2027-03-01T00:00:00+00:00"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "starts_at with 2 fractional digits",
+      "message": "Apply",
+      "note": "a time has 0, 3, 6 or 9 fractional digits",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "limit",
+              "key": "wikifarm_sites",
+              "limit": "1",
+              "over_limit": "step",
+              "step": "read_only",
+              "coming_steps": [
+                {
+                  "id": "archived",
+                  "starts_at": "2027-03-01T00:00:00.12Z"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "delete_after with 2 fractional digits",
+      "message": "Apply",
+      "note": "a duration has 0, 3, 6 or 9 fractional digits",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "limit",
+              "key": "wikifarm_sites",
+              "limit": "0",
+              "over_limit": "step",
+              "step": "archived",
+              "delete_after": "1.50s"
+            }
+          ]
+        }
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "delete_after without the suffix s",
+      "message": "Apply",
+      "note": "a duration is decimal seconds followed by s",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "apply",
+        "record": {
+          "recipient": {
+            "kind": "workspace",
+            "id": "ws-2c19",
+            "organization_id": "org-91d4"
+          },
+          "generation": "9",
+          "content_hash": "5d41402abc4b2a76b9719d911017c592a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "entitlements": [
+            {
+              "kind": "limit",
+              "key": "wikifarm_sites",
+              "limit": "0",
+              "over_limit": "step",
+              "step": "archived",
+              "delete_after": "2592000"
+            }
+          ]
+        }
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "read-back limit as a string",
+      "message": "ReadBack",
+      "note": "a 32-bit integer is a JSON number",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "read_back",
+        "limit": "200"
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "read-back limit with an exponent",
+      "message": "ReadBack",
+      "body_text": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"read_back\",\"limit\":2e2}",
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "read-back limit with a fraction",
+      "message": "ReadBack",
+      "body_text": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"read_back\",\"limit\":200.0}",
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "read-back limit above its range",
+      "message": "ReadBack",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "read_back",
+        "limit": 2147483648
+      },
+      "verdict": "refused",
+      "error": {
+        "code": "invalid_argument",
+        "http_status": 400
+      }
+    },
+    {
+      "name": "read-back item generation as a JSON number",
+      "message": "ReadBackResult",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "read_back_result",
+        "in_reply_to": "msg_2f9Lk3",
+        "items": [
+          {
+            "recipient": {
+              "kind": "workspace",
+              "id": "ws-2c19",
+              "organization_id": "org-91d4"
+            },
+            "applied_generation": "12",
+            "begun_generation": 12
+          }
+        ]
+      },
+      "verdict": "protocol_error"
     },
     {
       "name": "read-back cursor of 4,097 characters",

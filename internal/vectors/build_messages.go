@@ -25,10 +25,14 @@ type ErrorAnswer struct {
 }
 
 type messageVector struct {
-	Name      string       `json:"name"`
-	Message   string       `json:"message"`
-	Note      string       `json:"note,omitempty"`
-	Body      rawJSON      `json:"body"`
+	Name    string `json:"name"`
+	Message string `json:"message"`
+	Note    string `json:"note,omitempty"`
+	// Body is the body as JSON. A body whose spelling a JSON parser does not keep (a
+	// name given twice, a number written with an exponent or a fraction) is carried
+	// as BodyText instead: its exact bytes, which a receiver's test sends as they are.
+	Body      rawJSON      `json:"body,omitempty"`
+	BodyText  string       `json:"body_text,omitempty"`
 	Canonical string       `json:"canonical,omitempty"`
 	Declares  Declared     `json:"declares,omitempty"`
 	Verdict   string       `json:"verdict,omitempty"`
@@ -111,8 +115,8 @@ func buildMessages(pd *pairingData) (*messagesFile, error) {
 	reportedLimit := &v0_1.ReportedEntry{Key: "wikifarm_sites", Limit: i64(3), Held: i64(2), Restricted: i64(0), Locked: i64(0), BeforeDelete: i64(0), Moved: i64(0)}
 	// A read-back item reports no `moved`: it is written on an apply answer only.
 	readBackLimit := &v0_1.ReportedEntry{Key: "wikifarm_sites", Limit: i64(3), Held: i64(2), Restricted: i64(0), Locked: i64(0), BeforeDelete: i64(0)}
-	item := &v0_1.ReadBackItem{Recipient: workspaceRecipient, AppliedGeneration: 12, AppliedContentHash: hashB, Entitlements: []*v0_1.ReportedEntry{readBackLimit}}
-	personItem := &v0_1.ReadBackItem{Recipient: personRecipient, AppliedGeneration: 5, AppliedContentHash: hashA, Entitlements: []*v0_1.ReportedEntry{reportedSwitch}}
+	item := &v0_1.ReadBackItem{Recipient: workspaceRecipient, AppliedGeneration: 12, BegunGeneration: 12, AppliedContentHash: hashB, Entitlements: []*v0_1.ReportedEntry{readBackLimit}}
+	personItem := &v0_1.ReadBackItem{Recipient: personRecipient, AppliedGeneration: 5, BegunGeneration: 5, AppliedContentHash: hashA, Entitlements: []*v0_1.ReportedEntry{reportedSwitch}}
 
 	callerKey, answerKey := pd.file.Code.Caller.Key, pd.file.Code.Answerer.Key
 	cb := consoleBase
@@ -138,13 +142,13 @@ func buildMessages(pd *pairingData) (*messagesFile, error) {
 		&v0_1.Apply{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "apply", Record: counting},
 		&v0_1.Apply{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "apply", Record: paused},
 		&v0_1.Apply{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "apply", Record: reclaim},
-		&v0_1.ApplyResult{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "apply_result", InReplyTo: reqID, Outcome: "applied", Recipient: personRecipient, AppliedGeneration: 5, AppliedContentHash: hashA, Entitlements: []*v0_1.ReportedEntry{reportedSwitch}},
-		&v0_1.ApplyResult{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "apply_result", InReplyTo: reqID, Outcome: "applied", Recipient: workspaceRecipient, AppliedGeneration: 12, AppliedContentHash: hashB, Entitlements: []*v0_1.ReportedEntry{reportedLimit}},
+		&v0_1.ApplyResult{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "apply_result", InReplyTo: reqID, Outcome: "applied", Recipient: personRecipient, AppliedGeneration: 5, BegunGeneration: 5, AppliedContentHash: hashA, Entitlements: []*v0_1.ReportedEntry{reportedSwitch}},
+		&v0_1.ApplyResult{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "apply_result", InReplyTo: reqID, Outcome: "applied", Recipient: workspaceRecipient, AppliedGeneration: 12, BegunGeneration: 12, AppliedContentHash: hashB, Entitlements: []*v0_1.ReportedEntry{reportedLimit}},
 		&v0_1.ApplyResult{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "apply_result", InReplyTo: reqID, Outcome: "unlinked", NextAction: "sign_in", Recipient: personRecipient},
-		&v0_1.ApplyResult{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "apply_result", InReplyTo: reqID, Outcome: "failed", Recipient: personRecipient},
+		&v0_1.ApplyResult{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "apply_result", InReplyTo: reqID, Outcome: "failed", Recipient: personRecipient, AppliedGeneration: 4, BegunGeneration: 5},
 		&v0_1.ApplyResult{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "apply_result", InReplyTo: reqID, Outcome: "linked_elsewhere", Recipient: personRecipient},
-		&v0_1.ApplyResult{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "apply_result", InReplyTo: reqID, Outcome: "stale", Recipient: personRecipient, AppliedGeneration: 7},
-		&v0_1.ApplyResult{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "apply_result", InReplyTo: reqID, Outcome: "conflict", Recipient: personRecipient, AppliedGeneration: 5, AppliedContentHash: hashB},
+		&v0_1.ApplyResult{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "apply_result", InReplyTo: reqID, Outcome: "stale", Recipient: personRecipient, AppliedGeneration: 7, BegunGeneration: 8},
+		&v0_1.ApplyResult{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "apply_result", InReplyTo: reqID, Outcome: "conflict", Recipient: personRecipient, AppliedGeneration: 5, BegunGeneration: 5, AppliedContentHash: hashB},
 		&v0_1.ReadBack{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "read_back"},
 		&v0_1.ReadBack{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "read_back", Cursor: "cur_Zm9v-_", Limit: 200},
 		&v0_1.ReadBackResult{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "read_back_result", InReplyTo: reqID, Items: []*v0_1.ReadBackItem{personItem, item}, NextCursor: "cur_YmFy"},
@@ -158,7 +162,7 @@ func buildMessages(pd *pairingData) (*messagesFile, error) {
 			{Id: "item_2", Op: "read_back", Cursor: "cur_Zm9v-_", Limit: 50},
 			{Id: "item_3", Op: "forget", Recipient: personRecipient}}},
 		&v0_1.FeedItems{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "position_lost", InReplyTo: reqID},
-		&v0_1.FeedAnswer{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "feed_answer", InReplyTo: "item_1", Outcome: "applied", Recipient: personRecipient, AppliedGeneration: 5, AppliedContentHash: hashA, Entitlements: []*v0_1.ReportedEntry{reportedSwitch}},
+		&v0_1.FeedAnswer{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "feed_answer", InReplyTo: "item_1", Outcome: "applied", Recipient: personRecipient, AppliedGeneration: 5, BegunGeneration: 5, AppliedContentHash: hashA, Entitlements: []*v0_1.ReportedEntry{reportedSwitch}},
 		&v0_1.FeedAnswer{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "feed_answer", InReplyTo: "item_2", Items: []*v0_1.ReadBackItem{item}, NextCursor: "cur_YmFy"},
 		&v0_1.FeedAnswer{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "feed_answer", InReplyTo: "item_3", Outcome: "forgotten"},
 		&v0_1.FeedAnswerResult{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "feed_answer_result", InReplyTo: "item_1"},
@@ -183,14 +187,19 @@ func buildMessages(pd *pairingData) (*messagesFile, error) {
 	// A refused request is answered with the Connect error. An answer is a response
 	// and has nothing to answer: the requester counts it as not done, retries and
 	// shows a protocol error.
-	refuse := func(name, note, message, body string) {
-		v := messageVector{Name: name, Note: note, Message: message, Body: rawJSON(body), Verdict: "refused",
+	refuseAs := func(name, note, message string, body rawJSON, text string) {
+		v := messageVector{Name: name, Note: note, Message: message, Body: body, BodyText: text, Verdict: "refused",
 			Error: &ErrorAnswer{Code: ErrorCode, HTTPStatus: ErrorStatus}}
 		if answerMessages[message] {
 			v.Verdict, v.Error = VerdictProtocolError, nil
 		}
 		f.Refusals = append(f.Refusals, v)
 	}
+	refuse := func(name, note, message, body string) { refuseAs(name, note, message, rawJSON(body), "") }
+	// refuseText is a refusal of a body whose spelling a JSON parser does not keep: a
+	// repeated name collapses into one and `2e2` reads as 200, so a vector that held
+	// the body as JSON would be a well-formed body marked refused.
+	refuseText := func(name, note, message, body string) { refuseAs(name, note, message, nil, body) }
 	read := func(name, note, message, body string, declares Declared, reading any) {
 		f.Readings = append(f.Readings, messageVector{Name: name, Note: note, Message: message, Body: rawJSON(body), Declares: declares, Verdict: "accepted", Reading: reading})
 	}
@@ -226,6 +235,55 @@ func buildMessages(pd *pairingData) (*messagesFile, error) {
 	refuse("generation 0", "a generation of 0 is invalid", "Apply", apply(rec(pr, `"0"`, sw(`,"granted":true`))))
 	refuse("generation below 0", "", "Apply", apply(rec(pr, `"-1"`, sw(`,"granted":true`))))
 	refuse("generation null", "", "Apply", apply(rec(pr, `null`, sw(`,"granted":true`))))
+	// The spellings design.md, ruling 83 refuses: each is a message a receiver
+	// would read under Protobuf's own JSON mapping, and none is read here.
+	genRec := func(generation string) string {
+		return apply(`{"recipient":` + pr + `,"generation":` + generation + `,"content_hash":"` + hashA + `","entitlements":[` + sw(`,"granted":true`) + `]}`)
+	}
+	refuse("generation as a JSON number", "a 64-bit integer is a JSON string: the number 9 is out of specification", "Apply", genRec(`9`))
+	refuse("generation with a leading zero", "", "Apply", genRec(`"018"`))
+	refuse("generation as minus zero", "", "Apply", genRec(`"-0"`))
+	refuse("limit of an entry as minus zero", "a limit of 0 is valid, so only the spelling refuses -0", "Apply", one(lim(`,"limit":"-0"`)))
+	refuse("generation with a plus sign", "", "Apply", genRec(`"+18"`))
+	refuse("generation with a space", "", "Apply", genRec(`" 18"`))
+	refuse("generation with an exponent", "", "Apply", genRec(`"1.8e1"`))
+	refuse("generation with a fraction", "", "Apply", genRec(`"18.0"`))
+	refuse("generation above its range", "9223372036854775808 is one above the largest 64-bit integer", "Apply", genRec(`"9223372036854775808"`))
+	refuse("generation as an empty string", "", "Apply", genRec(`""`))
+	refuse("generation under a lowerCamelCase name", "a member travels under its snake_case name only", "Apply", apply(`{"recipient":`+pr+`,"generation":"9","contentHash":"`+hashA+`","entitlements":[`+sw(`,"granted":true`)+`]}`))
+	refuse("entry member under a lowerCamelCase name", "", "Apply", one(lim(`,"limit":"1","overLimit":"keep"`)))
+	refuseText("generation given twice", "a name appears at most once in an object, even with the same value", "Apply", apply(`{"recipient":`+pr+`,"generation":"9","generation":"9","content_hash":"`+hashA+`","entitlements":[`+sw(`,"granted":true`)+`]}`))
+	refuseText("limit given twice", "", "Apply", one(lim(`,"limit":"1","limit":"2"`)))
+	refuse("limit of an entry as a JSON number", "", "Apply", one(lim(`,"limit":1`)))
+	refuse("limit of an entry with a leading zero", "", "Apply", one(lim(`,"limit":"01"`)))
+	answer := func(member string) string {
+		return `{"protocol_version":"0.1","connection_id":"` + ConnID + `","op":"apply_result","in_reply_to":"` + reqID + `","outcome":"applied","recipient":` + pr + `,` + member + `}`
+	}
+	refuse("applied_generation as a JSON number", "an answer with a number where a 64-bit integer belongs counts as not done", "ApplyResult", answer(`"applied_generation":18,"begun_generation":"18"`))
+	refuse("begun_generation as a JSON number", "", "ApplyResult", answer(`"applied_generation":"18","begun_generation":18`))
+	refuse("begun_generation with a leading zero", "", "ApplyResult", answer(`"applied_generation":"18","begun_generation":"018"`))
+	refuse("applied_generation under a lowerCamelCase name", "", "ApplyResult", answer(`"appliedGeneration":"18","begun_generation":"18"`))
+	refuse("begun_generation under a lowerCamelCase name", "", "ApplyResult", answer(`"applied_generation":"18","begunGeneration":"18"`))
+	refuse("count of a report as minus zero", "", "ApplyResult", answer(`"applied_generation":"18","begun_generation":"18","entitlements":[{"key":"wikifarm_sites","held":"-0"}]`))
+	refuse("count of a report as a JSON number", "", "ApplyResult", answer(`"applied_generation":"18","begun_generation":"18","entitlements":[{"key":"wikifarm_sites","held":2}]`))
+	refuse("count of a report with a plus sign", "", "ApplyResult", answer(`"applied_generation":"18","begun_generation":"18","entitlements":[{"key":"wikifarm_sites","held":"+2"}]`))
+	refuseText("answer member given twice", "", "ApplyResult", answer(`"applied_generation":"18","begun_generation":"18","applied_generation":"18"`))
+	// A time and a duration travel in one spelling of Protobuf's JSON mapping: its parser
+	// also reads other offsets and any count of fractional digits, and a receiver refuses
+	// each. The body with the pinned form is accepted, so only the spelling refuses.
+	comingAt := func(at string) string {
+		return one(lim(`,"limit":"1","over_limit":"step","step":"read_only","coming_steps":[{"id":"archived","starts_at":` + at + `}]`))
+	}
+	refuse("starts_at with an offset", "a time is written in UTC with the suffix Z: Protobuf's parser also reads +00:00", "Apply", comingAt(`"2027-03-01T00:00:00+00:00"`))
+	refuse("starts_at with 2 fractional digits", "a time has 0, 3, 6 or 9 fractional digits", "Apply", comingAt(`"2027-03-01T00:00:00.12Z"`))
+	refuse("delete_after with 2 fractional digits", "a duration has 0, 3, 6 or 9 fractional digits", "Apply", one(lim(`,"limit":"0","over_limit":"step","step":"archived","delete_after":"1.50s"`)))
+	refuse("delete_after without the suffix s", "a duration is decimal seconds followed by s", "Apply", one(lim(`,"limit":"0","over_limit":"step","step":"archived","delete_after":"2592000"`)))
+	refuse("read-back limit as a string", "a 32-bit integer is a JSON number", "ReadBack", `{"protocol_version":"0.1","connection_id":"`+ConnID+`","op":"read_back","limit":"200"}`)
+	refuseText("read-back limit with an exponent", "", "ReadBack", `{"protocol_version":"0.1","connection_id":"`+ConnID+`","op":"read_back","limit":2e2}`)
+	refuseText("read-back limit with a fraction", "", "ReadBack", `{"protocol_version":"0.1","connection_id":"`+ConnID+`","op":"read_back","limit":200.0}`)
+	refuse("read-back limit above its range", "", "ReadBack", `{"protocol_version":"0.1","connection_id":"`+ConnID+`","op":"read_back","limit":2147483648}`)
+	refuse("read-back item generation as a JSON number", "", "ReadBackResult", `{"protocol_version":"0.1","connection_id":"`+ConnID+`","op":"read_back_result","in_reply_to":"`+reqID+`","items":[{"recipient":`+ws+`,"applied_generation":"12","begun_generation":12}]}`)
+
 	readBack := func(cursor string) string {
 		return `{"protocol_version":"0.1","connection_id":"` + ConnID + `","op":"read_back","cursor":"` + cursor + `","limit":200}`
 	}

@@ -18,6 +18,7 @@ membcons.connector.v0_1.Apply.op string
 membcons.connector.v0_1.Apply.protocol_version string
 membcons.connector.v0_1.ApplyResult.applied_content_hash string
 membcons.connector.v0_1.ApplyResult.applied_generation int64
+membcons.connector.v0_1.ApplyResult.begun_generation int64
 membcons.connector.v0_1.ApplyResult.connection_id string
 membcons.connector.v0_1.ApplyResult.in_reply_to string
 membcons.connector.v0_1.ApplyResult.next_action string
@@ -35,6 +36,7 @@ membcons.connector.v0_1.Feed.position string
 membcons.connector.v0_1.Feed.protocol_version string
 membcons.connector.v0_1.FeedAnswer.applied_content_hash string
 membcons.connector.v0_1.FeedAnswer.applied_generation int64
+membcons.connector.v0_1.FeedAnswer.begun_generation int64
 membcons.connector.v0_1.FeedAnswer.connection_id string
 membcons.connector.v0_1.FeedAnswer.in_reply_to string
 membcons.connector.v0_1.FeedAnswer.next_action string
@@ -124,6 +126,7 @@ membcons.connector.v0_1.ReadBack.op string
 membcons.connector.v0_1.ReadBack.protocol_version string
 membcons.connector.v0_1.ReadBackItem.applied_content_hash string
 membcons.connector.v0_1.ReadBackItem.applied_generation int64
+membcons.connector.v0_1.ReadBackItem.begun_generation int64
 membcons.connector.v0_1.ReadBackResult.connection_id string
 membcons.connector.v0_1.ReadBackResult.in_reply_to string
 membcons.connector.v0_1.ReadBackResult.next_cursor string

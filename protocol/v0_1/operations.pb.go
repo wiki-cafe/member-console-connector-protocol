@@ -614,16 +614,21 @@ type ApplyResult struct {
 	NextAction string `protobuf:"bytes,6,opt,name=next_action,json=nextAction,proto3" json:"next_action,omitempty"`
 	// recipient is the recipient the answer is about.
 	Recipient *Recipient `protobuf:"bytes,7,opt,name=recipient,proto3" json:"recipient,omitempty"`
-	// applied_generation is the highest generation the connector applied, 0 where
-	// it has applied none.
+	// applied_generation is the highest generation the connector carried out
+	// whole, 0 where it has carried out none.
 	AppliedGeneration int64 `protobuf:"varint,8,opt,name=applied_generation,json=appliedGeneration,proto3" json:"applied_generation,omitempty"`
 	// applied_content_hash is the content hash of the record applied, where the
 	// connector keeps it.
 	AppliedContentHash string `protobuf:"bytes,9,opt,name=applied_content_hash,json=appliedContentHash,proto3" json:"applied_content_hash,omitempty"`
 	// entitlements has one entry for each key the answer reports.
-	Entitlements  []*ReportedEntry `protobuf:"bytes,10,rep,name=entitlements,proto3" json:"entitlements,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Entitlements []*ReportedEntry `protobuf:"bytes,10,rep,name=entitlements,proto3" json:"entitlements,omitempty"`
+	// begun_generation is the highest generation the connector has begun for the
+	// recipient, carried out whole or not, never below applied_generation, and 0
+	// where it has begun none. A `stale` answer's value is above the generation
+	// pushed.
+	BegunGeneration int64 `protobuf:"varint,11,opt,name=begun_generation,json=begunGeneration,proto3" json:"begun_generation,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ApplyResult) Reset() {
@@ -726,6 +731,13 @@ func (x *ApplyResult) GetEntitlements() []*ReportedEntry {
 	return nil
 }
 
+func (x *ApplyResult) GetBegunGeneration() int64 {
+	if x != nil {
+		return x.BegunGeneration
+	}
+	return 0
+}
+
 // ReadBack asks for one page of the read-back.
 type ReadBack struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -821,16 +833,19 @@ type ReadBackItem struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// recipient is the recipient the item is about.
 	Recipient *Recipient `protobuf:"bytes,1,opt,name=recipient,proto3" json:"recipient,omitempty"`
-	// applied_generation is the highest generation the connector applied, 0 where
-	// it has applied none.
+	// applied_generation is the highest generation the connector carried out
+	// whole, 0 where it has carried out none.
 	AppliedGeneration int64 `protobuf:"varint,2,opt,name=applied_generation,json=appliedGeneration,proto3" json:"applied_generation,omitempty"`
 	// applied_content_hash is the content hash of the record applied, where the
 	// connector keeps it.
 	AppliedContentHash string `protobuf:"bytes,3,opt,name=applied_content_hash,json=appliedContentHash,proto3" json:"applied_content_hash,omitempty"`
 	// entitlements has one entry for each key the item reports.
-	Entitlements  []*ReportedEntry `protobuf:"bytes,4,rep,name=entitlements,proto3" json:"entitlements,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Entitlements []*ReportedEntry `protobuf:"bytes,4,rep,name=entitlements,proto3" json:"entitlements,omitempty"`
+	// begun_generation is as in ApplyResult: the highest generation begun for the
+	// recipient, never below applied_generation, 0 where none.
+	BegunGeneration int64 `protobuf:"varint,5,opt,name=begun_generation,json=begunGeneration,proto3" json:"begun_generation,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ReadBackItem) Reset() {
@@ -889,6 +904,13 @@ func (x *ReadBackItem) GetEntitlements() []*ReportedEntry {
 		return x.Entitlements
 	}
 	return nil
+}
+
+func (x *ReadBackItem) GetBegunGeneration() int64 {
+	if x != nil {
+		return x.BegunGeneration
+	}
+	return 0
 }
 
 // ReadBackResult answers a ReadBack.
@@ -1482,9 +1504,11 @@ type FeedAnswer struct {
 	// items is as in ReadBackResult.
 	Items []*ReadBackItem `protobuf:"bytes,11,rep,name=items,proto3" json:"items,omitempty"`
 	// next_cursor is as in ReadBackResult.
-	NextCursor    string `protobuf:"bytes,12,opt,name=next_cursor,json=nextCursor,proto3" json:"next_cursor,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	NextCursor string `protobuf:"bytes,12,opt,name=next_cursor,json=nextCursor,proto3" json:"next_cursor,omitempty"`
+	// begun_generation is as in ApplyResult.
+	BegunGeneration int64 `protobuf:"varint,13,opt,name=begun_generation,json=begunGeneration,proto3" json:"begun_generation,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *FeedAnswer) Reset() {
@@ -1599,6 +1623,13 @@ func (x *FeedAnswer) GetNextCursor() string {
 		return x.NextCursor
 	}
 	return ""
+}
+
+func (x *FeedAnswer) GetBegunGeneration() int64 {
+	if x != nil {
+		return x.BegunGeneration
+	}
+	return 0
 }
 
 // FeedAnswerResult answers a FeedAnswer.
@@ -2143,7 +2174,7 @@ const file_membcons_connector_v0_1_operations_proto_rawDesc = "" +
 	"\x12feed_answer_result\n" +
 	"\tfull_read\n" +
 	"\x0efull_read_pageR\x02op\x127\n" +
-	"\x06record\x18\x04 \x01(\v2\x1f.membcons.connector.v0_1.RecordR\x06record\"\x94\x06\n" +
+	"\x06record\x18\x04 \x01(\v2\x1f.membcons.connector.v0_1.RecordR\x06record\"\xbf\x06\n" +
 	"\vApplyResult\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\tR\x0fprotocolVersion\x12#\n" +
 	"\rconnection_id\x18\x02 \x01(\tR\fconnectionId\x12\xea\x01\n" +
@@ -2184,7 +2215,8 @@ const file_membcons_connector_v0_1_operations_proto_rawDesc = "" +
 	"\x12applied_generation\x18\b \x01(\x03R\x11appliedGeneration\x120\n" +
 	"\x14applied_content_hash\x18\t \x01(\tR\x12appliedContentHash\x12J\n" +
 	"\fentitlements\x18\n" +
-	" \x03(\v2&.membcons.connector.v0_1.ReportedEntryR\fentitlements\"\xf5\x02\n" +
+	" \x03(\v2&.membcons.connector.v0_1.ReportedEntryR\fentitlements\x12)\n" +
+	"\x10begun_generation\x18\v \x01(\x03R\x0fbegunGeneration\"\xf5\x02\n" +
 	"\bReadBack\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\tR\x0fprotocolVersion\x12#\n" +
 	"\rconnection_id\x18\x02 \x01(\tR\fconnectionId\x12\xea\x01\n" +
@@ -2208,12 +2240,13 @@ const file_membcons_connector_v0_1_operations_proto_rawDesc = "" +
 	"\tfull_read\n" +
 	"\x0efull_read_pageR\x02op\x12\x16\n" +
 	"\x06cursor\x18\x04 \x01(\tR\x06cursor\x12\x14\n" +
-	"\x05limit\x18\x05 \x01(\x05R\x05limit\"\xfd\x01\n" +
+	"\x05limit\x18\x05 \x01(\x05R\x05limit\"\xa8\x02\n" +
 	"\fReadBackItem\x12@\n" +
 	"\trecipient\x18\x01 \x01(\v2\".membcons.connector.v0_1.RecipientR\trecipient\x12-\n" +
 	"\x12applied_generation\x18\x02 \x01(\x03R\x11appliedGeneration\x120\n" +
 	"\x14applied_content_hash\x18\x03 \x01(\tR\x12appliedContentHash\x12J\n" +
-	"\fentitlements\x18\x04 \x03(\v2&.membcons.connector.v0_1.ReportedEntryR\fentitlements\"\xd6\x04\n" +
+	"\fentitlements\x18\x04 \x03(\v2&.membcons.connector.v0_1.ReportedEntryR\fentitlements\x12)\n" +
+	"\x10begun_generation\x18\x05 \x01(\x03R\x0fbegunGeneration\"\xd6\x04\n" +
 	"\x0eReadBackResult\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\tR\x0fprotocolVersion\x12#\n" +
 	"\rconnection_id\x18\x02 \x01(\tR\fconnectionId\x12\xea\x01\n" +
@@ -2363,7 +2396,7 @@ const file_membcons_connector_v0_1_operations_proto_rawDesc = "" +
 	"\x0efull_read_pageR\x02op\x12\x1e\n" +
 	"\vin_reply_to\x18\x04 \x01(\tR\tinReplyTo\x12\x1a\n" +
 	"\bposition\x18\x05 \x01(\tR\bposition\x127\n" +
-	"\x05items\x18\x06 \x03(\v2!.membcons.connector.v0_1.FeedItemR\x05items\"\xf1\x06\n" +
+	"\x05items\x18\x06 \x03(\v2!.membcons.connector.v0_1.FeedItemR\x05items\"\x9c\a\n" +
 	"\n" +
 	"FeedAnswer\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\tR\x0fprotocolVersion\x12#\n" +
@@ -2408,7 +2441,8 @@ const file_membcons_connector_v0_1_operations_proto_rawDesc = "" +
 	" \x03(\v2&.membcons.connector.v0_1.ReportedEntryR\fentitlements\x12;\n" +
 	"\x05items\x18\v \x03(\v2%.membcons.connector.v0_1.ReadBackItemR\x05items\x12\x1f\n" +
 	"\vnext_cursor\x18\f \x01(\tR\n" +
-	"nextCursor\"\xef\x02\n" +
+	"nextCursor\x12)\n" +
+	"\x10begun_generation\x18\r \x01(\x03R\x0fbegunGeneration\"\xef\x02\n" +
 	"\x10FeedAnswerResult\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\tR\x0fprotocolVersion\x12#\n" +
 	"\rconnection_id\x18\x02 \x01(\tR\fconnectionId\x12\xea\x01\n" +

@@ -30,5 +30,10 @@
       ]
     }
   },
-  "additionalProperties": true
+  "additionalProperties": true,
+  "propertyNames": {
+    "not": {
+      "pattern": "^(organizationId)$"
+    }
+  }
 }

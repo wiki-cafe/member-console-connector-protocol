@@ -20,5 +20,10 @@
       "format": "date-time"
     }
   },
-  "additionalProperties": true
+  "additionalProperties": true,
+  "propertyNames": {
+    "not": {
+      "pattern": "^(startsAt)$"
+    }
+  }
 }

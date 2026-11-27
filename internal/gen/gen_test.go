@@ -4,6 +4,7 @@ package gen_test
 
 import (
 	"encoding/json"
+	"math/big"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -195,6 +196,8 @@ func TestGeneratedSchemasOfTheDefinitions(t *testing.T) {
 			case protoreflect.Int64Kind, protoreflect.Uint64Kind:
 				if typ != "string" || fs["pattern"] == nil {
 					t.Errorf("%s.%s: a 64-bit integer is %v, want a string with a pattern", name, fd.Name(), fs)
+				} else {
+					checkInt64Pattern(t, name+"."+string(fd.Name()), fs["pattern"].(string), fd.Kind() == protoreflect.Uint64Kind)
 				}
 			case protoreflect.Int32Kind:
 				if typ != "integer" {
@@ -398,5 +401,127 @@ func TestAnEnumStopsTheGeneration(t *testing.T) {
 	p := newPlugin(t, fixtureDefs(t, `message M { enum E { E_UNSPECIFIED = 0; } E e = 1; }`))
 	if err := gen.Generate(p); err == nil || !strings.Contains(err.Error(), "enum") {
 		t.Errorf("want an error naming the enum, got %v", err)
+	}
+}
+
+// checkInt64Pattern holds a 64-bit integer's pattern to the one spelling of
+// design.md, ruling 83: decimal digits with an optional leading minus, no leading
+// zero except in "0", no "-0", no other sign, no space, no exponent, no fraction.
+func checkInt64Pattern(t *testing.T, field, pattern string, unsigned bool) {
+	t.Helper()
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		t.Errorf("%s: pattern %q does not compile: %v", field, pattern, err)
+		return
+	}
+	accepted := []string{"0", "1", "18", "9223372036854775807"}
+	if !unsigned {
+		accepted = append(accepted, "-1", "-18", "-9223372036854775808")
+	}
+	for _, v := range accepted {
+		if !re.MatchString(v) {
+			t.Errorf("%s: pattern %q refuses %q", field, pattern, v)
+		}
+	}
+	for _, v := range []string{"", "018", "00", "-0", "-018", "+18", "+0", " 18", "18 ", "1.8e1", "18e0", "1e1", "18.0", "18.", "1_8", "--1", "99999999999999999999999"} {
+		if re.MatchString(v) {
+			t.Errorf("%s: pattern %q accepts %q", field, pattern, v)
+		}
+	}
+	// The pattern holds the field's range: it agrees with ParseInt and ParseUint on
+	// the values around each bound and on a value with each digit raised.
+	max, min := new(big.Int), new(big.Int)
+	max.SetString("9223372036854775807", 10)
+	min.SetString("-9223372036854775808", 10)
+	if unsigned {
+		max.SetString("18446744073709551615", 10)
+		min.SetInt64(0)
+	}
+	var probes []string
+	for _, edge := range []*big.Int{max, min} {
+		for d := int64(-3); d <= 3; d++ {
+			probes = append(probes, new(big.Int).Add(edge, big.NewInt(d)).String())
+		}
+		for i := range edge.String() {
+			b := []byte(edge.String())
+			if b[i] >= '0' && b[i] < '9' {
+				b[i]++
+				probes = append(probes, string(b))
+			}
+		}
+	}
+	probes = append(probes, "9999999999999999999", "-9999999999999999999", "99999999999999999999", "10000000000000000000")
+	for _, v := range probes {
+		n, ok := new(big.Int).SetString(v, 10)
+		if !ok {
+			continue
+		}
+		inRange := n.Cmp(min) >= 0 && n.Cmp(max) <= 0
+		if got := re.MatchString(v); got != inRange {
+			t.Errorf("%s: pattern %q matches %q: %v, in range: %v", field, pattern, v, got, inRange)
+		}
+	}
+	if unsigned && re.MatchString("-1") {
+		t.Errorf("%s: an unsigned pattern %q accepts \"-1\"", field, pattern)
+	}
+}
+
+// The one spelling of design.md, ruling 83, as far as a schema states it: a 64-bit
+// integer's pattern holds its range, and a lowerCamelCase name is no property of a
+// message that discards unknown fields. The OpenAPI components state the same.
+func TestSchemasStateTheSixtyFourBitRangeAndRefuseTheCamelCaseNames(t *testing.T) {
+	out := generate(t, realDefs(t))
+	set, err := defs.Load(realDefs(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	components := asJSON(t, out["gen/openapi/v0_1.openapi.json"])["components"].(map[string]any)["schemas"].(map[string]any)
+	checked, camel := 0, 0
+	for _, m := range set.Messages() {
+		if m.ParentFile().Package() != "membcons.connector.v0_1" {
+			continue
+		}
+		name := string(m.Name())
+		for where, s := range map[string]map[string]any{
+			"JSON Schema": asJSON(t, out["gen/jsonschema/v0_1/"+name+".schema.json"]),
+			"OpenAPI":     components[name].(map[string]any),
+		} {
+			props := s["properties"].(map[string]any)
+			var want []string
+			for i := 0; i < m.Fields().Len(); i++ {
+				fd := m.Fields().Get(i)
+				if string(fd.Name()) != fd.JSONName() {
+					want = append(want, fd.JSONName())
+				}
+				if fd.Kind() != protoreflect.Int64Kind && fd.Kind() != protoreflect.Uint64Kind {
+					continue
+				}
+				fs := props[string(fd.Name())].(map[string]any)
+				if fd.IsList() {
+					fs = fs["items"].(map[string]any)
+				}
+				checkInt64Pattern(t, where+" "+name+"."+string(fd.Name()), fs["pattern"].(string), fd.Kind() == protoreflect.Uint64Kind)
+				checked++
+			}
+			names, has := s["propertyNames"].(map[string]any)
+			inManifest := s["additionalProperties"] == false
+			switch {
+			case inManifest || len(want) == 0:
+				if has {
+					t.Errorf("%s %s: propertyNames %v", where, name, names)
+				}
+			case !has:
+				t.Errorf("%s %s: nothing refuses %v", where, name, want)
+			default:
+				got, _ := names["not"].(map[string]any)["pattern"].(string)
+				if got != "^("+strings.Join(want, "|")+")$" {
+					t.Errorf("%s %s: refuses %v, want %v", where, name, got, want)
+				}
+				camel++
+			}
+		}
+	}
+	if checked == 0 || camel == 0 {
+		t.Fatalf("checked %d patterns and %d name lists", checked, camel)
 	}
 }
