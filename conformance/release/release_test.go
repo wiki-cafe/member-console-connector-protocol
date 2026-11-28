@@ -1,0 +1,661 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package release
+
+import (
+	"archive/tar"
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/x509"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"membcons.dev/connector/conformance/fixture"
+	"membcons.dev/connector/protocol/v0_1"
+)
+
+var wantAssets = []string{
+	"membcons-conformance_darwin_amd64",
+	"membcons-conformance_darwin_arm64",
+	"membcons-conformance_linux_amd64",
+	"membcons-conformance_linux_arm64",
+	"membcons-conformance_windows_amd64.exe",
+}
+
+func TestTheReleaseHoldsExactlyTheFivePrograms(t *testing.T) {
+	if got := Assets(); !reflect.DeepEqual(got, wantAssets) {
+		t.Fatalf("assets = %v, want %v", got, wantAssets)
+	}
+	for _, a := range Assets() {
+		if !strings.HasPrefix(a, Program) {
+			t.Errorf("%s is not named for the program", a)
+		}
+	}
+}
+
+func TestVersionOfTag(t *testing.T) {
+	for tag, want := range map[string]string{
+		"conformance/v0.1.0":       "v0.1.0",
+		"conformance/v12.0.3-rc.1": "v12.0.3-rc.1",
+	} {
+		got, err := VersionOfTag(tag)
+		if err != nil || got != want {
+			t.Errorf("VersionOfTag(%q) = %q, %v", tag, got, err)
+		}
+	}
+	for _, tag := range []string{"", "v0.1.0", "sidecar/v0.1.0", "conformance/0.1.0", "conformance/v1.2", "conformance/v01.2.3", "conformance/v1.2.3/x", "refs/tags/conformance/v1.2.3"} {
+		if _, err := VersionOfTag(tag); err == nil {
+			t.Errorf("%q was accepted", tag)
+		}
+	}
+}
+
+var (
+	builtOnce sync.Once
+	builtDir  string
+	builtErr  error
+)
+
+// built builds the five programs once for the tests that need them.
+func built(t *testing.T) string {
+	t.Helper()
+	builtOnce.Do(func() {
+		builtDir, builtErr = os.MkdirTemp("", "membcons-release-test")
+		if builtErr != nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
+		defer cancel()
+		_, builtErr = Build(ctx, BuildOptions{ModuleDir: "..", OutDir: builtDir, Version: "v0.0.0-test"})
+	})
+	if builtErr != nil {
+		t.Fatal(builtErr)
+	}
+	return builtDir
+}
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if builtDir != "" {
+		_ = os.RemoveAll(builtDir)
+	}
+	os.Exit(code)
+}
+
+// The five programs are built by Go 1.27 or later with the platform's certificate
+// override on, and the check refuses one that is not.
+func TestTheProgramsAreBuiltByGo127WithTheCertificateOverride(t *testing.T) {
+	dir := built(t)
+	if got, err := Listing(dir); err != nil || !reflect.DeepEqual(got, wantAssets) {
+		t.Fatalf("listing = %v, %v", got, err)
+	}
+	if err := Check(dir); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTheCheckRefusesAProgramBuiltWithoutTheOverride(t *testing.T) {
+	// A program of a module that asks for an earlier Go keeps the earlier default of
+	// the setting, which leaves the platform's store alone.
+	src := t.TempDir()
+	if err := os.WriteFile(filepath.Join(src, "go.mod"), []byte("module example.invalid/old\n\ngo 1.26.7\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	for _, name := range Assets() {
+		cmd := exec.Command("go", "build", "-o", filepath.Join(dir, name), ".")
+		cmd.Dir = src
+		cmd.Env = append(os.Environ(), "GOWORK=off", "GOTOOLCHAIN=go1.27.1", "GOFLAGS=-mod=mod", "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+	}
+	err := Check(dir)
+	if err == nil || !strings.Contains(err.Error(), "x509sslcertoverrideplatform") {
+		t.Fatalf("Check = %v, want a refusal that names the setting", err)
+	}
+}
+
+func TestTheCheckRefusesAProgramBuiltForAnotherPlatformThanItsName(t *testing.T) {
+	dir := t.TempDir()
+	windows, linux := Target{"windows", "amd64"}.Asset(), Target{"linux", "amd64"}.Asset()
+	for _, name := range Assets() {
+		b, err := os.ReadFile(filepath.Join(built(t), name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if name == windows {
+			// The windows name holds the Linux program.
+			if b, err = os.ReadFile(filepath.Join(built(t), linux)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), b, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	err := Check(dir)
+	if err == nil || !strings.Contains(err.Error(), windows+": built for linux/amd64") {
+		t.Fatalf("Check = %v, want a refusal that names the platform of the windows program", err)
+	}
+}
+
+// The gate on the version of Go that built a program is minGoMinor, and a version that is
+// not go1.N has no minor, so the check refuses it with a problem and no panic.
+func TestGoMinorReadsTheReleaseOfAGoVersionAndNothingElse(t *testing.T) {
+	if minGoMinor != 27 {
+		t.Fatalf("a release is built by go1.%d or later, not go1.27", minGoMinor)
+	}
+	for version, want := range map[string]struct {
+		minor int
+		ok    bool
+	}{
+		"go1.26.7":                    {26, true},
+		"go1.27.0":                    {27, true},
+		"go1.27.1":                    {27, true},
+		"go1.27rc1":                   {27, true},
+		"go1.30":                      {30, true},
+		"devel go1.28-abc123 Mon Jan": {0, false},
+		"go2.0":                       {0, false},
+		"":                            {0, false},
+	} {
+		if minor, ok := goMinor(version); minor != want.minor || ok != want.ok {
+			t.Errorf("goMinor(%q) = %d, %v, want %d, %v", version, minor, ok, want.minor, want.ok)
+		}
+	}
+}
+
+func TestAListingThatIsNotExactlyTheFiveProgramsIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range Assets() {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := Listing(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "SHA256SUMS"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Listing(dir); err == nil {
+		t.Error("a directory with a sixth file was accepted")
+	}
+	_ = os.Remove(filepath.Join(dir, "SHA256SUMS"))
+	_ = os.Remove(filepath.Join(dir, Assets()[0]))
+	if _, err := Listing(dir); err == nil {
+		t.Error("a directory with four programs was accepted")
+	}
+}
+
+// fakeForge is the part of Gitea's API a release uses.
+type fakeForge struct {
+	mu        sync.Mutex
+	srv       *httptest.Server
+	releases  map[string]int64
+	assets    map[int64][]string
+	tokens    map[string]bool
+	conflicts bool
+	bodies    []string
+	drafts    map[int64]bool
+	// failAttach, when above 0, is how many attachments are taken before the next fails.
+	failAttach int
+	failing    bool
+}
+
+func newFakeForge(t *testing.T) *fakeForge {
+	f := &fakeForge{releases: map[string]int64{}, assets: map[int64][]string{}, tokens: map[string]bool{}, drafts: map[int64]bool{}}
+	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
+	t.Cleanup(f.srv.Close)
+	return f
+}
+
+func (f *fakeForge) serve(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.tokens[r.Header.Get("Authorization")] = true
+	const base = "/api/v1/repos/owner/name"
+	switch {
+	case r.Method == http.MethodPost && r.URL.Path == base+"/releases":
+		var in struct {
+			TagName string `json:"tag_name"`
+			Draft   bool   `json:"draft"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		if id, ok := f.releases[in.TagName]; ok && !f.drafts[id] {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		id := int64(len(f.releases) + 1)
+		f.releases[in.TagName] = id
+		f.drafts[id] = in.Draft
+		writeJSON(w, map[string]any{"id": id, "tag_name": in.TagName, "draft": in.Draft})
+	case r.Method == http.MethodGet && r.URL.Path == base+"/releases":
+		out := []map[string]any{}
+		for tag, id := range f.releases {
+			if !f.drafts[id] {
+				continue
+			}
+			var assets []map[string]string
+			for _, n := range f.assets[id] {
+				assets = append(assets, map[string]string{"name": n})
+			}
+			out = append(out, map[string]any{"id": id, "tag_name": tag, "draft": true, "assets": assets})
+		}
+		writeJSON(w, out)
+	case r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, base+"/releases/"):
+		var id int64
+		_, _ = fmt.Sscanf(strings.TrimPrefix(r.URL.Path, base+"/releases/"), "%d", &id)
+		var in struct {
+			Draft bool `json:"draft"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		f.drafts[id] = in.Draft
+		writeJSON(w, map[string]any{"id": id, "draft": in.Draft})
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, base+"/releases/tags/"):
+		tag := strings.TrimPrefix(r.URL.Path, base+"/releases/tags/")
+		id, ok := f.releases[tag]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		var assets []map[string]string
+		for _, n := range f.assets[id] {
+			assets = append(assets, map[string]string{"name": n})
+		}
+		writeJSON(w, map[string]any{"id": id, "tag_name": tag, "draft": f.drafts[id], "assets": assets})
+	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/assets"):
+		var id int64
+		_, _ = fmt.Sscanf(strings.TrimPrefix(r.URL.Path, base+"/releases/"), "%d/assets", &id)
+		if err := r.ParseMultipartForm(32 << 20); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if f.failAttach > 0 {
+			f.failAttach--
+			if f.failAttach == 0 {
+				f.failing = true
+			}
+		}
+		if f.failing {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		file, header, err := r.FormFile("attachment")
+		if err != nil || header.Filename != r.URL.Query().Get("name") {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		_ = file.Close()
+		f.assets[id] = append(f.assets[id], r.URL.Query().Get("name"))
+		writeJSON(w, map[string]any{"name": r.URL.Query().Get("name")})
+	default:
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func dummyPrograms(t *testing.T) string {
+	dir := t.TempDir()
+	for _, name := range Assets() {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("program "+name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func TestPublishAttachesExactlyTheFiveProgramsToTheTagsRelease(t *testing.T) {
+	f := newFakeForge(t)
+	dir := dummyPrograms(t)
+	forge := Forge{BaseURL: f.srv.URL, Repo: "owner/name", Token: "s3cret-token"}
+	if err := Publish(context.Background(), forge, "conformance/v0.1.0", dir); err != nil {
+		t.Fatal(err)
+	}
+	id := f.releases["conformance/v0.1.0"]
+	got := append([]string(nil), f.assets[id]...)
+	if len(got) != 5 {
+		t.Fatalf("attached %v", got)
+	}
+	for _, want := range wantAssets {
+		found := false
+		for _, g := range got {
+			found = found || g == want
+		}
+		if !found {
+			t.Errorf("%s was not attached", want)
+		}
+	}
+	if len(f.tokens) != 1 || !f.tokens["token s3cret-token"] {
+		t.Errorf("authorization headers = %v", f.tokens)
+	}
+	// A release already made for the tag takes the programs; one that holds them is not changed.
+	f2 := newFakeForge(t)
+	f2.releases["conformance/v0.1.0"] = 9
+	if err := Publish(context.Background(), Forge{BaseURL: f2.srv.URL, Repo: "owner/name", Token: "x"}, "conformance/v0.1.0", dir); err != nil {
+		t.Fatalf("a release that exists: %v", err)
+	}
+	if len(f2.assets[9]) != 5 {
+		t.Errorf("attached %v", f2.assets[9])
+	}
+	if err := Publish(context.Background(), Forge{BaseURL: f2.srv.URL, Repo: "owner/name", Token: "x"}, "conformance/v0.1.0", dir); err == nil {
+		t.Error("a release that holds the programs was changed")
+	}
+}
+
+// A failure half way through the attachments leaves a draft, not a public release with
+// some of the programs, and a run again attaches the rest and publishes it.
+func TestAFailureHalfWayLeavesADraftThatARunAgainCompletes(t *testing.T) {
+	f := newFakeForge(t)
+	dir := dummyPrograms(t)
+	forge := Forge{BaseURL: f.srv.URL, Repo: "owner/name", Token: "t"}
+	f.failAttach = 3 // the third attachment fails, and every one after it
+	if err := Publish(context.Background(), forge, "conformance/v0.1.0", dir); err == nil {
+		t.Fatal("a failed attachment was not reported")
+	}
+	id := f.releases["conformance/v0.1.0"]
+	if !f.drafts[id] {
+		t.Fatalf("the release is public with %v", f.assets[id])
+	}
+	if len(f.assets[id]) != 2 {
+		t.Fatalf("attached %v before the failure", f.assets[id])
+	}
+	f.failing = false
+	if err := Publish(context.Background(), forge, "conformance/v0.1.0", dir); err != nil {
+		t.Fatalf("a run again: %v", err)
+	}
+	if f.drafts[id] || len(f.releases) != 1 {
+		t.Errorf("draft = %v, releases = %v", f.drafts[id], f.releases)
+	}
+	got := append([]string(nil), f.assets[id]...)
+	sort.Strings(got)
+	if !reflect.DeepEqual(got, wantAssets) {
+		t.Errorf("the release holds %v, want each program once: %v", got, wantAssets)
+	}
+	if err := Publish(context.Background(), forge, "conformance/v0.1.0", dir); err == nil {
+		t.Error("a published release that holds the programs was changed")
+	}
+}
+
+func TestPublishRefusesWhatIsNotAReleaseOfTheFivePrograms(t *testing.T) {
+	f := newFakeForge(t)
+	forge := Forge{BaseURL: f.srv.URL, Repo: "owner/name", Token: "t"}
+	dir := dummyPrograms(t)
+	if err := Publish(context.Background(), forge, "v0.1.0", dir); err == nil {
+		t.Error("a tag that is not a conformance tag was accepted")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "extra"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Publish(context.Background(), forge, "conformance/v0.1.0", dir); err == nil {
+		t.Error("a sixth file was accepted")
+	}
+	if len(f.releases) != 0 {
+		t.Errorf("a release was made: %v", f.releases)
+	}
+	_ = os.Remove(filepath.Join(dir, "extra"))
+	if err := Publish(context.Background(), Forge{BaseURL: f.srv.URL, Repo: "owner/name"}, "conformance/v0.1.0", dir); err == nil {
+		t.Error("no token was accepted")
+	}
+}
+
+func TestAnErrorNamesNoToken(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusForbidden) }))
+	defer srv.Close()
+	err := Publish(context.Background(), Forge{BaseURL: srv.URL, Repo: "owner/name", Token: "s3cret-token"}, "conformance/v0.1.0", dummyPrograms(t))
+	if err == nil || strings.Contains(err.Error(), "s3cret-token") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// ---------------------------------------------------------------- the program in a container
+
+// promptEnd closes a request the program makes of its author on standard error.
+var (
+	needsYou  = regexp.MustCompile(`(?s)the case (\S+) needs you to (.*?), then press Enter:\n`)
+	needsCode = regexp.MustCompile(`the case (\S+) needs a live code; enter the code the connector shows:\n`)
+	keyRefuse = regexp.MustCompile(`under the key (\S+),`)
+	switchOff = regexp.MustCompile(`turn the switch (\S+) off in the application, without a record, for the (\S+) (\S+) \(`)
+	pullCode  = regexp.MustCompile(`https://\S+#k=\S+`)
+	countHeld = regexp.MustCompile(`count the things the application holds for the (\S+) (\S+) under the key (\S+)\n`)
+)
+
+// author does for the connector what the program asks of its author on standard error,
+// and answers each request on standard input.
+func author(t *testing.T, conn *fixture.Connector, stderr io.Reader, stdin io.Writer, log *bytes.Buffer) {
+	var pending strings.Builder
+	rd := bufio.NewReader(stderr)
+	ctx := context.Background()
+	for {
+		line, err := rd.ReadString('\n')
+		pending.WriteString(line)
+		log.WriteString(line)
+		text := pending.String()
+		switch {
+		case needsCode.MatchString(text):
+			code, cerr := conn.NewCode()
+			if cerr != nil {
+				t.Errorf("a new code: %v", cerr)
+			}
+			fmt.Fprintln(stdin, code)
+			pending.Reset()
+		case needsYou.MatchString(text):
+			what := needsYou.FindStringSubmatch(text)[2]
+			var derr error
+			answer := ""
+			switch {
+			case strings.HasPrefix(what, "restart the connector with its key"):
+				derr = conn.LoseStore(ctx)
+			case strings.HasPrefix(what, "restart the connector"):
+				derr = conn.Restart(ctx)
+			case strings.HasPrefix(what, "give the connector this code"):
+				derr = conn.GivePullCode(ctx, pullCode.FindString(what))
+			case strings.HasPrefix(what, "make the application refuse"):
+				derr = conn.RefuseEntry(ctx, keyRefuse.FindStringSubmatch(what)[1])
+			case strings.HasPrefix(what, "end the refusal"):
+				derr = conn.AllowEntries(ctx)
+			case strings.HasPrefix(what, "turn the switch"):
+				m := switchOff.FindStringSubmatch(what)
+				derr = conn.SwitchOffDirectly(ctx, &v0_1.Recipient{Kind: m[2], Id: m[3]}, m[1])
+			case strings.HasPrefix(what, "count the things"):
+				m := countHeld.FindStringSubmatch(what + "\n")
+				var n int64
+				n, derr = conn.CountHeld(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3])
+				answer = strconv.FormatInt(n, 10)
+			default:
+				t.Errorf("the program asked for something the test cannot do: %q", what)
+			}
+			if derr != nil {
+				t.Errorf("%q: %v", what, derr)
+			}
+			fmt.Fprintln(stdin, answer)
+			pending.Reset()
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+func dockerAvailable() bool {
+	if _, err := exec.LookPath("docker"); err != nil {
+		return false
+	}
+	return exec.Command("docker", "info").Run() == nil
+}
+
+// The Linux amd64 program runs the core cases against the reference connector from a
+// container image that holds the program and nothing else, so no Go toolchain and no
+// system certificate store, and exits 0.
+func TestTheLinuxProgramRunsTheCoreCasesInAContainerWithNoGoToolchain(t *testing.T) {
+	if testing.Short() || runtime.GOOS != "linux" || !dockerAvailable() {
+		t.Skip("needs docker on Linux")
+	}
+	dir := built(t)
+	binary, err := os.ReadFile(filepath.Join(dir, Target{"linux", "amd64"}.Asset()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tarball bytes.Buffer
+	tw := tar.NewWriter(&tarball)
+	if err := tw.WriteHeader(&tar.Header{Name: "membcons-conformance", Mode: 0o755, Size: int64(len(binary))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write(binary); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	image := fmt.Sprintf("membcons-release-test:%d", time.Now().UnixNano())
+	imp := exec.Command("docker", "import", "-", image)
+	imp.Stdin = &tarball
+	if out, err := imp.CombinedOutput(); err != nil {
+		t.Fatalf("docker import: %v\n%s", err, out)
+	}
+	t.Cleanup(func() { _ = exec.Command("docker", "rmi", "-f", image).Run() })
+
+	work := t.TempDir()
+	if err := os.Chmod(work, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listen := ln.Addr().String()
+	_ = ln.Close() // the program listens on it from the container, which shares the host's network
+
+	auth, err := fixture.NewAuthority("release test connector authority")
+	if err != nil {
+		t.Fatal(err)
+	}
+	connectorCA := filepath.Join(work, "connector-ca.pem")
+	if err := os.WriteFile(connectorCA, auth.PEM, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	consoleCA := filepath.Join(work, "console-ca.pem")
+	pool := func() *x509.CertPool {
+		for i := 0; i < 600; i++ {
+			if pem, err := os.ReadFile(consoleCA); err == nil && len(pem) > 0 {
+				p := x509.NewCertPool()
+				p.AppendCertsFromPEM(pem)
+				return p
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		return x509.NewCertPool()
+	}
+	conn, err := fixture.New(fixture.Options{Transport: fixture.Push, Authority: auth, Prefix: "/hooks", ConsolePool: pool})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "-i", "--network", "host", "--memory", "2g",
+		"--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()),
+		"-v", work+":/work", "-e", "SSL_CERT_FILE=/work/connector-ca.pem", "--entrypoint", "/membcons-conformance", image,
+		"-transport", "push", "-address", conn.Address(), "-code", conn.Code(),
+		"-listen", listen, "-public-url", "https://"+listen+"/console",
+		"-ca-out", "/work/console-ca.pem", "-report", "/work/report.json")
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var log bytes.Buffer
+	done := make(chan struct{})
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	go func() { defer close(done); author(t, conn, stderr, stdin, &log) }()
+	waitErr := cmd.Wait()
+	<-done
+	if waitErr != nil {
+		failed := ""
+		if raw, err := os.ReadFile(filepath.Join(work, "report.json")); err == nil {
+			var rep struct {
+				Pairing *struct{ Message string } `json:"pairing"`
+				Results []struct {
+					ID, Outcome, Message string
+				} `json:"results"`
+			}
+			if json.Unmarshal(raw, &rep) == nil {
+				if rep.Pairing != nil {
+					failed += "pairing: " + rep.Pairing.Message + "\n"
+				}
+				for _, r := range rep.Results {
+					if r.Outcome == "failed" {
+						failed += r.ID + ": " + r.Message + "\n"
+					}
+				}
+			}
+		}
+		t.Fatalf("the program did not exit 0: %v\n%s\n%s", waitErr, failed, tail(log.String(), 3000))
+	}
+	raw, err := os.ReadFile(filepath.Join(work, "report.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rep struct {
+		Release string `json:"release"`
+		Results []struct {
+			ID      string `json:"id"`
+			Outcome string `json:"outcome"`
+		} `json:"results"`
+	}
+	if err := json.Unmarshal(raw, &rep); err != nil {
+		t.Fatal(err)
+	}
+	if rep.Release != "v0.0.0-test" {
+		t.Errorf("the report names the release %q", rep.Release)
+	}
+	passed := 0
+	for _, r := range rep.Results {
+		switch r.Outcome {
+		case "passed":
+			passed++
+		case "failed":
+			t.Errorf("%s failed", r.ID)
+		}
+	}
+	if passed < 20 {
+		t.Errorf("only %d cases passed", passed)
+	}
+}
+
+func tail(s string, n int) string {
+	if len(s) > n {
+		return s[len(s)-n:]
+	}
+	return s
+}

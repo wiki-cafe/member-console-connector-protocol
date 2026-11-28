@@ -97,30 +97,46 @@ func (p *Pusher) Send(ctx context.Context, path string, msg proto.Message) (Resp
 // SendRaw posts body, signed under the console's key with the message identifier
 // given.
 func (p *Pusher) SendRaw(ctx context.Context, path, reqID string, body []byte) (Response, error) {
-	h, err := sign.SignMessage([]ed25519.PrivateKey{p.c.key}, p.c.ID, reqID, p.now(), body)
+	return p.SendRawAs(ctx, path, reqID, body, p.c.PrivateKey())
+}
+
+// SendRawAs is SendRaw signed under another key than the console's.
+func (p *Pusher) SendRawAs(ctx context.Context, path, reqID string, body []byte, key ed25519.PrivateKey) (Response, error) {
+	h, err := sign.SignMessage([]ed25519.PrivateKey{key}, p.c.ConnectionID(), reqID, p.now(), body)
 	if err != nil {
 		return Response{}, err
 	}
+	return p.Post(ctx, path, h, "", body, body)
+}
+
+// Post sends a request with the headers given as they are, whatever they say, and
+// the body as it is put on the wire; sent is the body the exchange reports. A case
+// that sends a message the specification refuses builds its headers itself.
+func (p *Pusher) Post(ctx context.Context, path string, h sign.Headers, contentEncoding string, body, sent []byte) (Response, error) {
+	reqID := h.ID
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.address+path, bytes.NewReader(body))
 	if err != nil {
 		return Response{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if contentEncoding != "" {
+		req.Header.Set("Content-Encoding", contentEncoding)
+	}
 	req.Header.Set("webhook-id", h.ID)
 	req.Header.Set("webhook-timestamp", h.Timestamp)
 	req.Header.Set("webhook-signature", h.Signature)
 	resp, err := p.client.Do(req)
 	if err != nil {
-		return Response{Exchange: Exchange{Sent: body}, RequestID: reqID}, err
+		return Response{Exchange: Exchange{Sent: sent}, RequestID: reqID}, err
 	}
 	defer resp.Body.Close()
 	got, err := io.ReadAll(io.LimitReader(resp.Body, sign.MaxBodyBytes))
 	if err != nil {
-		return Response{Exchange: Exchange{Sent: body}, RequestID: reqID}, err
+		return Response{Exchange: Exchange{Sent: sent}, RequestID: reqID}, err
 	}
 	return Response{
 		Status: resp.StatusCode, Header: resp.Header, Body: got, RequestID: reqID,
-		Exchange: Exchange{Sent: body, Received: got},
+		Exchange: Exchange{Sent: sent, Received: got},
 	}, nil
 }
 
@@ -147,17 +163,18 @@ var ErrNotPaired = errors.New("the connector did not pair")
 // connector's key only from a `paired` answer signed under that key whose proof
 // verifies, and then pins it.
 func (p *Pusher) Pair(ctx context.Context, secret string) (PairResultOf, error) {
-	k, err := pairing.DeriveKey(secret, p.c.ID)
+	id := p.c.ConnectionID()
+	k, err := pairing.DeriveKey(secret, id)
 	if err != nil {
 		return PairResultOf{}, err
 	}
 	pub := p.c.PublicKey()
 	call := &v0_1.Pair{
 		ProtocolVersion: v0_1.Version,
-		ConnectionId:    p.c.ID,
+		ConnectionId:    id,
 		Op:              decode.OpPair,
 		CallerKey:       pairing.EncodeKey(pub),
-		Proof:           pairing.CallerProof(k, pub, p.c.ID),
+		Proof:           pairing.CallerProof(k, pub, id),
 		ConsoleBase:     p.c.Base,
 	}
 	resp, err := p.Send(ctx, v0_1.PathPair, call)
@@ -198,7 +215,7 @@ func (p *Pusher) Pair(ctx context.Context, secret string) (PairResultOf, error) 
 	// carries, and naming this connection, the operation, this version's major and
 	// the request.
 	answers := envelope.Answers{
-		ConnectionID: p.c.ID, Keys: func() sign.Keys { return sign.Keys{answerKey} }, Now: p.now,
+		ConnectionID: id, Keys: func() sign.Keys { return sign.Keys{answerKey} }, Now: p.now,
 	}
 	if _, _, err := answers.VerifyAnswer(decode.OpPair, resp.RequestID, resp.Header, resp.Body); err != nil {
 		out.Reason = "the answer is refused under its answer_key: " + err.Error()
@@ -212,7 +229,7 @@ func (p *Pusher) Pair(ctx context.Context, secret string) (PairResultOf, error) 
 	switch {
 	case err != nil:
 		out.Reason = "the manifest is refused: " + err.Error()
-	case !pairing.VerifyAnswerProof(k, pub, answerKey, p.c.ID, ans.AnswerProof):
+	case !pairing.VerifyAnswerProof(k, pub, answerKey, id, ans.AnswerProof):
 		out.Reason = "answer_proof does not verify"
 	case manifest == nil:
 		out.Reason = "the paired answer carries no manifest"
@@ -222,6 +239,10 @@ func (p *Pusher) Pair(ctx context.Context, secret string) (PairResultOf, error) 
 	}
 	out.Paired, out.Key, out.Manifest = true, answerKey, manifest
 	p.c.pin(answerKey, manifest, raw)
+	p.c.mu.Lock()
+	p.c.proved = secret
+	p.c.pairAnswer = &PairAnswer{Key: answerKey, Proof: ans.AnswerProof}
+	p.c.mu.Unlock()
 	return out, nil
 }
 

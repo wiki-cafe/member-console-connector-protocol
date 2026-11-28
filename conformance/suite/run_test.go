@@ -10,6 +10,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"log"
@@ -60,6 +61,12 @@ func TestMain(m *testing.M) {
 	}
 	os.Setenv("SSL_CERT_FILE", file)
 	os.Setenv("SSL_CERT_DIR", empty)
+	// Most of a run against a reference connector is waiting, and two cases wait five
+	// minutes, so the runs go side by side: the default of one per processor would queue
+	// the last of them past the ten minutes a test binary has by default.
+	if err := flag.Set("test.parallel", "32"); err != nil {
+		log.Fatal(err)
+	}
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)
@@ -711,6 +718,14 @@ func TestPullRunPrintsTheCodeAndServesWhatAConnectorCalls(t *testing.T) {
 		{v0_1.PathRecords, decode.OpFullRead, "r1", &connectMessage{&v0_1.FullRead{ProtocolVersion: v0_1.Version, ConnectionId: pc.ConnectionID, Op: decode.OpFullRead}}},
 	} {
 		resp, body := post(c.path, c.id, c.msg)
+		if c.path == v0_1.PathFeedAnswers {
+			// The console refuses an answer to an item it never offered.
+			if resp.StatusCode != http.StatusBadRequest {
+				t.Errorf("%s: HTTP status %d for an answer to no item: %s", c.path, resp.StatusCode, body)
+			}
+			calls = append(calls, c.path)
+			continue
+		}
 		if resp.StatusCode != http.StatusOK {
 			t.Errorf("%s: HTTP status %d: %s", c.path, resp.StatusCode, body)
 			continue

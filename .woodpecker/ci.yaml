@@ -4,7 +4,8 @@
 # Every step runs from the repository's root. buf and protoc-gen-go are Go tools
 # pinned in tools.mod and the repository's own generator is run from source, so
 # the image needs Go and nothing else. GOWORK=off because -modfile does not work
-# in workspace mode.
+# in workspace mode. The image is Go 1.27 because the conformance program names a
+# setting that earlier releases do not know (.woodpecker/release.yaml).
 when:
   - event: [push, pull_request]
 
@@ -17,52 +18,56 @@ clone:
 
 steps:
   lint:
-    image: golang:1.26.7
+    image: golang:1.27.1
     environment:
       GOWORK: "off"
     commands:
       - go tool -modfile=tools.mod buf lint
 
   generated:
-    image: golang:1.26.7
+    image: golang:1.27.1
     commands:
       - go run ./cmd/membcons-check generated
 
   vectors:
-    image: golang:1.26.7
+    image: golang:1.27.1
     commands:
       - go run ./cmd/membcons-vectors -check
 
   definitions:
-    image: golang:1.26.7
+    image: golang:1.27.1
     commands:
       - tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)
       - go run ./cmd/membcons-check -against "$tag" all
 
   breaking:
-    image: golang:1.26.7
+    image: golang:1.27.1
     commands:
       - tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)
       - go run ./cmd/membcons-check -against "$tag" breaking
 
   dependencies:
-    image: golang:1.26.7
+    image: golang:1.27.1
     commands:
       - go run ./cmd/membcons-check dependencies
 
   test-root:
-    image: golang:1.26.7
+    image: golang:1.27.1
     commands:
       - go test ./...
 
   test-conformance:
-    image: golang:1.26.7
+    image: golang:1.27.1
+    environment:
+      # Two cases wait out the five minutes a Retry-After counts for, so the suite's tests
+      # take longer than the ten minutes a test binary has by default.
+      GOFLAGS: "-timeout=30m"
     commands:
       - cd conformance
       - go test ./...
 
   test-sidecar:
-    image: golang:1.26.7
+    image: golang:1.27.1
     commands:
       - cd sidecar
       - go test ./...

@@ -1,0 +1,1014 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package fixture holds the connectors the conformance suite is tested against: a
+// correct reference connector under each transport, built on the repository's
+// helpers, and (in later files) mutants that break one rule each. A connector author
+// can read the reference connector as a worked example, and the tests of the
+// conformance suite, of the probe and of a console import it.
+package fixture
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"sync"
+	"time"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+
+	"membcons.dev/connector/internal/canonical"
+	"membcons.dev/connector/pairing"
+	"membcons.dev/connector/protocol/v0_1"
+	"membcons.dev/connector/protocol/v0_1/applyloop"
+	"membcons.dev/connector/protocol/v0_1/connectapi"
+	"membcons.dev/connector/protocol/v0_1/decode"
+	"membcons.dev/connector/protocol/v0_1/envelope"
+	"membcons.dev/connector/retry"
+	"membcons.dev/connector/sign"
+)
+
+// The two transports.
+const (
+	Push = "push"
+	Pull = "pull"
+)
+
+// Options say how a reference connector is made.
+type Options struct {
+	// Transport is Push or Pull.
+	Transport string
+	// Manifest is what the connector announces; it defaults to Manifest().
+	Manifest *v0_1.Manifest
+	// Application is the pretend application behind the connector; it defaults to a
+	// new one. It outlives LoseStore.
+	Application *Application
+	// Authority issues the push connector's certificate; it defaults to a new one,
+	// whose certificate is CAPEM.
+	Authority *Authority
+	// Certificate is the push connector's certificate, in place of one the authority
+	// issues. It must name the host the connector listens on.
+	Certificate *tls.Certificate
+	// Listen is the push connector's listening address; it defaults to 127.0.0.1:0.
+	Listen string
+	// Prefix is a path the push connector serves every endpoint under, such as
+	// /hooks. It is part of Address.
+	Prefix string
+	// ConsolePool returns the authorities the connector trusts for the console, as
+	// the author names them for a run. It is read at each connection.
+	ConsolePool func() *x509.CertPool
+	// Wait is the delay before an unanswered request is sent again, given the number
+	// of attempts and the Retry-After the answer gave. It defaults to the
+	// specification's floor, retry.Floor.
+	Wait func(attempt int, retryAfter time.Duration) time.Duration
+	// Faults make the connector break a rule, so that a test sees the conformance suite
+	// fail it. A correct connector has none.
+	Faults Faults
+	// FeedIdle is how long a pull connector waits after an empty feed answer before it
+	// asks again; it defaults to 50 ms.
+	FeedIdle time.Duration
+}
+
+// Faults are rules a connector under test is made to break.
+type Faults struct {
+	// AnnouncesAgainOnEveryRefusal announces again after a refusal of its manifest whose
+	// problem it cannot correct by itself, which it must show and leave.
+	AnnouncesAgainOnEveryRefusal bool
+	// PinsWithoutAnswerProof, under pull, takes the console's key from a `paired` answer
+	// whose answer_proof does not verify.
+	PinsWithoutAnswerProof bool
+	// NeverRetries gives a request that got no answer up, where a correct connector
+	// sends it again under its identifier.
+	NeverRetries bool
+	// PinsKeyOfWrongProof, under push, trusts the key of any caller of `pair`, whether
+	// its proof verifies or not.
+	PinsKeyOfWrongProof bool
+	// CountsEveryKeyAsDeclared reads every key the manifest declares for a kind of holder
+	// as declared from the start, where a correct connector counts a key as declared
+	// only once a record for that kind of holder has listed it.
+	CountsEveryKeyAsDeclared bool
+	// RefusesGzippedAnswers gives up a request whose answer came gzipped through a proxy,
+	// where a correct connector reads it as it reads any other.
+	RefusesGzippedAnswers bool
+	// UnderstatesBegun writes a `begun_generation` of 0 on every answer that is not
+	// `applied`, below the generation it carried out whole.
+	UnderstatesBegun bool
+	// ExplainsFailure puts a sentence of its own into the answer `failed`, where a
+	// correct connector's answer carries no reason or text.
+	ExplainsFailure bool
+	// PausesBeforeFirstCall, under pull, waits two seconds after it pairs before it makes
+	// a call, as a connector that runs on a schedule may.
+	PausesBeforeFirstCall bool
+	// RetriesAnEndedCode, under pull, sends its pairing call again after an answer that
+	// pairs nothing and asks for no retry.
+	RetriesAnEndedCode bool
+	// GuessesAKind reads an entry kind or a feed operation that is the reserved value or
+	// null as `switch` or `apply`, where a correct connector applies nothing of it.
+	GuessesAKind bool
+	// SlowPolls, under pull, waits a second and a half before each poll of the feed, as a
+	// connector that runs on a schedule does.
+	SlowPolls bool
+	// IgnoresOwnBackoff waits only the Retry-After of an answer when it gives one, where
+	// a correct connector waits the longer of half its own wait and the Retry-After.
+	IgnoresOwnBackoff bool
+	// GivesUpOnPositionLost stops reading when a page of the full read is answered
+	// position_lost, where a correct connector reads again from the first page.
+	GivesUpOnPositionLost bool
+	// ChangesItsManifestOnRestart announces a manifest after a restart that is not the
+	// one it announced before.
+	ChangesItsManifestOnRestart bool
+
+	// The mutants: each breaks one rule of one family of cases, so that a test sees the
+	// conformance suite fail the cases that rule belongs to and no other.
+
+	// KeepsMissingKey keeps what an earlier record gave for a declared key that a record
+	// omits, where a correct connector reads the key as not held.
+	KeepsMissingKey bool
+	// IgnoresGenerationOrder carries out a record whose generation is below one it has
+	// begun, as if the generation were above it.
+	IgnoresGenerationOrder bool
+	// SkipsSignatureCheck accepts a message whose signature does not verify, whatever
+	// the key that made it.
+	SkipsSignatureCheck bool
+	// RetriesWithStoredBytes sends a request again with the headers of its first
+	// attempt, where a correct connector signs each attempt afresh.
+	RetriesWithStoredBytes bool
+	// AppliesHalfARecord answers `applied` for a record one of whose entries the
+	// application refused to hold.
+	AppliesHalfARecord bool
+	// EchoesMarker puts the email address of a person's record into the answer, outside
+	// region data.
+	EchoesMarker bool
+	// AnswersReservedBeforeReading answers a record for the reserved person `applied`
+	// without reading it, carrying out nothing and keeping nothing.
+	AnswersReservedBeforeReading bool
+	// RefusesReservedField refuses a message that carries the reserved test field, where
+	// a correct connector discards it.
+	RefusesReservedField bool
+	// ActsOnReservedField reads the reserved test field as an instruction, where a
+	// correct connector discards it: a record that carries it grants nothing.
+	ActsOnReservedField bool
+	// MakesAgainAfterLostStore makes the thing a switch that is on stands for once more
+	// each time it carries a record out after it lost its store, where a correct
+	// connector finds the one it made.
+	MakesAgainAfterLostStore bool
+	// IgnoresTimestampTolerance accepts a message whose timestamp is more than five
+	// minutes from its clock, in either direction.
+	IgnoresTimestampTolerance bool
+	// AcceptsBodyOfAnotherConnection accepts a signed message whose body names another
+	// connection than the one it is signed for.
+	AcceptsBodyOfAnotherConnection bool
+	// AcceptsAnotherMajor accepts a signed message whose body names another major
+	// version than the one it speaks.
+	AcceptsAnotherMajor bool
+	// AcceptsUnsafeWebhookID accepts a signed message whose webhook-id is outside its
+	// shape.
+	AcceptsUnsafeWebhookID bool
+	// AppliesWithoutGeneration reads a record whose generation is 0 or absent as one of
+	// generation 1 and carries it out.
+	AppliesWithoutGeneration bool
+	// GuessesEveryKind reads an entry kind and a recipient kind it does not know, or that
+	// is absent, as `switch` and `person`.
+	GuessesEveryKind bool
+	// ForgetsOnAnApplyBody forgets the recipient of the record of an apply body that
+	// reaches its forget, where a correct connector refuses a body that is not a forget.
+	ForgetsOnAnApplyBody bool
+	// RefusesForgetOfUnknown refuses a forget of an identifier it never held, where a
+	// correct connector answers `forgotten`.
+	RefusesForgetOfUnknown bool
+	// ListsForgottenInReadBack goes on listing in its read-back a recipient it forgot.
+	ListsForgottenInReadBack bool
+	// ForgetsAccountButNotItsIdentifier removes the account of a recipient it forgets and
+	// keeps nothing of the identifier, so that a later record for it is carried out.
+	ForgetsAccountButNotItsIdentifier bool
+	// ForgetsPendingLinkWithoutItsIdentifier drops a recipient whose link is pending when
+	// it forgets it and keeps nothing of the identifier, so that a later record links it.
+	ForgetsPendingLinkWithoutItsIdentifier bool
+	// TakesOutUncoveredAccounts takes out every account of a connection when it begins a
+	// full read after it lost its store, and makes again only those a record of the read
+	// covers.
+	TakesOutUncoveredAccounts bool
+	// LinksOneIdentityTwice links a second recipient with the identity of a first to an
+	// account of its own, where a correct connector answers `linked_elsewhere`.
+	LinksOneIdentityTwice bool
+	// SharesStoreAcrossConnections keeps one store for every connection it is paired to,
+	// where a correct connector keeps one for each.
+	SharesStoreAcrossConnections bool
+	// PinsAnswerSignedByAnotherKey, under pull, takes a `paired` answer for the console's
+	// when it is signed by a key other than the pull code's.
+	PinsAnswerSignedByAnotherKey bool
+}
+
+// persisted is what the connector keeps across a restart and loses with its store.
+type persisted struct {
+	key     ed25519.PrivateKey
+	pairing pairing.Pairing   // push
+	pull    *pairing.PullCode // pull: the code that paired, secret cleared
+	stores  map[string]*applyloop.MemoryStore
+}
+
+// runtime is what one run of the connector's process holds.
+type runtime struct {
+	ctx      context.Context
+	cancel   context.CancelFunc
+	wg       sync.WaitGroup
+	verifier *pairing.Verifier // push
+	// refused is set when an announcement was refused with a problem this version does
+	// not define: the connector announces again only after its manifest changes.
+	refused bool
+	// loopCancel ends the pull connector's feed loop.
+	loopCancel context.CancelFunc
+}
+
+// Connector is a correct connector of protocol 0.1 under one transport, over a
+// pretend application.
+type Connector struct {
+	opts Options
+	app  *Application
+	pool func() *x509.CertPool
+
+	mu             sync.Mutex
+	restarts       int
+	st             persisted
+	rt             *runtime
+	log            []string
+	keptGrants     map[string]map[string]bool      // KeepsMissingKey: the switches the last record of each recipient granted
+	seenGeneration map[string]int64                // IgnoresGenerationOrder: the highest generation seen for each recipient
+	mutantKey      ed25519.PrivateKey              // SkipsSignatureCheck: the key the connector signs what it received with
+	stored         map[string]sign.Headers         // RetriesWithStoredBytes: the headers of each request's first attempt
+	callerKeys     []ed25519.PublicKey             // PinsKeyOfWrongProof: the key of every caller of `pair`
+	lost           bool                            // MakesAgainAfterLostStore: the connector lost its store at least once
+	forgotten      map[string][]*v0_1.ReadBackItem // ListsForgottenInReadBack: what each connection's read-back held of the recipients forgotten
+
+	// push
+	code  string
+	codes []string
+	ln    net.Listener
+	srv   *http.Server
+	addr  string
+	ca    []byte
+}
+
+// New starts a reference connector. Close stops it.
+func New(o Options) (*Connector, error) {
+	if o.Transport != Push && o.Transport != Pull {
+		return nil, errors.New("fixture: the transport is push or pull")
+	}
+	if o.Manifest == nil {
+		o.Manifest = Manifest()
+	}
+	if o.Application == nil {
+		o.Application = NewApplication()
+	}
+	if o.Wait == nil {
+		o.Wait = retry.Floor
+	}
+	if o.FeedIdle <= 0 {
+		o.FeedIdle = 50 * time.Millisecond
+	}
+	c := &Connector{opts: o, app: o.Application, pool: o.ConsolePool}
+	if _, k, err := ed25519.GenerateKey(rand.Reader); err == nil {
+		c.mutantKey = k
+	}
+	if err := c.newIdentity(); err != nil {
+		return nil, err
+	}
+	if o.Transport == Push {
+		if err := c.serve(); err != nil {
+			return nil, err
+		}
+	}
+	c.start()
+	if o.Transport == Push {
+		if _, err := c.NewCode(); err != nil {
+			_ = c.Close()
+			return nil, err
+		}
+	}
+	return c, nil
+}
+
+func (c *Connector) newIdentity() error {
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	c.st = persisted{key: key, stores: map[string]*applyloop.MemoryStore{}}
+	c.mu.Unlock()
+	return nil
+}
+
+// Close stops the connector.
+func (c *Connector) Close() error {
+	c.stop()
+	if c.srv != nil {
+		return c.srv.Close()
+	}
+	return nil
+}
+
+// Shown returns what the connector showed its operator, the lines an answer it could
+// not act on or a refusal it could not correct by itself left.
+func (c *Connector) Shown() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]string(nil), c.log...)
+}
+
+func (c *Connector) show(format string, args ...any) {
+	c.mu.Lock()
+	c.log = append(c.log, fmt.Sprintf(format, args...))
+	c.mu.Unlock()
+}
+
+// Application is the pretend application behind the connector.
+func (c *Connector) Application() *Application { return c.app }
+
+// RefuseEntry makes the application refuse to hold an entry under key, so that a
+// record that lists it cannot be carried out whole, until AllowEntries.
+func (c *Connector) RefuseEntry(ctx context.Context, key string) error {
+	c.app.RefuseEntry(key)
+	return nil
+}
+
+// AllowEntries ends what RefuseEntry did.
+func (c *Connector) AllowEntries(ctx context.Context) error {
+	c.app.AllowEntries()
+	return nil
+}
+
+// SwitchOffDirectly turns a switch off in the application for a recipient the
+// connector linked, without a record.
+func (c *Connector) SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, key string) error {
+	return c.app.SwitchOff(c.ConnectionID(), r, key)
+}
+
+// CountHeld says how many things the application holds for a recipient under a key.
+func (c *Connector) CountHeld(ctx context.Context, r *v0_1.Recipient, key string) (int64, error) {
+	return c.app.Held(c.ConnectionID(), r, key), nil
+}
+
+// PublicKey is the connector's key: the `answer_key` a push connector answers with.
+func (c *Connector) PublicKey() ed25519.PublicKey {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.st.key.Public().(ed25519.PublicKey)
+}
+
+// ConnectionID is the identifier of the connection the connector is paired to, empty
+// when it is not.
+func (c *Connector) ConnectionID() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.connectionIDLocked()
+}
+
+func (c *Connector) connectionIDLocked() string {
+	if c.opts.Transport == Pull {
+		if c.st.pull != nil {
+			return c.st.pull.ConnectionID
+		}
+		return ""
+	}
+	return c.st.pairing.ConnectionID
+}
+
+// Restart stops the connector's process and starts it again, with its key, its
+// pairing and its store as they were. A push connector's code is gone, and the
+// connector announces its manifest again.
+func (c *Connector) Restart(ctx context.Context) error {
+	c.mu.Lock()
+	c.restarts++
+	c.mu.Unlock()
+	c.stop()
+	c.start()
+	return nil
+}
+
+// LoseStore stops the connector, deletes its key, its pairing and its store and
+// starts it again, unpaired. The application keeps what the connector made in it.
+func (c *Connector) LoseStore(ctx context.Context) error {
+	c.stop()
+	c.mu.Lock()
+	c.lost = true
+	c.mu.Unlock()
+	if err := c.newIdentity(); err != nil {
+		return err
+	}
+	c.start()
+	return nil
+}
+
+func (c *Connector) stop() {
+	c.mu.Lock()
+	rt := c.rt
+	c.rt = nil
+	c.mu.Unlock()
+	if rt != nil {
+		rt.cancel()
+		rt.wg.Wait()
+	}
+}
+
+// start begins a run of the process from what is persisted.
+func (c *Connector) start() {
+	ctx, cancel := context.WithCancel(context.Background())
+	rt := &runtime{ctx: ctx, cancel: cancel}
+	c.mu.Lock()
+	if c.opts.Transport == Push {
+		v, err := pairing.NewVerifier(c.st.key, c.st.pairing)
+		if err != nil {
+			c.mu.Unlock()
+			panic("fixture: " + err.Error())
+		}
+		rt.verifier = v
+	}
+	c.rt = rt
+	pc := c.st.pull
+	pushed := c.st.pairing
+	c.mu.Unlock()
+
+	switch {
+	case c.opts.Transport == Pull && pc != nil:
+		rt.wg.Add(1)
+		go func() { defer rt.wg.Done(); c.pullRun(c.replaceLoop(rt), *pc, false) }()
+	case c.opts.Transport == Push && pushed.ConnectionID != "" && len(pushed.Pinned) > 0:
+		rt.wg.Add(1)
+		go func() {
+			defer rt.wg.Done()
+			c.announce(rt, pushed.ConsoleBase, pushed.ConnectionID, func() sign.Keys { return c.verifier(rt).PinnedKeys() })
+		}()
+	}
+}
+
+func (c *Connector) verifier(rt *runtime) *pairing.Verifier {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return rt.verifier
+}
+
+func (c *Connector) current() *runtime {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.rt
+}
+
+// ---------------------------------------------------------------- requests the connector sends
+
+func (c *Connector) client() *http.Client {
+	var pool *x509.CertPool
+	if c.pool != nil {
+		pool = c.pool()
+	}
+	return &http.Client{
+		Timeout: 30 * time.Second,
+		Transport: &http.Transport{
+			TLSClientConfig:   &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12},
+			DisableKeepAlives: true,
+			// The answer is read as it came, so that its content coding is the connector's
+			// to read, as it is for a connector that does not use Go's client.
+			DisableCompression: true,
+		},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
+
+// headersFor signs an attempt of a request. A connector that retries with stored bytes
+// signs the first attempt and sends its headers again.
+func (c *Connector) headersFor(req *retry.Request, key ed25519.PrivateKey) (sign.Headers, error) {
+	if !c.opts.Faults.RetriesWithStoredBytes {
+		return req.Sign([]ed25519.PrivateKey{key}, time.Now())
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.stored == nil {
+		c.stored = map[string]sign.Headers{}
+	}
+	if h, ok := c.stored[req.WebhookID]; ok {
+		req.Attempts++
+		return h, nil
+	}
+	h, err := req.Sign([]ed25519.PrivateKey{key}, time.Now())
+	if err == nil {
+		c.stored[req.WebhookID] = h
+	}
+	return h, err
+}
+
+type reply struct {
+	status int
+	header http.Header
+	body   []byte
+	err    error
+}
+
+func newMessageID(prefix string) string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic(err)
+	}
+	return prefix + base64.RawURLEncoding.EncodeToString(b[:])
+}
+
+// post sends one attempt of a request, signed afresh.
+func (c *Connector) post(ctx context.Context, url string, req *retry.Request, key ed25519.PrivateKey) reply {
+	h, err := c.headersFor(req, key)
+	if err != nil {
+		return reply{err: err}
+	}
+	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(req.Body))
+	if err != nil {
+		return reply{err: err}
+	}
+	hr.Header.Set("Content-Type", "application/json")
+	hr.Header.Set("webhook-id", h.ID)
+	hr.Header.Set("webhook-timestamp", h.Timestamp)
+	hr.Header.Set("webhook-signature", h.Signature)
+	resp, err := c.client().Do(hr)
+	if err != nil {
+		return reply{err: err}
+	}
+	defer resp.Body.Close()
+	got, err := io.ReadAll(io.LimitReader(resp.Body, sign.MaxBodyBytes))
+	if err != nil {
+		return reply{err: err}
+	}
+	return reply{status: resp.StatusCode, header: resp.Header, body: got}
+}
+
+// exchange sends a request until it is answered with a message that verifies, which
+// it returns decoded, or until attempts run out or the run ends. A request that gets
+// no answer, or an answer that fails a check, is sent again under its first
+// identifier and signed afresh, after the wait the specification gives.
+func (c *Connector) exchange(rt *runtime, base, path, connection string, key ed25519.PrivateKey, keys func() sign.Keys, op string, msg proto.Message, id string, attempts int) (body []byte, answerOp string, ok bool) {
+	raw, err := canonical.Marshal(msg)
+	if err != nil {
+		return nil, "", false
+	}
+	if id == "" {
+		id = newMessageID("msg_")
+	}
+	req := &retry.Request{ConnectionID: connection, WebhookID: id, Body: raw}
+	answers := envelope.Answers{ConnectionID: connection, Keys: keys}
+	for n := 1; n <= attempts; n++ {
+		r := c.post(rt.ctx, base+path, req, key)
+		if rt.ctx.Err() != nil {
+			return nil, "", false
+		}
+		if c.opts.Faults.RefusesGzippedAnswers && r.header.Get("Content-Encoding") == "gzip" {
+			c.show("%s was answered gzipped, which is refused", op)
+			return nil, "", false
+		}
+		var verr error
+		if !retry.NoAnswer(r.status, r.err) {
+			if r.status == http.StatusOK {
+				var decoded []byte
+				decoded, answerOp, verr = answers.VerifyAnswer(op, id, r.header, r.body)
+				if verr != nil && c.opts.Faults.SkipsSignatureCheck && errors.Is(verr, sign.ErrSignature) {
+					if d, err := sign.DecodeBody(r.header.Get("Content-Encoding"), r.body); err == nil {
+						decoded, answerOp, verr = d, op, nil
+						if got := opOf(d); got != "" {
+							answerOp = got
+						}
+					}
+				}
+				if verr != nil {
+					if d, o, ok := c.relaxedAnswer(answers, op, id, r, verr); ok {
+						decoded, answerOp, verr = d, o, nil
+					}
+				}
+				if verr == nil {
+					decoded = c.opts.Faults.read(decoded)
+					if outcomeOf(decoded) == decode.OutcomeKeyReplaced {
+						// The console took the key this message was signed by for one that
+						// pairing again replaced: the operator is shown it, and the message
+						// is not sent again.
+						c.show("%s was answered key_replaced: the key it was signed by was replaced", op)
+						return nil, "", false
+					}
+					return decoded, answerOp, true
+				}
+			} else {
+				// An answer that is no message: a refusal. It is not sent again.
+				c.show("%s was refused with HTTP status %d", op, r.status)
+				return nil, "", false
+			}
+		}
+		if c.opts.Faults.NeverRetries {
+			return nil, "", false
+		}
+		ra, _ := retry.ParseRetryAfter(r.header.Get("Retry-After"), time.Now())
+		wait := c.opts.Wait(n, ra)
+		if c.opts.Faults.IgnoresOwnBackoff && ra > 0 {
+			wait = c.opts.Wait(1, ra)
+		}
+		select {
+		case <-time.After(wait):
+		case <-rt.ctx.Done():
+			return nil, "", false
+		}
+	}
+	return nil, "", false
+}
+
+// opOf reads the `op` of a message, empty when it carries none.
+func opOf(body []byte) string {
+	var o struct {
+		Op string `json:"op"`
+	}
+	_ = json.Unmarshal(body, &o) // a message that is no object has no operation
+	return o.Op
+}
+
+// outcomeOf reads the `outcome` of an answer, empty when it carries none.
+func outcomeOf(body []byte) string {
+	var o struct {
+		Outcome string `json:"outcome"`
+	}
+	_ = json.Unmarshal(body, &o) // an answer that is no object has no outcome
+	return o.Outcome
+}
+
+// ---------------------------------------------------------------- announcing
+
+// announce sends the manifest to the console. It announces again only when the
+// refusal's signature verified under the console's pinned keys and it names a version
+// this connector speaks; any other refusal it shows and leaves, until its manifest
+// changes.
+func (c *Connector) announce(rt *runtime, base, connection string, keys func() sign.Keys) {
+	key := func() ed25519.PrivateKey { c.mu.Lock(); defer c.mu.Unlock(); return c.st.key }()
+	manifest := c.opts.Manifest
+	if c.opts.Faults.ChangesItsManifestOnRestart {
+		c.mu.Lock()
+		restarted := c.restarts > 0
+		c.mu.Unlock()
+		if restarted {
+			manifest = proto.Clone(manifest).(*v0_1.Manifest)
+			manifest.DisplayName += " (restarted)"
+		}
+	}
+	for round := 0; round < 3 && rt.ctx.Err() == nil; round++ {
+		// A console that has not yet pinned this connector's key refuses the first
+		// attempts; the request is sent again under its identifier.
+		body, _, ok := c.exchange(rt, base, v0_1.PathManifest, connection, key, keys, decode.OpAnnounce,
+			&v0_1.Announce{
+				ProtocolVersion: v0_1.Version, ConnectionId: connection, Op: decode.OpAnnounce, Manifest: manifest,
+			}, "", 6)
+		if !ok {
+			return
+		}
+		var res v0_1.AnnounceResult
+		if err := decode.Unmarshal(body, &res); err != nil {
+			c.show("the announcement's answer does not decode")
+			return
+		}
+		if res.Outcome != decode.AnnounceRefused {
+			return
+		}
+		c.show("the manifest was refused: %s at %s", res.Problem, res.Field)
+		speaks := false
+		for _, v := range res.Versions {
+			speaks = speaks || v == c.opts.Manifest.ProtocolVersion
+		}
+		if c.opts.Faults.AnnouncesAgainOnEveryRefusal {
+			continue
+		}
+		if res.Problem != decode.ProblemUnsupportedVersion || !speaks {
+			rt.refused = true
+			return
+		}
+	}
+}
+
+// ---------------------------------------------------------------- the full read
+
+// fullRead reads every record of the connection, page by page, and carries each out.
+// It takes nothing out for lack of a record: the reference connector never takes out
+// an account because no record covers it. It returns the feed position the first page
+// gave.
+func (c *Connector) fullRead(rt *runtime, base, connection string, keys func() sign.Keys, onFirst func(feedPosition string)) (feedPosition string, ok bool) {
+	key := func() ed25519.PrivateKey { c.mu.Lock(); defer c.mu.Unlock(); return c.st.key }()
+	loop := c.loopFor(connection)
+	c.mu.Lock()
+	lost := c.lost
+	c.mu.Unlock()
+	if c.opts.Faults.TakesOutUncoveredAccounts && lost {
+		c.app.TakeOutAll(connection)
+	}
+	for restarts := 0; restarts < 3; restarts++ {
+		cursor, first, lost := "", true, false
+		for rt.ctx.Err() == nil {
+			body, op, answered := c.exchange(rt, base, v0_1.PathRecords, connection, key, keys, decode.OpFullRead,
+				&v0_1.FullRead{
+					ProtocolVersion: v0_1.Version, ConnectionId: connection, Op: decode.OpFullRead, Cursor: cursor,
+				}, "", 8)
+			if !answered {
+				return feedPosition, false
+			}
+			if op == decode.OpPositionLost {
+				if c.opts.Faults.GivesUpOnPositionLost {
+					return feedPosition, false
+				}
+				lost = true
+				break
+			}
+			var page v0_1.FullReadPage
+			if err := decode.Unmarshal(body, &page); err != nil {
+				c.show("a page of the full read does not decode")
+				return feedPosition, false
+			}
+			if first {
+				feedPosition, first = page.FeedPosition, false
+				if onFirst != nil {
+					onFirst(feedPosition)
+				}
+			}
+			for _, rec := range page.Records {
+				// A record the connector refuses applies nothing; the others do.
+				if _, err := loop.Apply(rt.ctx, rec); err != nil {
+					var ref *decode.Refusal
+					if errors.As(err, &ref) {
+						c.show("a record of the full read is refused: %s", ref.Reason)
+					}
+				}
+			}
+			if page.Last {
+				return feedPosition, true
+			}
+			cursor = page.NextCursor
+		}
+		if !lost {
+			return feedPosition, false
+		}
+	}
+	return feedPosition, false
+}
+
+// storeLocked returns the store of a connection, made when it has none. The caller holds
+// c.mu.
+func (c *Connector) storeLocked(connection string) *applyloop.MemoryStore {
+	if c.opts.Faults.SharesStoreAcrossConnections {
+		connection = ""
+	}
+	store := c.st.stores[connection]
+	if store == nil {
+		store = applyloop.NewMemoryStore()
+		if c.opts.Faults.CountsEveryKeyAsDeclared {
+			for _, k := range c.opts.Manifest.GetKeys() {
+				_, _ = store.AddDeclared(context.Background(), k.Recipient, []applyloop.KeyRef{{Kind: k.Kind, Key: k.Key}})
+			}
+		}
+		c.st.stores[connection] = store
+	}
+	return store
+}
+
+// loopFor returns the apply loop of one connection: its own store, which no other
+// connection's records reach, over the application.
+func (c *Connector) loopFor(connection string) *applyloop.Loop {
+	c.mu.Lock()
+	store := c.storeLocked(connection)
+	lost := c.lost
+	c.mu.Unlock()
+	m := c.opts.Manifest
+	app := c.app.forConnection(connection)
+	if c.opts.Faults.AppliesHalfARecord {
+		app = lenient{app}
+	}
+	if c.opts.Faults.MakesAgainAfterLostStore && lost {
+		app = remaking{Application: app, a: c.app, connection: connection}
+	}
+	if c.opts.Faults.LinksOneIdentityTwice {
+		app = anonymous{app}
+	}
+	return applyloop.New(applyloop.Config{
+		Store:    store,
+		App:      app,
+		Declared: func() decode.Declared { return decode.DeclaredSteps(m) },
+		MaxPage:  int(m.MaxReadBackPage),
+	})
+}
+
+// ---------------------------------------------------------------- push
+
+// Address is the https address a push connector is called at.
+func (c *Connector) Address() string { return c.addr }
+
+// CAPEM is the certificate of the authority the push connector's certificate came from.
+func (c *Connector) CAPEM() []byte { return c.ca }
+
+func (c *Connector) serve() error {
+	var auth *Authority
+	if c.opts.Certificate == nil {
+		auth = c.opts.Authority
+		if auth == nil {
+			var err error
+			if auth, err = NewAuthority("reference connector authority"); err != nil {
+				return err
+			}
+		}
+		c.ca = auth.PEM
+	}
+	listen := c.opts.Listen
+	if listen == "" {
+		listen = "127.0.0.1:0"
+	}
+	ln, err := net.Listen("tcp", listen)
+	if err != nil {
+		return err
+	}
+	host, port, _ := net.SplitHostPort(ln.Addr().String())
+	var cert tls.Certificate
+	if c.opts.Certificate != nil {
+		cert = *c.opts.Certificate
+	} else if cert, err = auth.Issue(host); err != nil {
+		_ = ln.Close()
+		return err
+	}
+	c.ln = ln
+	c.addr = "https://" + net.JoinHostPort(host, port) + c.opts.Prefix
+	handler := http.Handler(http.HandlerFunc(c.pushHandler))
+	if c.opts.Prefix != "" {
+		root := http.NewServeMux()
+		root.Handle(c.opts.Prefix+"/", http.StripPrefix(c.opts.Prefix, handler))
+		handler = root
+	}
+	c.srv = &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		ErrorLog:          log.New(io.Discard, "", 0),
+		TLSConfig:         &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12},
+	}
+	go func() { _ = c.srv.ServeTLS(ln, "", "") }() // ends with Close
+	return nil
+}
+
+// pushHandler answers the console's calls with the checks of the envelope package
+// and the apply loop.
+func (c *Connector) pushHandler(w http.ResponseWriter, r *http.Request) {
+	rt := c.current()
+	if rt == nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	v := c.verifier(rt)
+	c.mu.Lock()
+	key := c.st.key
+	c.mu.Unlock()
+	mux := http.NewServeMux()
+	envelope.Mount(mux, envelope.Config{
+		ConnectionID: v.Pairing().ConnectionID,
+		Keys:         c.trustedKeys(v.PinnedKeys),
+		Gate:         v.Classify,
+		SigningKeys:  func() []ed25519.PrivateKey { return []ed25519.PrivateKey{key} },
+	}, pushService{c: c, rt: rt})
+	c.faultyRequests(mux, v.Pairing().ConnectionID, v.PinnedKeys).ServeHTTP(w, r)
+}
+
+type pushService struct {
+	connectapi.UnimplementedService
+	c  *Connector
+	rt *runtime
+}
+
+func (s pushService) loop() *applyloop.Loop {
+	return s.c.loopFor(s.c.verifier(s.rt).Pairing().ConnectionID)
+}
+
+func (s pushService) Pair(_ context.Context, req *connect.Request[v0_1.Pair]) (*connect.Response[v0_1.PairResult], error) {
+	m := req.Msg
+	v := s.c.verifier(s.rt)
+	r := v.Handle(time.Now(), m.ConnectionId, m.CallerKey, m.Proof, m.ConsoleBase)
+	s.c.mu.Lock()
+	s.c.st.pairing = v.Pairing()
+	s.c.mu.Unlock()
+	out := &v0_1.PairResult{Outcome: string(r.Outcome)}
+	if r.Outcome == pairing.OutcomePaired {
+		out.AnswerKey, out.AnswerProof, out.Manifest = r.AnswerKey, r.AnswerProof, s.c.opts.Manifest
+	}
+	if r.Pin != nil {
+		rt, base, id := s.rt, r.ConsoleBase, r.ConnectionID
+		rt.wg.Add(1)
+		go func() {
+			defer rt.wg.Done()
+			s.c.afterPush(rt, base, id)
+		}()
+	}
+	return connect.NewResponse(out), nil
+}
+
+// afterPush announces and reads every record, once the console's first call proved
+// the code.
+func (c *Connector) afterPush(rt *runtime, base, connection string) {
+	keys := func() sign.Keys { return c.verifier(rt).PinnedKeys() }
+	c.announce(rt, base, connection, keys)
+	c.fullRead(rt, base, connection, keys, nil)
+}
+
+func (s pushService) Apply(ctx context.Context, req *connect.Request[v0_1.Apply]) (*connect.Response[v0_1.ApplyResult], error) {
+	if !s.c.opts.Faults.touchesApply() {
+		return s.loop().Service().Apply(ctx, req)
+	}
+	connection := s.c.verifier(s.rt).Pairing().ConnectionID
+	seen, _ := ctx.Value(reservedSeen{}).(bool)
+	a, err := s.c.applyRecord(ctx, connection, s.loop(), req.Msg.GetRecord(), seen)
+	if err != nil {
+		return nil, applyError(err)
+	}
+	return connect.NewResponse(applyAnswer(a)), nil
+}
+
+func (s pushService) ReadBack(ctx context.Context, req *connect.Request[v0_1.ReadBack]) (*connect.Response[v0_1.ReadBackResult], error) {
+	if !s.c.opts.Faults.ListsForgottenInReadBack {
+		return s.loop().Service().ReadBack(ctx, req)
+	}
+	connection := s.c.verifier(s.rt).Pairing().ConnectionID
+	items, next, err := s.c.readBack(ctx, connection, s.loop(), req.Msg.GetCursor(), int(req.Msg.GetLimit()))
+	if err != nil {
+		return nil, applyError(err)
+	}
+	return connect.NewResponse(&v0_1.ReadBackResult{Items: items, NextCursor: next}), nil
+}
+
+func (s pushService) Forget(ctx context.Context, req *connect.Request[v0_1.Forget]) (*connect.Response[v0_1.ForgetResult], error) {
+	if !s.c.opts.Faults.touchesForget() {
+		return s.loop().Service().Forget(ctx, req)
+	}
+	connection := s.c.verifier(s.rt).Pairing().ConnectionID
+	if err := s.c.forget(ctx, connection, s.loop(), req.Msg.GetRecipient()); err != nil {
+		return nil, applyError(err)
+	}
+	return connect.NewResponse(&v0_1.ForgetResult{Outcome: decode.OutcomeForgotten}), nil
+}
+
+// NewCode makes the connector show a code, in place of any it showed before, and
+// returns its secret as two groups of five. A connector of a real application shows
+// a code on its operator's request; this one lets a test ask for as many as it needs.
+func (c *Connector) NewCode() (string, error) {
+	if c.opts.Transport != Push {
+		return "", errors.New("fixture: a pull connector shows no code")
+	}
+	rt := c.current()
+	if rt == nil {
+		return "", errors.New("fixture: the connector is stopped")
+	}
+	c.mu.Lock()
+	v, err := pairing.NewVerifier(c.st.key, c.st.pairing)
+	c.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	shown, err := v.NewCode(time.Now(), "")
+	if err != nil {
+		return "", err
+	}
+	// The new verifier takes over from the old one: the code it shows is the only live
+	// one, as an operator's new code ends the old.
+	c.mu.Lock()
+	rt.verifier = v
+	c.code = shown
+	c.codes = append(c.codes, shown)
+	c.mu.Unlock()
+	return shown, nil
+}
+
+// Code is the code the push connector shows now, as two groups of five.
+func (c *Connector) Code() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.code
+}
+
+// Codes are every code the push connector showed, in order.
+func (c *Connector) Codes() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]string(nil), c.codes...)
+}
+
+// CodeReader returns a reader that yields a new code, one line at a time, each time
+// it is read. Giving it to the conformance suite as its standard input answers each
+// request for a further code.
+func (c *Connector) CodeReader() io.Reader { return codeReader{c: c} }
+
+type codeReader struct{ c *Connector }
+
+func (r codeReader) Read(p []byte) (int, error) {
+	code, err := r.c.NewCode()
+	if err != nil {
+		return 0, err
+	}
+	return copy(p, code+"\n"), nil
+}

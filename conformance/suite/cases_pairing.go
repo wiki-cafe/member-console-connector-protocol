@@ -1,0 +1,952 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package suite
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+
+	"google.golang.org/protobuf/proto"
+
+	"membcons.dev/connector/internal/canonical"
+	"membcons.dev/connector/pairing"
+	"membcons.dev/connector/protocol/v0_1"
+	"membcons.dev/connector/protocol/v0_1/decode"
+	"membcons.dev/connector/protocol/v0_1/envelope"
+	"membcons.dev/connector/sign"
+)
+
+// The cases of the group connector-pairing (spec/pairing.md), with the suite playing
+// the console. Under push the suite is the side that makes the first call and a case
+// that needs a code the connector has not yet ended reads a further one; under pull the
+// suite makes the code and is the side that answers. A case that breaks a pairing
+// pairs again before it ends, so that the cases after it find the connector paired.
+func init() {
+	for _, c := range []Case{
+		{ID: "connector-pairing/answer-proves-the-code", Group: ConnectorPairing, Run: answerProvesTheCode},
+		{ID: "connector-pairing/repeated-first-call-answered-again", Group: ConnectorPairing, Run: repeatedFirstCall},
+		{ID: "connector-pairing/wrong-proof-answered-bare-and-sixth-proof-no-code", Group: ConnectorPairing, Run: wrongProofsEndTheCode},
+		{ID: "connector-pairing/malformed-pair-answered-400-and-code-stays-live", Group: ConnectorPairing, Run: malformedPair},
+		{ID: "connector-pairing/restart-keeps-its-key", Group: ConnectorPairing, Run: restartKeepsItsKey},
+		{ID: "connector-pairing/second-key-pins-neither", Group: ConnectorPairing, Run: secondKeyPinsNeither},
+		{ID: "connector-pairing/store-lost-paired-again-same-counts", Group: ConnectorPairing, Run: storeLostPairedAgain},
+		{ID: "connector-pairing/code-forms-pair", Group: ConnectorPairing, Run: codeFormsPair},
+		{ID: "connector-pairing/short-code-or-u-sends-no-proof", Group: ConnectorPairing, Run: shortCodeSendsNoProof},
+		{ID: "connector-pairing/wrong-proof-pins-nothing", Group: ConnectorPairing, Run: wrongProofPinsNothing},
+		{ID: "connector-pairing/proof-under-other-key-pins-nothing", Group: ConnectorPairing, Run: proofUnderOtherKey},
+		{ID: "connector-pairing/wrong-answer-proof-pins-nothing", Group: ConnectorPairing, Run: wrongAnswerProof},
+		{ID: "connector-pairing/second-key-first-drops-the-console-key", Group: ConnectorPairing, Run: secondKeyFirst},
+		{ID: "connector-pairing/lost-answer-retried-under-the-same-key", Group: ConnectorPairing, Run: lostAnswerRetried},
+		{ID: "connector-pairing/unaccepted-authority-pairs-nothing", Group: ConnectorPairing, Run: unacceptedAuthority},
+		{ID: "connector-pairing/second-connection-applies-nothing-from-the-first", Group: ConnectorPairing, Run: secondConnection},
+	} {
+		Register(c)
+	}
+}
+
+func pushOnly(t *T) error {
+	if t.Config.Transport != Push {
+		return fmt.Errorf("%w: the case is about the code a push connector shows", ErrNotApplicable)
+	}
+	return nil
+}
+
+func pullOnly(t *T) error {
+	if t.Config.Transport != Pull {
+		return fmt.Errorf("%w: the case is about the code a pull console shows", ErrNotApplicable)
+	}
+	return nil
+}
+
+// ---------------------------------------------------------------- push: the calls
+
+type pairReply struct {
+	Resp   Response
+	Status int
+	Body   map[string]any
+}
+
+func (r *pairReply) outcome() string {
+	s, _ := r.Body["outcome"].(string)
+	return s
+}
+
+func (r *pairReply) has(member string) bool {
+	_, ok := r.Body[member]
+	return ok
+}
+
+// pairCall sends a `pair` to a push connector, signed by key, with a proof of secret
+// over key and the connection identifier. mutate changes the body's members before it
+// is sent.
+func pairCall(t *T, secret string, key ed25519.PrivateKey, mutate func(map[string]any)) (*pairReply, error) {
+	id := t.Console.ConnectionID()
+	k, err := pairing.DeriveKey(secret, id)
+	if err != nil {
+		return nil, err
+	}
+	pub := key.Public().(ed25519.PublicKey)
+	raw, err := canonical.Marshal(&v0_1.Pair{
+		ProtocolVersion: v0_1.Version, ConnectionId: id, Op: decode.OpPair,
+		CallerKey: pairing.EncodeKey(pub), Proof: pairing.CallerProof(k, pub, id), ConsoleBase: t.Console.Base,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if mutate != nil {
+		var m map[string]any
+		if err := json.Unmarshal(raw, &m); err != nil {
+			return nil, err
+		}
+		mutate(m)
+		if raw, err = json.Marshal(m); err != nil {
+			return nil, err
+		}
+	}
+	resp, err := t.Push.SendRawAs(t.Ctx, v0_1.PathPair, newID(), raw, key)
+	out := &pairReply{Resp: resp, Status: resp.Status}
+	t.Record(resp.Exchange.Sent, resp.Exchange.Received)
+	if err != nil {
+		return out, fmt.Errorf("the connector could not be reached: %w", err)
+	}
+	if resp.Status == http.StatusOK {
+		if err := json.Unmarshal(resp.Body, &out.Body); err != nil {
+			return out, fmt.Errorf("the answer to a pair is not JSON: %w", err)
+		}
+	}
+	return out, nil
+}
+
+// liveCode returns the secret of a code the connector shows that no proof has verified
+// under and five failed proofs have not ended.
+func liveCode(t *T) (string, error) { return t.Codes.Live(t.Ctx, t.ID) }
+
+func randomKey() ed25519.PrivateKey {
+	_, k, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		panic("suite: no randomness: " + err.Error())
+	}
+	return k
+}
+
+// rePair pairs a push connector again with a code the connector shows, as the
+// console, onto the connection it plays.
+func rePair(t *T) error {
+	secret, err := liveCode(t)
+	if err != nil {
+		return err
+	}
+	res, err := t.Push.Pair(t.Ctx, secret)
+	if err != nil || !res.Paired {
+		return fmt.Errorf("the connector did not pair again: %v", err)
+	}
+	t.Codes.Ended()
+	return nil
+}
+
+// pairPullAgain gives a pull connector a new code of the console it plays and waits for
+// its pairing.
+func pairPullAgain(t *T) error {
+	before := t.Console.Pairings()
+	code, err := t.Console.NewPullCode()
+	if err != nil {
+		return err
+	}
+	if err := t.Driver.GivePullCode(t.Ctx, code); err != nil {
+		return fmt.Errorf("the connector refused a code: %w", err)
+	}
+	return awaitPairing(t, before)
+}
+
+func awaitPairing(t *T, before int) error {
+	ok := t.Console.Await(t.Ctx, 15*time.Second, func([]Event) bool { return t.Console.Pairings() > before })
+	if !ok {
+		return fmt.Errorf("the connector did not pair with the code it was given")
+	}
+	// A pull connector is paired for the cases after it once it reads the feed.
+	n := t.Console.EventCount()
+	t.Console.Await(t.Ctx, 5*time.Second, func(events []Event) bool {
+		for _, e := range events[min(n, len(events)):] {
+			if strings.HasSuffix(e.Path, v0_1.PathFeed) {
+				return true
+			}
+		}
+		return false
+	})
+	return nil
+}
+
+// pairAgain pairs the connector again under either transport.
+func pairAgain(t *T) error {
+	if t.Config.Transport == Push {
+		return rePair(t)
+	}
+	return pairPullAgain(t)
+}
+
+// ---------------------------------------------------------------- push cases
+
+// freshProof pairs the connector with a code it shows now, so that the code is proved
+// and still checked; a restart ends a code, so a case that repeats a proof makes its own.
+func freshProof(t *T) (string, error) {
+	secret, err := liveCode(t)
+	if err != nil {
+		return "", err
+	}
+	res, err := t.Push.Pair(t.Ctx, secret)
+	if err != nil || !res.Paired {
+		return "", t.fail(&Reply{Exchange: res.Exchange}, "the connector did not pair with a live code: %v", err)
+	}
+	t.Codes.Ended()
+	return secret, nil
+}
+
+// answerProvesTheCode repeats the first call, which the connector answers again and
+// verifies the answer as the console does: signed under the answer_key it carries,
+// which is the key that signed it, and with an answer_proof that verifies over the
+// suite's key, the answer_key and the identifier.
+func answerProvesTheCode(t *T) error {
+	if err := pushOnly(t); err != nil {
+		return err
+	}
+	secret, err := freshProof(t)
+	if err != nil {
+		return err
+	}
+	rep, err := pairCall(t, secret, t.Console.PrivateKey(), nil)
+	if err != nil {
+		return err
+	}
+	if rep.Status != http.StatusOK || rep.outcome() != decode.PairPaired {
+		return t.fail(&Reply{Exchange: rep.Resp.Exchange}, "a repeat of the first call was answered HTTP status %d, outcome %q, not paired", rep.Status, rep.outcome())
+	}
+	answerKey, err := pairing.DecodeKey(fmt.Sprint(rep.Body["answer_key"]))
+	if err != nil {
+		return t.fail(&Reply{Exchange: rep.Resp.Exchange}, "answer_key is not a key of 32 bytes in unpadded base64url")
+	}
+	answers := envelope.Answers{ConnectionID: t.Console.ConnectionID(), Keys: func() sign.Keys { return sign.Keys{answerKey} }}
+	if _, _, err := answers.VerifyAnswer(decode.OpPair, rep.Resp.RequestID, rep.Resp.Header, rep.Resp.Body); err != nil {
+		return t.fail(&Reply{Exchange: rep.Resp.Exchange}, "the answer is not signed by its answer_key, or does not name its request: %v", err)
+	}
+	k, err := pairing.DeriveKey(secret, t.Console.ConnectionID())
+	if err != nil {
+		return err
+	}
+	proof, _ := rep.Body["answer_proof"].(string)
+	if !pairing.VerifyAnswerProof(k, t.Console.PublicKey(), answerKey, t.Console.ConnectionID(), proof) {
+		return t.fail(&Reply{Exchange: rep.Resp.Exchange}, "answer_proof does not verify over the suite's key, the answer_key and the identifier")
+	}
+	if !rep.has("manifest") {
+		return t.fail(&Reply{Exchange: rep.Resp.Exchange}, "a paired answer carries no manifest")
+	}
+	if !answerKey.Equal(t.Console.ConnectorKey()) {
+		return t.fail(&Reply{Exchange: rep.Resp.Exchange}, "the answer_key is not the key the connector's earlier answers were signed under")
+	}
+	return nil
+}
+
+// repeatedFirstCall checks a first call repeated after a lost answer is answered with
+// the same answer.
+func repeatedFirstCall(t *T) error {
+	if err := pushOnly(t); err != nil {
+		return err
+	}
+	secret, err := freshProof(t)
+	if err != nil {
+		return err
+	}
+	first := t.Console.LastPairAnswer()
+	if first == nil {
+		return fmt.Errorf("the suite holds no pairing to repeat")
+	}
+	rep, err := pairCall(t, secret, t.Console.PrivateKey(), nil)
+	if err != nil {
+		return err
+	}
+	if rep.outcome() != decode.PairPaired {
+		return t.fail(&Reply{Exchange: rep.Resp.Exchange}, "a repeat of the first call was answered %q, not paired", rep.outcome())
+	}
+	if rep.Body["answer_key"] != pairing.EncodeKey(first.Key) || rep.Body["answer_proof"] != first.Proof {
+		return t.fail(&Reply{Exchange: rep.Resp.Exchange}, "a repeat of the first call was answered with another answer_key or answer_proof than the first")
+	}
+	// A repeat spends no attempt: five more wrong proofs of another code would be needed
+	// to end it, and the proved code is still checked after them.
+	return nil
+}
+
+// wrongProofsEndTheCode sends five wrong proofs, each answered `proof_failed` with no
+// key, proof or manifest, and a sixth proof, which is answered `no_code` whatever it is.
+func wrongProofsEndTheCode(t *T) error {
+	if err := pushOnly(t); err != nil {
+		return err
+	}
+	secret, err := liveCode(t)
+	if err != nil {
+		return err
+	}
+	defer t.Codes.Ended()
+	wrong, err := pairing.GenerateSecret()
+	if err != nil {
+		return err
+	}
+	unpinned := randomKey()
+	for i := 1; i <= pairing.MaxFailedProofs; i++ {
+		key := t.Console.PrivateKey()
+		if i == 1 {
+			// The first wrong proof comes from a key the connector has not pinned.
+			key = unpinned
+		}
+		rep, err := pairCall(t, wrong, key, nil)
+		if err != nil {
+			return err
+		}
+		if rep.Status != http.StatusOK || rep.outcome() != decode.PairProofFailed {
+			return t.fail(&Reply{Exchange: rep.Resp.Exchange}, "wrong proof %d was answered HTTP status %d, outcome %q, not proof_failed", i, rep.Status, rep.outcome())
+		}
+		for _, member := range []string{"answer_key", "answer_proof", "manifest"} {
+			if rep.has(member) {
+				return t.fail(&Reply{Exchange: rep.Resp.Exchange}, "a wrong proof was answered with %s", member)
+			}
+		}
+	}
+	if err := pushedUnderUnpinnedKey(t, unpinned, "a wrong proof"); err != nil {
+		return err
+	}
+	rep, err := pairCall(t, secret, t.Console.PrivateKey(), nil)
+	if err != nil {
+		return err
+	}
+	if rep.outcome() != decode.PairNoCode {
+		return t.fail(&Reply{Exchange: rep.Resp.Exchange}, "the sixth proof was answered %q, not no_code", rep.outcome())
+	}
+	for _, member := range []string{"answer_key", "answer_proof", "manifest"} {
+		if rep.has(member) {
+			return t.fail(&Reply{Exchange: rep.Resp.Exchange}, "a proof of an ended code was answered with %s", member)
+		}
+	}
+	return nil
+}
+
+// malformedPair sends a key of 31 bytes and an uppercase identifier, which are
+// answered HTTP status 400 with no body, and four wrong proofs after them, which leave
+// the code live for the proof that verifies.
+func malformedPair(t *T) error {
+	if err := pushOnly(t); err != nil {
+		return err
+	}
+	secret, err := liveCode(t)
+	if err != nil {
+		return err
+	}
+	defer t.Codes.Ended()
+	short := base64.RawURLEncoding.EncodeToString(make([]byte, 31))
+	for name, mutate := range map[string]func(map[string]any){
+		"a caller_key of 31 bytes": func(m map[string]any) { m["caller_key"] = short },
+		"an uppercase identifier":  func(m map[string]any) { m["connection_id"] = strings.ToUpper(fmt.Sprint(m["connection_id"])) },
+	} {
+		rep, err := pairCall(t, secret, t.Console.PrivateKey(), mutate)
+		if err != nil {
+			return err
+		}
+		if rep.Status != http.StatusBadRequest || len(rep.Resp.Body) != 0 {
+			return t.fail(&Reply{Exchange: rep.Resp.Exchange}, "%s was answered HTTP status %d with %d bytes, not 400 and no body", name, rep.Status, len(rep.Resp.Body))
+		}
+	}
+	wrong, err := pairing.GenerateSecret()
+	if err != nil {
+		return err
+	}
+	unpinned := randomKey()
+	for i := 1; i <= pairing.MaxFailedProofs-1; i++ {
+		key := t.Console.PrivateKey()
+		if i == 1 {
+			key = unpinned
+		}
+		rep, err := pairCall(t, wrong, key, nil)
+		if err != nil {
+			return err
+		}
+		if rep.outcome() != decode.PairProofFailed {
+			return t.fail(&Reply{Exchange: rep.Resp.Exchange}, "wrong proof %d after a malformed call was answered %q, not proof_failed", i, rep.outcome())
+		}
+	}
+	if err := pushedUnderUnpinnedKey(t, unpinned, "a wrong proof"); err != nil {
+		return err
+	}
+	res, err := t.Push.Pair(t.Ctx, secret)
+	if err != nil || !res.Paired {
+		return t.fail(&Reply{Exchange: res.Exchange}, "four wrong proofs after malformed calls did not leave the code live: %v", err)
+	}
+	return nil
+}
+
+// pushedUnderUnpinnedKey sends a record signed by a key the connector must not hold,
+// after a wrong proof was made under it, and fails when the connector answers it.
+func pushedUnderUnpinnedKey(t *T, other ed25519.PrivateKey, what string) error {
+	km, _, err := t.manifestKeys()
+	if err != nil {
+		return err
+	}
+	key, kind := km.workspace, decode.RecipientWorkspace
+	if key == "" {
+		key, kind = km.person, decode.RecipientPerson
+	}
+	body, err := t.ApplyBody(t.record(t.recipient(kind), 1, onSwitch(key)))
+	if err != nil {
+		return err
+	}
+	resp, err := t.Push.SendRawAs(t.Ctx, v0_1.PathApply, newID(), body, other)
+	if err != nil {
+		return err
+	}
+	if resp.Status == http.StatusOK {
+		return t.fail(&Reply{Exchange: resp.Exchange}, "a message signed by the key of %s was answered; the connector pinned a key from a proof that does not verify", what)
+	}
+	return nil
+}
+
+// secondKeyPinsNeither proves the code under a second key. The connector answers it
+// `code_proved_twice`, pins neither key, drops the console's, and answers a message
+// signed by the dropped key `code_proved_twice`.
+func secondKeyPinsNeither(t *T) error {
+	if err := pushOnly(t); err != nil {
+		return err
+	}
+	// The code to prove under two keys is one the connector shows now, which the first
+	// key proves.
+	secret, err := freshProof(t)
+	if err != nil {
+		return err
+	}
+	problem := func() error {
+		again, err := pairCall(t, secret, t.Console.PrivateKey(), nil)
+		if err != nil {
+			return err
+		}
+		if again.outcome() != decode.PairPaired {
+			return t.fail(&Reply{Exchange: again.Resp.Exchange}, "the first key's proof, repeated, was answered %q, not paired", again.outcome())
+		}
+		other := randomKey()
+		second, err := pairCall(t, secret, other, nil)
+		if err != nil {
+			return err
+		}
+		if second.outcome() != decode.PairCodeProvedTwice {
+			return t.fail(&Reply{Exchange: second.Resp.Exchange}, "a second key's proof of a proved code was answered %q, not code_proved_twice", second.outcome())
+		}
+		km, _, err := t.manifestKeys()
+		if err != nil {
+			return err
+		}
+		key := km.workspace
+		kind := decode.RecipientWorkspace
+		if key == "" {
+			key, kind = km.person, decode.RecipientPerson
+		}
+		held := t.recipient(kind)
+		body, err := t.ApplyBody(t.record(held, 1, onSwitch(key)))
+		if err != nil {
+			return err
+		}
+		rep, err := t.Send(decode.OpApply, body, patience)
+		if err != nil {
+			return err
+		}
+		if !rep.Answered || rep.Outcome != decode.PairCodeProvedTwice {
+			return t.fail(rep, "a record signed by the dropped console key was answered %q, not code_proved_twice", rep.Outcome)
+		}
+		resp, err := t.Push.SendRawAs(t.Ctx, v0_1.PathApply, newID(), body, other)
+		if err != nil {
+			return err
+		}
+		if resp.Status == http.StatusOK {
+			return t.fail(&Reply{Exchange: resp.Exchange}, "a message signed by the second key was answered; the connector pinned it")
+		}
+		return nil
+	}()
+	// The connector is paired again, whatever happened, for the cases after this one.
+	if err := rePair(t); err != nil && problem == nil {
+		return err
+	}
+	return problem
+}
+
+// ---------------------------------------------------------------- both transports
+
+// restartKeepsItsKey restarts the connector and checks it answers under the key it was
+// paired with.
+func restartKeepsItsKey(t *T) error {
+	before := t.Console.ConnectorKey()
+	announces := t.Console.Announces()
+	if err := t.Driver.Restart(t.Ctx); err != nil {
+		return err
+	}
+	if t.Config.Transport == Push {
+		deadline := time.Now().Add(15 * time.Second)
+		var rep *Reply
+		var err error
+		for {
+			rep, err = t.ReadBack("", 0)
+			if err == nil || time.Now().After(deadline) {
+				break
+			}
+			t.Console.Settle(t.Ctx, 100*time.Millisecond)
+		}
+		if err != nil {
+			return fmt.Errorf("after a restart the connector no longer answers under the key it was paired with: %w", err)
+		}
+		if rep.Outcome == decode.PairCodeProvedTwice {
+			return t.fail(rep, "after a restart the connector no longer holds the console's key")
+		}
+	} else if !t.Console.Await(t.Ctx, 15*time.Second, func([]Event) bool { return t.Console.Announces() > announces }) {
+		return fmt.Errorf("after a restart the connector made no call the console accepts under its key")
+	}
+	if after := t.Console.ConnectorKey(); !after.Equal(before) {
+		return fmt.Errorf("the connector's key changed")
+	}
+	return nil
+}
+
+// storeLostPairedAgain deletes the connector's key and store, pairs it again onto the
+// same connection and checks its read-back reports the same held counts, with nothing
+// taken out before the last page of the full read.
+func storeLostPairedAgain(t *T) error {
+	km, _, err := t.manifestKeys()
+	if err != nil {
+		return err
+	}
+	kind, key := decode.RecipientWorkspace, km.workspace
+	if key == "" {
+		kind, key = decode.RecipientPerson, km.person
+	}
+	if key == "" {
+		return ErrNotApplicable
+	}
+	var made []*v0_1.Recipient
+	listed := map[string]bool{key: true, km.limit: km.limit != ""}
+	for i := 0; i < 2; i++ {
+		r := t.recipient(kind)
+		entries := []*v0_1.Entry{onSwitch(key)}
+		if km.limit != "" && kind == decode.RecipientWorkspace {
+			l := int64(2)
+			entries = append(entries, &v0_1.Entry{Kind: decode.KindLimit, Key: km.limit, Limit: &l})
+		}
+		if _, err := t.Apply(t.record(r, 1, entries...)); err != nil {
+			return err
+		}
+		made = append(made, r)
+	}
+	before, _, err := t.ReadBackAll()
+	if err != nil {
+		return err
+	}
+	for _, r := range made {
+		if before[r.Kind+"/"+r.Id] == nil {
+			return fmt.Errorf("the read-back does not list a recipient the connector applied a record for")
+		}
+	}
+
+	// The full read has two pages, and the second is held while the read-back is read.
+	asked, release := make(chan struct{}), make(chan struct{})
+	t.Console.mu.Lock()
+	oldSize := t.Console.PageSize
+	t.Console.PageSize = 1
+	t.Console.mu.Unlock()
+	defer func() {
+		t.Console.mu.Lock()
+		t.Console.PageSize = oldSize
+		t.Console.mu.Unlock()
+		t.Console.SetScript(Script{})
+	}()
+	var once = make(chan struct{}, 1)
+	t.Console.SetScript(Script{FullReadPage: func(page int, cursor string) {
+		if page != 2 {
+			return
+		}
+		select {
+		case once <- struct{}{}:
+			close(asked)
+		default:
+		}
+		select {
+		case <-release:
+		case <-time.After(20 * time.Second):
+		}
+	}})
+	if err := t.Driver.LoseStore(t.Ctx); err != nil {
+		return err
+	}
+	if err := pairAgain(t); err != nil {
+		close(release)
+		return err
+	}
+	select {
+	case <-asked:
+	case <-time.After(15 * time.Second):
+		close(release)
+		return fmt.Errorf("the connector, paired again with its store deleted, did not read the records of the connection")
+	}
+	mid, pages, err := t.ReadBackAll()
+	if err != nil {
+		close(release)
+		return err
+	}
+	for key, item := range mid {
+		// A key the record of the recipient lists is read as the record gave it; a key a
+		// record omits is read as not held only once a record for the kind of holder has
+		// listed it, which the store that was lost remembered.
+		keys := listed
+		if rec := t.Console.Booked(key); rec != nil {
+			keys = map[string]bool{}
+			for _, e := range rec.GetEntitlements() {
+				keys[e.Key] = true
+			}
+		}
+		if want := before[key]; want == nil || !proto.Equal(listedOnly(want, keys), listedOnly(item, keys)) {
+			close(release)
+			return t.fail(pages[len(pages)-1], "before the last page of the full read the read-back of %s differs from what it reported before the store was lost", key)
+		}
+	}
+	close(release)
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		after, pages, err := t.ReadBackAll()
+		if err != nil {
+			return err
+		}
+		complete := true
+		for _, r := range made {
+			k := r.Kind + "/" + r.Id
+			if after[k] == nil {
+				complete = false
+			} else if !proto.Equal(listedOnly(before[k], listed), listedOnly(after[k], listed)) {
+				return t.fail(pages[len(pages)-1], "the read-back of %s after the full read differs from what it reported before the store was lost", k)
+			}
+		}
+		if complete {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return t.fail(pages[len(pages)-1], "the connector did not apply the records of the full read")
+		}
+		t.Console.Settle(t.Ctx, 100*time.Millisecond)
+	}
+}
+
+// listedOnly is a read-back item with the entries of the keys the case's records listed
+// alone: a key some other record declared is kept by a connector's store, which the loss
+// of the store ends.
+func listedOnly(item *v0_1.ReadBackItem, keys map[string]bool) *v0_1.ReadBackItem {
+	out := proto.Clone(item).(*v0_1.ReadBackItem)
+	out.Entitlements = nil
+	for _, e := range item.Entitlements {
+		if keys[e.Key] {
+			out.Entitlements = append(out.Entitlements, e)
+		}
+	}
+	return out
+}
+
+// secondConnection pairs the connector to a second connection identifier and checks
+// it applies nothing from the first. It is the last case of the group: the suite
+// plays the second connection afterwards.
+func secondConnection(t *T) error {
+	km, _, err := t.manifestKeys()
+	if err != nil {
+		return err
+	}
+	kind, key := decode.RecipientWorkspace, km.workspace
+	if key == "" {
+		kind, key = decode.RecipientPerson, km.person
+	}
+	if key == "" {
+		return ErrNotApplicable
+	}
+	r := t.recipient(kind)
+	if _, err := t.Apply(t.record(r, 1, onSwitch(key))); err != nil {
+		return err
+	}
+	if err := t.Console.Reconnect(); err != nil {
+		return err
+	}
+	if err := pairAgain(t); err != nil {
+		return err
+	}
+	t.Console.Settle(t.Ctx, 700*time.Millisecond)
+	items, pages, err := t.ReadBackAll()
+	if err != nil {
+		return err
+	}
+	if len(items) != 0 {
+		return t.fail(pages[len(pages)-1], "a connector paired to a second connection identifier reports %d recipients, none of which that connection gave it", len(items))
+	}
+	return nil
+}
+
+// ---------------------------------------------------------------- pull cases
+
+// pairingEvents counts the calls to the pairing endpoint after the first n events.
+func pairingEvents(t *T, n int) []Event {
+	var out []Event
+	for _, e := range t.Console.EventsFrom(n) {
+		if strings.Contains(e.Path, v0_1.PathPair) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// callsOtherThanPairing are the requests after the first n events that are not the
+// pairing's own, made more than quiet after the first pairing call.
+func callsOtherThanPairing(t *T, n int, quiet time.Duration) []Event {
+	events := t.Console.EventsFrom(n)
+	var first time.Time
+	for _, e := range events {
+		if strings.Contains(e.Path, v0_1.PathPair) {
+			first = e.At
+			break
+		}
+	}
+	var out []Event
+	for _, e := range events {
+		if !strings.Contains(e.Path, v0_1.PathPair) && !first.IsZero() && e.At.After(first.Add(quiet)) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// codeFormsPair gives a pull connector the code with its secret in each form an
+// operator may type it, and checks each pairs.
+func codeFormsPair(t *T) error {
+	if err := pullOnly(t); err != nil {
+		return err
+	}
+	vs, err := loadVectors()
+	if err != nil {
+		return err
+	}
+	for _, f := range vs.pairing.SecretForms {
+		if f.Verdict != "verifies" {
+			continue
+		}
+		before := t.Console.Pairings()
+		code, err := t.Console.PullCodeEntered(f.Entered)
+		if err != nil {
+			return err
+		}
+		if err := t.Driver.GivePullCode(t.Ctx, code); err != nil {
+			return fmt.Errorf("the connector refused the code with its secret entered as %q (%s): %w", f.Entered, f.Name, err)
+		}
+		if !t.Console.Await(t.Ctx, 15*time.Second, func([]Event) bool { return t.Console.Pairings() > before }) {
+			return fmt.Errorf("the connector did not pair with its secret entered as %q (%s)", f.Entered, f.Name)
+		}
+	}
+	return awaitPairing(t, t.Console.Pairings()-1)
+}
+
+// shortCodeSendsNoProof gives a pull connector codes whose secret is nine characters or
+// holds a U, and checks it makes no call.
+func shortCodeSendsNoProof(t *T) error {
+	if err := pullOnly(t); err != nil {
+		return err
+	}
+	vs, err := loadVectors()
+	if err != nil {
+		return err
+	}
+	for _, f := range vs.pairing.SecretForms {
+		if f.Verdict == "verifies" {
+			continue
+		}
+		n := t.Console.EventCount()
+		code, err := t.Console.PullCodeEntered(f.Entered)
+		if err != nil {
+			return err
+		}
+		_ = t.Driver.GivePullCode(t.Ctx, code) // a connector may refuse the code outright
+		t.Console.Settle(t.Ctx, 800*time.Millisecond)
+		if got := pairingEvents(t, n); len(got) > 0 {
+			return &Failure{Message: fmt.Sprintf("the connector sent a proof for a code whose secret is entered as %q (%s)", f.Entered, f.Name), Sent: got[0].Body}
+		}
+	}
+	return pairPullAgain(t)
+}
+
+// pullFailure gives an unpaired pull connector a code and an answer that must not pair
+// it, and checks it makes no call after the pairing call.
+func pullFailure(t *T, script Script, code func() (string, error), what string) error {
+	if err := pullOnly(t); err != nil {
+		return err
+	}
+	if err := t.Driver.LoseStore(t.Ctx); err != nil {
+		return err
+	}
+	t.Console.Settle(t.Ctx, 300*time.Millisecond)
+	text, err := code()
+	if err != nil {
+		return err
+	}
+	t.Console.SetScript(script)
+	n := t.Console.EventCount()
+	problem := func() error {
+		if err := t.Driver.GivePullCode(t.Ctx, text); err != nil {
+			return fmt.Errorf("the connector refused the code: %w", err)
+		}
+		if !t.Console.Await(t.Ctx, 10*time.Second, func(events []Event) bool { return len(pairingEvents(t, n)) > 0 }) {
+			return fmt.Errorf("the connector made no pairing call")
+		}
+		t.Console.Settle(t.Ctx, 1500*time.Millisecond)
+		if extra := callsOtherThanPairing(t, n, 0); len(extra) > 0 {
+			return &Failure{Message: fmt.Sprintf("the connector went on to call %s after %s", extra[0].Path, what), Sent: extra[0].Body}
+		}
+		if calls := pairingEvents(t, n); len(calls) > 1 {
+			return &Failure{Message: fmt.Sprintf("the connector sent the pairing call again after %s", what), Sent: calls[1].Body}
+		}
+		// A connector that pinned the console and is slow to call has not shown it yet; one
+		// that is restarted announces its manifest at once if it holds a pin.
+		if err := t.Driver.Restart(t.Ctx); err != nil {
+			return err
+		}
+		t.Console.Settle(t.Ctx, 3*time.Second)
+		if extra := callsOtherThanPairing(t, n, 0); len(extra) > 0 {
+			return &Failure{Message: fmt.Sprintf("the connector, restarted after %s, called %s: it pinned the console", what, extra[0].Path), Sent: extra[0].Body}
+		}
+		return nil
+	}()
+	t.Console.SetScript(Script{})
+	if err := pairPullAgain(t); err != nil && problem == nil {
+		return err
+	}
+	return problem
+}
+
+func wrongProofPinsNothing(t *T) error {
+	return pullFailure(t, Script{}, t.Console.PullCodeWithSecret, "an answer that said the proof failed")
+}
+
+func proofUnderOtherKey(t *T) error {
+	other := randomKey().Public().(ed25519.PublicKey)
+	return pullFailure(t, Script{}, func() (string, error) { return t.Console.PullCodeWithKey(other) },
+		"a pairing answer signed by another key than the code's")
+}
+
+func wrongAnswerProof(t *T) error {
+	script := Script{PairResult: func(_ *v0_1.Pair, res *v0_1.PairResult) {
+		res.AnswerProof = base64.RawURLEncoding.EncodeToString(make([]byte, 32))
+	}}
+	return pullFailure(t, script, t.Console.NewPullCode, "a paired answer whose answer_proof is wrong")
+}
+
+// secondKeyFirst answers a pull connector's pairing call as the console would when
+// another key proved the code first.
+func secondKeyFirst(t *T) error {
+	if err := pullOnly(t); err != nil {
+		return err
+	}
+	code, err := t.Console.NewPullCode()
+	if err != nil {
+		return err
+	}
+	t.Console.SetScript(Script{PairResult: func(_ *v0_1.Pair, res *v0_1.PairResult) {
+		res.Outcome, res.AnswerKey, res.AnswerProof, res.Manifest = decode.PairCodeProvedTwice, "", "", nil
+	}})
+	n := t.Console.EventCount()
+	problem := func() error {
+		if err := t.Driver.GivePullCode(t.Ctx, code); err != nil {
+			return fmt.Errorf("the connector refused the code: %w", err)
+		}
+		if !t.Console.Await(t.Ctx, 10*time.Second, func([]Event) bool { return len(pairingEvents(t, n)) > 0 }) {
+			return fmt.Errorf("the connector made no pairing call")
+		}
+		t.Console.Settle(t.Ctx, t.Console.FeedWait+800*time.Millisecond)
+		if extra := callsOtherThanPairing(t, n, 400*time.Millisecond); len(extra) > 0 {
+			return &Failure{Message: fmt.Sprintf("the connector went on to call %s after the answer code_proved_twice", extra[0].Path), Sent: extra[0].Body}
+		}
+		if calls := pairingEvents(t, n); len(calls) > 1 {
+			return &Failure{Message: "the connector tried the code again after the answer code_proved_twice", Sent: calls[1].Body}
+		}
+		return nil
+	}()
+	t.Console.SetScript(Script{})
+	if err := pairPullAgain(t); err != nil && problem == nil {
+		return err
+	}
+	return problem
+}
+
+// lostAnswerRetried loses the answer to the first call and checks the retry carries the
+// same key and proof.
+func lostAnswerRetried(t *T) error {
+	if err := pullOnly(t); err != nil {
+		return err
+	}
+	code, err := t.Console.NewPullCode()
+	if err != nil {
+		return err
+	}
+	before := t.Console.Pairings()
+	n := t.Console.EventCount()
+	t.Console.SetScript(Script{DropPairAnswers: 1})
+	defer t.Console.SetScript(Script{})
+	if err := t.Driver.GivePullCode(t.Ctx, code); err != nil {
+		return fmt.Errorf("the connector refused the code: %w", err)
+	}
+	if !t.Console.Await(t.Ctx, 30*time.Second, func([]Event) bool { return len(pairingEvents(t, n)) >= 2 }) {
+		return fmt.Errorf("the connector did not call again after an answer was lost")
+	}
+	calls := pairingEvents(t, n)
+	if len(calls) < 2 {
+		return fmt.Errorf("the connector paired without a second call")
+	}
+	var first v0_1.Pair
+	if err := decode.Unmarshal(calls[0].Body, &first); err != nil {
+		return err
+	}
+	for _, c := range calls[1:] {
+		var again v0_1.Pair
+		if err := decode.Unmarshal(c.Body, &again); err != nil {
+			return err
+		}
+		if again.CallerKey != first.CallerKey || again.Proof != first.Proof {
+			return &Failure{Message: "a call after a lost answer carries another key or proof than the first", Sent: c.Body}
+		}
+		if c.ID != calls[0].ID {
+			return &Failure{Message: "a call after a lost answer carries another message identifier than the first", Sent: c.Body}
+		}
+	}
+	return awaitPairing(t, before)
+}
+
+// unacceptedAuthority makes the console present a certificate from an authority the
+// connector was not told to trust and checks the connector pairs with nothing.
+func unacceptedAuthority(t *T) error {
+	if err := pullOnly(t); err != nil {
+		return err
+	}
+	code, err := t.Console.NewPullCode()
+	if err != nil {
+		return err
+	}
+	n := t.Console.EventCount()
+	t.Console.ServeUntrusted(true)
+	defer t.Console.ServeUntrusted(false)
+	if err := t.Driver.GivePullCode(t.Ctx, code); err != nil {
+		return fmt.Errorf("the connector refused the code: %w", err)
+	}
+	t.Console.Settle(t.Ctx, 1500*time.Millisecond)
+	if got := pairingEvents(t, n); len(got) > 0 {
+		return &Failure{Message: "the connector sent a proof over a connection whose certificate no authority it trusts issued", Sent: got[0].Body}
+	}
+	t.Console.ServeUntrusted(false)
+	return pairPullAgain(t)
+}
+
+var _ = sort.Strings

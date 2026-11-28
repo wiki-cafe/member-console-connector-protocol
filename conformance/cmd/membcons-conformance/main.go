@@ -3,6 +3,12 @@
 // Command membcons-conformance checks a connector against the connector protocol.
 // It plays the console toward one connector; see the conformance suite's
 // requirements in the specification repository for the command line.
+//
+// The program reads SSL_CERT_FILE and SSL_CERT_DIR on every platform, so that a
+// connector's author can trust the run's authority wherever the program runs; the
+// setting below is what makes Windows and macOS do it.
+//
+//go:debug x509sslcertoverrideplatform=1
 package main
 
 import (

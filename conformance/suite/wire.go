@@ -1,0 +1,379 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package suite
+
+import (
+	"bufio"
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"membcons.dev/connector/internal/canonical"
+	"membcons.dev/connector/protocol/v0_1"
+	"membcons.dev/connector/protocol/v0_1/decode"
+	"membcons.dev/connector/protocol/v0_1/envelope"
+)
+
+// ErrNotApplicable is returned, wrapped with its reason, by a case that has nothing to
+// check on this run: a case about a kind of key the manifest declares none of, or about
+// the other transport. The case is reported skipped.
+var ErrNotApplicable = errors.New("not applicable")
+
+// Driver is what the suite asks of the connector's author beyond the protocol: a
+// pull connector is given a code, and a connector is restarted, or restarted with
+// its store and key deleted. Every method returns once the connector has been asked,
+// not when it has finished; the suite watches what the connector then does. With no
+// Driver given the suite names the case and what to do on standard error, and waits
+// for a line on standard input.
+type Driver interface {
+	// GivePullCode gives a pull connector the code its console shows. It returns an
+	// error when the connector refuses the code before it makes any call.
+	GivePullCode(ctx context.Context, code string) error
+	// Restart stops the connector's process and starts it again with its key, its
+	// pairing and its store as they were.
+	Restart(ctx context.Context) error
+	// LoseStore stops the connector, deletes its key, its pairing and its store, and
+	// starts it again, unpaired, with everything the application holds as it was.
+	LoseStore(ctx context.Context) error
+}
+
+// stdinDriver asks the author, on the prompt, and waits for a line on in.
+type stdinDriver struct {
+	in     *bufio.Reader
+	out    io.Writer
+	caseID string
+}
+
+func (d stdinDriver) ask(ctx context.Context, what string) error {
+	_, err := d.askLine(ctx, fmt.Sprintf("membcons-conformance: the case %s needs you to %s, then press Enter:\n", d.caseID, what))
+	return err
+}
+
+// askLine prints the prompt and waits for a line on in, which it returns. A line that
+// begins with `refused` or `skip` is an error.
+func (d stdinDriver) askLine(ctx context.Context, prompt string) (string, error) {
+	if d.in == nil {
+		return "", errors.New("no answer can be read: standard input is closed")
+	}
+	if d.out != nil {
+		fmt.Fprint(d.out, prompt)
+	}
+	type reading struct {
+		line string
+		err  error
+	}
+	got := make(chan reading, 1)
+	go func() {
+		line, err := d.in.ReadString('\n')
+		if err == nil && strings.HasPrefix(strings.TrimSpace(line), "refused") {
+			err = errors.New("the connector refused the code")
+		}
+		if err == nil && strings.HasPrefix(strings.TrimSpace(line), "skip") {
+			err = errors.New("the author skipped what the case asked")
+		}
+		got <- reading{line, err}
+	}()
+	select {
+	case r := <-got:
+		return strings.TrimSpace(r.line), r.err
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+
+func (d stdinDriver) GivePullCode(ctx context.Context, code string) error {
+	return d.ask(ctx, "give the connector this code (if it refuses the code, say so by typing a line that starts with refused)\n"+code+"\nand")
+}
+
+func (d stdinDriver) Restart(ctx context.Context) error {
+	return d.ask(ctx, "restart the connector, keeping its key and its store")
+}
+
+func (d stdinDriver) LoseStore(ctx context.Context) error {
+	return d.ask(ctx, "restart the connector with its key, its pairing and its store deleted, leaving the application as it is")
+}
+
+// Reply is what a connector answered to one message of the console.
+type Reply struct {
+	// Answered is true when an answer that is a message came; a push connector's
+	// refusal and a pull connector's silence leave it false.
+	Answered bool
+	// Status is the HTTP status under push, and 200 under pull when an answer came.
+	Status int
+	// Raw is the answer's body as the connector wrote it, any content coding removed.
+	Raw []byte
+	// Op is the answer's `op`.
+	Op                 string
+	Outcome            string
+	NextAction         string
+	Recipient          *v0_1.Recipient
+	AppliedGeneration  int64
+	BegunGeneration    int64
+	AppliedContentHash string
+	Entitlements       []*v0_1.ReportedEntry
+	Items              []*v0_1.ReadBackItem
+	NextCursor         string
+	// Exchange is the message sent and the answer received.
+	Exchange Exchange
+}
+
+func newID() string {
+	var b [12]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic("suite: no randomness: " + err.Error())
+	}
+	return "msg_" + base64.RawURLEncoding.EncodeToString(b[:])
+}
+
+func (t *T) fail(rep *Reply, format string, args ...any) error {
+	f := &Failure{Message: fmt.Sprintf(format, args...)}
+	if rep != nil {
+		f.Sent, f.Received = rep.Exchange.Sent, rep.Exchange.Received
+	}
+	return f
+}
+
+// patience is how long a case waits for a pull connector's answer to an item it
+// expects to be answered, and refusing is how long for one it expects to be refused.
+const (
+	patience = 15 * time.Second
+	refusing = 300 * time.Millisecond
+)
+
+// Send delivers a message of the console to the connector as its body is given and
+// returns the answer. Under push the body is posted to the operation's path, signed
+// as it stands; under pull it is offered as a feed item made of the body's members,
+// which the console serves in the bytes given, and the answer is the one the
+// connector posts for the item. wait is how long to wait for a pull answer.
+func (t *T) Send(op string, body []byte, wait time.Duration) (*Reply, error) {
+	return t.SendID(newID(), op, body, wait)
+}
+
+// SendID is Send under a message identifier given, which a record's push carries
+// whatever the transport.
+func (t *T) SendID(id, op string, body []byte, wait time.Duration) (*Reply, error) {
+	if t.probe != nil {
+		return t.sendProbe(id, op, body, wait)
+	}
+	if t.Config.Transport == Push {
+		return t.sendPush(op, id, body)
+	}
+	return t.sendPull(op, id, body, wait)
+}
+
+var paths = map[string]string{
+	decode.OpApply:    v0_1.PathApply,
+	decode.OpReadBack: v0_1.PathReadBack,
+	decode.OpForget:   v0_1.PathForget,
+}
+
+func (t *T) sendPush(op, id string, body []byte) (*Reply, error) {
+	resp, err := t.Push.SendRaw(t.Ctx, paths[op], id, body)
+	rep := &Reply{Status: resp.Status, Exchange: resp.Exchange}
+	if err != nil {
+		return rep, t.fail(rep, "the connector could not be reached: %v", err)
+	}
+	if resp.Status != http.StatusOK {
+		return rep, nil
+	}
+	answers := envelope.Answers{ConnectionID: t.Console.ConnectionID(), Keys: t.Console.connectorKeys}
+	decoded, answerOp, err := answers.VerifyAnswer(op, id, resp.Header, resp.Body)
+	if err != nil {
+		return rep, t.fail(rep, "the answer to %s fails a check of every answer: %v", op, err)
+	}
+	rep.Answered, rep.Raw, rep.Op = true, decoded, answerOp
+	rep.Exchange.Received = decoded
+	if err := t.fillPush(rep, op, decoded); err != nil {
+		return rep, err
+	}
+	return rep, nil
+}
+
+// fillPush reads a push answer's members into the reply.
+func (t *T) fillPush(rep *Reply, op string, decoded []byte) error {
+	switch op {
+	case decode.OpApply:
+		var a v0_1.ApplyResult
+		if err := decode.Unmarshal(decoded, &a); err != nil {
+			return t.fail(rep, "the apply answer does not decode: %v", err)
+		}
+		rep.Outcome, rep.NextAction, rep.Recipient = a.Outcome, a.NextAction, a.Recipient
+		rep.AppliedGeneration, rep.BegunGeneration, rep.AppliedContentHash = a.AppliedGeneration, a.BegunGeneration, a.AppliedContentHash
+		rep.Entitlements = a.Entitlements
+	case decode.OpReadBack:
+		var a v0_1.ReadBackResult
+		if err := decode.Unmarshal(decoded, &a); err != nil {
+			return t.fail(rep, "the read-back answer does not decode: %v", err)
+		}
+		rep.Outcome, rep.Items, rep.NextCursor = a.Outcome, a.Items, a.NextCursor
+	case decode.OpForget:
+		var a v0_1.ForgetResult
+		if err := decode.Unmarshal(decoded, &a); err != nil {
+			return t.fail(rep, "the forget answer does not decode: %v", err)
+		}
+		rep.Outcome = a.Outcome
+	}
+	return nil
+}
+
+// pullItem makes the feed item that carries a message's body under pull: the members
+// of the operation's message, as the console serves them, and the version of the
+// answer when it is not the console's own.
+func pullItem(op, id string, body []byte) (raw json.RawMessage, version string, err error) {
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(body, &top); err != nil {
+		return nil, "", fmt.Errorf("the message to send is not JSON: %v", err)
+	}
+	item := map[string]json.RawMessage{}
+	item["id"], _ = json.Marshal(id)
+	item["op"], _ = json.Marshal(op)
+	var order = []string{"id", "op"}
+	for _, name := range []string{"record", "cursor", "limit", "recipient", reservedField} {
+		if v, ok := top[name]; ok {
+			item[name] = v
+			order = append(order, name)
+		}
+	}
+	var b strings.Builder
+	b.WriteByte('{')
+	for i, name := range order {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		k, _ := json.Marshal(name)
+		b.Write(k)
+		b.WriteByte(':')
+		b.Write(item[name])
+	}
+	b.WriteByte('}')
+	if r, ok := top["protocol_version"]; ok {
+		_ = json.Unmarshal(r, &version)
+	}
+	if version == v0_1.Version {
+		version = ""
+	}
+	return json.RawMessage(b.String()), version, nil
+}
+
+func (t *T) sendPull(op, id string, body []byte, wait time.Duration) (*Reply, error) {
+	raw, version, err := pullItem(op, id, body)
+	if err != nil {
+		return nil, t.fail(nil, "%v", err)
+	}
+	return t.offerPull(id, op, raw, version, wait)
+}
+
+// offerPull offers a feed item as it is written and waits for the connector's answer.
+func (t *T) offerPull(id, op string, raw json.RawMessage, version string, wait time.Duration) (*Reply, error) {
+	reply := t.Console.Offer(&v0_1.FeedItem{Id: id, Op: op}, raw, version)
+	rep := &Reply{Exchange: Exchange{Sent: []byte(raw)}}
+	if wait <= refusing {
+		// The case expects the connector to answer nothing, which means a refusal only
+		// when the connector has read the item: it polled again after it was served.
+		read := t.Console.Await(t.Ctx, patience, func([]Event) bool { return len(reply) > 0 || t.Console.PolledAfterServing(id) })
+		if !read {
+			t.Console.Withdraw(id)
+			return rep, t.fail(rep, "the connector did not poll the feed again within %v of being offered the item, so what it does with the item is not seen", patience)
+		}
+	}
+	select {
+	case r := <-reply:
+		a := r.Answer
+		rep.Answered, rep.Status, rep.Raw, rep.Op = true, http.StatusOK, r.Raw, decode.OpFeedAnswer
+		rep.Exchange.Received = r.Raw
+		rep.Outcome, rep.NextAction, rep.Recipient = a.Outcome, a.NextAction, a.Recipient
+		rep.AppliedGeneration, rep.BegunGeneration, rep.AppliedContentHash = a.AppliedGeneration, a.BegunGeneration, a.AppliedContentHash
+		rep.Entitlements, rep.Items, rep.NextCursor = a.Entitlements, a.Items, a.NextCursor
+	case <-time.After(wait):
+		t.Console.Withdraw(id)
+	case <-t.Ctx.Done():
+		t.Console.Withdraw(id)
+	}
+	return rep, nil
+}
+
+// ApplyBody is an `apply` message carrying rec, as the console writes it.
+func (t *T) ApplyBody(rec *v0_1.Record) ([]byte, error) {
+	return canonical.Marshal(&v0_1.Apply{
+		ProtocolVersion: v0_1.Version, ConnectionId: t.Console.ConnectionID(), Op: decode.OpApply, Record: rec,
+	})
+}
+
+// Apply delivers a record. A record the connector applied whole is kept in what the
+// full read serves.
+func (t *T) Apply(rec *v0_1.Record) (*Reply, error) {
+	body, err := t.ApplyBody(rec)
+	if err != nil {
+		return nil, err
+	}
+	rep, err := t.Send(decode.OpApply, body, patience)
+	if err != nil {
+		return rep, err
+	}
+	if !rep.Answered {
+		return rep, t.fail(rep, "the connector gave no answer to a record")
+	}
+	t.Console.Book(rec)
+	return rep, nil
+}
+
+// ReadBack asks for one page of the read-back.
+func (t *T) ReadBack(cursor string, limit int) (*Reply, error) {
+	body, err := canonical.Marshal(&v0_1.ReadBack{
+		ProtocolVersion: v0_1.Version, ConnectionId: t.Console.ConnectionID(), Op: decode.OpReadBack,
+		Cursor: cursor, Limit: int32(limit),
+	})
+	if err != nil {
+		return nil, err
+	}
+	rep, err := t.Send(decode.OpReadBack, body, patience)
+	if err == nil && !rep.Answered {
+		err = t.fail(rep, "the connector gave no answer to a read-back request (status %d)", rep.Status)
+	}
+	return rep, err
+}
+
+// ReadBackAll reads every page of the read-back and returns the items by recipient
+// ("kind/id") and the pages' replies.
+func (t *T) ReadBackAll() (map[string]*v0_1.ReadBackItem, []*Reply, error) {
+	items := map[string]*v0_1.ReadBackItem{}
+	var pages []*Reply
+	cursor := ""
+	for n := 0; n < 1000; n++ {
+		rep, err := t.ReadBack(cursor, 0)
+		if err != nil {
+			return nil, pages, err
+		}
+		pages = append(pages, rep)
+		for _, it := range rep.Items {
+			items[bookKey(it.GetRecipient())] = it
+		}
+		if rep.NextCursor == "" {
+			return items, pages, nil
+		}
+		cursor = rep.NextCursor
+	}
+	return nil, pages, errors.New("the read-back does not end")
+}
+
+// Forget delivers a forget request.
+func (t *T) Forget(r *v0_1.Recipient) (*Reply, error) {
+	body, err := canonical.Marshal(&v0_1.Forget{
+		ProtocolVersion: v0_1.Version, ConnectionId: t.Console.ConnectionID(), Op: decode.OpForget, Recipient: r,
+	})
+	if err != nil {
+		return nil, err
+	}
+	rep, err := t.Send(decode.OpForget, body, patience)
+	if err == nil && !rep.Answered {
+		err = t.fail(rep, "the connector gave no answer to a forget (status %d)", rep.Status)
+	}
+	return rep, err
+}

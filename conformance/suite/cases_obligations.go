@@ -1,0 +1,1387 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package suite
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"strconv"
+	"time"
+
+	"google.golang.org/protobuf/proto"
+
+	"membcons.dev/connector/protocol/v0_1"
+	"membcons.dev/connector/protocol/v0_1/decode"
+)
+
+// The cases of the group connector-obligations (spec/obligations.md): what a connector
+// does with the records it is sent for a switch and for a key a record omits, what its
+// answers say, how it links an account to a recipient, what it does after losing its
+// store, and how it carries out a forget. The cases for limited keys come with the
+// console's limits: a limit entry appears here only as an entry a record carries.
+func init() {
+	for _, c := range []Case{
+		{ID: "connector-obligations/absent-key-reads-as-not-held", Group: ConnectorObligations, Probe: true, Run: absentKeyReadsOff},
+		{ID: "connector-obligations/granted-absent-and-null", Group: ConnectorObligations, Probe: true, Run: grantedAbsentAndNull},
+		{ID: "connector-obligations/switch-off-ends-use-and-on-restores-it", Group: ConnectorObligations, Run: switchOffThenOn},
+		{ID: "connector-obligations/generation-zero-or-absent-refused", Group: ConnectorObligations, Run: generationZeroRefused},
+		{ID: "connector-obligations/repeat-of-a-record-moves-nothing", Group: ConnectorObligations, Run: repeatMovesNothing},
+
+		{ID: "connector-obligations/applied-names-the-pushed-generation", Group: ConnectorObligations, Run: appliedNamesGeneration},
+		{ID: "connector-obligations/answer-before-any-applied-generation-carries-zero", Group: ConnectorObligations, Run: unlinkedCarriesZero},
+		{ID: "connector-obligations/failed-entry-leaves-the-others-carried-out", Group: ConnectorObligations, Run: failedLeavesOthers},
+		{ID: "connector-obligations/stale-answer-names-the-highest-begun", Group: ConnectorObligations, Run: staleNamesBegun},
+		{ID: "connector-obligations/every-answer-and-item-names-begun-generation", Group: ConnectorObligations, Run: everyAnswerNamesBegun},
+		{ID: "connector-obligations/repeat-carried-out-again-restores-the-record", Group: ConnectorObligations, Run: repeatRestores},
+		{ID: "connector-obligations/same-identity-for-a-second-recipient-is-linked-elsewhere", Group: ConnectorObligations, Run: linkedElsewhere},
+
+		{ID: "connector-obligations/nothing-is-linked-without-something-held", Group: ConnectorObligations, Run: nothingLinkedWithoutHolding},
+		{ID: "connector-obligations/nothing-taken-out-for-lack-of-a-record", Group: ConnectorObligations, Run: nothingTakenOutForLackOfRecord},
+		{ID: "connector-obligations/lost-store-reads-every-record-and-makes-nothing-twice", Group: ConnectorObligations, Run: lostStoreMakesNothingTwice},
+		{ID: "connector-obligations/forget-of-an-unknown-identifier-answers-forgotten", Group: ConnectorObligations, Run: forgetUnknown},
+		{ID: "connector-obligations/forget-removes-the-identifier-from-every-read-back", Group: ConnectorObligations, Run: forgetRemoves},
+		{ID: "connector-obligations/record-after-a-forget-answers-forgotten-and-creates-nothing", Group: ConnectorObligations, Run: recordAfterForget},
+		{ID: "connector-obligations/pending-link-never-lands-after-a-forget", Group: ConnectorObligations, Run: pendingLinkNeverLands},
+		{ID: "connector-obligations/forget-endpoint-refuses-an-apply-body", Group: ConnectorObligations, Run: forgetRefusesApplyBody},
+		{ID: "connector-obligations/reserved-recipient-matches", Group: ConnectorObligations, Run: reservedMatches},
+		// Last of the group: it pairs the connector to a connection no record was sent on.
+		{ID: "connector-obligations/key-no-record-listed-is-left-alone", Group: ConnectorObligations, Run: unlistedKeyNotReported},
+	} {
+		Register(c)
+	}
+}
+
+// ---------------------------------------------------------------- helpers
+
+// holderOf returns the manifest's keys, and the kind of holder and the key of a switch
+// the cases use, or ErrNotApplicable when the manifest declares no switch.
+func holderOf(t *T) (km keyMap, m *v0_1.Manifest, kind, key string, err error) {
+	km, m, err = t.manifestKeys()
+	if err != nil {
+		return
+	}
+	kind, key = firstSwitch(km)
+	if key == "" {
+		err = fmt.Errorf("%w: the manifest declares no switch", ErrNotApplicable)
+	}
+	return
+}
+
+// secondEntry returns another entry for a holder of the kind than the switch key: another
+// switch the manifest declares for it, off, or else the kind's limit key, only as an
+// entry the record carries. It returns nil when the manifest declares neither.
+func secondEntry(m *v0_1.Manifest, kind, key string) *v0_1.Entry {
+	var limit *v0_1.Entry
+	for _, k := range m.GetKeys() {
+		if k.Recipient != kind || k.Key == key {
+			continue
+		}
+		switch k.Kind {
+		case decode.KindSwitch:
+			return offSwitch(k.Key)
+		case decode.KindLimit:
+			if limit == nil {
+				n := int64(1)
+				limit = &v0_1.Entry{Kind: decode.KindLimit, Key: k.Key, Limit: &n}
+			}
+		}
+	}
+	return limit
+}
+
+// applyUnbooked delivers a record the full read is not to serve, and returns the answer.
+func (t *T) applyUnbooked(rec *v0_1.Record) (*Reply, error) {
+	body, err := t.ApplyBody(rec)
+	if err != nil {
+		return nil, err
+	}
+	rep, err := t.Send(decode.OpApply, body, patience)
+	if err != nil {
+		return rep, err
+	}
+	if !rep.Answered {
+		return rep, t.fail(rep, "the connector gave no answer to a record (status %d)", rep.Status)
+	}
+	return rep, nil
+}
+
+// editedApply is the body of an apply carrying rec, changed by edit, which sees the
+// record's members.
+func (t *T) editedApply(rec *v0_1.Record, edit func(record map[string]any)) ([]byte, error) {
+	body, err := t.ApplyBody(rec)
+	if err != nil {
+		return nil, err
+	}
+	var m map[string]any
+	if err := json.Unmarshal(body, &m); err != nil {
+		return nil, err
+	}
+	record, ok := m["record"].(map[string]any)
+	if !ok {
+		return nil, errors.New("the body holds no record")
+	}
+	edit(record)
+	return json.Marshal(m)
+}
+
+// applyEdited delivers a record in the spelling edit gives it; the full read serves rec
+// when book is true.
+func (t *T) applyEdited(rec *v0_1.Record, book bool, edit func(record map[string]any)) (*Reply, error) {
+	body, err := t.editedApply(rec, edit)
+	if err != nil {
+		return nil, err
+	}
+	rep, err := t.Send(decode.OpApply, body, patience)
+	if err != nil {
+		return rep, err
+	}
+	if !rep.Answered {
+		return rep, t.fail(rep, "the connector gave no answer to a record (status %d)", rep.Status)
+	}
+	if book {
+		t.Console.Book(rec)
+	}
+	return rep, nil
+}
+
+func reportedEntry(rep *Reply, key string) *v0_1.ReportedEntry {
+	for _, e := range rep.Entitlements {
+		if e.Key == key {
+			return e
+		}
+	}
+	return nil
+}
+
+func itemEntry(item *v0_1.ReadBackItem, key string) *v0_1.ReportedEntry {
+	for _, e := range item.GetEntitlements() {
+		if e.Key == key {
+			return e
+		}
+	}
+	return nil
+}
+
+// readBackOf reads every page and returns the item of a recipient, nil when none lists
+// it, and the last page's reply.
+func readBackOf(t *T, r *v0_1.Recipient) (*v0_1.ReadBackItem, *Reply, error) {
+	items, pages, err := t.ReadBackAll()
+	if err != nil {
+		return nil, nil, err
+	}
+	var last *Reply
+	if len(pages) > 0 {
+		last = pages[len(pages)-1]
+	}
+	return items[bookKey(r)], last, nil
+}
+
+// wantOutcome fails when an answer is not the outcome.
+func (t *T) wantOutcome(rep *Reply, want, what string) error {
+	if rep.Outcome != want {
+		return t.fail(rep, "%s was answered %q, not %q", what, rep.Outcome, want)
+	}
+	return nil
+}
+
+// wantSwitch checks a reported switch is present and reads as want.
+func (t *T) wantSwitch(rep *Reply, e *v0_1.ReportedEntry, key string, want bool, what string) error {
+	if e == nil {
+		return t.fail(rep, "%s names no entry for the switch %s", what, key)
+	}
+	if e.Granted == nil {
+		return t.fail(rep, "%s reports the switch %s with no `granted`: presence is required", what, key)
+	}
+	if *e.Granted != want {
+		return t.fail(rep, "%s reports the switch %s granted %v, not %v", what, key, *e.Granted, want)
+	}
+	return nil
+}
+
+var digits = regexp.MustCompile(`^(0|[1-9][0-9]*)$`)
+
+// generationsOf reads `applied_generation` and `begun_generation` of a message that
+// carries them, and fails when either is absent or is not a JSON string of 0 or more.
+func generationsOf(m map[string]json.RawMessage) (applied, begun int64, err error) {
+	read := func(name string) (int64, error) {
+		raw, ok := m[name]
+		if !ok {
+			return 0, fmt.Errorf("`%s` is absent: it is written on every one, 0 included", name)
+		}
+		var s string
+		if json.Unmarshal(raw, &s) != nil || !digits.MatchString(s) {
+			return 0, fmt.Errorf("`%s` is %s, not a JSON string of 0 or more", name, raw)
+		}
+		return strconv.ParseInt(s, 10, 64)
+	}
+	if applied, err = read("applied_generation"); err != nil {
+		return
+	}
+	begun, err = read("begun_generation")
+	if err == nil && begun < applied {
+		err = fmt.Errorf("`begun_generation` %d is below `applied_generation` %d", begun, applied)
+	}
+	return
+}
+
+// checkGenerations checks that an answer to an apply names both generations, with the
+// highest begun at or above the highest applied.
+func (t *T) checkGenerations(rep *Reply) error {
+	if rep == nil || !rep.Answered || rep.Outcome == decode.OutcomeForgotten {
+		return nil
+	}
+	var top map[string]json.RawMessage
+	if json.Unmarshal(rep.Raw, &top) != nil {
+		return nil
+	}
+	if _, _, err := generationsOf(top); err != nil {
+		return t.fail(rep, "the answer %q: %v", rep.Outcome, err)
+	}
+	return nil
+}
+
+// checkItemGenerations checks each item of a page of the read-back the same way.
+func (t *T) checkItemGenerations(rep *Reply) error {
+	if rep == nil || !rep.Answered {
+		return nil
+	}
+	var top struct {
+		Items []map[string]json.RawMessage `json:"items"`
+	}
+	if json.Unmarshal(rep.Raw, &top) != nil {
+		return nil
+	}
+	for _, it := range top.Items {
+		if _, _, err := generationsOf(it); err != nil {
+			return t.fail(rep, "a read-back item: %v", err)
+		}
+	}
+	return nil
+}
+
+// ---------------------------------------------------------------- switches and absence
+
+// grantedAndReadBack lists a switch on in a record and checks the connector held it: the
+// answer reports it granted, and so does the read-back. A connector that reads every
+// switch as off would otherwise pass the cases that go on to omit the key.
+func grantedAndReadBack(t *T, r *v0_1.Recipient, gen int64, key, what string) error {
+	rep, err := t.Apply(t.record(r, gen, onSwitch(key)))
+	if err != nil {
+		return err
+	}
+	if err := t.wantOutcome(rep, decode.OutcomeApplied, what); err != nil {
+		return err
+	}
+	if err := t.wantSwitch(rep, reportedEntry(rep, key), key, true, "the answer to "+what); err != nil {
+		return err
+	}
+	item, last, err := readBackOf(t, r)
+	if err != nil {
+		return err
+	}
+	if item == nil {
+		return t.fail(last, "the read-back does not list %s, which %s reached", bookKey(r), what)
+	}
+	return t.wantSwitch(last, itemEntry(item, key), key, true, "the read-back after "+what)
+}
+
+func absentKeyReadsOff(t *T) error {
+	_, _, kind, key, err := holderOf(t)
+	if err != nil {
+		return err
+	}
+	r := t.recipient(kind)
+	if err := grantedAndReadBack(t, r, 1, key, "the record that lists the key on"); err != nil {
+		return err
+	}
+	// Generation 2 lists nothing: the key is declared, so it is not held.
+	rep, err := t.Apply(t.record(r, 2))
+	if err != nil {
+		return err
+	}
+	if err := t.wantOutcome(rep, decode.OutcomeApplied, "a record that omits a declared key"); err != nil {
+		return err
+	}
+	if e := reportedEntry(rep, key); e != nil {
+		if err := t.wantSwitch(rep, e, key, false, "the answer to a record that omits it"); err != nil {
+			return err
+		}
+	}
+	item, last, err := readBackOf(t, r)
+	if err != nil {
+		return err
+	}
+	if item == nil {
+		return t.fail(last, "the read-back does not list %s, which a record at generation 2 reached", bookKey(r))
+	}
+	return t.wantSwitch(last, itemEntry(item, key), key, false, "the read-back after a record that omits the key")
+}
+
+// unlistedKeyNotReported checks a key no record has listed is left alone. The connector
+// counts a key as declared, for "not held", only once a record for that kind of holder
+// has listed it, so the case runs on a connection no record has been sent on, with a
+// record that lists one switch: the keys the manifest declares besides it, for the same
+// kind of holder and for the other, are neither reported nor read as not held.
+func unlistedKeyNotReported(t *T) error {
+	km, m, err := t.manifestKeys()
+	if err != nil {
+		return err
+	}
+	if len(m.GetKeys()) < 2 {
+		return fmt.Errorf("%w: the manifest declares one key, so no key is left unlisted", ErrNotApplicable)
+	}
+	if km.person == "" && km.workspace == "" {
+		return fmt.Errorf("%w: the manifest declares no switch", ErrNotApplicable)
+	}
+	// A connection no record has been sent on: what an earlier record listed for a kind of
+	// holder is declared for good.
+	if err := t.Console.Reconnect(); err != nil {
+		return err
+	}
+	if err := pairAgain(t); err != nil {
+		return err
+	}
+	if !t.Console.Await(t.Ctx, 15*time.Second, func([]Event) bool { return t.Console.Manifest() != nil }) {
+		return fmt.Errorf("the connector announced no manifest to the connection it was paired to again")
+	}
+	for _, k := range []struct{ kind, own string }{
+		{decode.RecipientWorkspace, km.workspace},
+		{decode.RecipientPerson, km.person},
+	} {
+		if k.own == "" {
+			continue
+		}
+		r := t.recipient(k.kind)
+		rep, err := t.Apply(t.record(r, 1, onSwitch(k.own)))
+		if err != nil {
+			return err
+		}
+		item, last, err := readBackOf(t, r)
+		if err != nil {
+			return err
+		}
+		for _, key := range m.GetKeys() {
+			if key.Key == k.own {
+				continue
+			}
+			if e := reportedEntry(rep, key.Key); e != nil {
+				return t.fail(rep, "the answer to a record for a %s reports %s, a key declared for a %s that no record has listed", k.kind, key.Key, key.Recipient)
+			}
+			if item != nil && itemEntry(item, key.Key) != nil {
+				return t.fail(last, "the read-back of a %s reports %s, a key declared for a %s that no record has listed", k.kind, key.Key, key.Recipient)
+			}
+		}
+	}
+	return nil
+}
+
+func grantedAbsentAndNull(t *T) error {
+	_, _, kind, key, err := holderOf(t)
+	if err != nil {
+		return err
+	}
+	r := t.recipient(kind)
+	gen := int64(0)
+	for _, spelling := range []struct {
+		name string
+		edit func(entry map[string]any)
+	}{
+		{"absent", func(e map[string]any) { delete(e, "granted") }},
+		{"null", func(e map[string]any) { e["granted"] = nil }},
+	} {
+		gen++
+		if err := grantedAndReadBack(t, r, gen, key, "the record that lists the key on"); err != nil {
+			return err
+		}
+		gen++
+		rec := t.record(r, gen, offSwitch(key))
+		rep, err := t.applyEdited(rec, true, func(record map[string]any) {
+			for _, e := range record["entitlements"].([]any) {
+				if entry := e.(map[string]any); entry["key"] == key {
+					spelling.edit(entry)
+				}
+			}
+		})
+		if err != nil {
+			return err
+		}
+		what := "a switch entry whose `granted` is " + spelling.name
+		if err := t.wantOutcome(rep, decode.OutcomeApplied, what); err != nil {
+			return err
+		}
+		if err := t.wantSwitch(rep, reportedEntry(rep, key), key, false, "the answer to "+what); err != nil {
+			return err
+		}
+		item, last, err := readBackOf(t, r)
+		if err != nil {
+			return err
+		}
+		if item == nil {
+			return t.fail(last, "the read-back does not list %s", bookKey(r))
+		}
+		if err := t.wantSwitch(last, itemEntry(item, key), key, false, "the read-back after "+what); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func switchOffThenOn(t *T) error {
+	_, _, kind, key, err := holderOf(t)
+	if err != nil {
+		return err
+	}
+	r := t.recipient(kind)
+	for gen, on := range []bool{true, false, true, false} {
+		g := int64(gen + 1)
+		sw := offSwitch(key)
+		if on {
+			sw = onSwitch(key)
+		}
+		rep, err := t.Apply(t.record(r, g, sw))
+		if err != nil {
+			return err
+		}
+		what := fmt.Sprintf("the record at generation %d that turns the switch %s", g, map[bool]string{true: "on", false: "off"}[on])
+		if err := t.wantOutcome(rep, decode.OutcomeApplied, what); err != nil {
+			return err
+		}
+		if rep.AppliedGeneration != g {
+			return t.fail(rep, "%s names %d as applied", what, rep.AppliedGeneration)
+		}
+		if err := t.wantSwitch(rep, reportedEntry(rep, key), key, on, "the answer to "+what); err != nil {
+			return err
+		}
+		item, last, err := readBackOf(t, r)
+		if err != nil {
+			return err
+		}
+		if item == nil {
+			// A switch that goes off destroys nothing: the recipient stays held.
+			return t.fail(last, "after %s the read-back no longer lists %s", what, bookKey(r))
+		}
+		if err := t.wantSwitch(last, itemEntry(item, key), key, on, "the read-back after "+what); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func generationZeroRefused(t *T) error {
+	_, _, kind, key, err := holderOf(t)
+	if err != nil {
+		return err
+	}
+	r := t.recipient(kind)
+	if _, err := t.Apply(t.record(r, 1, onSwitch(key))); err != nil {
+		return err
+	}
+	for _, v := range []struct {
+		name string
+		edit func(record map[string]any)
+	}{
+		{"generation 0", func(rec map[string]any) { rec["generation"] = "0" }},
+		{"no generation", func(rec map[string]any) { delete(rec, "generation") }},
+	} {
+		body, err := t.editedApply(t.record(r, 2, offSwitch(key)), v.edit)
+		if err != nil {
+			return err
+		}
+		rep, err := t.Send(decode.OpApply, body, refusing)
+		if err != nil {
+			return err
+		}
+		if rep.Answered {
+			return t.fail(rep, "the connector answered %q to a record with %s", rep.Outcome, v.name)
+		}
+		if t.Config.Transport == Push && rep.Status != 400 {
+			return t.fail(rep, "a record with %s was answered HTTP status %d, not 400", v.name, rep.Status)
+		}
+	}
+	item, last, err := readBackOf(t, r)
+	if err != nil {
+		return err
+	}
+	if item == nil || item.AppliedGeneration != 1 {
+		return t.fail(last, "after records without a generation of 1 or more the read-back no longer holds generation 1 of %s", bookKey(r))
+	}
+	return t.wantSwitch(last, itemEntry(item, key), key, true, "the read-back after records the connector refused")
+}
+
+func repeatMovesNothing(t *T) error {
+	_, _, kind, key, err := holderOf(t)
+	if err != nil {
+		return err
+	}
+	r := t.recipient(kind)
+	rec := t.record(r, 1, onSwitch(key))
+	first, err := t.Apply(rec)
+	if err != nil {
+		return err
+	}
+	if err := t.wantOutcome(first, decode.OutcomeApplied, "a record"); err != nil {
+		return err
+	}
+	before, _, err := readBackOf(t, r)
+	if err != nil {
+		return err
+	}
+	again, err := t.Apply(rec)
+	if err != nil {
+		return err
+	}
+	if err := t.wantOutcome(again, decode.OutcomeApplied, "a repeat of a record"); err != nil {
+		return err
+	}
+	if again.AppliedGeneration != first.AppliedGeneration || again.AppliedContentHash != first.AppliedContentHash {
+		return t.fail(again, "a repeat of a record names generation %d and hash %q, where the record named %d and %q",
+			again.AppliedGeneration, again.AppliedContentHash, first.AppliedGeneration, first.AppliedContentHash)
+	}
+	for _, e := range again.Entitlements {
+		if e.Moved != nil && *e.Moved != 0 {
+			return t.fail(again, "a repeat of a record moved %d under %s", *e.Moved, e.Key)
+		}
+	}
+	after, last, err := readBackOf(t, r)
+	if err != nil {
+		return err
+	}
+	if before == nil || after == nil || !proto.Equal(before, after) {
+		return t.fail(last, "a repeat of a record changed the read-back of %s", bookKey(r))
+	}
+	return nil
+}
+
+// ---------------------------------------------------------------- answers
+
+func appliedNamesGeneration(t *T) error {
+	_, m, kind, key, err := holderOf(t)
+	if err != nil {
+		return err
+	}
+	r := t.recipient(kind)
+	entries := []*v0_1.Entry{onSwitch(key)}
+	var also *v0_1.Entry
+	if e := secondEntry(m, kind, key); e != nil && e.Kind == decode.KindSwitch {
+		also = e
+		entries = append(entries, e)
+	}
+	rep, err := t.Apply(t.record(r, 7, entries...))
+	if err != nil {
+		return err
+	}
+	if err := t.wantOutcome(rep, decode.OutcomeApplied, "a record at generation 7"); err != nil {
+		return err
+	}
+	if rep.AppliedGeneration != 7 || rep.BegunGeneration < 7 {
+		return t.fail(rep, "the answer to generation 7 names %d as applied and %d as begun", rep.AppliedGeneration, rep.BegunGeneration)
+	}
+	if err := t.checkGenerations(rep); err != nil {
+		return err
+	}
+	if err := t.wantSwitch(rep, reportedEntry(rep, key), key, true, "the answer"); err != nil {
+		return err
+	}
+	if also != nil {
+		return t.wantSwitch(rep, reportedEntry(rep, also.Key), also.Key, false, "the answer")
+	}
+	return nil
+}
+
+// unlinkedRecord makes a recipient of the kind that the application has no account for,
+// and delivers a record that gives it nothing to hold.
+func unlinkedRecord(t *T, kind, key string, gen int64) (*v0_1.Recipient, *Reply, error) {
+	r := t.recipient(kind)
+	rep, err := t.applyUnbooked(t.record(r, gen, offSwitch(key)))
+	return r, rep, err
+}
+
+func unlinkedCarriesZero(t *T) error {
+	_, _, kind, key, err := holderOf(t)
+	if err != nil {
+		return err
+	}
+	_, rep, err := unlinkedRecord(t, kind, key, 3)
+	if err != nil {
+		return err
+	}
+	if err := t.wantOutcome(rep, decode.OutcomeUnlinked, "a record that holds only a switch that is off, for a recipient the application has no account for"); err != nil {
+		return err
+	}
+	var top map[string]json.RawMessage
+	if json.Unmarshal(rep.Raw, &top) != nil {
+		return t.fail(rep, "the answer is not a JSON object")
+	}
+	if string(top["applied_generation"]) != `"0"` {
+		return t.fail(rep, "an answer that names no generation carried out has `applied_generation` %s, not \"0\" written", top["applied_generation"])
+	}
+	if err := t.checkGenerations(rep); err != nil {
+		return err
+	}
+	if rep.AppliedGeneration >= 3 {
+		return t.fail(rep, "an `unlinked` answer names the pushed generation or a higher one as applied")
+	}
+	if rep.NextAction != "" && rep.NextAction != decode.NextActionSignIn {
+		return t.fail(rep, "an `unlinked` answer carries the next action %q", rep.NextAction)
+	}
+	return nil
+}
+
+func failedLeavesOthers(t *T) error {
+	refuser, ok := t.Driver.(EntryRefuser)
+	if !ok {
+		return errNoRefuser
+	}
+	_, m, kind, key, err := holderOf(t)
+	if err != nil {
+		return err
+	}
+	other := secondEntry(m, kind, key)
+	if other == nil {
+		return fmt.Errorf("%w: the manifest declares no second key for a %s", ErrNotApplicable, kind)
+	}
+	if err := refuser.RefuseEntry(t.Ctx, other.Key); err != nil {
+		return err
+	}
+	defer func() { _ = refuser.AllowEntries(t.Ctx) }() // the case is over; the author is asked again only if this fails
+	r := t.recipient(kind)
+	rec := t.record(r, 5, onSwitch(key), other)
+	rep, err := t.Apply(rec)
+	if err != nil {
+		return err
+	}
+	if err := t.wantOutcome(rep, decode.OutcomeFailed, "a record one of whose entries the application refuses"); err != nil {
+		return err
+	}
+	if rep.AppliedGeneration >= 5 {
+		return t.fail(rep, "a `failed` answer names the pushed generation or a higher one as applied")
+	}
+	if rep.BegunGeneration < 5 {
+		return t.fail(rep, "a `failed` answer for a record the connector began carries `begun_generation` %d, not 5 or more", rep.BegunGeneration)
+	}
+	if err := t.checkGenerations(rep); err != nil {
+		return err
+	}
+	item, last, err := readBackOf(t, r)
+	if err != nil {
+		return err
+	}
+	if item == nil {
+		return t.fail(last, "the read-back does not list %s, whose record the connector began", bookKey(r))
+	}
+	if err := t.wantSwitch(last, itemEntry(item, key), key, true, "the read-back after a `failed` answer (the other entry was carried out)"); err != nil {
+		return err
+	}
+	if item.BegunGeneration < 5 {
+		return t.fail(last, "the read-back item of a record the connector began names %d as begun", item.BegunGeneration)
+	}
+	// The application holds the entry again: the same record is carried out again.
+	if err := refuser.AllowEntries(t.Ctx); err != nil {
+		return err
+	}
+	rep, err = t.Apply(rec)
+	if err != nil {
+		return err
+	}
+	if err := t.wantOutcome(rep, decode.OutcomeApplied, "the same record once the application holds every entry"); err != nil {
+		return err
+	}
+	if rep.AppliedGeneration != 5 {
+		return t.fail(rep, "the repeat names %d as applied, not 5", rep.AppliedGeneration)
+	}
+	return nil
+}
+
+func staleNamesBegun(t *T) error {
+	_, _, kind, key, err := holderOf(t)
+	if err != nil {
+		return err
+	}
+	r := t.recipient(kind)
+	if _, err := t.Apply(t.record(r, 18, onSwitch(key))); err != nil {
+		return err
+	}
+	rep, err := t.applyUnbooked(t.record(r, 17, offSwitch(key)))
+	if err != nil {
+		return err
+	}
+	if err := t.wantOutcome(rep, decode.OutcomeStale, "generation 17 after generation 18"); err != nil {
+		return err
+	}
+	if rep.BegunGeneration < 18 {
+		return t.fail(rep, "a `stale` answer to generation 17 names %d as begun, not 18 or more", rep.BegunGeneration)
+	}
+	if err := t.checkGenerations(rep); err != nil {
+		return err
+	}
+	item, last, err := readBackOf(t, r)
+	if err != nil {
+		return err
+	}
+	if item == nil || item.AppliedGeneration != 18 {
+		return t.fail(last, "after a stale record the read-back does not hold generation 18 of %s", bookKey(r))
+	}
+	return t.wantSwitch(last, itemEntry(item, key), key, true, "the read-back after a stale record (nothing of generation 17 is carried out)")
+}
+
+func everyAnswerNamesBegun(t *T) error {
+	_, _, kind, key, err := holderOf(t)
+	if err != nil {
+		return err
+	}
+	r := t.recipient(kind)
+	var replies []*Reply
+	for _, step := range []struct {
+		gen  int64
+		on   bool
+		book bool
+	}{{4, true, true}, {2, false, false}, {5, false, true}} {
+		sw := offSwitch(key)
+		if step.on {
+			sw = onSwitch(key)
+		}
+		var rep *Reply
+		if step.book {
+			rep, err = t.Apply(t.record(r, step.gen, sw))
+		} else {
+			rep, err = t.applyUnbooked(t.record(r, step.gen, sw))
+		}
+		if err != nil {
+			return err
+		}
+		replies = append(replies, rep)
+	}
+	_, unlinked, err := unlinkedRecord(t, kind, key, 2)
+	if err != nil {
+		return err
+	}
+	replies = append(replies, unlinked)
+	for _, rep := range replies {
+		if err := t.checkGenerations(rep); err != nil {
+			return err
+		}
+	}
+	_, pages, err := t.ReadBackAll()
+	if err != nil {
+		return err
+	}
+	for _, rep := range pages {
+		if err := t.checkItemGenerations(rep); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func repeatRestores(t *T) error {
+	changer, ok := t.Driver.(DirectChanger)
+	if !ok {
+		return errNoChanger
+	}
+	_, _, kind, key, err := holderOf(t)
+	if err != nil {
+		return err
+	}
+	r := t.recipient(kind)
+	rec := t.record(r, 1, onSwitch(key))
+	if rep, err := t.Apply(rec); err != nil {
+		return err
+	} else if err := t.wantOutcome(rep, decode.OutcomeApplied, "a record"); err != nil {
+		return err
+	}
+	if err := changer.SwitchOffDirectly(t.Ctx, r, key); err != nil {
+		return err
+	}
+	// The record is the same one, at the same generation, with the same content: a
+	// connector that answered from what it stored would leave the application as it is.
+	rep, err := t.Apply(rec)
+	if err != nil {
+		return err
+	}
+	if err := t.wantOutcome(rep, decode.OutcomeApplied, "a repeat of a record after a direct change to the application"); err != nil {
+		return err
+	}
+	if err := t.wantSwitch(rep, reportedEntry(rep, key), key, true, "the answer to the repeat"); err != nil {
+		return err
+	}
+	item, last, err := readBackOf(t, r)
+	if err != nil {
+		return err
+	}
+	if item == nil {
+		return t.fail(last, "the read-back does not list %s", bookKey(r))
+	}
+	return t.wantSwitch(last, itemEntry(item, key), key, true, "the read-back after the repeat restored the record")
+}
+
+// identityRecord makes a record for a person that carries the identity the manifest's
+// items name, with the values the case gives, and no other.
+func identityRecord(m *v0_1.Manifest, rec *v0_1.Record, email, iss, sub string) error {
+	rec.Email, rec.OidcSubject = "", nil
+	declared := false
+	for _, item := range m.GetIdentity() {
+		switch item {
+		case decode.IdentityEmail:
+			rec.Email, declared = email, true
+		case decode.IdentityOidcSubject:
+			rec.OidcSubject, declared = &v0_1.OidcSubject{Iss: iss, Sub: sub}, true
+		}
+	}
+	if !declared {
+		return fmt.Errorf("%w: the manifest declares no identity item", ErrNotApplicable)
+	}
+	return nil
+}
+
+func linkedElsewhere(t *T) error {
+	km, m, err := t.manifestKeys()
+	if err != nil {
+		return err
+	}
+	if km.person == "" {
+		return fmt.Errorf("%w: the manifest declares no switch for a person", ErrNotApplicable)
+	}
+	tag, n := t.Console.Tag(), t.Console.NextSeq()
+	email := fmt.Sprintf("same-%s-%d@conformance.invalid", tag, n)
+	iss, sub := "https://issuer-"+tag+".conformance.invalid", fmt.Sprintf("sub-%s-%d", tag, n)
+	first := t.record(t.recipient(decode.RecipientPerson), 1, onSwitch(km.person))
+	second := t.record(t.recipient(decode.RecipientPerson), 1, onSwitch(km.person))
+	for _, rec := range []*v0_1.Record{first, second} {
+		if err := identityRecord(m, rec, email, iss, sub); err != nil {
+			return err
+		}
+	}
+	if rep, err := t.Apply(first); err != nil {
+		return err
+	} else if err := t.wantOutcome(rep, decode.OutcomeApplied, "a record for the first recipient"); err != nil {
+		return err
+	}
+	rep, err := t.applyUnbooked(second)
+	if err != nil {
+		return err
+	}
+	if err := t.wantOutcome(rep, decode.OutcomeLinkedElsewhere, "a record for a second recipient whose identity resolves to the account of the first"); err != nil {
+		return err
+	}
+	if e := reportedEntry(rep, km.person); e != nil && e.Granted != nil && *e.Granted {
+		return t.fail(rep, "a `linked_elsewhere` answer reports the switch %s on: nothing is carried out for the second recipient", km.person)
+	}
+	if err := t.checkGenerations(rep); err != nil {
+		return err
+	}
+	if rep.AppliedGeneration >= 1 {
+		return t.fail(rep, "a `linked_elsewhere` answer names the pushed generation as applied")
+	}
+	item, last, err := readBackOf(t, second.Recipient)
+	if err != nil {
+		return err
+	}
+	if item != nil {
+		if e := itemEntry(item, km.person); e != nil && e.Granted != nil && *e.Granted {
+			return t.fail(last, "the read-back reports the second recipient holding %s", km.person)
+		}
+	}
+	kept, last, err := readBackOf(t, first.Recipient)
+	if err != nil {
+		return err
+	}
+	if kept == nil {
+		return t.fail(last, "the first recipient is no longer in the read-back")
+	}
+	return t.wantSwitch(last, itemEntry(kept, km.person), km.person, true, "the read-back of the first recipient")
+}
+
+// ---------------------------------------------------------------- links, the store, forget
+
+func nothingLinkedWithoutHolding(t *T) error {
+	_, _, kind, key, err := holderOf(t)
+	if err != nil {
+		return err
+	}
+	r, rep, err := unlinkedRecord(t, kind, key, 1)
+	if err != nil {
+		return err
+	}
+	if err := t.wantOutcome(rep, decode.OutcomeUnlinked, "a record that holds only switches that are off"); err != nil {
+		return err
+	}
+	item, last, err := readBackOf(t, r)
+	if err != nil {
+		return err
+	}
+	if item != nil {
+		if e := itemEntry(item, key); e != nil && e.Granted != nil && *e.Granted {
+			return t.fail(last, "the read-back reports %s holding %s though nothing was linked for it", bookKey(r), key)
+		}
+	}
+	rep, err = t.Apply(t.record(r, 2, onSwitch(key)))
+	if err != nil {
+		return err
+	}
+	if err := t.wantOutcome(rep, decode.OutcomeApplied, "a record that turns the switch on for the same recipient"); err != nil {
+		return err
+	}
+	return t.wantSwitch(rep, reportedEntry(rep, key), key, true, "the answer")
+}
+
+func nothingTakenOutForLackOfRecord(t *T) error {
+	_, _, kind, key, err := holderOf(t)
+	if err != nil {
+		return err
+	}
+	r1 := t.recipient(kind)
+	if rep, err := t.Apply(t.record(r1, 1, onSwitch(key))); err != nil {
+		return err
+	} else if err := t.wantOutcome(rep, decode.OutcomeApplied, "a record that links an account"); err != nil {
+		return err
+	}
+	// The console holds no record for r1 from here: no page of any full read covers it.
+	t.Console.Unbook(r1)
+	defer t.Console.Unbook(r1)
+	for i := 0; i < 2; i++ {
+		if _, _, err := appliedRecord(t); err != nil {
+			return err
+		}
+	}
+	// A full read of one record to a page, held at its second page, shows the connector
+	// before its last page.
+	asked, release := make(chan struct{}), make(chan struct{})
+	restore := withPageSize(t, 1)
+	defer restore()
+	once := make(chan struct{}, 1)
+	t.Console.SetScript(Script{FullReadPage: func(page int, cursor string) {
+		if page != 2 {
+			return
+		}
+		select {
+		case once <- struct{}{}:
+			close(asked)
+		default:
+		}
+		select {
+		case <-release:
+		case <-time.After(30 * time.Second):
+		}
+	}})
+	if err := t.Driver.LoseStore(t.Ctx); err != nil {
+		return err
+	}
+	if err := pairAgain(t); err != nil {
+		close(release)
+		return err
+	}
+	select {
+	case <-asked:
+	case <-time.After(15 * time.Second):
+		close(release)
+		return fmt.Errorf("the connector, paired again with its store deleted, did not read the records of the connection")
+	}
+	// Before the last page: a record that gives r1 nothing is carried out for its
+	// account, which the connector did not take out.
+	check := func(gen int64, when string) error {
+		rep, err := t.applyUnbooked(t.record(r1, gen, offSwitch(key)))
+		if err != nil {
+			return err
+		}
+		if rep.Outcome != decode.OutcomeApplied {
+			return t.fail(rep, "%s the account of a recipient no record of the full read covers was answered %q: the connector took it out for lack of a record", when, rep.Outcome)
+		}
+		return nil
+	}
+	if err := check(2, "before the last page of the full read,"); err != nil {
+		close(release)
+		return err
+	}
+	close(release)
+	// After the last page of the full read, r1's account is still there.
+	deadline := time.Now().Add(30 * time.Second)
+	for t.Console.FullReadPages() < t.Console.BookSize() && time.Now().Before(deadline) {
+		t.Console.Settle(t.Ctx, 100*time.Millisecond)
+	}
+	t.Console.Settle(t.Ctx, 500*time.Millisecond)
+	return check(3, "after the last page of the full read,")
+}
+
+func lostStoreMakesNothingTwice(t *T) error {
+	counter, ok := t.Driver.(HeldCounter)
+	if !ok {
+		return errNoCounter
+	}
+	_, _, kind, key, err := holderOf(t)
+	if err != nil {
+		return err
+	}
+	var recs []*v0_1.Record
+	for i := 0; i < 2; i++ {
+		rec := t.record(t.recipient(kind), 1, onSwitch(key))
+		if _, err := t.Apply(rec); err != nil {
+			return err
+		}
+		recs = append(recs, rec)
+	}
+	before, _, err := t.ReadBackAll()
+	if err != nil {
+		return err
+	}
+	for _, rec := range recs {
+		if before[bookKey(rec.Recipient)] == nil {
+			return fmt.Errorf("the read-back does not list a recipient the connector applied a record for")
+		}
+	}
+	counts := map[string]int64{}
+	for _, rec := range recs {
+		if counts[bookKey(rec.Recipient)], err = counter.CountHeld(t.Ctx, rec.Recipient, key); err != nil {
+			return err
+		}
+	}
+	n := t.Console.EventCount()
+	if err := t.Driver.LoseStore(t.Ctx); err != nil {
+		return err
+	}
+	if err := pairAgain(t); err != nil {
+		return err
+	}
+	listed := map[string]bool{key: true}
+	var read []*Reply
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		after, pages, err := t.ReadBackAll()
+		read = pages
+		if err != nil {
+			return err
+		}
+		complete := true
+		for _, rec := range recs {
+			k := bookKey(rec.Recipient)
+			if after[k] == nil {
+				complete = false
+			} else if !proto.Equal(listedOnly(before[k], listed), listedOnly(after[k], listed)) {
+				return t.fail(pages[len(pages)-1], "the read-back of %s after the full read differs from what it reported before the store was lost", k)
+			}
+		}
+		if complete {
+			break
+		}
+		if time.Now().After(deadline) {
+			return t.fail(pages[len(pages)-1], "the connector did not apply the records of the full read after it lost its store")
+		}
+		t.Console.Settle(t.Ctx, 100*time.Millisecond)
+	}
+	if len(eventsOn(t.Console.EventsFrom(n), v0_1.PathRecords)) == 0 {
+		return fmt.Errorf("after losing its store the connector did not read the records of the connection")
+	}
+	// Nothing was made twice: the application holds no more for a recipient than it held
+	// before the store was lost, and the same record, pushed again, is carried out for the
+	// account the connector found and answered as it was before. The records of the full
+	// read are carried out one after another, so the count is taken once they have been.
+	t.Console.Settle(t.Ctx, 500*time.Millisecond)
+	for _, rec := range recs {
+		now, err := counter.CountHeld(t.Ctx, rec.Recipient, key)
+		if err != nil {
+			return err
+		}
+		if k := bookKey(rec.Recipient); now > counts[k] {
+			return t.fail(read[len(read)-1], "after losing its store and reading its records again the application holds %d things for %s under %s, where it held %d before: the connector made again what it had made", now, k, key, counts[k])
+		}
+	}
+	for _, rec := range recs {
+		rep, err := t.Apply(rec)
+		if err != nil {
+			return err
+		}
+		if err := t.wantOutcome(rep, decode.OutcomeApplied, "a record pushed again after the store was lost"); err != nil {
+			return err
+		}
+		if rep.AppliedGeneration != 1 {
+			return t.fail(rep, "the repeat names %d as applied", rep.AppliedGeneration)
+		}
+	}
+	return nil
+}
+
+func forgetUnknown(t *T) error {
+	for _, kind := range []string{decode.RecipientPerson, decode.RecipientWorkspace} {
+		r := t.recipient(kind)
+		for _, what := range []string{"a forget of an identifier the connector never held", "a repeat of that forget"} {
+			rep, err := t.Forget(r)
+			if err != nil {
+				return err
+			}
+			if err := t.wantOutcome(rep, decode.OutcomeForgotten, what); err != nil {
+				return err
+			}
+		}
+		item, last, err := readBackOf(t, r)
+		if err != nil {
+			return err
+		}
+		if item != nil {
+			return t.fail(last, "the read-back lists %s, which was forgotten", bookKey(r))
+		}
+	}
+	return nil
+}
+
+// held links a recipient of the kind and returns it.
+func held(t *T, kind, key string) (*v0_1.Recipient, error) {
+	r := t.recipient(kind)
+	rep, err := t.Apply(t.record(r, 1, onSwitch(key)))
+	if err != nil {
+		return nil, err
+	}
+	if err := t.wantOutcome(rep, decode.OutcomeApplied, "a record"); err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+func forgetRemoves(t *T) error {
+	_, _, kind, key, err := holderOf(t)
+	if err != nil {
+		return err
+	}
+	r, err := held(t, kind, key)
+	if err != nil {
+		return err
+	}
+	t.Console.Unbook(r)
+	for _, what := range []string{"a forget", "a repeat of the forget"} {
+		rep, err := t.Forget(r)
+		if err != nil {
+			return err
+		}
+		if err := t.wantOutcome(rep, decode.OutcomeForgotten, what); err != nil {
+			return err
+		}
+		item, last, err := readBackOf(t, r)
+		if err != nil {
+			return err
+		}
+		if item != nil {
+			return t.fail(last, "after %s the read-back still lists %s", what, bookKey(r))
+		}
+	}
+	return nil
+}
+
+func recordAfterForget(t *T) error {
+	km, m, kind, key, err := holderOf(t)
+	if err != nil {
+		return err
+	}
+	r, err := held(t, kind, key)
+	if err != nil {
+		return err
+	}
+	t.Console.Unbook(r)
+	if rep, err := t.Forget(r); err != nil {
+		return err
+	} else if err := t.wantOutcome(rep, decode.OutcomeForgotten, "a forget"); err != nil {
+		return err
+	}
+	rep, err := t.applyUnbooked(t.record(r, 2, onSwitch(key)))
+	if err != nil {
+		return err
+	}
+	if err := t.wantOutcome(rep, decode.OutcomeForgotten, "a later record naming the forgotten identifier"); err != nil {
+		return err
+	}
+	if e := reportedEntry(rep, key); e != nil && e.Granted != nil && *e.Granted {
+		return t.fail(rep, "the answer to a record for a forgotten identifier reports %s on", key)
+	}
+	item, last, err := readBackOf(t, r)
+	if err != nil {
+		return err
+	}
+	if item != nil {
+		return t.fail(last, "a record naming a forgotten identifier made the read-back list %s", bookKey(r))
+	}
+	if kind != decode.RecipientPerson || km.person == "" {
+		return nil
+	}
+	// A new recipient with the same identity gets an account.
+	tag, n := t.Console.Tag(), t.Console.NextSeq()
+	old, fresh := t.record(t.recipient(kind), 1, onSwitch(key)), t.record(t.recipient(kind), 1, onSwitch(key))
+	email, iss, sub := fmt.Sprintf("again-%s-%d@conformance.invalid", tag, n), "https://issuer-"+tag+".conformance.invalid", fmt.Sprintf("sub-%s-%d", tag, n)
+	for _, rec := range []*v0_1.Record{old, fresh} {
+		if err := identityRecord(m, rec, email, iss, sub); err != nil {
+			return nil
+		}
+	}
+	if rep, err := t.Apply(old); err != nil {
+		return err
+	} else if err := t.wantOutcome(rep, decode.OutcomeApplied, "a record for a recipient"); err != nil {
+		return err
+	}
+	t.Console.Unbook(old.Recipient)
+	if rep, err := t.Forget(old.Recipient); err != nil {
+		return err
+	} else if err := t.wantOutcome(rep, decode.OutcomeForgotten, "a forget"); err != nil {
+		return err
+	}
+	rep, err = t.Apply(fresh)
+	if err != nil {
+		return err
+	}
+	return t.wantOutcome(rep, decode.OutcomeApplied, "a record for a new recipient with the identity of one that was forgotten")
+}
+
+func pendingLinkNeverLands(t *T) error {
+	_, _, kind, key, err := holderOf(t)
+	if err != nil {
+		return err
+	}
+	r, rep, err := unlinkedRecord(t, kind, key, 1)
+	if err != nil {
+		return err
+	}
+	if err := t.wantOutcome(rep, decode.OutcomeUnlinked, "a record that gives the recipient nothing to hold"); err != nil {
+		return err
+	}
+	if rep, err := t.Forget(r); err != nil {
+		return err
+	} else if err := t.wantOutcome(rep, decode.OutcomeForgotten, "a forget of a recipient whose link is pending"); err != nil {
+		return err
+	}
+	rep, err = t.applyUnbooked(t.record(r, 2, onSwitch(key)))
+	if err != nil {
+		return err
+	}
+	if err := t.wantOutcome(rep, decode.OutcomeForgotten, "a record that would link the recipient after its forget"); err != nil {
+		return err
+	}
+	item, last, err := readBackOf(t, r)
+	if err != nil {
+		return err
+	}
+	if item != nil {
+		return t.fail(last, "the link of a recipient that was forgotten landed: the read-back lists %s", bookKey(r))
+	}
+	return nil
+}
+
+func forgetRefusesApplyBody(t *T) error {
+	_, _, kind, key, err := holderOf(t)
+	if err != nil {
+		return err
+	}
+	r, err := held(t, kind, key)
+	if err != nil {
+		return err
+	}
+	body, err := t.ApplyBody(t.record(r, 2, offSwitch(key)))
+	if err != nil {
+		return err
+	}
+	// Under push the body goes to the forget endpoint, signed; under pull it is the
+	// body of a feed item whose operation is a forget.
+	rep, err := t.Send(decode.OpForget, body, refusing)
+	if err != nil {
+		return err
+	}
+	if rep.Answered {
+		return t.fail(rep, "the connector answered %q to an apply body posted for a forget", rep.Outcome)
+	}
+	if t.Config.Transport == Push && rep.Status == 200 {
+		return t.fail(rep, "an apply body at the forget endpoint was answered HTTP status 200")
+	}
+	item, last, err := readBackOf(t, r)
+	if err != nil {
+		return err
+	}
+	if item == nil {
+		return t.fail(last, "an apply body at the forget endpoint forgot %s", bookKey(r))
+	}
+	if item.AppliedGeneration != 1 {
+		return t.fail(last, "an apply body at the forget endpoint applied generation %d of %s", item.AppliedGeneration, bookKey(r))
+	}
+	return t.wantSwitch(last, itemEntry(item, key), key, true, "the read-back after an apply body at the forget endpoint")
+}
+
+// ---------------------------------------------------------------- the reserved recipients
+
+func reservedMatches(t *T) error {
+	km, m, err := t.manifestKeys()
+	if err != nil {
+		return err
+	}
+	ran := 0
+	for _, k := range []struct{ kind, key, id, org string }{
+		{decode.RecipientPerson, km.person, "reserved-test-person", ""},
+		{decode.RecipientWorkspace, km.workspace, "reserved-test-workspace", "reserved-test-organization"},
+	} {
+		if k.key == "" {
+			continue
+		}
+		ran++
+		reserved := &v0_1.Recipient{Kind: k.kind, Id: k.id, OrganizationId: k.org}
+		ordinary := t.recipient(k.kind)
+		for gen, on := range []bool{true, false, true} {
+			g := int64(gen + 1)
+			sw := offSwitch(k.key)
+			if on {
+				sw = onSwitch(k.key)
+			}
+			var answers [2]*Reply
+			for i, r := range []*v0_1.Recipient{reserved, ordinary} {
+				rec := t.record(r, g, sw)
+				if k.kind == decode.RecipientPerson {
+					if i == 0 {
+						if err := identityRecord(m, rec, "reserved-person@reserved.invalid", "https://issuer.reserved.invalid", "reserved-test-subject"); err != nil && !errors.Is(err, ErrNotApplicable) {
+							return err
+						}
+					} else if err := identityRecord(m, rec, rec.Recipient.Id+"@conformance.invalid", "https://issuer.conformance.invalid", rec.Recipient.Id); err != nil && !errors.Is(err, ErrNotApplicable) {
+						return err
+					}
+				}
+				rep, err := t.Apply(rec)
+				if err != nil {
+					return err
+				}
+				answers[i] = rep
+			}
+			if !sameAnswer(answers[0], answers[1]) {
+				return t.fail(answers[0], "the answer to generation %d for the reserved %s differs from the answer for an ordinary linked %s: %q, applied %d, begun %d against %q, applied %d, begun %d",
+					g, k.kind, k.kind, answers[0].Outcome, answers[0].AppliedGeneration, answers[0].BegunGeneration,
+					answers[1].Outcome, answers[1].AppliedGeneration, answers[1].BegunGeneration)
+			}
+			items, pages, err := t.ReadBackAll()
+			if err != nil {
+				return err
+			}
+			a, b := items[bookKey(reserved)], items[bookKey(ordinary)]
+			if a == nil || b == nil {
+				return t.fail(pages[len(pages)-1], "after generation %d the read-back lists the reserved %s: %v, the ordinary one: %v", g, k.kind, a != nil, b != nil)
+			}
+			if !sameItem(a, b) {
+				return t.fail(pages[len(pages)-1], "after generation %d the read-back of the reserved %s differs from the read-back of an ordinary linked %s", g, k.kind, k.kind)
+			}
+		}
+	}
+	if ran == 0 {
+		return fmt.Errorf("%w: the manifest declares no switch", ErrNotApplicable)
+	}
+	return nil
+}
+
+func sameAnswer(a, b *Reply) bool {
+	if a.Outcome != b.Outcome || a.AppliedGeneration != b.AppliedGeneration || a.BegunGeneration != b.BegunGeneration ||
+		a.AppliedContentHash != b.AppliedContentHash || a.NextAction != b.NextAction || len(a.Entitlements) != len(b.Entitlements) {
+		return false
+	}
+	for i := range a.Entitlements {
+		if !proto.Equal(a.Entitlements[i], b.Entitlements[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// sameItem compares two read-back items apart from the recipient they name.
+func sameItem(a, b *v0_1.ReadBackItem) bool {
+	x, y := proto.Clone(a).(*v0_1.ReadBackItem), proto.Clone(b).(*v0_1.ReadBackItem)
+	x.Recipient, y.Recipient = nil, nil
+	return proto.Equal(x, y)
+}

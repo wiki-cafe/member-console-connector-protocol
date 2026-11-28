@@ -1,0 +1,266 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package suite
+
+import (
+	"reflect"
+	"sort"
+	"strings"
+	"testing"
+
+	"membcons.dev/connector/conformance/fixture"
+)
+
+// longRetryAfterCase waits five minutes, so a run of every mutant leaves it out.
+const longRetryAfterCase = "protocol-transports/long-retry-after-counts-as-five-minutes"
+
+// mutantRow is a fault and the cases it fails.
+type mutantRow struct {
+	name   string
+	faults fixture.Faults
+	// push and pull list the cases it fails under each transport; a list under push alone
+	// holds the same under pull unless pull is given.
+	push, pull []string
+	// groups, when it is given, limits a run of the row to the groups of the cases it
+	// lists: the row asserts what the fault fails among them, and a run of the whole suite
+	// for each such fault would be long.
+	groups bool
+}
+
+// failedBy returns the cases the row lists under a transport.
+func (r mutantRow) failedBy(transport string) []string {
+	if transport == Pull && r.pull != nil {
+		return r.pull
+	}
+	return r.push
+}
+
+// keep returns the filter of the row's run under a transport.
+func (r mutantRow) keep(transport string) func(id string) bool {
+	if !r.groups {
+		// The case of the five minutes is run by the tests that name it.
+		return func(id string) bool { return id != longRetryAfterCase }
+	}
+	in := map[string]bool{}
+	for _, id := range r.push {
+		in[strings.SplitN(id, "/", 2)[0]] = true
+	}
+	for _, id := range r.pull {
+		in[strings.SplitN(id, "/", 2)[0]] = true
+	}
+	return func(id string) bool { return in[strings.SplitN(id, "/", 2)[0]] && id != longRetryAfterCase }
+}
+
+// Each mutant connector breaks one rule, and the suite fails the cases that rule belongs
+// to and no other, with the exchange of each failure in its report. A correct connector
+// passes every one of those cases (TestTheProgramExitsZeroAgainstTheReferenceConnector).
+var mutantRows = []mutantRow{
+	{
+		name: "keeps a missing key", faults: fixture.Faults{KeepsMissingKey: true},
+		push: []string{"connector-obligations/absent-key-reads-as-not-held"},
+	},
+	{
+		name: "ignores generation order", faults: fixture.Faults{IgnoresGenerationOrder: true},
+		push: []string{"connector-obligations/stale-answer-names-the-highest-begun"},
+	},
+	{
+		name: "skips a signature check", faults: fixture.Faults{SkipsSignatureCheck: true},
+		push: []string{
+			"connector-pairing/malformed-pair-answered-400-and-code-stays-live",
+			"connector-pairing/second-key-pins-neither",
+			"connector-pairing/wrong-proof-answered-bare-and-sixth-proof-no-code",
+			"protocol-signatures/bad-signature-refused",
+			"protocol-signatures/body-changed-after-signing-refused",
+			"protocol-signatures/ed25519ph-signature-refused",
+			"protocol-signatures/no-entry-refused",
+			"protocol-signatures/other-connection-signature-refused",
+			"protocol-signatures/signature-over-coded-body-refused",
+			"protocol-signatures/unknown-key-refused",
+			"protocol-signatures/v1a-entry-alone-refused",
+			"protocol-versions/announcement-above-console-version",
+		},
+		pull: []string{
+			"protocol-signatures/bad-signature-refused",
+			"protocol-signatures/body-changed-after-signing-refused",
+			"protocol-signatures/ed25519ph-signature-refused",
+			"protocol-signatures/other-connection-signature-refused",
+			"protocol-signatures/signature-over-coded-body-refused",
+			"protocol-signatures/unknown-key-refused",
+			"protocol-signatures/uppercase-connection-identifier-refused",
+			"protocol-versions/announcement-above-console-version",
+		},
+	},
+	{
+		name: "retries with stored bytes", faults: fixture.Faults{RetriesWithStoredBytes: true},
+		push: []string{
+			"protocol-transports/bare-503-met-with-own-backoff",
+			"protocol-transports/missing-answer-sent-again",
+			"protocol-transports/short-retry-after-under-longer-backoff",
+			"protocol-transports/short-retry-after-waited",
+		},
+	},
+	{
+		name: "answers applied for half a record", faults: fixture.Faults{AppliesHalfARecord: true},
+		push: []string{
+			"connector-obligations/failed-entry-leaves-the-others-carried-out",
+			"protocol-personal-data/failed-carries-no-reason-or-text",
+		},
+	},
+	{
+		name: "echoes a marker", faults: fixture.Faults{EchoesMarker: true},
+		push: []string{
+			"connector-obligations/reserved-recipient-matches",
+			"protocol-personal-data/no-marker-outside-region-data",
+		},
+	},
+	{
+		name: "answers the reserved person before reading the record", faults: fixture.Faults{AnswersReservedBeforeReading: true},
+		push: []string{"connector-obligations/reserved-recipient-matches"},
+	},
+	{
+		name: "makes again after losing its store", faults: fixture.Faults{MakesAgainAfterLostStore: true}, groups: true,
+		push: []string{"connector-obligations/lost-store-reads-every-record-and-makes-nothing-twice"},
+	},
+	{
+		name: "ignores the timestamp tolerance", faults: fixture.Faults{IgnoresTimestampTolerance: true}, groups: true,
+		push: []string{
+			"protocol-signatures/future-timestamp-refused",
+			"protocol-signatures/old-timestamp-refused",
+		},
+	},
+	{
+		name: "accepts a body of another connection", faults: fixture.Faults{AcceptsBodyOfAnotherConnection: true}, groups: true,
+		push: []string{"protocol-signatures/other-connection-in-body-refused"},
+	},
+	{
+		// The rule is protocol-versions' as well: the case of the versions sends the same message.
+		name: "accepts another major", faults: fixture.Faults{AcceptsAnotherMajor: true}, groups: true,
+		push: []string{
+			"protocol-signatures/other-major-refused",
+			"protocol-versions/other-major-refused",
+		},
+	},
+	{
+		name: "accepts an unsafe webhook id", faults: fixture.Faults{AcceptsUnsafeWebhookID: true}, groups: true,
+		push: []string{"protocol-signatures/unsafe-webhook-id-refused"},
+	},
+	{
+		// A record without a generation is also one of the spellings the vectors refuse.
+		name: "applies a record without a generation", faults: fixture.Faults{AppliesWithoutGeneration: true}, groups: true,
+		push: []string{
+			"connector-obligations/generation-zero-or-absent-refused",
+			"protocol-specification/refused-spellings-apply-nothing",
+		},
+	},
+	{
+		// Reading a kind it does not know as `switch` is the rule of closed lists, which
+		// protocol-versions checks with the reserved value.
+		name: "guesses every kind", faults: fixture.Faults{GuessesEveryKind: true}, groups: true,
+		push: []string{
+			"protocol-specification/refused-spellings-apply-nothing",
+			"protocol-specification/unknown-kinds-apply-nothing",
+			"protocol-versions/closed-list-values-read-as-unknown",
+		},
+	},
+	{
+		// Under push the case that posts a signed body of each operation to the endpoints of
+		// the others posts an apply body to the forget endpoint too, so the rule reaches it;
+		// under pull that case offers other operations than an apply in the place of a forget.
+		name: "forgets on an apply body", faults: fixture.Faults{ForgetsOnAnApplyBody: true}, groups: true,
+		push: []string{
+			"connector-obligations/forget-endpoint-refuses-an-apply-body",
+			"protocol-signatures/other-operation-refused",
+		},
+		pull: []string{"connector-obligations/forget-endpoint-refuses-an-apply-body"},
+	},
+	{
+		// Four other cases forget an identifier the connector never held to see what a forget is
+		// answered or to read its message, so the rule reaches them.
+		name: "refuses a forget of an unknown identifier", faults: fixture.Faults{RefusesForgetOfUnknown: true}, groups: true,
+		push: []string{
+			"connector-obligations/forget-of-an-unknown-identifier-answers-forgotten",
+			"connector-obligations/pending-link-never-lands-after-a-forget",
+			"protocol-signatures/answers-name-the-request",
+			"protocol-specification/connector-messages-decode",
+			"protocol-versions/messages-name-their-version",
+		},
+	},
+	{
+		// The case of a record after a forget looks at the read-back too: the identifier must
+		// be in no read-back from the forget on.
+		name: "lists what it forgot in its read-back", faults: fixture.Faults{ListsForgottenInReadBack: true}, groups: true,
+		push: []string{
+			"connector-obligations/forget-removes-the-identifier-from-every-read-back",
+			"connector-obligations/record-after-a-forget-answers-forgotten-and-creates-nothing",
+		},
+	},
+	{
+		name: "forgets an account but not its identifier", faults: fixture.Faults{ForgetsAccountButNotItsIdentifier: true}, groups: true,
+		push: []string{"connector-obligations/record-after-a-forget-answers-forgotten-and-creates-nothing"},
+	},
+	{
+		name: "forgets a pending link without its identifier", faults: fixture.Faults{ForgetsPendingLinkWithoutItsIdentifier: true}, groups: true,
+		push: []string{"connector-obligations/pending-link-never-lands-after-a-forget"},
+	},
+	{
+		name: "takes out accounts no record covers", faults: fixture.Faults{TakesOutUncoveredAccounts: true}, groups: true,
+		push: []string{"connector-obligations/nothing-taken-out-for-lack-of-a-record"},
+	},
+	{
+		name: "links one identity twice", faults: fixture.Faults{LinksOneIdentityTwice: true}, groups: true,
+		push: []string{"connector-obligations/same-identity-for-a-second-recipient-is-linked-elsewhere"},
+	},
+	{
+		// A store shared across connections also lets a key declared on one connection show on
+		// another, which key-no-record-listed-is-left-alone checks.
+		name: "shares a store across connections", faults: fixture.Faults{SharesStoreAcrossConnections: true}, groups: true,
+		push: []string{
+			"connector-obligations/key-no-record-listed-is-left-alone",
+			"connector-pairing/second-connection-applies-nothing-from-the-first",
+		},
+	},
+	{
+		// The case is about the pull code: a push connector pairs by another path.
+		name: "pins an answer signed by another key", faults: fixture.Faults{PinsAnswerSignedByAnotherKey: true}, groups: true,
+		push: []string{},
+		pull: []string{"connector-pairing/proof-under-other-key-pins-nothing"},
+	},
+	{
+		name: "explains a failure", faults: fixture.Faults{ExplainsFailure: true}, groups: true,
+		push: []string{
+			"protocol-personal-data/failed-carries-no-reason-or-text",
+			"protocol-personal-data/no-free-text-in-any-message",
+		},
+	},
+}
+
+func TestEachMutantFailsExactlyTheCasesItBreaks(t *testing.T) {
+	for _, tc := range mutantRows {
+		for _, tr := range []string{Push, Pull} {
+			want := tc.failedBy(tr)
+			t.Run(tc.name+" under "+tr, func(t *testing.T) {
+				t.Parallel()
+				rep := runWith(t, tr, tc.keep(tr), tc.faults)
+				var got []string
+				for _, r := range rep.Results {
+					if r.Outcome != Failed {
+						continue
+					}
+					got = append(got, r.ID)
+					if r.Message == "" || r.Capability == "" || r.MessageSent == "" {
+						t.Errorf("%s: the report does not hold the exchange: %+v", r.ID, r)
+					}
+				}
+				sort.Strings(got)
+				if len(got) != 0 || len(want) != 0 {
+					if !reflect.DeepEqual(got, want) {
+						t.Errorf("failed %v\nwant   %v", got, want)
+					}
+				}
+				if exit := rep.ExitCode(); (exit == 1) != (len(want) > 0) {
+					t.Errorf("exit status %d, with %d cases expected to fail", exit, len(want))
+				}
+			})
+		}
+	}
+}

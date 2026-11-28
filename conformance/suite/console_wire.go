@@ -1,0 +1,834 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package suite
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"connectrpc.com/connect"
+
+	"membcons.dev/connector/pairing"
+	"membcons.dev/connector/protocol/v0_1"
+	"membcons.dev/connector/protocol/v0_1/decode"
+	"membcons.dev/connector/sign"
+)
+
+// Script changes what the console does for a case that needs the console to behave
+// in a way the specification allows or forbids it, to see what the connector does.
+// Every member is optional.
+type Script struct {
+	// PairResult may change the answer to a `pair` before it is signed.
+	PairResult func(call *v0_1.Pair, res *v0_1.PairResult)
+	// AnnounceResult may fill the answer to an announcement; it returns true when it
+	// did, and the console then answers with it as it stands.
+	AnnounceResult func(res *v0_1.AnnounceResult) bool
+	// SignWith signs the console's answers in place of the console's key.
+	SignWith ed25519.PrivateKey
+	// DropPairAnswers is how many answers to a `pair` are lost after the call was
+	// processed: the connection closes with no answer.
+	DropPairAnswers int
+	// FullReadPage is called before a page of the full read is answered, with its
+	// number from 1 and the cursor it was asked for.
+	FullReadPage func(page int, cursor string)
+	// FullReadLost answers a page of the full read with `position_lost` when it
+	// returns true, with the page's number from 1 and the cursor it was asked for.
+	FullReadLost func(page int, cursor string) bool
+	// FeedLost is how many feed polls are answered `position_lost`.
+	FeedLost int
+	// FeedHold makes the feed answer no item, and give back the position it was asked
+	// from, so that items stay kept in it.
+	FeedHold bool
+	// Intercept may replace the console's answer to a request, before the request is
+	// handled, with a canned one. It is called for every request, with its path after
+	// the base and its message identifier.
+	Intercept func(path, id string) *Canned
+	// Rewrite may change the answer the console is about to send to a request: its
+	// headers and body are the ones the envelope signed, and the function writes the
+	// ones that are sent. It is called for every request that was handled.
+	Rewrite func(path string, a *Answer)
+}
+
+// Canned is an answer the console gives in place of handling a request.
+type Canned struct {
+	// Status is the HTTP status; Drop closes the connection with no answer instead.
+	Status     int
+	RetryAfter string
+	Drop       bool
+	// Delay holds the answer, or the dropped connection, this long after the request.
+	Delay time.Duration
+}
+
+// Answer is an answer of the console as it is about to be sent.
+type Answer struct {
+	// RequestID is the `webhook-id` of the request it answers.
+	RequestID string
+	Status    int
+	Header    http.Header
+	Body      []byte
+}
+
+// SetScript sets the console's script; the zero Script restores its ordinary
+// behaviour.
+func (c *Console) SetScript(s Script) {
+	c.mu.Lock()
+	c.script = s
+	c.mu.Unlock()
+}
+
+// Event is one request the console received, as it came: its path after the base's
+// path, its message identifier and its body with any content coding removed.
+type Event struct {
+	At   time.Time
+	Path string
+	ID   string
+	Body []byte
+	// Timestamp and Signature are the request's `webhook-timestamp` and
+	// `webhook-signature`.
+	Timestamp, Signature string
+}
+
+// Events returns every request received so far.
+func (c *Console) Events() []Event {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]Event(nil), c.events...)
+}
+
+// EventCount counts the requests received so far.
+func (c *Console) EventCount() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.events)
+}
+
+// EventsFrom returns the requests received after the first n.
+func (c *Console) EventsFrom(n int) []Event {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if n >= len(c.events) {
+		return nil
+	}
+	return append([]Event(nil), c.events[n:]...)
+}
+
+// Await waits until check, which is given the console's events, returns true, or ctx
+// ends or the time passes.
+func (c *Console) Await(ctx context.Context, within time.Duration, check func(events []Event) bool) bool {
+	deadline := time.NewTimer(within)
+	defer deadline.Stop()
+	for {
+		c.mu.Lock()
+		events := append([]Event(nil), c.events...)
+		wake := c.wake
+		c.mu.Unlock()
+		if check(events) {
+			return true
+		}
+		select {
+		case <-wake:
+		case <-deadline.C:
+			return false
+		case <-ctx.Done():
+			return false
+		}
+	}
+}
+
+// Settle waits d, or less when ctx ends, so that what the connector does after an event
+// can be seen to stop.
+func (c *Console) Settle(ctx context.Context, d time.Duration) {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+	case <-ctx.Done():
+	}
+}
+
+// poke wakes everything that waits for an event. The caller holds mu.
+func (c *Console) poke() {
+	close(c.wake)
+	c.wake = make(chan struct{})
+}
+
+type bodyKey struct{}
+
+// capture is a response writer that keeps what was written.
+type capture struct {
+	header http.Header
+	status int
+	body   bytes.Buffer
+}
+
+func newCapture() *capture { return &capture{header: http.Header{}, status: http.StatusOK} }
+
+func (r *capture) Header() http.Header         { return r.header }
+func (r *capture) WriteHeader(status int)      { r.status = status }
+func (r *capture) Write(p []byte) (int, error) { return r.body.Write(p) }
+
+// observe records each request, reads the `manifest` member of a body from the raw
+// bytes as the console must (Connect's reader discards an unknown field, and a
+// manifest the console reads is refused for one), and loses the answer to a `pair`
+// when the script says so.
+func (c *Console) observe(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			next.ServeHTTP(w, r)
+			return
+		}
+		// A request is met by the script that stood when it arrived, and not by a later
+		// one that a case set while the request was being handled.
+		intercept := c.interceptFunc()
+		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, sign.MaxBodyBytes))
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(raw))
+		if body, err := sign.DecodeBody(r.Header.Get("Content-Encoding"), raw); err == nil {
+			c.mu.Lock()
+			c.events = append(c.events, Event{
+				At: time.Now(), Path: r.URL.Path, ID: r.Header.Get("webhook-id"), Body: body,
+				Timestamp: r.Header.Get("webhook-timestamp"), Signature: r.Header.Get("webhook-signature"),
+			})
+			c.poke()
+			if c.transport == Pull && strings.Contains(r.URL.Path, v0_1.PathPair) {
+				c.pairMark = len(c.events) - 1
+			}
+			c.mu.Unlock()
+			if member, _ := rawManifest(body); member != nil {
+				m, err := decode.Manifest(member)
+				r = r.WithContext(context.WithValue(r.Context(), manifestKey{}, manifestReading{m: m, raw: member, err: err}))
+			}
+			r = r.WithContext(context.WithValue(r.Context(), bodyKey{}, body))
+		}
+		var canned *Canned
+		if intercept != nil {
+			canned = intercept(r.URL.Path, r.Header.Get("webhook-id"))
+		}
+		if canned != nil {
+			if canned.Delay > 0 {
+				select {
+				case <-time.After(canned.Delay):
+				case <-r.Context().Done():
+					return
+				}
+			}
+			if canned.Drop {
+				if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
+					_ = conn.Close()
+				}
+				return
+			}
+			if canned.RetryAfter != "" {
+				w.Header().Set("Retry-After", canned.RetryAfter)
+			}
+			w.WriteHeader(canned.Status)
+			return
+		}
+		if strings.Contains(r.URL.Path, v0_1.PathPair) && c.takeDrop() {
+			// The call is processed and its answer never reaches the connector.
+			next.ServeHTTP(newCapture(), r)
+			if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
+				_ = conn.Close()
+			}
+			return
+		}
+		// The answer is looked at once it is made, so that a script set while the
+		// request waited, as a feed poll waits, still changes it.
+		rec := newCapture()
+		next.ServeHTTP(rec, r)
+		a := &Answer{RequestID: r.Header.Get("webhook-id"), Status: rec.status, Header: rec.header, Body: rec.body.Bytes()}
+		if rewrite := c.rewriter(); rewrite != nil {
+			rewrite(r.URL.Path, a)
+		}
+		for k, v := range a.Header {
+			w.Header()[k] = v
+		}
+		w.Header().Set("Content-Length", strconv.Itoa(len(a.Body)))
+		w.WriteHeader(a.Status)
+		_, _ = w.Write(a.Body)
+	})
+}
+
+func (c *Console) interceptFunc() func(path, id string) *Canned {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.script.Intercept
+}
+
+func (c *Console) rewriter() func(path string, a *Answer) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.script.Rewrite
+}
+
+func (c *Console) takeDrop() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.script.DropPairAnswers > 0 {
+		c.script.DropPairAnswers--
+		return true
+	}
+	return false
+}
+
+// ---------------------------------------------------------------- the feed
+
+// feedEntry is one item the console offers a pull connector.
+type feedEntry struct {
+	seq  int
+	id   string
+	item *v0_1.FeedItem
+	// raw replaces the item's JSON on the wire when set, so that a spelling the
+	// definitions cannot hold is served as it is.
+	raw json.RawMessage
+	// version, when set, is the `protocol_version` of the answer that serves the item.
+	version  string
+	reply    chan FeedReply
+	answered bool
+	// servedAt is when the console first put the item into an answer to a poll.
+	servedAt time.Time
+}
+
+// FeedReply is a connector's answer to a feed item.
+type FeedReply struct {
+	Answer *v0_1.FeedAnswer
+	// Raw is the answer's body as the connector sent it.
+	Raw []byte
+}
+
+type feedState struct {
+	seq     int
+	entries []*feedEntry
+}
+
+func (f *feedState) init() { f.seq, f.entries = 0, nil }
+
+// Offer adds an item to the feed and returns the channel its answer comes on. A raw
+// item is served in the bytes given, and a version names the answer's
+// `protocol_version` when it is not the console's own.
+func (c *Console) Offer(item *v0_1.FeedItem, raw json.RawMessage, version string) <-chan FeedReply {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.feed.seq++
+	e := &feedEntry{seq: c.feed.seq, id: item.Id, item: item, raw: raw, version: version, reply: make(chan FeedReply, 1)}
+	c.feed.entries = append(c.feed.entries, e)
+	c.poke()
+	return e.reply
+}
+
+// Withdraw takes an item out of the feed unanswered, so that it is offered no more.
+func (c *Console) Withdraw(id string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, e := range c.feed.entries {
+		if e.id == id {
+			e.answered = true
+		}
+	}
+	c.poke()
+}
+
+// PolledAfterServing says whether the connector polled the feed again after the item
+// was first served to it: it has then read what the answer held, whatever it made of
+// the item.
+func (c *Console) PolledAfterServing(id string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var served time.Time
+	for _, e := range c.feed.entries {
+		if e.id == id {
+			served = e.servedAt
+		}
+	}
+	if served.IsZero() {
+		return false
+	}
+	for _, ev := range c.events {
+		if ev.At.After(served) && strings.HasSuffix(ev.Path, v0_1.PathFeed) {
+			return true
+		}
+	}
+	return false
+}
+
+// FeedHead is the position after the last item offered.
+func (c *Console) FeedHead() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return strconv.Itoa(c.feed.seq)
+}
+
+func (c *Console) feedDue(after int) []*feedEntry {
+	var out []*feedEntry
+	for _, e := range c.feed.entries {
+		if e.seq > after && !e.answered {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func (s consoleService) Feed(ctx context.Context, req *connect.Request[v0_1.Feed]) (*connect.Response[v0_1.FeedItems], error) {
+	c := s.c
+	after := 0
+	c.mu.Lock()
+	lost := c.script.FeedLost > 0
+	if lost {
+		c.script.FeedLost--
+	}
+	hold := c.script.FeedHold
+	c.mu.Unlock()
+	if lost {
+		return connect.NewResponse(&v0_1.FeedItems{Op: decode.OpPositionLost}), nil
+	}
+	if p := req.Msg.Position; p != "" {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 0 || n > c.feedSeq() {
+			// A position the console never gave is not served.
+			return connect.NewResponse(&v0_1.FeedItems{Op: decode.OpPositionLost}), nil
+		}
+		after = n
+	}
+	deadline := time.NewTimer(c.FeedWait)
+	defer deadline.Stop()
+	for {
+		c.mu.Lock()
+		due := c.feedDue(after)
+		wake := c.wake
+		c.mu.Unlock()
+		if len(due) > 0 && !hold {
+			out := &v0_1.FeedItems{Position: strconv.Itoa(due[len(due)-1].seq)}
+			c.mu.Lock()
+			for _, e := range due {
+				out.Items = append(out.Items, e.item)
+				if e.servedAt.IsZero() {
+					e.servedAt = time.Now()
+				}
+			}
+			c.mu.Unlock()
+			return connect.NewResponse(out), nil
+		}
+		select {
+		case <-wake:
+		case <-deadline.C:
+			return connect.NewResponse(&v0_1.FeedItems{Position: strconv.Itoa(after)}), nil
+		case <-ctx.Done():
+			return connect.NewResponse(&v0_1.FeedItems{Position: strconv.Itoa(after)}), nil
+		}
+	}
+}
+
+func (c *Console) feedSeq() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.feed.seq
+}
+
+func (s consoleService) FeedAnswer(ctx context.Context, req *connect.Request[v0_1.FeedAnswer]) (*connect.Response[v0_1.FeedAnswerResult], error) {
+	c := s.c
+	raw, _ := ctx.Value(bodyKey{}).([]byte)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, e := range c.feed.entries {
+		if e.id == req.Msg.InReplyTo && !e.answered {
+			e.answered = true
+			e.reply <- FeedReply{Answer: req.Msg, Raw: raw}
+			c.poke()
+			return connect.NewResponse(&v0_1.FeedAnswerResult{}), nil
+		}
+	}
+	// An answer to an item the console never offered, or answered already, is refused.
+	return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("no such item"))
+}
+
+// rewriteFeed serves a raw item, and an answer under another version, in the bytes
+// the item gives: it replaces the items of the feed's answer and signs it again.
+func (c *Console) rewriteFeed(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || !strings.HasSuffix(r.URL.Path, v0_1.PathFeed) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		rec := newCapture()
+		next.ServeHTTP(rec, r)
+		body := rec.body.Bytes()
+		out, changed := c.rewriteItems(body)
+		if rec.status != http.StatusOK || !changed {
+			for k, v := range rec.header {
+				w.Header()[k] = v
+			}
+			w.WriteHeader(rec.status)
+			_, _ = w.Write(body)
+			return
+		}
+		c.mu.Lock()
+		id := c.ID
+		c.mu.Unlock()
+		var msgID [12]byte
+		_, _ = rand.Read(msgID[:])
+		h, err := sign.SignMessage(c.signers(), id, "msg_"+base64.RawURLEncoding.EncodeToString(msgID[:]), time.Now(), out)
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("webhook-id", h.ID)
+		w.Header().Set("webhook-timestamp", h.Timestamp)
+		w.Header().Set("webhook-signature", h.Signature)
+		_, _ = w.Write(out)
+	})
+}
+
+func (c *Console) rewriteItems(body []byte) ([]byte, bool) {
+	var top map[string]json.RawMessage
+	if json.Unmarshal(body, &top) != nil {
+		return nil, false
+	}
+	var items []struct {
+		ID string `json:"id"`
+	}
+	if raw, ok := top["items"]; ok {
+		_ = json.Unmarshal(raw, &items)
+	}
+	c.mu.Lock()
+	byID := map[string]*feedEntry{}
+	for _, e := range c.feed.entries {
+		byID[e.id] = e
+	}
+	c.mu.Unlock()
+	changed := false
+	var parts []json.RawMessage
+	var rawItems []json.RawMessage
+	_ = json.Unmarshal(top["items"], &rawItems)
+	version := ""
+	for i, it := range items {
+		e := byID[it.ID]
+		if e != nil && e.raw != nil {
+			parts = append(parts, e.raw)
+			changed = true
+		} else {
+			parts = append(parts, rawItems[i])
+		}
+		if e != nil && e.version != "" {
+			version, changed = e.version, true
+		}
+	}
+	if !changed {
+		return nil, false
+	}
+	// The members keep the order of the body, which the definitions give.
+	var b bytes.Buffer
+	b.WriteByte('{')
+	first := true
+	order := orderOf(body)
+	for _, name := range order {
+		v := top[name]
+		switch name {
+		case "items":
+			joined, _ := json.Marshal(parts)
+			v = joined
+		case "protocol_version":
+			if version != "" {
+				v, _ = json.Marshal(version)
+			}
+		}
+		if !first {
+			b.WriteByte(',')
+		}
+		first = false
+		k, _ := json.Marshal(name)
+		b.Write(k)
+		b.WriteByte(':')
+		b.Write(v)
+	}
+	b.WriteByte('}')
+	return b.Bytes(), true
+}
+
+// orderOf returns the member names of a JSON object in the order they were written.
+func orderOf(body []byte) []string {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	if _, err := dec.Token(); err != nil {
+		return nil
+	}
+	var out []string
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return out
+		}
+		out = append(out, t.(string))
+		var skip json.RawMessage
+		if err := dec.Decode(&skip); err != nil {
+			return out
+		}
+	}
+	return out
+}
+
+// ---------------------------------------------------------------- the full read
+
+func bookKey(r *v0_1.Recipient) string { return r.GetKind() + "/" + r.GetId() }
+
+// Book is the records the console has delivered, by recipient, which the full read
+// serves.
+func (c *Console) Book(rec *v0_1.Record) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.book[bookKey(rec.GetRecipient())] = rec
+}
+
+// Booked returns the record the full read serves for a recipient, by its book key.
+func (c *Console) Booked(key string) *v0_1.Record {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.book[key]
+}
+
+// Unbook takes a recipient's record out of the book, so that the full read serves
+// nothing for it: the console no longer holds the record, as after a forget or for a
+// record the case made only to be answered.
+func (c *Console) Unbook(r *v0_1.Recipient) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.book, bookKey(r))
+}
+
+// FullReadPages is the number of the page of the full read served last.
+func (c *Console) FullReadPages() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.fullPages
+}
+
+// BookSize counts the records the full read serves.
+func (c *Console) BookSize() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.book)
+}
+
+// bookKeysLocked lists the recipients of the book in ascending order of recipient
+// identifier. The caller holds mu.
+func (c *Console) bookKeysLocked() []string {
+	keys := make([]string, 0, len(c.book))
+	for k := range c.book {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		a, b := c.book[keys[i]].GetRecipient(), c.book[keys[j]].GetRecipient()
+		if a.GetId() != b.GetId() {
+			return a.GetId() < b.GetId()
+		}
+		return a.GetKind() < b.GetKind()
+	})
+	return keys
+}
+
+// PageCursors returns the cursors a full read in pages of size gives after each page
+// but the last, for the records the console holds now.
+func (c *Console) PageCursors(size int) []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	keys := c.bookKeysLocked()
+	var out []string
+	for end := size; end < len(keys); end += size {
+		out = append(out, base64.RawURLEncoding.EncodeToString([]byte(keys[end-1])))
+	}
+	return out
+}
+
+func (s consoleService) FullRead(ctx context.Context, req *connect.Request[v0_1.FullRead]) (*connect.Response[v0_1.FullReadPage], error) {
+	c := s.c
+	cursor := req.Msg.Cursor
+	c.mu.Lock()
+	keys := c.bookKeysLocked()
+	size, hook, lostHook := max(c.PageSize, 1), c.script.FullReadPage, c.script.FullReadLost
+	c.fullPages++
+	if cursor == "" {
+		c.fullPages = 1
+	}
+	page := c.fullPages
+	c.mu.Unlock()
+	start := 0
+	if cursor != "" {
+		raw, err := base64.RawURLEncoding.Strict().DecodeString(cursor)
+		found := false
+		for i, k := range keys {
+			if err == nil && k == string(raw) {
+				start, found = i+1, true
+			}
+		}
+		if !found {
+			return connect.NewResponse(&v0_1.FullReadPage{Op: decode.OpPositionLost}), nil
+		}
+	}
+	if lostHook != nil && lostHook(page, cursor) {
+		return connect.NewResponse(&v0_1.FullReadPage{Op: decode.OpPositionLost}), nil
+	}
+	if hook != nil {
+		hook(page, cursor)
+	}
+	end := min(start+size, len(keys))
+	out := &v0_1.FullReadPage{Last: end >= len(keys)}
+	c.mu.Lock()
+	for _, k := range keys[start:end] {
+		out.Records = append(out.Records, c.book[k])
+	}
+	if !out.Last {
+		out.NextCursor = base64.RawURLEncoding.EncodeToString([]byte(keys[end-1]))
+	}
+	if cursor == "" && c.transport == Pull {
+		out.FeedPosition = strconv.Itoa(c.feed.seq)
+	}
+	c.mu.Unlock()
+	return connect.NewResponse(out), nil
+}
+
+// ---------------------------------------------------------------- pairing again
+
+// newPullCode makes the pull code live again under the connection's own key, with a
+// secret generated or given, and ends the checking of every earlier code.
+func (c *Console) newPullCode(secret string) error {
+	if secret == "" {
+		var err error
+		if secret, err = pairing.GenerateSecret(); err != nil {
+			return err
+		}
+	}
+	v, err := pairing.NewVerifier(c.key, pairing.Pairing{})
+	if err != nil {
+		return err
+	}
+	if _, err := v.NewCode(c.clock(), secret); err != nil {
+		return err
+	}
+	c.secret, c.verifier = secret, v
+	c.secrets = append(c.secrets, secret, pairing.ShowSecret(secret))
+	return nil
+}
+
+// Secrets returns every secret the pull codes of this run carried, as shown or
+// entered, so that the report can leave them out.
+func (c *Console) Secrets() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]string(nil), c.secrets...)
+}
+
+// RetiredKeys returns the private keys of the connections the console played before
+// the one it plays now.
+func (c *Console) RetiredKeys() []ed25519.PrivateKey {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]ed25519.PrivateKey(nil), c.retired...)
+}
+
+// NewPullCode makes a new pull code for the connection, as an operator makes another
+// when the first is used or lapsed. It returns the code shown for the connector's
+// author to give it.
+func (c *Console) NewPullCode() (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.newPullCode(""); err != nil {
+		return "", err
+	}
+	return pairing.FormatPullCode(c.Base, c.ID, c.key.Public().(ed25519.PublicKey), c.secret), nil
+}
+
+// PullCodeEntered makes a new pull code whose secret is typed as entered: the console
+// checks proofs of the secret the entry reads as, and the code's text carries the
+// entry as it stands. An entry that reads as no secret makes a code whose console
+// holds a secret of its own.
+func (c *Console) PullCodeEntered(entered string) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.secrets = append(c.secrets, entered)
+	secret, err := pairing.NormaliseSecret(entered)
+	if err != nil {
+		secret = ""
+	}
+	if err := c.newPullCode(secret); err != nil {
+		return "", err
+	}
+	return c.codeTextLocked(entered, c.key.Public().(ed25519.PublicKey)), nil
+}
+
+// PullCodeWithKey is a new pull code that carries another console key than the
+// console's own: the connector that follows the code takes that key to be the
+// console's, and the console's answers, signed by its own, are not signed by it.
+func (c *Console) PullCodeWithKey(other ed25519.PublicKey) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.newPullCode(""); err != nil {
+		return "", err
+	}
+	return c.codeTextLocked(pairing.ShowSecret(c.secret), other), nil
+}
+
+func (c *Console) codeTextLocked(entered string, key ed25519.PublicKey) string {
+	return c.Base + "/connectors/pair/" + c.ID + "#k=" + pairing.EncodeKey(key) + "&s=" + entered
+}
+
+// PullCodeWithSecret is a new pull code whose text carries another secret than the
+// one the console checks: the connector's proof of it fails.
+func (c *Console) PullCodeWithSecret() (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.newPullCode(""); err != nil {
+		return "", err
+	}
+	other, err := pairing.GenerateSecret()
+	if err != nil {
+		return "", err
+	}
+	c.secrets = append(c.secrets, other, pairing.ShowSecret(other))
+	return c.codeTextLocked(pairing.ShowSecret(other), c.key.Public().(ed25519.PublicKey)), nil
+}
+
+// Reconnect makes the console another connection: a new identifier and a new key,
+// no connector pinned, no record, no item, and, under pull, a new code. A connector
+// that is paired again to it is paired to a second connection identifier.
+func (c *Console) Reconnect() error {
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.retired = append(c.retired, c.key)
+	c.ID, c.key = newUUID(), priv
+	c.connectorKey, c.manifest, c.manifestRaw = nil, nil, nil
+	c.announces = 0
+	c.book = map[string]*v0_1.Record{}
+	c.feed.init()
+	c.paired, c.pairedOnce = make(chan struct{}), sync.Once{}
+	c.proved = ""
+	if c.transport == Pull {
+		return c.newPullCode("")
+	}
+	return nil
+}
+
+// Proved is the secret of the code a push pairing last proved, which the connector
+// goes on checking until the code lapses.
+func (c *Console) Proved() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.proved
+}

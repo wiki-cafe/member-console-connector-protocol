@@ -3,7 +3,6 @@
 package suite
 
 import (
-	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -53,6 +52,18 @@ type Console struct {
 
 	clock func() time.Time
 
+	script Script
+	events []Event
+	wake   chan struct{} // closed and replaced when something happens, so a waiter looks again
+	feed   feedState
+	book   map[string]*v0_1.Record
+	// PageSize is how many records a page of the full read holds; it defaults to 200,
+	// the most the specification allows.
+	PageSize int
+	// FeedWait is how long the feed holds a poll that finds no item; it defaults to 2
+	// seconds, under the five the specification allows.
+	FeedWait time.Duration
+
 	mu           sync.Mutex
 	secret       string            // pull: the code's secret
 	verifier     *pairing.Verifier // pull: checks the proofs of the code, as pairing.md says
@@ -60,6 +71,15 @@ type Console struct {
 	manifest     *v0_1.Manifest
 	manifestRaw  []byte
 	announces    int
+	pairMark     int      // the index of the first event of the pairing the connector holds
+	announceLog  []string // the outcome of each announcement the console answered itself
+	fullPages    int
+	seq          int
+	secrets      []string             // every secret a code of this run carried, in the forms shown or entered
+	retired      []ed25519.PrivateKey // keys of connections the console played before
+	pairings     int                  // pull: how many calls were answered `paired`
+	pairAnswer   *PairAnswer
+	proved       string // push: the secret of the code the last pairing proved
 	paired       chan struct{}
 	pairedOnce   sync.Once
 }
@@ -113,16 +133,12 @@ func NewConsole(o ConsoleOptions) (*Console, error) {
 	c := &Console{
 		clock: clock, ID: newUUID(), Base: o.PublicURL, Trusted: trusted, Rogue: rogue,
 		transport: o.Transport, key: priv, prefix: u.Path, cert: cert, rogueCert: rogueCert,
-		paired: make(chan struct{}),
+		paired: make(chan struct{}), wake: make(chan struct{}), book: map[string]*v0_1.Record{},
+		PageSize: 200, FeedWait: 2 * time.Second,
 	}
+	c.feed.init()
 	if o.Transport == Pull {
-		if c.secret, err = pairing.GenerateSecret(); err != nil {
-			return nil, err
-		}
-		if c.verifier, err = pairing.NewVerifier(priv, pairing.Pairing{}); err != nil {
-			return nil, err
-		}
-		if _, err = c.verifier.NewCode(clock(), c.secret); err != nil {
+		if err := c.newPullCode(""); err != nil {
 			return nil, err
 		}
 	}
@@ -133,20 +149,8 @@ func NewConsole(o ConsoleOptions) (*Console, error) {
 		}
 	}
 	c.ln = ln
-	mux := http.NewServeMux()
-	envelope.Mount(mux, envelope.Config{
-		ConnectionID: c.ID,
-		Keys:         c.connectorKeys,
-		SigningKeys:  func() []ed25519.PrivateKey { return []ed25519.PrivateKey{c.key} },
-	}, consoleService{c: c})
-	var h http.Handler = readManifests(mux)
-	if c.prefix != "" {
-		root := http.NewServeMux()
-		root.Handle(c.prefix+"/", http.StripPrefix(c.prefix, h))
-		h = root
-	}
 	c.srv = &http.Server{
-		Handler:           h,
+		Handler:           http.HandlerFunc(c.serve),
 		ReadHeaderTimeout: 10 * time.Second,
 		// A handshake a connector refuses, as it must refuse the untrusted
 		// authority's certificate, is not an error of the run.
@@ -165,6 +169,37 @@ func NewConsole(o ConsoleOptions) (*Console, error) {
 	return c, nil
 }
 
+// serve answers a request with the checks of the envelope package under the identity
+// the console has now.
+func (c *Console) serve(w http.ResponseWriter, r *http.Request) {
+	c.mu.Lock()
+	id := c.ID
+	c.mu.Unlock()
+	mux := http.NewServeMux()
+	envelope.Mount(mux, envelope.Config{
+		ConnectionID: id,
+		Keys:         c.connectorKeys,
+		SigningKeys:  c.signers,
+	}, consoleService{c: c})
+	var h http.Handler = c.observe(c.rewriteFeed(mux))
+	if c.prefix != "" {
+		root := http.NewServeMux()
+		root.Handle(c.prefix+"/", http.StripPrefix(c.prefix, h))
+		h = root
+	}
+	h.ServeHTTP(w, r)
+}
+
+// signers are the keys that sign the console's answers.
+func (c *Console) signers() []ed25519.PrivateKey {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.script.SignWith != nil {
+		return []ed25519.PrivateKey{c.script.SignWith}
+	}
+	return []ed25519.PrivateKey{c.key}
+}
+
 func newUUID() string {
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {
@@ -178,15 +213,68 @@ func newUUID() string {
 // Close stops serving.
 func (c *Console) Close() error { return c.srv.Close() }
 
+// Tag is a short string that tells this run's recipients from any other run's, and
+// NextSeq a number no earlier call returned: a case names a recipient from them, so
+// that no two cases share one.
+func (c *Console) Tag() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.ID[:8]
+}
+
+// NextSeq returns a number one above the last.
+func (c *Console) NextSeq() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.seq++
+	return c.seq
+}
+
+// Pairings counts the pull calls the console has answered `paired`.
+func (c *Console) Pairings() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.pairings
+}
+
+// PairAnswer is what the console took from the push connector's `paired` answer: the
+// key it was signed under and the proof it carried.
+type PairAnswer struct {
+	Key   ed25519.PublicKey
+	Proof string
+}
+
+// LastPairAnswer is the answer the last push pairing took, nil before one did.
+func (c *Console) LastPairAnswer() *PairAnswer {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.pairAnswer
+}
+
+// ConnectionID is the identifier of the connection the console plays now.
+func (c *Console) ConnectionID() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.ID
+}
+
 // Addr is where the console listens.
 func (c *Console) Addr() net.Addr { return c.ln.Addr() }
 
 // PublicKey is the console's key for the connection.
-func (c *Console) PublicKey() ed25519.PublicKey { return c.key.Public().(ed25519.PublicKey) }
+func (c *Console) PublicKey() ed25519.PublicKey {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.key.Public().(ed25519.PublicKey)
+}
 
 // PrivateKey is the console's private key. A case signs with it; the report never
 // carries it.
-func (c *Console) PrivateKey() ed25519.PrivateKey { return c.key }
+func (c *Console) PrivateKey() ed25519.PrivateKey {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.key
+}
 
 // ServeUntrusted makes the console serve the certificate of the authority the
 // connector was not told to trust, for a case that checks the connector pairs with
@@ -195,11 +283,17 @@ func (c *Console) ServeUntrusted(on bool) { c.useRogue.Store(on) }
 
 // PullCode is the code a pull connector's author gives it.
 func (c *Console) PullCode() string {
-	return pairing.FormatPullCode(c.Base, c.ID, c.PublicKey(), c.secret)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return pairing.FormatPullCode(c.Base, c.ID, c.key.Public().(ed25519.PublicKey), c.secret)
 }
 
 // PullSecret is the pull code's secret; the report leaves it out.
-func (c *Console) PullSecret() string { return c.secret }
+func (c *Console) PullSecret() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.secret
+}
 
 // ManifestRaw is the manifest as the connector wrote it, in the answer or call that
 // carried it last, nil before one did.
@@ -230,6 +324,22 @@ func (c *Console) Manifest() *v0_1.Manifest {
 	return c.manifest
 }
 
+// AnnounceOutcomes returns the outcome of each announcement the console answered, in
+// order.
+func (c *Console) AnnounceOutcomes() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]string(nil), c.announceLog...)
+}
+
+// SinceLastPairing returns the requests received since the connector last paired: under
+// pull from the call that paired it, under push from the pairing.
+func (c *Console) SinceLastPairing() []Event {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]Event(nil), c.events[min(c.pairMark, len(c.events)):]...)
+}
+
 // Announces is how many announcements the console has received.
 func (c *Console) Announces() int {
 	c.mu.Lock()
@@ -239,6 +349,9 @@ func (c *Console) Announces() int {
 
 func (c *Console) pin(key ed25519.PublicKey, m *v0_1.Manifest, raw []byte) {
 	c.mu.Lock()
+	if c.transport == Push {
+		c.pairMark = len(c.events)
+	}
 	c.connectorKey = key
 	if m != nil {
 		c.manifest, c.manifestRaw = m, raw
@@ -275,32 +388,6 @@ type manifestReading struct {
 	err error
 }
 
-// readManifests reads the `manifest` member of a request from the raw body, as the
-// console must: Connect's reader discards an unknown field, and a manifest the
-// console reads is refused for one. The reading goes to the handler in the context,
-// and the body is passed on as it came.
-func readManifests(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			next.ServeHTTP(w, r)
-			return
-		}
-		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, sign.MaxBodyBytes))
-		if err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		r.Body = io.NopCloser(bytes.NewReader(raw))
-		if body, err := sign.DecodeBody(r.Header.Get("Content-Encoding"), raw); err == nil {
-			if member, _ := rawManifest(body); member != nil {
-				m, err := decode.Manifest(member)
-				r = r.WithContext(context.WithValue(r.Context(), manifestKey{}, manifestReading{m: m, raw: member, err: err}))
-			}
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
 // refusal is the problem and field of a manifest the console refuses.
 func refusal(err error) (problem, field string) {
 	var me *decode.ManifestError
@@ -311,6 +398,20 @@ func refusal(err error) (problem, field string) {
 }
 
 func (s consoleService) Pair(ctx context.Context, req *connect.Request[v0_1.Pair]) (*connect.Response[v0_1.PairResult], error) {
+	out, err := s.pair(ctx, req)
+	if err != nil || out == nil {
+		return out, err
+	}
+	s.c.mu.Lock()
+	hook := s.c.script.PairResult
+	s.c.mu.Unlock()
+	if hook != nil {
+		hook(req.Msg, out.Msg)
+	}
+	return out, nil
+}
+
+func (s consoleService) pair(ctx context.Context, req *connect.Request[v0_1.Pair]) (*connect.Response[v0_1.PairResult], error) {
 	c, m := s.c, req.Msg
 	res := func(outcome string) *connect.Response[v0_1.PairResult] {
 		return connect.NewResponse(&v0_1.PairResult{Outcome: outcome})
@@ -350,6 +451,8 @@ func (s consoleService) Pair(ctx context.Context, req *connect.Request[v0_1.Pair
 		return out, nil
 	}
 	c.connectorKey, c.manifest, c.manifestRaw = key, reading.m, reading.raw
+	c.pairings++
+	c.poke()
 	c.pairedOnce.Do(func() { close(c.paired) })
 	out := res(decode.PairPaired)
 	out.Msg.AnswerKey, out.Msg.AnswerProof = r.AnswerKey, r.AnswerProof
@@ -362,6 +465,12 @@ func (s consoleService) Announce(ctx context.Context, req *connect.Request[v0_1.
 	defer c.mu.Unlock()
 	c.announces++
 	reading, ok := ctx.Value(manifestKey{}).(manifestReading)
+	if c.script.AnnounceResult != nil {
+		out := connect.NewResponse(&v0_1.AnnounceResult{})
+		if c.script.AnnounceResult(out.Msg) {
+			return out, nil
+		}
+	}
 	if ok && reading.err != nil {
 		out := connect.NewResponse(&v0_1.AnnounceResult{Outcome: decode.AnnounceRefused})
 		out.Msg.Problem, out.Msg.Field = refusal(reading.err)
@@ -381,19 +490,8 @@ func (s consoleService) Announce(ctx context.Context, req *connect.Request[v0_1.
 			c.manifestRaw = reading.raw
 		}
 	}
+	c.announceLog = append(c.announceLog, outcome)
 	return connect.NewResponse(&v0_1.AnnounceResult{Outcome: outcome}), nil
-}
-
-func (s consoleService) Feed(context.Context, *connect.Request[v0_1.Feed]) (*connect.Response[v0_1.FeedItems], error) {
-	return connect.NewResponse(&v0_1.FeedItems{}), nil
-}
-
-func (s consoleService) FeedAnswer(context.Context, *connect.Request[v0_1.FeedAnswer]) (*connect.Response[v0_1.FeedAnswerResult], error) {
-	return connect.NewResponse(&v0_1.FeedAnswerResult{}), nil
-}
-
-func (s consoleService) FullRead(context.Context, *connect.Request[v0_1.FullRead]) (*connect.Response[v0_1.FullReadPage], error) {
-	return connect.NewResponse(&v0_1.FullReadPage{Last: true}), nil
 }
 
 func sameManifest(a, b *v0_1.Manifest) bool {

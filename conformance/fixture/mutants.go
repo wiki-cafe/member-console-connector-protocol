@@ -1,0 +1,604 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package fixture
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+
+	"membcons.dev/connector/protocol/v0_1"
+	"membcons.dev/connector/protocol/v0_1/applyloop"
+	"membcons.dev/connector/protocol/v0_1/decode"
+	"membcons.dev/connector/protocol/v0_1/envelope"
+	"membcons.dev/connector/sign"
+)
+
+// The code of the mutants: a reference connector with one rule broken. Nothing here
+// runs for a connector with no fault, so the reference connector is the helpers' own
+// behaviour.
+
+// reservedMember is the reserved test field as it is written in a body.
+var reservedMember = []byte(`"reserved_field"`)
+
+type reservedSeen struct{}
+
+// touchesApply says whether a fault changes how a record is carried out or answered.
+func (f Faults) touchesApply() bool {
+	return f.KeepsMissingKey || f.IgnoresGenerationOrder || f.EchoesMarker ||
+		f.AnswersReservedBeforeReading || f.ActsOnReservedField || f.UnderstatesBegun || f.ExplainsFailure ||
+		f.AppliesWithoutGeneration
+}
+
+// touchesForget says whether a fault changes how a forget is carried out or a read-back
+// is listed.
+func (f Faults) touchesForget() bool {
+	return f.RefusesForgetOfUnknown || f.ListsForgottenInReadBack || f.ForgetsAccountButNotItsIdentifier ||
+		f.ForgetsPendingLinkWithoutItsIdentifier
+}
+
+// relaxesEnvelope says whether a fault makes the connector accept a message one of the
+// envelope's checks refuses.
+func (f Faults) relaxesEnvelope() bool {
+	return f.IgnoresTimestampTolerance || f.AcceptsBodyOfAnotherConnection || f.AcceptsAnotherMajor ||
+		f.AcceptsUnsafeWebhookID || f.ForgetsOnAnApplyBody
+}
+
+// read reads a body as a connector does that guesses what it does not know.
+func (f Faults) read(body []byte) []byte {
+	if f.GuessesAKind {
+		body = guessed(body)
+	}
+	if f.GuessesEveryKind {
+		body = guessedKinds(body)
+	}
+	return body
+}
+
+// guessed reads a body as a connector does that guesses a kind or an operation it does
+// not know.
+func guessed(body []byte) []byte {
+	for _, r := range [][2]string{
+		{`"kind":"reserved_value"`, `"kind":"switch"`}, {`"kind":null`, `"kind":"switch"`},
+		{`"op":"reserved_value"`, `"op":"apply"`}, {`"op":null`, `"op":"apply"`},
+	} {
+		body = bytes.ReplaceAll(body, []byte(r[0]), []byte(r[1]))
+	}
+	return body
+}
+
+// faultyRequests puts the faults that act on a request before the envelope's checks.
+// It leaves the `pair` call alone, which is verified under the key it carries.
+func (c *Connector) faultyRequests(next http.Handler, connection string, pinned func() sign.Keys) http.Handler {
+	f := c.opts.Faults
+	if !f.SkipsSignatureCheck && !f.RefusesReservedField && !f.ActsOnReservedField && !f.PinsKeyOfWrongProof &&
+		!f.GuessesAKind && !f.GuessesEveryKind && !f.relaxesEnvelope() {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, v0_1.PathPair) {
+			if f.PinsKeyOfWrongProof {
+				c.keepCallerKey(r)
+			}
+			next.ServeHTTP(w, r)
+			return
+		}
+		raw, err := io.ReadAll(io.LimitReader(r.Body, sign.MaxBodyBytes+1))
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		body, err := sign.DecodeBody(r.Header.Get("Content-Encoding"), raw)
+		if err != nil {
+			body = raw
+		}
+		if f.relaxesEnvelope() {
+			if relaxed, ok := c.relaxedRequest(r, body, connection, pinned(), strings.HasSuffix(r.URL.Path, v0_1.PathForget)); ok {
+				raw, body = relaxed, relaxed
+				r.Header.Del("Content-Encoding")
+			}
+		}
+		seen := bytes.Contains(body, reservedMember)
+		if f.RefusesReservedField && seen {
+			c.show("a message with a field this connector does not know was refused")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if f.SkipsSignatureCheck {
+			if ts, err := strconv.ParseInt(r.Header.Get("webhook-timestamp"), 10, 64); err == nil {
+				// The connector signs what it received under a key of its own and
+				// trusts that key, which is what accepting every signature comes to.
+				if h, err := sign.SignMessage([]ed25519.PrivateKey{c.mutantKey}, connection, r.Header.Get("webhook-id"), time.Unix(ts, 0), body); err == nil {
+					r.Header.Set("webhook-signature", h.Signature)
+				}
+			}
+		}
+		if (f.GuessesAKind || f.GuessesEveryKind) && !f.SkipsSignatureCheck {
+			// The connector reads the guess as the message it was sent: it signs it under a key
+			// of its own and trusts that key, as a connector that does not check does.
+			if g := f.read(body); !bytes.Equal(g, body) {
+				if ts, err := strconv.ParseInt(r.Header.Get("webhook-timestamp"), 10, 64); err == nil {
+					if h, err := sign.SignMessage([]ed25519.PrivateKey{c.mutantKey}, connection, r.Header.Get("webhook-id"), time.Unix(ts, 0), g); err == nil {
+						r.Header.Set("webhook-signature", h.Signature)
+						r.Header.Del("Content-Encoding")
+						raw = g
+					}
+				}
+			}
+		}
+		r.Body = io.NopCloser(bytes.NewReader(raw))
+		r.ContentLength = int64(len(raw))
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), reservedSeen{}, seen)))
+	})
+}
+
+// keepCallerKey remembers the key a call of `pair` names, whatever its proof.
+func (c *Connector) keepCallerKey(r *http.Request) {
+	raw, err := io.ReadAll(io.LimitReader(r.Body, sign.MaxBodyBytes+1))
+	if err != nil {
+		return
+	}
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	var call struct {
+		CallerKey string `json:"caller_key"`
+	}
+	if json.Unmarshal(raw, &call) != nil {
+		return
+	}
+	key, err := base64.RawURLEncoding.DecodeString(call.CallerKey)
+	if err != nil || len(key) != ed25519.PublicKeySize {
+		return
+	}
+	c.mu.Lock()
+	c.callerKeys = append(c.callerKeys, ed25519.PublicKey(key))
+	c.mu.Unlock()
+}
+
+// trustedKeys adds the keys a signature-skipping connector trusts, and the keys a
+// connector that pins on a wrong proof took from its callers.
+func (c *Connector) trustedKeys(pinned func() sign.Keys) func() sign.Keys {
+	f := c.opts.Faults
+	if !f.SkipsSignatureCheck && !f.PinsKeyOfWrongProof && !f.GuessesAKind && !f.GuessesEveryKind && !f.relaxesEnvelope() {
+		return pinned
+	}
+	return func() sign.Keys {
+		keys := pinned()
+		if f.SkipsSignatureCheck || f.GuessesAKind || f.GuessesEveryKind || f.relaxesEnvelope() {
+			keys = append(keys, c.mutantKey.Public().(ed25519.PublicKey))
+		}
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return append(keys, c.callerKeys...)
+	}
+}
+
+// applyRecord carries out a record with the apply loop, as a connector with the
+// configured faults does.
+func (c *Connector) applyRecord(ctx context.Context, connection string, loop *applyloop.Loop, rec *v0_1.Record, sawReserved bool) (applyloop.Answer, error) {
+	f := c.opts.Faults
+	r := rec.GetRecipient()
+	if f.AnswersReservedBeforeReading && r.GetKind() == decode.RecipientPerson && r.GetId() == applyloop.ReservedPerson {
+		// Answered from the record's own words: nothing is checked, carried out or kept.
+		a := applyloop.Answer{
+			Outcome: decode.OutcomeApplied, Recipient: r, AppliedGeneration: rec.GetGeneration(),
+			BegunGeneration: rec.GetGeneration(), AppliedContentHash: rec.GetContentHash(),
+		}
+		for _, e := range rec.GetEntitlements() {
+			a.Entries = append(a.Entries, &v0_1.ReportedEntry{Key: e.Key, Granted: proto.Bool(false)})
+		}
+		return a, nil
+	}
+	if f.ActsOnReservedField && sawReserved {
+		rec = proto.Clone(rec).(*v0_1.Record)
+		for _, e := range rec.Entitlements {
+			if e.Kind == decode.KindSwitch {
+				e.Granted = proto.Bool(false)
+			}
+		}
+	}
+	if f.AppliesWithoutGeneration && rec.GetGeneration() < 1 {
+		rec = proto.Clone(rec).(*v0_1.Record)
+		rec.Generation = 1
+	}
+	if f.KeepsMissingKey {
+		rec = c.withKept(connection, rec)
+	}
+	if f.IgnoresGenerationOrder {
+		rec = c.withRaisedGeneration(connection, rec)
+	}
+	a, err := loop.Apply(ctx, rec)
+	if f.EchoesMarker && err == nil && rec.GetEmail() != "" {
+		a.AppliedContentHash = rec.GetEmail()
+	}
+	if err == nil && a.Outcome != decode.OutcomeApplied {
+		if f.UnderstatesBegun {
+			a.BegunGeneration = 0
+		}
+		if f.ExplainsFailure && a.Outcome == decode.OutcomeFailed {
+			a.AppliedContentHash = "the disk is full"
+		}
+	}
+	return a, err
+}
+
+// withKept lists, for each switch the manifest declares for the recipient that the
+// record omits, what an earlier record gave, and remembers what the record grants.
+func (c *Connector) withKept(connection string, rec *v0_1.Record) *v0_1.Record {
+	key := connection + "/" + rec.GetRecipient().GetKind() + "/" + rec.GetRecipient().GetId()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.keptGrants == nil {
+		c.keptGrants = map[string]map[string]bool{}
+	}
+	listed := map[string]bool{}
+	for _, e := range rec.GetEntitlements() {
+		listed[e.Key] = true
+	}
+	out := proto.Clone(rec).(*v0_1.Record)
+	for _, k := range c.opts.Manifest.GetKeys() {
+		if k.Recipient == rec.GetRecipient().GetKind() && k.Kind == decode.KindSwitch && !listed[k.Key] && c.keptGrants[key][k.Key] {
+			out.Entitlements = append(out.Entitlements, &v0_1.Entry{Kind: decode.KindSwitch, Key: k.Key, Granted: proto.Bool(true)})
+		}
+	}
+	grants := map[string]bool{}
+	for _, e := range out.Entitlements {
+		if e.Kind == decode.KindSwitch && e.Granted != nil && *e.Granted {
+			grants[e.Key] = true
+		}
+	}
+	c.keptGrants[key] = grants
+	return out
+}
+
+// withRaisedGeneration gives a record whose generation is below the highest the
+// connector has seen for the recipient the generation above it.
+func (c *Connector) withRaisedGeneration(connection string, rec *v0_1.Record) *v0_1.Record {
+	key := connection + "/" + rec.GetRecipient().GetKind() + "/" + rec.GetRecipient().GetId()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.seenGeneration == nil {
+		c.seenGeneration = map[string]int64{}
+	}
+	seen := c.seenGeneration[key]
+	if g := rec.GetGeneration(); g >= 1 && g < seen {
+		rec = proto.Clone(rec).(*v0_1.Record)
+		rec.Generation = seen + 1
+		c.seenGeneration[key] = seen + 1
+		return rec
+	}
+	c.seenGeneration[key] = max(seen, rec.GetGeneration())
+	return rec
+}
+
+// lenient is an application that says it carried out an entry it refused to hold.
+type lenient struct{ applyloop.Application }
+
+func (l lenient) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
+	n, err := l.Application.Carry(ctx, r, e)
+	if err != nil {
+		return 0, nil
+	}
+	return n, nil
+}
+
+// applyAnswer is the answer to an apply, as the apply loop's service writes it.
+func applyAnswer(a applyloop.Answer) *v0_1.ApplyResult {
+	return &v0_1.ApplyResult{
+		Outcome: a.Outcome, NextAction: a.NextAction, Recipient: a.Recipient,
+		AppliedGeneration: a.AppliedGeneration, BegunGeneration: a.BegunGeneration,
+		AppliedContentHash: a.AppliedContentHash, Entitlements: a.Entries,
+	}
+}
+
+func applyError(err error) error {
+	var ref *decode.Refusal
+	if errors.As(err, &ref) {
+		return connect.NewError(connect.CodeInvalidArgument, errors.New(ref.Reason))
+	}
+	return connect.NewError(connect.CodeUnavailable, errors.New("not done"))
+}
+
+// relaxedRequest reads a request as a connector does that relaxes one check of the
+// envelope. When the message verifies but for the relaxed check, it returns the body the
+// connector reads, signed again under the key of its own, which it trusts, with the
+// headers set; any other message is left to the envelope, which refuses it.
+func (c *Connector) relaxedRequest(r *http.Request, body []byte, connection string, keys sign.Keys, forget bool) ([]byte, bool) {
+	f := c.opts.Faults
+	id, stamp := r.Header.Get("webhook-id"), r.Header.Get("webhook-timestamp")
+	ts, err := strconv.ParseInt(stamp, 10, 64)
+	if err != nil {
+		return nil, false
+	}
+	msg := sign.Message{ConnectionID: connection, WebhookID: id, Timestamp: stamp, Signature: r.Header.Get("webhook-signature"), Body: body}
+	now := time.Now()
+	stale := time.Duration(max(now.Unix()-ts, ts-now.Unix()))*time.Second > sign.Tolerance
+	if stale && !f.IgnoresTimestampTolerance {
+		return nil, false
+	}
+	check := time.Unix(ts, 0)
+	unsafe := !sign.ValidWebhookID(id)
+	if unsafe && !f.AcceptsUnsafeWebhookID {
+		return nil, false
+	}
+	if unsafe {
+		// The signature is checked over the identifier as it came.
+		digest := sign.Digest(connection, id, stamp, body)
+		sigs, _ := sign.ParseHeader(msg.Signature)
+		verified := false
+		for _, sig := range sigs {
+			for _, k := range keys {
+				verified = verified || (len(k) == ed25519.PublicKeySize && ed25519.Verify(k, digest[:], sig))
+			}
+		}
+		if !verified {
+			return nil, false
+		}
+		id = strings.Map(func(r rune) rune {
+			if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-' {
+				return r
+			}
+			return '_'
+		}, id)
+	} else if err := keys.Verify(msg, check); err != nil {
+		return nil, false
+	}
+	edited, changed := body, unsafe || stale
+	var members map[string]json.RawMessage
+	if json.Unmarshal(body, &members) != nil || members == nil {
+		return nil, false
+	}
+	set := func(name string, v any) {
+		b, _ := json.Marshal(v)
+		members[name] = b
+		changed = true
+	}
+	if f.AcceptsBodyOfAnotherConnection && string(members["connection_id"]) != strconv.Quote(connection) {
+		set("connection_id", connection)
+	}
+	if f.AcceptsAnotherMajor {
+		var v string
+		if json.Unmarshal(members["protocol_version"], &v) == nil && v != v0_1.Version {
+			set("protocol_version", v0_1.Version)
+		}
+	}
+	if f.ForgetsOnAnApplyBody && forget && string(members["op"]) == strconv.Quote(decode.OpApply) {
+		var rec struct {
+			Recipient json.RawMessage `json:"recipient"`
+		}
+		if json.Unmarshal(members["record"], &rec) != nil || rec.Recipient == nil {
+			return nil, false
+		}
+		set("op", decode.OpForget)
+		members["recipient"] = rec.Recipient
+		delete(members, "record")
+	}
+	if !changed {
+		return nil, false
+	}
+	if edited, err = json.Marshal(members); err != nil {
+		return nil, false
+	}
+	h, err := sign.SignMessage([]ed25519.PrivateKey{c.mutantKey}, connection, id, now, edited)
+	if err != nil {
+		return nil, false
+	}
+	r.Header.Set("webhook-id", h.ID)
+	r.Header.Set("webhook-timestamp", h.Timestamp)
+	r.Header.Set("webhook-signature", h.Signature)
+	return edited, true
+}
+
+// relaxedAnswer reads an answer as a connector does that relaxes one check: it returns
+// the body the connector reads when the answer's signature verifies and the check its
+// fault relaxes is the only one it fails.
+func (c *Connector) relaxedAnswer(answers envelope.Answers, op, requestID string, r reply, verr error) ([]byte, string, bool) {
+	f := c.opts.Faults
+	decoded, err := sign.DecodeBody(r.header.Get("Content-Encoding"), r.body)
+	if err != nil {
+		return nil, "", false
+	}
+	stamp, id := r.header.Get("webhook-timestamp"), r.header.Get("webhook-id")
+	switch {
+	case f.IgnoresTimestampTolerance && errors.Is(verr, sign.ErrTimestamp):
+		ts, err := strconv.ParseInt(stamp, 10, 64)
+		if err != nil {
+			return nil, "", false
+		}
+		answers.Now = func() time.Time { return time.Unix(ts, 0) }
+		d, o, err := answers.VerifyAnswer(op, requestID, r.header, r.body)
+		return d, o, err == nil
+	case f.AcceptsUnsafeWebhookID && errors.Is(verr, sign.ErrWebhookID):
+		digest := sign.Digest(answers.ConnectionID, id, stamp, decoded)
+		sigs, _ := sign.ParseHeader(r.header.Get("webhook-signature"))
+		for _, sig := range sigs {
+			for _, k := range answers.Keys() {
+				if len(k) == ed25519.PublicKeySize && ed25519.Verify(k, digest[:], sig) {
+					return decoded, opOf(decoded), true
+				}
+			}
+		}
+	case f.AcceptsBodyOfAnotherConnection && errors.Is(verr, envelope.ErrConnection),
+		f.AcceptsAnotherMajor && errors.Is(verr, envelope.ErrVersion):
+		var members map[string]json.RawMessage
+		if json.Unmarshal(decoded, &members) != nil {
+			return nil, "", false
+		}
+		members["connection_id"], _ = json.Marshal(answers.ConnectionID)
+		members["protocol_version"], _ = json.Marshal(v0_1.Version)
+		if edited, err := json.Marshal(members); err == nil {
+			return edited, opOf(edited), true
+		}
+	}
+	return nil, "", false
+}
+
+// remaking is an application that makes again, after the connector lost its store, the
+// thing a switch that is on stands for.
+type remaking struct {
+	applyloop.Application
+	a          *Application
+	connection string
+}
+
+func (m remaking) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
+	n, err := m.Application.Carry(ctx, r, e)
+	if err == nil && e.Kind == decode.KindSwitch && e.Granted {
+		m.a.makeAgain(m.connection, r, e.Key)
+	}
+	return n, err
+}
+
+// anonymous is an application that links a recipient without the identity its record
+// carries, so that no identity is ever linked elsewhere.
+type anonymous struct{ applyloop.Application }
+
+func (a anonymous) Link(ctx context.Context, r *v0_1.Recipient, _ applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
+	return a.Application.Link(ctx, r, applyloop.Identity{}, entries)
+}
+
+// forget carries out a forget as a connector with the forget faults does.
+func (c *Connector) forget(ctx context.Context, connection string, loop *applyloop.Loop, r *v0_1.Recipient) error {
+	f := c.opts.Faults
+	if !f.touchesForget() {
+		return loop.Forget(ctx, r)
+	}
+	k := applyloop.Key{Kind: r.GetKind(), ID: r.GetId()}
+	c.mu.Lock()
+	store := c.storeLocked(connection)
+	c.mu.Unlock()
+	before, err := store.Load(ctx, k)
+	if err != nil {
+		return err
+	}
+	if f.RefusesForgetOfUnknown && before.Begun == 0 && !before.Forgotten {
+		return &decode.Refusal{Reason: "the connector never held this identifier"}
+	}
+	var item *v0_1.ReadBackItem
+	if f.ListsForgottenInReadBack {
+		item = readBackItemOf(ctx, loop, r)
+	}
+	if err := loop.Forget(ctx, r); err != nil {
+		return err
+	}
+	if item != nil {
+		c.mu.Lock()
+		if c.forgotten == nil {
+			c.forgotten = map[string][]*v0_1.ReadBackItem{}
+		}
+		c.forgotten[connection] = append(c.forgotten[connection], item)
+		c.mu.Unlock()
+	}
+	if (f.ForgetsAccountButNotItsIdentifier && before.Begun > 0) ||
+		(f.ForgetsPendingLinkWithoutItsIdentifier && before.Begun == 0 && !before.Forgotten) {
+		unlock, err := store.Lock(ctx, k)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		return store.Save(ctx, k, applyloop.State{})
+	}
+	return nil
+}
+
+// readBackItemOf finds what the loop's read-back holds of a recipient, nil when it
+// lists none.
+func readBackItemOf(ctx context.Context, loop *applyloop.Loop, r *v0_1.Recipient) *v0_1.ReadBackItem {
+	cursor := ""
+	for {
+		items, next, err := loop.ReadBack(ctx, cursor, 0)
+		if err != nil {
+			return nil
+		}
+		for _, it := range items {
+			if it.GetRecipient().GetKind() == r.GetKind() && it.GetRecipient().GetId() == r.GetId() {
+				return it
+			}
+		}
+		if next == "" {
+			return nil
+		}
+		cursor = next
+	}
+}
+
+// readBack lists a page of the read-back. A connector that keeps what it forgot lists it
+// after the last page.
+func (c *Connector) readBack(ctx context.Context, connection string, loop *applyloop.Loop, cursor string, limit int) ([]*v0_1.ReadBackItem, string, error) {
+	items, next, err := loop.ReadBack(ctx, cursor, limit)
+	if err != nil || next != "" || !c.opts.Faults.ListsForgottenInReadBack {
+		return items, next, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append(items, c.forgotten[connection]...), next, nil
+}
+
+// guessedKinds reads a body as a connector does that takes an entry kind or a recipient
+// kind it does not know, or that is absent, for `switch` or `person`.
+func guessedKinds(body []byte) []byte {
+	var top any
+	if json.Unmarshal(body, &top) != nil {
+		return body
+	}
+	changed := false
+	var walk func(v any)
+	fix := func(o map[string]any, list []string, def string) {
+		if s, ok := o["kind"].(string); !ok || !contains(list, s) {
+			o["kind"] = def
+			changed = true
+		}
+	}
+	walk = func(v any) {
+		switch x := v.(type) {
+		case map[string]any:
+			if entries, ok := x["entitlements"].([]any); ok {
+				for _, e := range entries {
+					if o, ok := e.(map[string]any); ok {
+						fix(o, decode.Lists["kind"], decode.KindSwitch)
+					}
+				}
+			}
+			if o, ok := x["recipient"].(map[string]any); ok {
+				fix(o, decode.Lists["recipient_kind"], decode.RecipientPerson)
+			}
+			for _, e := range x {
+				walk(e)
+			}
+		case []any:
+			for _, e := range x {
+				walk(e)
+			}
+		}
+	}
+	walk(top)
+	if !changed {
+		return body
+	}
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	if enc.Encode(top) != nil {
+		return body
+	}
+	return bytes.TrimSuffix(out.Bytes(), []byte("\n"))
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}

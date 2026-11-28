@@ -200,8 +200,13 @@ func buildSignatures(apply string) (*signaturesFile, error) {
 	valid(v)
 
 	// Content coding.
+	// Stored blocks, so that the bytes of the coded body are the same under every Go
+	// release: the compressor's output changes between releases.
 	var zipped bytes.Buffer
-	zw := gzip.NewWriter(&zipped)
+	zw, err := gzip.NewWriterLevel(&zipped, gzip.NoCompression)
+	if err != nil {
+		return nil, err
+	}
 	if _, err := zw.Write(body); err != nil {
 		return nil, err
 	}

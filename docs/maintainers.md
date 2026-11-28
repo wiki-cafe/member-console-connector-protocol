@@ -39,3 +39,23 @@ are built through `go.work`. A published tag is never moved.
 ## Releases
 
 The README lists, for each release, the protocol versions it holds.
+
+## The conformance programs
+
+Pushing a `conformance/vX.Y.Z` tag runs `.woodpecker/release.yaml`. It builds the
+conformance suite for Linux and macOS on amd64 and arm64 and for Windows on amd64
+with Go 1.27, checks the build information of each program, and attaches the five
+programs to the tag's release as `membcons-conformance_<os>_<arch>`, with `.exe` on
+Windows. A connector's author runs one without a Go toolchain.
+
+The programs are built with the `x509sslcertoverrideplatform` setting at 1, from a
+`//go:debug` line in the main package, so that each reads `SSL_CERT_FILE` and
+`SSL_CERT_DIR` on every platform: the author trusts the run's test authority with
+them. The pipeline's images are Go 1.27 for the same reason.
+
+The step takes its token from the Woodpecker secret `forge_token`, which may write
+releases of this repository, and takes the forge's address and the repository from
+the pipeline's `CI_FORGE_URL` and `CI_REPO`. It makes the tag's release if there is
+none, and refuses one that already holds a program: a published release is never
+changed. `go run ./cmd/membcons-release build` and `check`, run in `conformance/`,
+make and check the programs locally.

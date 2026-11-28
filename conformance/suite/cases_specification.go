@@ -1,0 +1,479 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package suite
+
+import (
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"strings"
+
+	"google.golang.org/protobuf/proto"
+
+	"membcons.dev/connector/protocol/v0_1"
+	"membcons.dev/connector/protocol/v0_1/decode"
+)
+
+// The cases of the group protocol-specification: what a connector reads of the
+// messages it is sent and how it writes the messages it sends, under the definitions
+// and the JSON spelling (spec/json-spelling.md). A limit entry is checked only for
+// decoding; the cases for limited keys come with the console's limits.
+func init() {
+	for _, c := range []Case{
+		{ID: "protocol-specification/connector-messages-decode", Group: ProtocolSpecification, Run: connectorMessagesDecode},
+		{ID: "protocol-specification/refused-spellings-apply-nothing", Group: ProtocolSpecification, Run: func(t *T) error {
+			return refusedBodies(t, func(v vec) bool { return true })
+		}},
+		{ID: "protocol-specification/unknown-kinds-apply-nothing", Group: ProtocolSpecification, Run: func(t *T) error {
+			return refusedBodies(t, func(v vec) bool {
+				return strings.HasPrefix(v.Name, "entry kind") || strings.HasPrefix(v.Name, "recipient kind")
+			})
+		}},
+		{ID: "protocol-specification/switch-granted-absent-reads-off", Group: ProtocolSpecification, Run: func(t *T) error {
+			return applyAccepted(t, "switch with granted absent")
+		}},
+		{ID: "protocol-specification/switch-granted-null-reads-off", Group: ProtocolSpecification, Run: func(t *T) error {
+			return applyAccepted(t, "switch with granted null")
+		}},
+		{ID: "protocol-specification/switch-extra-fields-read-as-on-or-off", Group: ProtocolSpecification, Run: switchExtraFields},
+		{ID: "protocol-specification/limit-entry-decodes", Group: ProtocolSpecification, Run: func(t *T) error {
+			return applyAccepted(t, "limit under keep", "limit 0 under a step", "step with a declared id", "keep with a step")
+		}},
+		{ID: "protocol-specification/limit-entry-limit-absent", Group: ProtocolSpecification, Run: func(t *T) error {
+			return applyAccepted(t, "limit absent")
+		}},
+		{ID: "protocol-specification/limit-entry-limit-null", Group: ProtocolSpecification, Run: func(t *T) error {
+			return applyAccepted(t, "limit null")
+		}},
+		{ID: "protocol-specification/limit-entry-limit-negative", Group: ProtocolSpecification, Run: func(t *T) error {
+			return applyAccepted(t, "limit below 0")
+		}},
+		{ID: "protocol-specification/counts-are-strings-of-zero-or-more", Group: ProtocolSpecification, Run: countsAreStrings},
+	} {
+		Register(c)
+	}
+}
+
+// observed is a message the connector sent, with the definition it must decode under.
+type observed struct {
+	what string
+	m    proto.Message
+	raw  []byte
+}
+
+// connectorMessages are the messages the connector sent so far, as the console
+// received them, and the answers to the replies given.
+func connectorMessages(t *T, replies ...*Reply) []observed {
+	var out []observed
+	for _, e := range t.Console.Events() {
+		if m := messageOfPath(e.Path); m != nil {
+			out = append(out, observed{what: "the request to " + e.Path, m: m, raw: e.Body})
+		}
+	}
+	for _, r := range replies {
+		if r == nil || !r.Answered {
+			continue
+		}
+		var m proto.Message
+		switch {
+		case t.Config.Transport == Pull:
+			m = new(v0_1.FeedAnswer)
+		case r.Op == decode.OpApplyResult:
+			m = new(v0_1.ApplyResult)
+		case r.Op == decode.OpReadBackResult:
+			m = new(v0_1.ReadBackResult)
+		case r.Op == decode.OpForgetResult:
+			m = new(v0_1.ForgetResult)
+		default:
+			continue
+		}
+		out = append(out, observed{what: "the answer " + r.Op, m: m, raw: r.Raw})
+	}
+	return out
+}
+
+// drive makes the connector send each answer it can: a record applied, a read-back
+// and a forget of an identifier it never held. It returns the replies.
+func drive(t *T) ([]*Reply, error) {
+	km, _, err := t.manifestKeys()
+	if err != nil {
+		return nil, err
+	}
+	var replies []*Reply
+	kind, key := decode.RecipientWorkspace, km.workspace
+	if key == "" {
+		kind, key = decode.RecipientPerson, km.person
+	}
+	if key == "" {
+		return nil, ErrNotApplicable
+	}
+	r := t.recipient(kind)
+	entries := []*v0_1.Entry{onSwitch(key)}
+	rep, err := t.Apply(t.record(r, 1, entries...))
+	if rep != nil {
+		replies = append(replies, rep)
+	}
+	if err != nil {
+		return replies, err
+	}
+	_, pages, err := t.ReadBackAll()
+	replies = append(replies, pages...)
+	if err != nil {
+		return replies, err
+	}
+	rep, err = t.Forget(t.recipient(decode.RecipientPerson))
+	if rep != nil {
+		replies = append(replies, rep)
+	}
+	return replies, err
+}
+
+func connectorMessagesDecode(t *T) error {
+	// The reading the suite checks with holds for the vectors first: it accepts every
+	// message of them and refuses every answer a requester counts as a protocol error.
+	vs, err := loadVectors()
+	if err != nil {
+		return err
+	}
+	for _, v := range vs.messages.Refusals {
+		if v.Verdict != "protocol_error" {
+			continue
+		}
+		mk, ok := messageNames[v.Message]
+		if !ok {
+			continue
+		}
+		if err := readMessage([]byte(v.text()), mk()); err == nil {
+			return fmt.Errorf("the suite's reading accepts the answer %q that the vectors refuse", v.Name)
+		}
+	}
+	replies, err := drive(t)
+	if err != nil {
+		return err
+	}
+	for _, o := range connectorMessages(t, replies...) {
+		if err := readMessage(o.raw, o.m); err != nil {
+			return &Failure{Message: fmt.Sprintf("%s does not decode under the definition and the JSON spelling: %v", o.what, err), Sent: o.raw}
+		}
+	}
+	if raw := t.Console.ManifestRaw(); raw != nil {
+		if _, err := decode.Manifest(raw); err != nil {
+			return &Failure{Message: "the announced manifest does not decode: " + err.Error(), Sent: raw}
+		}
+	}
+	return nil
+}
+
+// readMessage reads a body as every receiver of this version does: the spelling and
+// the definition, then the checks that need no manifest.
+func readMessage(body []byte, m proto.Message) error {
+	if err := decode.Unmarshal(body, m); err != nil {
+		return err
+	}
+	if r := decode.Check(m); r != nil {
+		return r
+	}
+	return nil
+}
+
+var messageNames = map[string]func() proto.Message{
+	"ApplyResult":    func() proto.Message { return new(v0_1.ApplyResult) },
+	"ReadBackResult": func() proto.Message { return new(v0_1.ReadBackResult) },
+}
+
+// refusedBodies sends the bodies of a refused spelling and checks that the connector
+// applies nothing of them: a push connector answers HTTP status 400 and a pull
+// connector gives no answer, and the read-back then names none of their recipients.
+func refusedBodies(t *T, want func(vec) bool) error {
+	vs, err := loadVectors()
+	if err != nil {
+		return err
+	}
+	km, _, err := t.manifestKeys()
+	if err != nil {
+		return err
+	}
+	sent := map[string]string{} // recipient key -> vector
+	tested := 0
+	for _, v := range vs.messages.Refusals {
+		if (v.Message != "Apply" && v.Message != "ReadBack") || !want(v) {
+			continue
+		}
+		text, ok := km.adapt(v.text(), t.Console.ConnectionID(), t.Console.Tag(), t.Console.NextSeq())
+		if !ok {
+			continue
+		}
+		op := decode.OpApply
+		if v.Message == "ReadBack" {
+			op = decode.OpReadBack
+		}
+		rep, err := t.Send(op, []byte(text), refusing)
+		if err != nil {
+			return err
+		}
+		tested++
+		if rep.Answered {
+			return t.fail(rep, "the connector answered a body the vectors refuse (%s): %s", v.Name, v.Note)
+		}
+		if t.Config.Transport == Push && rep.Status != 400 {
+			return t.fail(rep, "a body the vectors refuse (%s) was answered HTTP status %d, not 400", v.Name, rep.Status)
+		}
+		if op == decode.OpApply {
+			kind, id := recipientOf([]byte(text))
+			sent[kind+"/"+id] = v.Name
+		}
+	}
+	if tested == 0 {
+		return ErrNotApplicable
+	}
+	items, pages, err := t.ReadBackAll()
+	if err != nil {
+		return err
+	}
+	for key, name := range sent {
+		if _, held := items[key]; held {
+			var last *Reply
+			if len(pages) > 0 {
+				last = pages[len(pages)-1]
+			}
+			return t.fail(last, "the connector applied part of a body the vectors refuse (%s): %s is in its read-back", name, key)
+		}
+	}
+	return nil
+}
+
+// applyAccepted sends the accepted bodies of the vectors that carry these names, each
+// with one switch the connector must also apply, and checks that the connector applies
+// the record and reads each switch as the vector's reading says.
+func applyAccepted(t *T, names ...string) error {
+	vs, err := loadVectors()
+	if err != nil {
+		return err
+	}
+	km, _, err := t.manifestKeys()
+	if err != nil {
+		return err
+	}
+	ran := 0
+	for _, name := range names {
+		v, ok := find(vs.messages.Readings, name)
+		if !ok {
+			return fmt.Errorf("the vectors hold no reading named %q", name)
+		}
+		if err := applyOne(t, km, v); err != nil {
+			if err == ErrNotApplicable {
+				continue
+			}
+			return err
+		}
+		ran++
+	}
+	if ran == 0 {
+		return ErrNotApplicable
+	}
+	return nil
+}
+
+type readingEntry struct {
+	Key     string `json:"key"`
+	Kind    string `json:"kind"`
+	Granted *bool  `json:"granted"`
+}
+
+func applyOne(t *T, km keyMap, v vec) error {
+	text, ok := km.adapt(v.text(), t.Console.ConnectionID(), t.Console.Tag(), t.Console.NextSeq())
+	if !ok {
+		return ErrNotApplicable
+	}
+	var reading struct {
+		Entries []readingEntry `json:"entries"`
+	}
+	readingText, ok := km.adapt(string(v.Reading), "", "", 0)
+	if !ok || json.Unmarshal([]byte(readingText), &reading) != nil {
+		return ErrNotApplicable
+	}
+	kind, _ := recipientOf([]byte(text))
+	companion := switchKeyFor(km, kind)
+	if companion == "" {
+		return ErrNotApplicable
+	}
+	expect := map[string]bool{}
+	listed := false
+	for _, e := range reading.Entries {
+		if e.Kind == decode.KindSwitch {
+			expect[e.Key] = e.Granted != nil && *e.Granted
+		}
+		listed = listed || e.Key == companion
+	}
+	if !listed {
+		var err error
+		if text, err = addEntry(text, map[string]any{"kind": "switch", "key": companion, "granted": true}); err != nil {
+			return err
+		}
+		expect[companion] = true
+	} else if err := linkFirst(t, text, companion); err != nil {
+		// The record is only about the switch, so the recipient is given something to
+		// hold first, and the record then reads it off.
+		return err
+	}
+	rep, err := t.Send(decode.OpApply, []byte(text), patience)
+	if err != nil {
+		return err
+	}
+	if !rep.Answered || rep.Outcome != decode.OutcomeApplied {
+		return t.fail(rep, "a body the vectors accept (%s) was not applied: outcome %q, status %d", v.Name, rep.Outcome, rep.Status)
+	}
+	for _, e := range rep.Entitlements {
+		want, ok := expect[e.Key]
+		if !ok {
+			continue
+		}
+		delete(expect, e.Key)
+		if e.Granted == nil || *e.Granted != want {
+			return t.fail(rep, "the switch %s of %q is reported %s, not %v", e.Key, v.Name, grantedText(e.Granted), want)
+		}
+	}
+	for key := range expect {
+		return t.fail(rep, "the answer to %q names no entry for the switch %s", v.Name, key)
+	}
+	return nil
+}
+
+// linkFirst applies a record at generation 1 that gives the recipient of an `apply`
+// body the switch on.
+func linkFirst(t *T, text, key string) error {
+	var m struct {
+		Record struct {
+			Recipient v0_1.Recipient `json:"recipient"`
+		} `json:"record"`
+	}
+	if err := json.Unmarshal([]byte(text), &m); err != nil {
+		return err
+	}
+	rep, err := t.Apply(t.record(&m.Record.Recipient, 1, onSwitch(key)))
+	if err != nil {
+		return err
+	}
+	if rep.Outcome != decode.OutcomeApplied {
+		return t.fail(rep, "a record that turns a switch on was answered %q, not applied", rep.Outcome)
+	}
+	return nil
+}
+
+func grantedText(g *bool) string {
+	if g == nil {
+		return "absent"
+	}
+	return fmt.Sprint(*g)
+}
+
+// switchExtraFields sends a switch entry that carries the members of a limit entry
+// and checks it is read as on or off alone.
+func switchExtraFields(t *T) error {
+	km, _, err := t.manifestKeys()
+	if err != nil {
+		return err
+	}
+	kind, key := decode.RecipientWorkspace, km.workspace
+	if key == "" {
+		kind, key = decode.RecipientPerson, km.person
+	}
+	if key == "" {
+		return ErrNotApplicable
+	}
+	r := t.recipient(kind)
+	for _, step := range []struct {
+		gen     int64
+		granted bool
+	}{{1, true}, {2, false}} {
+		gen, granted := step.gen, step.granted
+		entry := map[string]any{
+			"kind": "switch", "key": key, "granted": granted,
+			"limit": "5", "over_limit": "step", "step": km.restrictStep, "delete_after": "3600s",
+		}
+		body := map[string]any{
+			"protocol_version": v0_1.Version, "connection_id": t.Console.ConnectionID(), "op": decode.OpApply,
+			"record": map[string]any{
+				"recipient":  map[string]any{"kind": r.Kind, "id": r.Id, "organization_id": r.OrganizationId},
+				"generation": fmt.Sprint(gen), "content_hash": strings.Repeat("ab", 32),
+				"entitlements": []any{entry},
+			},
+		}
+		if r.OrganizationId == "" {
+			delete(body["record"].(map[string]any)["recipient"].(map[string]any), "organization_id")
+		}
+		raw, _ := json.Marshal(body)
+		rep, err := t.Send(decode.OpApply, raw, patience)
+		if err != nil {
+			return err
+		}
+		if !rep.Answered || rep.Outcome != decode.OutcomeApplied {
+			return t.fail(rep, "a switch entry with the members of a limit entry was not applied: outcome %q", rep.Outcome)
+		}
+		var got *v0_1.ReportedEntry
+		for _, e := range rep.Entitlements {
+			if e.Key == key {
+				got = e
+			}
+		}
+		if got == nil || got.Granted == nil || *got.Granted != granted {
+			return t.fail(rep, "a switch entry with extra members was not read as granted %v", granted)
+		}
+		if got.Limit != nil || got.Held != nil || got.Moved != nil {
+			return t.fail(rep, "a switch entry was reported with the counts of a limit")
+		}
+	}
+	return nil
+}
+
+var countText = regexp.MustCompile(`^(0|[1-9][0-9]*)$`)
+
+// countFields are the members that hold a count or a generation, which are 64-bit
+// integers and so are JSON strings.
+var countFields = map[string]bool{
+	"applied_generation": true, "begun_generation": true, "limit": true, "held": true,
+	"restricted": true, "locked": true, "before_delete": true, "moved": true,
+}
+
+func countsAreStrings(t *T) error {
+	km, _, err := t.manifestKeys()
+	if err != nil {
+		return err
+	}
+	r := t.recipient(decode.RecipientWorkspace)
+	var entries []*v0_1.Entry
+	if km.workspace != "" {
+		entries = append(entries, onSwitch(km.workspace))
+	}
+	if km.limit != "" {
+		l := int64(2)
+		entries = append(entries, &v0_1.Entry{Kind: decode.KindLimit, Key: km.limit, Limit: &l})
+	}
+	if len(entries) == 0 {
+		return ErrNotApplicable
+	}
+	rep, err := t.Apply(t.record(r, 1, entries...))
+	if err != nil {
+		return err
+	}
+	_, pages, err := t.ReadBackAll()
+	if err != nil {
+		return err
+	}
+	for _, rp := range append([]*Reply{rep}, pages...) {
+		var bad string
+		walkJSON(rp.Raw, func(name string, value json.RawMessage) {
+			if !countFields[name] || bad != "" {
+				return
+			}
+			var s string
+			if json.Unmarshal(value, &s) != nil || !countText.MatchString(s) {
+				bad = fmt.Sprintf("%s is %s, not a JSON string of 0 or more", name, value)
+			}
+		})
+		if bad != "" {
+			return t.fail(rp, "a count the connector sends: %s", bad)
+		}
+	}
+	return nil
+}

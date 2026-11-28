@@ -20,7 +20,7 @@ repository is licensed Apache-2.0.
 | `spec/` | the specification's text |
 | `vectors/<version>/` | fixed test vectors for each version |
 | `reports/` | conformance reports |
-| `conformance/` | the conformance suite, a Go module of its own |
+| `conformance/` | the conformance suite, a Go module of its own; `conformance/fixture/` holds the reference connector under each transport, a worked example of a connector built on the helpers; `conformance.Probe` is the probe a console runs before it approves a manifest; each `conformance/vX.Y.Z` release attaches the suite as ready-made programs for Linux, macOS and Windows |
 | `sidecar/` | the sidecar, a Go module of its own |
 
 The root module is `membcons.dev/connector`. `conformance/` is

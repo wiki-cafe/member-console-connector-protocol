@@ -3,6 +3,7 @@
 package suite
 
 import (
+	"bufio"
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
@@ -13,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"membcons.dev/connector/pairing"
@@ -42,8 +44,14 @@ type T struct {
 	Push *Pusher
 	// Codes holds the push code and reads further ones; it is nil under pull.
 	Codes *Codes
+	// Driver does what a case asks of the connector's author beyond the protocol.
+	Driver Driver
 
-	last *Exchange
+	last  *Exchange
+	drive stdinDriver
+	// probe is set when the case runs as the console's probe: the messages go through
+	// the probe's wire, to the reserved recipients.
+	probe *probeRun
 }
 
 // Record notes the exchange a failure of this case reports.
@@ -64,6 +72,10 @@ type Options struct {
 	// Registry holds the cases; it defaults to Default.
 	Registry *Registry
 	Stdin    io.Reader
+	// Driver does what a case asks of the connector's author beyond the protocol:
+	// give a pull connector a code, restart it, restart it with its store deleted. It
+	// defaults to asking the author on Stderr and reading Stdin.
+	Driver Driver
 	// Stdout takes the report, and Stderr what the author reads while the run goes:
 	// the authority's certificate, the pull code, a case's request for a code.
 	Stdout, Stderr io.Writer
@@ -108,12 +120,21 @@ func Run(ctx context.Context, cfg Config, o Options) (Report, error) {
 		return Report{}, err
 	}
 
-	t := &T{Ctx: ctx, Config: cfg, Console: console}
+	var in *bufio.Reader
+	if o.Stdin != nil {
+		in = bufio.NewReader(o.Stdin)
+	}
+	t := &T{Ctx: ctx, Config: cfg, Console: console, Driver: o.Driver}
+	t.drive = stdinDriver{in: in, out: o.Stderr}
 	var secrets func() []string
 	var ps pairingState
 	switch cfg.Transport {
 	case Push:
-		codes, err := NewCodes(cfg.Code, o.Stdin, o.Stderr)
+		var codeIn io.Reader
+		if in != nil {
+			codeIn = in
+		}
+		codes, err := NewCodes(cfg.Code, codeIn, o.Stderr)
 		if err != nil {
 			return Report{}, fmt.Errorf("--code: %w", err)
 		}
@@ -129,7 +150,7 @@ func Run(ctx context.Context, cfg Config, o Options) (Report, error) {
 		ps = waitPull(ctx, console, cfg.PairTimeout)
 		secrets = func() []string {
 			s := console.PullSecret()
-			return []string{s, pairing.ShowSecret(s), console.PullCode()}
+			return append(console.Secrets(), s, pairing.ShowSecret(s), console.PullCode())
 		}
 	}
 
@@ -153,7 +174,11 @@ func Run(ctx context.Context, cfg Config, o Options) (Report, error) {
 	for _, c := range o.Registry.Cases() {
 		rep.Results = append(rep.Results, runCase(t, c, ps))
 	}
-	rep.Redact(append(secrets(), keyForms(console.PrivateKey())...)...)
+	held := append(secrets(), keyForms(console.PrivateKey())...)
+	for _, k := range console.RetiredKeys() {
+		held = append(held, keyForms(k)...)
+	}
+	rep.Redact(held...)
 	return rep, nil
 }
 
@@ -192,6 +217,17 @@ func waitPull(ctx context.Context, c *Console, timeout time.Duration) pairingSta
 	if err := c.WaitPaired(ctx); err != nil {
 		return pairingState{err: fmt.Errorf("no connector paired: %w", err)}
 	}
+	// A pull connector reads every record before it reads the feed, so a case that
+	// offers an item at once would find the feed not yet read. The suite waits for the
+	// first poll, for a few seconds, and goes on without one.
+	c.Await(ctx, 5*time.Second, func(events []Event) bool {
+		for _, e := range events {
+			if strings.HasSuffix(e.Path, v0_1.PathFeed) {
+				return true
+			}
+		}
+		return false
+	})
 	return pairingState{ok: true}
 }
 
@@ -215,6 +251,11 @@ func runCase(t *T, c Case, ps pairingState) (res Result) {
 	}
 	ct := *t
 	ct.ID, ct.last = c.ID, nil
+	if ct.Driver == nil {
+		d := ct.drive
+		d.caseID = c.ID
+		ct.Driver = d
+	}
 	var err error
 	func() {
 		defer func() {
@@ -226,6 +267,10 @@ func runCase(t *T, c Case, ps pairingState) (res Result) {
 	}()
 	if err == nil {
 		res.Outcome = Passed
+		return res
+	}
+	if errors.Is(err, ErrNotApplicable) {
+		res.Outcome, res.Message = Skipped, err.Error()
 		return res
 	}
 	res.Outcome, res.Capability, res.Message = Failed, string(c.Group), err.Error()

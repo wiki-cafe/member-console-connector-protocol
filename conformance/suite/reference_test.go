@@ -1,0 +1,327 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package suite
+
+import (
+	"bytes"
+	"context"
+	"crypto/x509"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"membcons.dev/connector/conformance/fixture"
+	"membcons.dev/connector/pairing"
+	"membcons.dev/connector/protocol/v0_1"
+	"membcons.dev/connector/retry"
+)
+
+// codeSpy gives a pull connector the code the run prints for its author.
+type codeSpy struct {
+	mu   sync.Mutex
+	give func(code string)
+	done bool
+	buf  strings.Builder
+}
+
+func (s *codeSpy) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.buf.Write(p)
+	if !s.done {
+		for _, line := range strings.Split(s.buf.String(), "\n") {
+			if strings.HasPrefix(line, "https://") && strings.Contains(line, "#k=") {
+				s.done = true
+				go s.give(line)
+			}
+		}
+	}
+	return len(p), nil
+}
+
+// runReference runs the cases of the core, filtered, against a reference connector
+// under a transport.
+func runReference(t *testing.T, transport string, keep func(id string) bool) Report {
+	return runWith(t, transport, keep, fixture.Faults{})
+}
+
+func runWith(t *testing.T, transport string, keep func(id string) bool, faults fixture.Faults) Report {
+	t.Helper()
+	cfg, o, _ := startReference(t, transport, keep, faults)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	rep, err := Run(ctx, cfg, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rep
+}
+
+// startReference starts a reference connector under a transport and returns the
+// configuration and the options of a run against it that gives the suite what it asks
+// of the connector's author: the code a push connector shows, and the code a pull
+// connector is given.
+func startReference(t *testing.T, transport string, keep func(id string) bool, faults fixture.Faults) (Config, Options, *fixture.Connector) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	public := "https://" + ln.Addr().String() + "/console"
+	caFile := filepath.Join(t.TempDir(), "ca.pem")
+	pool := func() *x509.CertPool {
+		for i := 0; i < 200; i++ {
+			if pem, err := os.ReadFile(caFile); err == nil && len(pem) > 0 {
+				p := x509.NewCertPool()
+				p.AppendCertsFromPEM(pem)
+				return p
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		return x509.NewCertPool()
+	}
+	cert, err := trustedAuthority.Issue("127.0.0.1", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := fixture.New(fixture.Options{
+		Transport: transport, Certificate: &cert, Prefix: "/hooks", ConsolePool: pool, Faults: faults,
+		// The earliest delay the specification allows, so that a retry is as quick as a
+		// correct connector's can be and no quicker.
+		Wait: retry.Floor,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+
+	reg := NewRegistry()
+	for _, c := range Default.Cases() {
+		if keep == nil || keep(c.ID) {
+			if err := reg.Add(c); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	cfg := Config{Transport: transport, PublicURL: public, CAOut: caFile, PairTimeout: 20 * time.Second}
+	o := Options{Registry: reg, Listener: ln, Driver: conn, Stderr: io.Discard}
+	if transport == Push {
+		cfg.Address, cfg.Code = conn.Address(), conn.Code()
+		o.Stdin = conn.CodeReader()
+	} else {
+		o.Stderr = &codeSpy{give: func(code string) {
+			if err := conn.GivePullCode(context.Background(), code); err != nil {
+				t.Errorf("the connector refused its code: %v", err)
+			}
+		}}
+	}
+	return cfg, o, conn
+}
+
+// The cases the rows of breakRows name by more than their identifier.
+const (
+	fullRead   = "protocol-transports/full-read-unknown-cursor-reads-again"
+	ownBackoff = "protocol-transports/short-retry-after-under-longer-backoff"
+	longWait   = "protocol-transports/long-retry-after-counts-as-five-minutes"
+	gzipped    = "protocol-signatures/gzipped-answer-verifies"
+	closedList = "protocol-versions/closed-list-values-read-as-unknown"
+)
+
+// breakRows are the faults that each fail the one case they name, under the transport they
+// name, and the case a correct connector passes.
+var breakRows = []struct {
+	name      string
+	transport string
+	id        string
+	faults    fixture.Faults
+}{
+	{"stops reading after position_lost", Push, fullRead, fixture.Faults{GivesUpOnPositionLost: true}},
+	{"stops reading after position_lost", Pull, fullRead, fixture.Faults{GivesUpOnPositionLost: true}},
+	{"waits only a short Retry-After under a longer backoff", Push, ownBackoff, fixture.Faults{IgnoresOwnBackoff: true}},
+	{"gives up a request answered 429 with a Retry-After of a day", Push, longWait, fixture.Faults{NeverRetries: true}},
+	{"pins a key from a wrong proof", Push, "connector-pairing/wrong-proof-answered-bare-and-sixth-proof-no-code", fixture.Faults{PinsKeyOfWrongProof: true}},
+	{"pins a key from a wrong proof after malformed calls", Push, "connector-pairing/malformed-pair-answered-400-and-code-stays-live", fixture.Faults{PinsKeyOfWrongProof: true}},
+	{"pins the console on a wrong answer_proof and pauses before it calls", Pull,
+		"connector-pairing/wrong-answer-proof-pins-nothing", fixture.Faults{PinsWithoutAnswerProof: true, PausesBeforeFirstCall: true}},
+	{"tries a code again after a wrong proof", Pull, "connector-pairing/wrong-proof-pins-nothing", fixture.Faults{RetriesAnEndedCode: true}},
+	{"tries a code again after a second key proved it", Pull, "connector-pairing/second-key-first-drops-the-console-key", fixture.Faults{RetriesAnEndedCode: true}},
+	{"cannot read a gzipped answer", Push, gzipped, fixture.Faults{RefusesGzippedAnswers: true}},
+	{"cannot read a gzipped answer", Pull, gzipped, fixture.Faults{RefusesGzippedAnswers: true}},
+	{"cannot read a gzipped answer among the spellings it must accept", Pull, "protocol-signatures/accepted-spellings", fixture.Faults{RefusesGzippedAnswers: true}},
+	{"counts every key as declared", Push, "connector-obligations/key-no-record-listed-is-left-alone", fixture.Faults{CountsEveryKeyAsDeclared: true}},
+	{"counts every key as declared", Pull, "connector-obligations/key-no-record-listed-is-left-alone", fixture.Faults{CountsEveryKeyAsDeclared: true}},
+	{"guesses the kind of an entry", Push, closedList, fixture.Faults{GuessesAKind: true}},
+	{"guesses the kind of an entry", Pull, closedList, fixture.Faults{GuessesAKind: true}},
+	{"guesses the kind of an entry and polls slowly", Pull, closedList, fixture.Faults{GuessesAKind: true, SlowPolls: true}},
+	{"guesses the operation of a feed item", Pull, "protocol-versions/feed-operation-reserved-or-null-answers-nothing", fixture.Faults{GuessesAKind: true}},
+	{"explains a failure in its answer", Push, "protocol-personal-data/failed-carries-no-reason-or-text", fixture.Faults{ExplainsFailure: true}},
+	{"understates the generation it begun on an answer that is not applied", Push,
+		"connector-obligations/every-answer-and-item-names-begun-generation", fixture.Faults{UnderstatesBegun: true}},
+	{"announces again after a refusal it cannot correct", Push,
+		"protocol-versions/refused-announcement-with-unknown-problem-is-not-announced-again", fixture.Faults{AnnouncesAgainOnEveryRefusal: true}},
+	{"gives up a request that got no answer", Push,
+		"protocol-transports/bare-503-met-with-own-backoff", fixture.Faults{NeverRetries: true}},
+	{"announces another manifest after a restart", Pull,
+		"connector-manifest/manifest-after-a-restart-unchanged", fixture.Faults{ChangesItsManifestOnRestart: true}},
+	{"pins the console on a wrong answer_proof", Pull,
+		"connector-pairing/wrong-answer-proof-pins-nothing", fixture.Faults{PinsWithoutAnswerProof: true}},
+}
+
+// A connector that breaks a rule fails the case that checks it, and only that case.
+func TestACaseFailsAConnectorThatBreaksItsRule(t *testing.T) {
+	only := func(id string) func(string) bool { return func(got string) bool { return got == id } }
+	rows := breakRows
+	for _, tc := range rows {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rep := runWith(t, tc.transport, only(tc.id), tc.faults)
+			if len(rep.Results) != 1 || rep.Results[0].Outcome != Failed {
+				t.Fatalf("results = %+v, want the one case failed", rep.Results)
+			}
+			if tc.id == longWait {
+				// Five minutes a run: a correct connector passes it in TestTheTransportCasesPassTheReferenceConnector.
+				return
+			}
+			clean := runReference(t, tc.transport, only(tc.id))
+			if len(clean.Results) != 1 || clean.Results[0].Outcome != Passed {
+				t.Fatalf("a correct connector: %+v", clean.Results)
+			}
+		})
+	}
+}
+
+// The conformance program, run against the reference connector under each transport,
+// passes every case of the core and exits 0, and its report holds no code, secret or
+// private key.
+func TestTheProgramExitsZeroAgainstTheReferenceConnector(t *testing.T) {
+	for _, tr := range []string{Push, Pull} {
+		t.Run(tr, func(t *testing.T) {
+			t.Parallel()
+			cfg, o, conn := startReference(t, tr, nil, fixture.Faults{})
+			reportFile := filepath.Join(t.TempDir(), "report.json")
+			args := []string{"-transport", tr, "-public-url", cfg.PublicURL, "-ca-out", cfg.CAOut, "-report", reportFile, "-pair-timeout", "20s"}
+			if tr == Push {
+				args = append(args, "-address", cfg.Address, "-code", cfg.Code)
+			}
+			var stdout bytes.Buffer
+			o.Stdout = &stdout
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+			defer cancel()
+			status := runMain(ctx, args, o)
+			if status != 0 {
+				t.Fatalf("exit status %d:\n%s", status, stdout.String())
+			}
+			onDisk, err := os.ReadFile(reportFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(onDisk, stdout.Bytes()) {
+				t.Error("the report on disk is not the report printed")
+			}
+			var rep Report
+			if err := json.Unmarshal(onDisk, &rep); err != nil {
+				t.Fatal(err)
+			}
+			passed := 0
+			for _, r := range rep.Results {
+				switch r.Outcome {
+				case Passed:
+					passed++
+				case Failed:
+					t.Errorf("%s failed: %s", r.ID, r.Message)
+				case Skipped:
+					// Only a case that is about the other transport is skipped.
+					if !strings.Contains(r.Message, "the case is about") {
+						t.Errorf("%s was skipped: %s", r.ID, r.Message)
+					}
+				}
+			}
+			if passed < 20 {
+				t.Errorf("only %d cases passed", passed)
+			}
+			text := strings.ToLower(string(onDisk))
+			if spy, ok := o.Stderr.(*codeSpy); ok {
+				spy.mu.Lock()
+				shown := spy.buf.String()
+				spy.mu.Unlock()
+				for _, line := range strings.Split(shown, "\n") {
+					if pc, err := pairing.ParsePullCode(line); err == nil {
+						if strings.Contains(text, strings.ToLower(pc.Secret)) || strings.Contains(text, strings.ToLower(pairing.ShowSecret(pc.Secret))) {
+							t.Error("the report holds the pull code's secret")
+						}
+					}
+				}
+			}
+			for _, code := range conn.Codes() {
+				for _, form := range []string{code, strings.ReplaceAll(code, "-", "")} {
+					if strings.Contains(text, strings.ToLower(form)) {
+						t.Errorf("the report holds the code %q", code)
+					}
+				}
+			}
+		})
+	}
+}
+
+// A full read answered position_lost on a later page twice in a row gives a first page
+// three times; the connector, restarted afterwards, stops at once.
+func TestAPullConnectorStopsAfterTwoLostPositionsOfAFullRead(t *testing.T) {
+	cfg, o, _ := startReference(t, Pull, func(string) bool { return false }, fixture.Faults{})
+	reg := NewRegistry()
+	err := reg.Add(Case{ID: "protocol-transports/two-lost-positions-then-a-restart", Group: ProtocolTransports, Run: func(t *T) error {
+		if err := bookRecipients(t, 3); err != nil {
+			return err
+		}
+		restore := withPageSize(t, 1)
+		defer restore()
+		var lost int
+		t.Console.SetScript(Script{FullReadLost: func(page int, cursor string) bool {
+			if cursor != "" && lost < 2 {
+				lost++
+				return true
+			}
+			return false
+		}})
+		n, err := readAgain(t)
+		if err != nil {
+			return err
+		}
+		t.Console.Await(t.Ctx, 20*time.Second, func(events []Event) bool {
+			return len(eventsOn(events[min(n, len(events)):], v0_1.PathRecords)) >= 7
+		})
+		if lost != 2 {
+			return fmt.Errorf("%d positions were lost, not 2", lost)
+		}
+		done := make(chan error, 1)
+		go func() { done <- t.Driver.Restart(t.Ctx) }()
+		select {
+		case err := <-done:
+			return err
+		case <-time.After(15 * time.Second):
+			return fmt.Errorf("the connector did not stop")
+		}
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.Registry = reg
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	rep, err := Run(ctx, cfg, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rep.Results {
+		if r.Outcome != Passed {
+			t.Errorf("%s: %s %s", r.ID, r.Outcome, r.Message)
+		}
+	}
+}

@@ -2,3 +2,4 @@
 /.bin/
 /conformance/membcons-conformance
 /sidecar/membcons-sidecar
+/dist/

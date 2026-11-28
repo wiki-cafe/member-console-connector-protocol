@@ -1,0 +1,405 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package suite
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"sync"
+
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+
+	"membcons.dev/connector/internal/vectors"
+	"membcons.dev/connector/protocol/v0_1"
+	"membcons.dev/connector/protocol/v0_1/decode"
+)
+
+// vectorSampleManifest is a manifest the vectors' generator needs to write the files this
+// suite does not read; no case reads it.
+const vectorSampleManifest = `{"protocol_version":"0.1","provider":"wikifarm","display_name":"Wiki farm","classes":[],"max_read_back_page":500,"identity":[],"keys":[{"key":"wikifarm_hosting","display_name":"Hosting","recipient":"workspace","kind":"switch","while_off":"Nothing the workspace made public stays reachable."}],"on_forget":{"value":"detach","sentence":"The account stays without the person's name and email address."}}`
+
+// vec is one message vector of protocol 0.1: a body, and what a receiver does with it.
+type vec struct {
+	Name    string          `json:"name"`
+	Message string          `json:"message"`
+	Note    string          `json:"note"`
+	Body    json.RawMessage `json:"body"`
+	// BodyText is the exact bytes of a body whose spelling a JSON parser does not keep.
+	BodyText *string         `json:"body_text"`
+	Verdict  string          `json:"verdict"`
+	Reading  json.RawMessage `json:"reading"`
+}
+
+// text is the body as it is sent.
+func (v vec) text() string {
+	if v.BodyText != nil {
+		return *v.BodyText
+	}
+	var b bytes.Buffer
+	if err := json.Compact(&b, v.Body); err != nil {
+		return string(v.Body)
+	}
+	return b.String()
+}
+
+type vecFile struct {
+	Messages []vec `json:"messages"`
+	Refusals []vec `json:"refusals"`
+	Readings []vec `json:"readings"`
+}
+
+type secretForm struct {
+	Name    string `json:"name"`
+	Entered string `json:"entered"`
+	Secret  string `json:"secret"`
+	Verdict string `json:"verdict"`
+}
+
+type pairingFile struct {
+	SecretForms []secretForm `json:"secret_forms"`
+}
+
+type vectorSet struct {
+	messages vecFile
+	pairing  pairingFile
+}
+
+var (
+	vectorOnce sync.Once
+	vectorData vectorSet
+	vectorErr  error
+)
+
+// loadVectors computes the vectors of protocol 0.1 from the definitions, as the
+// repository's generator does, so that the suite needs no file beside its program.
+func loadVectors() (*vectorSet, error) {
+	vectorOnce.Do(func() {
+		files, err := vectors.Files([]byte(vectorSampleManifest))
+		if err != nil {
+			vectorErr = err
+			return
+		}
+		if err := json.Unmarshal(files[vectors.Dir+"/messages.json"], &vectorData.messages); err != nil {
+			vectorErr = err
+			return
+		}
+		vectorErr = json.Unmarshal(files[vectors.Dir+"/pairing.json"], &vectorData.pairing)
+	})
+	return &vectorData, vectorErr
+}
+
+// find returns the vector of a list by its name.
+func find(list []vec, name string) (vec, bool) {
+	for _, v := range list {
+		if v.Name == name {
+			return v, true
+		}
+	}
+	return vec{}, false
+}
+
+// keyMap names the keys of the connector's manifest that stand in for the keys the
+// vectors use: a person's switch, a workspace's switch and a workspace's limit with
+// its steps.
+type keyMap struct {
+	person, workspace, limit  string
+	restrictStep, reclaimStep string
+}
+
+func keyMapOf(m *v0_1.Manifest) keyMap {
+	var km keyMap
+	for _, k := range m.GetKeys() {
+		switch {
+		case k.Kind == decode.KindSwitch && k.Recipient == decode.RecipientPerson && km.person == "":
+			km.person = k.Key
+		case k.Kind == decode.KindSwitch && k.Recipient == decode.RecipientWorkspace && km.workspace == "":
+			km.workspace = k.Key
+		case k.Kind == decode.KindLimit && k.Recipient == decode.RecipientWorkspace && km.limit == "":
+			km.limit = k.Key
+			for _, s := range k.Steps {
+				if s.Does == decode.DoesRestrict && km.restrictStep == "" {
+					km.restrictStep = s.Id
+				}
+				if s.Does == decode.DoesReclaim && km.reclaimStep == "" {
+					km.reclaimStep = s.Id
+				}
+			}
+		}
+	}
+	return km
+}
+
+func quoted(s string) string { b, _ := json.Marshal(s); return string(b) }
+
+// adapt rewrites a vector's body for the connector under test: the vectors' keys,
+// steps, recipients and connection identifier become the manifest's, and a recipient
+// of its own is made for each call. ok is false when the manifest declares nothing
+// that stands in for a key or step the body uses.
+func (km keyMap) adapt(text, connection, tag string, n int) (string, bool) {
+	// A vector's switch is the connector's switch of the kind of holder the record is
+	// for, so that no record lists a key of the other kind of holder.
+	kind, _ := recipientOf([]byte(text))
+	sw := switchKeyFor(km, kind)
+	rules := []struct{ from, to string }{
+		{`"wikifarm_editing"`, sw},
+		{`"wikifarm_hosting"`, sw},
+		{`"wikifarm_sites"`, km.limit},
+		{`"read_only"`, km.restrictStep},
+		{`"archived"`, km.reclaimStep},
+	}
+	for _, r := range rules {
+		if !strings.Contains(text, r.from) {
+			continue
+		}
+		if r.to == "" {
+			return "", false
+		}
+		text = strings.ReplaceAll(text, r.from, quoted(r.to))
+	}
+	if strings.Contains(text, "wikifarm_") {
+		return "", false
+	}
+	text = strings.ReplaceAll(text, "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12", connection)
+	text = strings.ReplaceAll(text, `"ws-2c19"`, quoted(fmt.Sprintf("ws-%s-%d", tag, n)))
+	text = strings.ReplaceAll(text, `"person-7f3a"`, quoted(fmt.Sprintf("pr-%s-%d", tag, n)))
+	return text, true
+}
+
+// recipientOf reads the recipient a body of an `apply` names.
+func recipientOf(body []byte) (kind, id string) {
+	var m struct {
+		Record struct {
+			Recipient struct {
+				Kind string `json:"kind"`
+				ID   string `json:"id"`
+			} `json:"recipient"`
+		} `json:"record"`
+	}
+	_ = json.Unmarshal(body, &m)
+	return m.Record.Recipient.Kind, m.Record.Recipient.ID
+}
+
+// addEntry adds an entry to the record of an `apply` body, so that a record whose
+// entry a case looks at also holds something the connector must apply.
+func addEntry(body string, entry map[string]any) (string, error) {
+	var m map[string]any
+	if err := json.Unmarshal([]byte(body), &m); err != nil {
+		return "", err
+	}
+	rec, ok := m["record"].(map[string]any)
+	if !ok {
+		return "", fmt.Errorf("the body holds no record")
+	}
+	list, _ := rec["entitlements"].([]any)
+	rec["entitlements"] = append(list, entry)
+	out, err := json.Marshal(m)
+	return string(out), err
+}
+
+// recipient makes a recipient of the kind that no other case names.
+func (t *T) recipient(kind string) *v0_1.Recipient {
+	if t.probe != nil {
+		return t.probe.recipient(kind)
+	}
+	n := t.Console.NextSeq()
+	switch kind {
+	case decode.RecipientWorkspace:
+		return &v0_1.Recipient{Kind: kind, Id: fmt.Sprintf("ws-%s-%d", t.Console.Tag(), n), OrganizationId: "org-" + t.Console.Tag()}
+	}
+	return &v0_1.Recipient{Kind: kind, Id: fmt.Sprintf("pr-%s-%d", t.Console.Tag(), n)}
+}
+
+// onSwitch is an entry of a switch that is on, and offSwitch one that is off.
+func onSwitch(key string) *v0_1.Entry {
+	g := true
+	return &v0_1.Entry{Kind: decode.KindSwitch, Key: key, Granted: &g}
+}
+
+func offSwitch(key string) *v0_1.Entry {
+	g := false
+	return &v0_1.Entry{Kind: decode.KindSwitch, Key: key, Granted: &g}
+}
+
+// record makes a record at a generation for a recipient, with entries.
+func (t *T) record(r *v0_1.Recipient, generation int64, entries ...*v0_1.Entry) *v0_1.Record {
+	rec := &v0_1.Record{
+		Recipient: r, Generation: generation, Entitlements: entries,
+		ContentHash: strings.Repeat("ab", 32),
+	}
+	if t.probe != nil {
+		return t.probe.shape(t.Console.Manifest(), rec)
+	}
+	if r.Kind == decode.RecipientPerson {
+		rec.Email = fmt.Sprintf("%s@conformance.invalid", r.Id)
+	}
+	return rec
+}
+
+// manifestKeys returns the manifest the connector announced, or an error naming that
+// it announced none.
+func (t *T) manifestKeys() (keyMap, *v0_1.Manifest, error) {
+	m := t.Console.Manifest()
+	if m == nil {
+		return keyMap{}, nil, fmt.Errorf("the connector announced no manifest")
+	}
+	return keyMapOf(m), m, nil
+}
+
+// switchKeyFor returns a switch key of the manifest held by a kind of recipient.
+func switchKeyFor(km keyMap, kind string) string {
+	if kind == decode.RecipientPerson {
+		return km.person
+	}
+	return km.workspace
+}
+
+// ---------------------------------------------------------------- reading raw answers
+
+// walkJSON calls fn for each member of every object in a JSON value, with the member's
+// name and its raw value.
+func walkJSON(raw []byte, fn func(name string, value json.RawMessage)) {
+	var v any
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if dec.Decode(&v) != nil {
+		return
+	}
+	var rec func(v any)
+	rec = func(v any) {
+		switch x := v.(type) {
+		case map[string]any:
+			for k, e := range x {
+				b, _ := json.Marshal(e)
+				fn(k, b)
+				rec(e)
+			}
+		case []any:
+			for _, e := range x {
+				rec(e)
+			}
+		}
+	}
+	rec(v)
+}
+
+// unknownMembers returns the members of a body that the message's definition does not
+// define, with the path of each.
+func unknownMembers(m proto.Message, body []byte) []string {
+	var v any
+	if json.Unmarshal(body, &v) != nil {
+		return nil
+	}
+	var out []string
+	var visit func(md protoreflect.MessageDescriptor, v any, at string)
+	visit = func(md protoreflect.MessageDescriptor, v any, at string) {
+		obj, ok := v.(map[string]any)
+		if !ok {
+			return
+		}
+		for name, val := range obj {
+			fd := md.Fields().ByName(protoreflect.Name(name))
+			if fd == nil {
+				out = append(out, at+"/"+name)
+				continue
+			}
+			if fd.Message() == nil || fd.Message().FullName() == "google.protobuf.Timestamp" || fd.Message().FullName() == "google.protobuf.Duration" {
+				continue
+			}
+			switch x := val.(type) {
+			case []any:
+				for i, e := range x {
+					visit(fd.Message(), e, fmt.Sprintf("%s/%s/%d", at, name, i))
+				}
+			default:
+				visit(fd.Message(), x, at+"/"+name)
+			}
+		}
+	}
+	visit(m.ProtoReflect().Descriptor(), v, "")
+	return out
+}
+
+// messageOfPath is the message a connector sends to a console path.
+func messageOfPath(path string) proto.Message {
+	switch {
+	case strings.Contains(path, v0_1.PathPair):
+		return new(v0_1.Pair)
+	case strings.HasSuffix(path, v0_1.PathManifest):
+		return new(v0_1.Announce)
+	case strings.HasSuffix(path, v0_1.PathFeedAnswers):
+		return new(v0_1.FeedAnswer)
+	case strings.HasSuffix(path, v0_1.PathFeed):
+		return new(v0_1.Feed)
+	case strings.HasSuffix(path, v0_1.PathRecords):
+		return new(v0_1.FullRead)
+	}
+	return nil
+}
+
+var (
+	sigVectorOnce sync.Once
+	sigVectors    []sigVector
+	sigVectorErr  error
+)
+
+// loadSignatureVectors computes the signature vectors of protocol 0.1.
+func loadSignatureVectors() ([]sigVector, error) {
+	sigVectorOnce.Do(func() {
+		files, err := vectors.Files([]byte(vectorSampleManifest))
+		if err != nil {
+			sigVectorErr = err
+			return
+		}
+		var f struct {
+			Vectors []sigVector `json:"vectors"`
+		}
+		if sigVectorErr = json.Unmarshal(files[vectors.Dir+"/signatures.json"], &f); sigVectorErr == nil {
+			sigVectors = f.Vectors
+		}
+	})
+	return sigVectors, sigVectorErr
+}
+
+// manifestVector is a manifest of the vectors, and for a refused one the problem the
+// console answers.
+type manifestVector struct {
+	Name     string          `json:"name"`
+	Manifest json.RawMessage `json:"manifest"`
+	Problem  string          `json:"problem"`
+	Field    string          `json:"field"`
+}
+
+var (
+	manifestVectorOnce sync.Once
+	validManifests     []manifestVector
+	refusedManifests   []manifestVector
+	manifestVectorErr  error
+)
+
+// loadManifestVectors computes the manifest vectors of protocol 0.1.
+func loadManifestVectors() (valid, refused []manifestVector, err error) {
+	manifestVectorOnce.Do(func() {
+		files, err := vectors.Files([]byte(vectorSampleManifest))
+		if err != nil {
+			manifestVectorErr = err
+			return
+		}
+		var v struct {
+			Manifests []manifestVector `json:"manifests"`
+		}
+		var r struct {
+			Refused []manifestVector `json:"refused"`
+		}
+		if manifestVectorErr = json.Unmarshal(files[vectors.Dir+"/manifest/valid.json"], &v); manifestVectorErr != nil {
+			return
+		}
+		if manifestVectorErr = json.Unmarshal(files[vectors.Dir+"/manifest/refused.json"], &r); manifestVectorErr != nil {
+			return
+		}
+		validManifests, refusedManifests = v.Manifests, r.Refused
+	})
+	return validManifests, refusedManifests, manifestVectorErr
+}
