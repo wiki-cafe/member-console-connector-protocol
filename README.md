@@ -15,7 +15,7 @@ repository is licensed Apache-2.0.
 | --- | --- |
 | `proto/membcons/connector/` | the definitions, one directory per protocol version (`v0_1` first) |
 | `protocol/` | the generated Go code of each version, committed, and the helpers that exist once per version |
-| `sign/`, `retry/`, `pairing/` | the Go helpers every version shares |
+| `sign/`, `retry/`, `pairing/`, `reserved/` | the Go helpers every version shares; `reserved/` holds the values reserved for tests (`spec/reservations.json`) as constants, and `WithField`, which adds the reserved field to every object of a body |
 | `gen/openapi/`, `gen/jsonschema/` | the OpenAPI and JSON Schema files generated from the definitions |
 | `spec/` | the specification's text |
 | `vectors/<version>/` | fixed test vectors for each version |

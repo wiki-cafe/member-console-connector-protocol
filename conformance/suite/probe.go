@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"membcons.dev/connector/protocol/v0_1"
-	"membcons.dev/connector/protocol/v0_1/applyloop"
 	"membcons.dev/connector/protocol/v0_1/decode"
+	"membcons.dev/connector/reserved"
 )
 
 // Wire carries a console's messages to one connector and brings its answers back. The
@@ -97,13 +97,13 @@ func (w consoleWire) Send(ctx context.Context, m WireMessage) (WireAnswer, error
 
 // The identifiers and values the specification reserves for tests (spec/reservations.md).
 const (
-	reservedPerson       = applyloop.ReservedPerson
-	reservedWorkspace    = applyloop.ReservedWorkspace
-	reservedOrganization = applyloop.ReservedOrganization
+	reservedPerson       = reserved.PersonID
+	reservedWorkspace    = reserved.WorkspaceID
+	reservedOrganization = reserved.OrganizationID
 
-	reservedEmail   = "reserved-person@reserved.invalid"
-	reservedIssuer  = "https://issuer.reserved.invalid"
-	reservedSubject = "reserved-test-subject"
+	reservedEmail   = reserved.PersonEmail
+	reservedIssuer  = reserved.OIDCIssuer
+	reservedSubject = reserved.OIDCSubject
 )
 
 // probeRun is what a probe run holds: where the messages go, and the generations it has
@@ -152,7 +152,7 @@ func reservedRecipient(kind, id string) bool {
 
 func (t *T) sendProbe(id, op string, body []byte, wait time.Duration) (*Reply, error) {
 	p := t.probe
-	body, err := withMember(body, reservedField, reservedValue)
+	body, err := reserved.WithField(body)
 	if err != nil {
 		return nil, err
 	}

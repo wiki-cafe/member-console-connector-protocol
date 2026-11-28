@@ -20,6 +20,7 @@ import (
 	"membcons.dev/connector/conformance/fixture"
 	"membcons.dev/connector/protocol/v0_1"
 	"membcons.dev/connector/protocol/v0_1/decode"
+	"membcons.dev/connector/reserved"
 	"membcons.dev/connector/retry"
 )
 
@@ -215,8 +216,8 @@ func checkEveryLevel(t *testing.T, m WireMessage) {
 	walk = func(v any, at string) {
 		switch x := v.(type) {
 		case map[string]any:
-			if x[reservedField] != reservedValue {
-				t.Errorf("%s message %s has no %s at %q: %s", m.Op, m.Case, reservedField, at, m.Body)
+			if x[reserved.FieldName] != reserved.ListValue {
+				t.Errorf("%s message %s has no %s at %q: %s", m.Op, m.Case, reserved.FieldName, at, m.Body)
 			}
 			for k, e := range x {
 				walk(e, at+"/"+k)

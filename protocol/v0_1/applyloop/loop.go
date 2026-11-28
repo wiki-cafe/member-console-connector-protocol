@@ -36,6 +36,7 @@ import (
 
 	v0_1 "membcons.dev/connector/protocol/v0_1"
 	"membcons.dev/connector/protocol/v0_1/decode"
+	"membcons.dev/connector/reserved"
 )
 
 // Version is the protocol version the loop answers in.
@@ -44,9 +45,9 @@ const Version = v0_1.Version
 // The identifiers the specification reserves for tests (spec/reservations.md). No
 // console gives a recipient any of them.
 const (
-	ReservedPerson       = "reserved-test-person"
-	ReservedWorkspace    = "reserved-test-workspace"
-	ReservedOrganization = "reserved-test-organization"
+	ReservedPerson       = reserved.PersonID
+	ReservedWorkspace    = reserved.WorkspaceID
+	ReservedOrganization = reserved.OrganizationID
 )
 
 // ErrBadPosition is what a Store's List returns for a position it did not make; the

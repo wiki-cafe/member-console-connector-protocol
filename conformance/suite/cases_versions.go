@@ -15,6 +15,7 @@ import (
 	"membcons.dev/connector/protocol/v0_1"
 	"membcons.dev/connector/protocol/v0_1/decode"
 	"membcons.dev/connector/protocol/v0_1/envelope"
+	"membcons.dev/connector/reserved"
 )
 
 // The cases of the group protocol-versions (spec/versions.md): the version a connector
@@ -26,10 +27,12 @@ func init() {
 		{ID: "protocol-versions/other-major-refused", Group: ProtocolVersions, Run: otherMajorRefused},
 		{ID: "protocol-versions/announcement-above-console-version", Group: ProtocolVersions, Run: announcementAboveConsole},
 		{ID: "protocol-versions/unknown-field-discarded", Group: ProtocolVersions, Run: func(t *T) error {
-			return applyWithMember(t, "a_field_of_a_later_minor", "a value")
+			return applyWithBody(t, "a_field_of_a_later_minor", func(b []byte) ([]byte, error) {
+				return withMember(b, "a_field_of_a_later_minor", "a value")
+			})
 		}},
 		{ID: "protocol-versions/reserved-field", Group: ProtocolVersions, Probe: true, Run: func(t *T) error {
-			return applyWithMember(t, reservedField, reservedValue)
+			return applyWithBody(t, reserved.FieldName, reserved.WithField)
 		}},
 		{ID: "protocol-versions/closed-list-values-read-as-unknown", Group: ProtocolVersions, Run: closedListValues},
 		{ID: "protocol-versions/feed-operation-reserved-or-null-answers-nothing", Group: ProtocolVersions, Run: feedOperationUnknown},
@@ -39,13 +42,6 @@ func init() {
 		Register(c)
 	}
 }
-
-// The field name and the closed-list value the specification reserves for tests
-// (spec/reservations.md).
-const (
-	reservedField = "reserved_field"
-	reservedValue = "reserved_value"
-)
 
 func announcesItsVersion(t *T) error {
 	m := t.Console.Manifest()
@@ -232,9 +228,10 @@ func withMember(body []byte, name string, value any) ([]byte, error) {
 	return json.Marshal(v)
 }
 
-// applyWithMember sends a record with a member the definitions do not hold at every
-// level, and checks the connector discards it and applies the rest.
-func applyWithMember(t *T, name string, value any) error {
+// applyWithBody sends a record with a member the definitions do not hold at every
+// level, which add writes into the body, and checks the connector discards it and
+// applies the rest. name is the member, for the failure's text.
+func applyWithBody(t *T, name string, add func([]byte) ([]byte, error)) error {
 	km, _, err := t.manifestKeys()
 	if err != nil {
 		return err
@@ -251,7 +248,7 @@ func applyWithMember(t *T, name string, value any) error {
 	if err != nil {
 		return err
 	}
-	body, err = withMember(body, name, value)
+	body, err = add(body)
 	if err != nil {
 		return err
 	}
@@ -382,9 +379,9 @@ func reservedKindsRefused(t *T) error {
 		member func(rec map[string]any) map[string]any
 		value  any
 	}{
-		{"an entry kind of the reserved value", firstEntry, reservedValue},
+		{"an entry kind of the reserved value", firstEntry, reserved.ListValue},
 		{"an entry kind of null", firstEntry, nil},
-		{"a recipient kind of the reserved value", recipientMember, reservedValue},
+		{"a recipient kind of the reserved value", recipientMember, reserved.ListValue},
 		{"a recipient kind of null", recipientMember, nil},
 	}
 	sent := map[string]string{} // recipient key -> what was sent
@@ -465,7 +462,7 @@ func feedOperationUnknown(t *T) error {
 		return ErrNotApplicable
 	}
 	sent := map[string]string{}
-	for _, op := range []any{reservedValue, nil} {
+	for _, op := range []any{reserved.ListValue, nil} {
 		r := t.recipient(kind)
 		body, err := t.ApplyBody(t.record(r, 1, onSwitch(key)))
 		if err != nil {
@@ -479,7 +476,7 @@ func feedOperationUnknown(t *T) error {
 		opText, _ := json.Marshal(op)
 		idText, _ := json.Marshal(id)
 		raw := json.RawMessage(`{"id":` + string(idText) + `,"op":` + string(opText) + `,"record":` + string(top["record"]) + `}`)
-		rep, err := t.offerPull(id, reservedValue, raw, "", refusing)
+		rep, err := t.offerPull(id, reserved.ListValue, raw, "", refusing)
 		if err != nil {
 			return err
 		}

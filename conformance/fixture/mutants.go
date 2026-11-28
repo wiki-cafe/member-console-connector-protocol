@@ -22,6 +22,7 @@ import (
 	"membcons.dev/connector/protocol/v0_1/applyloop"
 	"membcons.dev/connector/protocol/v0_1/decode"
 	"membcons.dev/connector/protocol/v0_1/envelope"
+	"membcons.dev/connector/reserved"
 	"membcons.dev/connector/sign"
 )
 
@@ -30,7 +31,7 @@ import (
 // behaviour.
 
 // reservedMember is the reserved test field as it is written in a body.
-var reservedMember = []byte(`"reserved_field"`)
+var reservedMember = []byte(`"` + reserved.FieldName + `"`)
 
 type reservedSeen struct{}
 
@@ -70,8 +71,8 @@ func (f Faults) read(body []byte) []byte {
 // not know.
 func guessed(body []byte) []byte {
 	for _, r := range [][2]string{
-		{`"kind":"reserved_value"`, `"kind":"switch"`}, {`"kind":null`, `"kind":"switch"`},
-		{`"op":"reserved_value"`, `"op":"apply"`}, {`"op":null`, `"op":"apply"`},
+		{`"kind":"` + reserved.ListValue + `"`, `"kind":"switch"`}, {`"kind":null`, `"kind":"switch"`},
+		{`"op":"` + reserved.ListValue + `"`, `"op":"apply"`}, {`"op":null`, `"op":"apply"`},
 	} {
 		body = bytes.ReplaceAll(body, []byte(r[0]), []byte(r[1]))
 	}

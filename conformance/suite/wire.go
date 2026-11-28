@@ -18,6 +18,7 @@ import (
 	"membcons.dev/connector/protocol/v0_1"
 	"membcons.dev/connector/protocol/v0_1/decode"
 	"membcons.dev/connector/protocol/v0_1/envelope"
+	"membcons.dev/connector/reserved"
 )
 
 // ErrNotApplicable is returned, wrapped with its reason, by a case that has nothing to
@@ -234,7 +235,7 @@ func pullItem(op, id string, body []byte) (raw json.RawMessage, version string, 
 	item["id"], _ = json.Marshal(id)
 	item["op"], _ = json.Marshal(op)
 	var order = []string{"id", "op"}
-	for _, name := range []string{"record", "cursor", "limit", "recipient", reservedField} {
+	for _, name := range []string{"record", "cursor", "limit", "recipient", reserved.FieldName} {
 		if v, ok := top[name]; ok {
 			item[name] = v
 			order = append(order, name)
