@@ -229,12 +229,21 @@ var (
 	manifestName = (&v0_1.Manifest{}).ProtoReflect().Descriptor().FullName()
 	announceName = (&v0_1.Announce{}).ProtoReflect().Descriptor().FullName()
 	pairName     = (&v0_1.Pair{}).ProtoReflect().Descriptor().FullName()
+	pairAnswer   = (&v0_1.PairResult{}).ProtoReflect().Descriptor().FullName()
 )
 
 // holdsManifest says whether a message is one the console receives with a manifest
-// in it, which it reads strictly itself.
+// in it, which it reads strictly itself: an `announce`, a pull `pair`, and the
+// `pair_result` a push connector answers with (design.md, ruling 82).
 func holdsManifest(md protoreflect.MessageDescriptor) bool {
-	return md != nil && (md.FullName() == announceName || md.FullName() == pairName)
+	if md == nil {
+		return false
+	}
+	switch md.FullName() {
+	case announceName, pairName, pairAnswer:
+		return true
+	}
+	return false
 }
 
 // members reads the members of an object whose opening brace is read.

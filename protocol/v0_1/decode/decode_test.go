@@ -478,8 +478,9 @@ func TestADeepBodyIsRefusedAndCostsMemoryInProportionToItsSize(t *testing.T) {
 	}
 }
 
-// An `announce` or a `pair` is read without its manifest, which the console reads
-// strictly itself, so that a fault in it is not a refused message.
+// An `announce`, a `pair` and a push connector's `pair_result` are read without their
+// manifest, which the console reads strictly itself, so that a fault in it is not a
+// refused message.
 func TestAnAnnounceOrPairWithAMalformedManifestIsReadWithoutIt(t *testing.T) {
 	for _, member := range []string{
 		`"displayName":"x"`,
@@ -487,7 +488,7 @@ func TestAnAnnounceOrPairWithAMalformedManifestIsReadWithoutIt(t *testing.T) {
 		`"provider":"p","provider":"p"`,
 	} {
 		body := `{"op":"announce","manifest":{"protocol_version":"0.1",` + member + `}}`
-		for _, m := range []proto.Message{new(v0_1.Announce), new(v0_1.Pair)} {
+		for _, m := range []proto.Message{new(v0_1.Announce), new(v0_1.Pair), new(v0_1.PairResult)} {
 			if err := decode.Unmarshal([]byte(body), m); err != nil {
 				t.Fatalf("%T with %s: %v", m, member, err)
 			}
@@ -505,9 +506,22 @@ func TestAnAnnounceOrPairWithAMalformedManifestIsReadWithoutIt(t *testing.T) {
 			t.Fatalf("%s: read", body)
 		}
 	}
-	// An answer carries its manifest under the spelling the console writes.
-	if err := decode.Unmarshal([]byte(`{"manifest":{"displayName":"x"}}`), new(v0_1.PairResult)); err == nil {
-		t.Fatal("a pair_result with a lowerCamelCase manifest was read")
+	// Another answer is read strictly throughout.
+	if err := decode.Unmarshal([]byte(`{"nextCursor":"a"}`), new(v0_1.FeedAnswer)); err == nil {
+		t.Fatal("a feed_answer with a lowerCamelCase member was read")
+	}
+}
+
+// A feed answer's next cursor is a read-back cursor and is checked as one.
+func TestAFeedAnswersNextCursorIsChecked(t *testing.T) {
+	ok := strings.Repeat("a", decode.MaxReadBackCursor)
+	if r := decode.Check(&v0_1.FeedAnswer{NextCursor: ok}); r != nil {
+		t.Fatalf("a cursor of %d characters refused: %v", len(ok), r)
+	}
+	for _, bad := range []string{ok + "a", "a=", "a/b"} {
+		if decode.Check(&v0_1.FeedAnswer{NextCursor: bad}) == nil {
+			t.Fatalf("next_cursor %q read", bad)
+		}
 	}
 }
 

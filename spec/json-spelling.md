@@ -108,8 +108,9 @@ and nothing of it is applied:
   `duplicate` with `field` naming the repeat, and a number of the wrong form or JSON
   type is `invalid_value` (`manifest.md`). A name given twice that the version does not
   define is the `unknown_field` it is, at the object that holds it. The console reads the
-  `manifest` of an `announce` or a `pair` from the raw body, so a fault in it is answered
-  as `refused` with its `problem` and `field`, and is not a refused message.
+  `manifest` of an `announce`, a `pair` and a push connector's `pair_result` from the raw
+  body, so a fault in it is a refused manifest with its `problem` and `field`
+  (`pairing.md`), and is not a refused message.
 - A receiver records its own class for the refusal, never the decoder's text, which
   can echo the sender's value.
 - A closed-list value in another case, such as `SWITCH`, is not a spelling refused

@@ -268,8 +268,14 @@ func TestAVerifiedProofPairsWithTheVectorsAnswerAndKeepsTheConsoleBase(t *testin
 	if res.Outcome != decode.PairPaired || res.AnswerKey != vec.Code.Answerer.Key || res.AnswerProof != vec.Code.Answer.Proof {
 		t.Errorf("%+v", &res)
 	}
-	if res.Manifest == nil || res.Manifest.GetProvider() != "refapp" {
-		t.Errorf("the manifest: %+v", res.Manifest)
+	// The console reads the answer's manifest from the raw body, as it reads an
+	// announcement's.
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(ansRaw, &top); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := decode.Manifest(top["manifest"]); err != nil || m.GetProvider() != "refapp" {
+		t.Errorf("the manifest: %+v, %v", m, err)
 	}
 	s, _ := store.Peek(r.store)
 	c, ok := s.Connection(vec.Code.ConnectionID)

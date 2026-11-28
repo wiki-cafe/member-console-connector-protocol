@@ -35,9 +35,10 @@ func Marshal(m proto.Message) ([]byte, error) { return canonical.Marshal(m) }
 // closed-list string stands.
 //
 // The one place a receiver does not discard an unknown field is a manifest the
-// console reads; see Manifest. An `announce` or a `pair` is therefore read without its
-// `manifest` member, left nil: the console reads that member from the raw body with
-// Manifest, so that a fault in it is answered as the class `refused` with its
+// console reads; see Manifest. An `announce`, a `pair` and a `pair_result`, which
+// under push carries the connector's manifest (design.md, ruling 82), are therefore
+// read without their `manifest` member, left nil: the console reads that member
+// from the raw body with Manifest, so that a fault in it is answered with its
 // `problem` and `field` and not as a refused message (spec/json-spelling.md).
 func Unmarshal(body []byte, m proto.Message) error {
 	md := m.ProtoReflect().Descriptor()
@@ -112,6 +113,9 @@ func Check(m proto.Message) *Refusal {
 	case *v0_1.ReadBack:
 		return CheckToken("cursor", m.GetCursor(), MaxReadBackCursor)
 	case *v0_1.ReadBackResult:
+		return CheckToken("next_cursor", m.GetNextCursor(), MaxReadBackCursor)
+	case *v0_1.FeedAnswer:
+		// A feed answer to a read-back item carries the read-back's next cursor.
 		return CheckToken("next_cursor", m.GetNextCursor(), MaxReadBackCursor)
 	case *v0_1.Feed:
 		return CheckToken("position", m.GetPosition(), MaxToken)
