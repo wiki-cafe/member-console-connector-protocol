@@ -22,12 +22,14 @@ repository is licensed Apache-2.0.
 | `reports/` | conformance reports |
 | `conformance/` | the conformance suite, a Go module of its own; `conformance/fixture/` holds the reference connector under each transport, a worked example of a connector built on the helpers; `conformance.Probe` is the probe a console runs before it approves a manifest; each `conformance/vX.Y.Z` release attaches the suite as ready-made programs for Linux, macOS and Windows |
 | `sidecar/` | the sidecar, a Go module of its own |
+| `cmd/membcons-check/` | the repository's checks of its definitions, a Go module of its own so that the compiler they use is no requirement of the protocol module |
 
 The root module is `membcons.dev/connector`. `conformance/` is
 `membcons.dev/connector/conformance` and `sidecar/` is
 `membcons.dev/connector/sidecar`; each has its own `go.mod`, and each is tagged
 `conformance/vX.Y.Z` or `sidecar/vX.Y.Z` after the root module's tag that it
-requires. Local work across the three modules uses `go.work`.
+requires. `cmd/membcons-check/` is `membcons.dev/connector/cmd/membcons-check`,
+never tagged. Local work across the four modules uses `go.work`.
 
 ## Protocol versions
 

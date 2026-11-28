@@ -26,7 +26,10 @@ const Dependencies = "dependencies"
 // `go.temporal.io/` covers the SDK and the API module it brings.
 var forbidden = []string{"go.temporal.io/"}
 
-// Modules are the Go modules of the repository, as directories under its root.
+// Modules are the Go modules of the repository that a connector or a console
+// imports or runs, as directories under its root. The module of membcons-check,
+// the repository's own program, is not among them: nothing outside the repository
+// imports it.
 var Modules = []string{".", "conformance", "sidecar"}
 
 func isForbidden(path string) bool {

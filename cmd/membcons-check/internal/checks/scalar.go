@@ -10,7 +10,7 @@ import (
 
 	"google.golang.org/protobuf/reflect/protoreflect"
 
-	"membcons.dev/connector/internal/defs"
+	"membcons.dev/connector/cmd/membcons-check/internal/defs"
 )
 
 // ScalarListPath is the committed list of the singular scalar fields that have no

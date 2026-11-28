@@ -45,6 +45,7 @@ Open an issue first when a change to those directories is what you have in mind.
   definitions, the drift check of the generated files, and the check that no module
   depends on a Temporal SDK. A new singular scalar field without `optional` fails `scalar-presence`
   until `spec/scalar-presence.txt` lists it in a reviewed change.
-- Run `go test ./...` in the root module and in `conformance/` and `sidecar/`.
+- Run `go test ./...` in the root module, with `GOWORK=off` so that it builds on
+  its own requirements, and in `conformance/`, `sidecar/` and `cmd/membcons-check/`.
 - Do not report a vulnerability in a public issue or pull request: see
   `SECURITY.md`.

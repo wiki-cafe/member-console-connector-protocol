@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"membcons.dev/connector/internal/checks"
+	"membcons.dev/connector/cmd/membcons-check/internal/checks"
 )
 
 func TestATemporalPackageAmongTheImportsIsAFinding(t *testing.T) {
@@ -134,7 +134,7 @@ func TestANestedModuleThatImportsTheRootModulesInternalIsAFinding(t *testing.T) 
 
 // The repository itself holds none.
 func TestTheRepositoryHoldsNoTemporalSDK(t *testing.T) {
-	got, err := checks.CheckDependencies("../..")
+	got, err := checks.CheckDependencies(repoRoot(t))
 	if err != nil {
 		t.Fatal(err)
 	}

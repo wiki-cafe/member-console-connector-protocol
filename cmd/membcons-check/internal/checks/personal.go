@@ -6,7 +6,7 @@ import (
 	"io/fs"
 	"strings"
 
-	"membcons.dev/connector/internal/defs"
+	"membcons.dev/connector/cmd/membcons-check/internal/defs"
 )
 
 // PersonalReviewedPath lists, one full field name per line, fields whose names

@@ -8,7 +8,7 @@ import (
 
 	"google.golang.org/protobuf/reflect/protoreflect"
 
-	"membcons.dev/connector/internal/defs"
+	"membcons.dev/connector/cmd/membcons-check/internal/defs"
 )
 
 // valueGrammar is the grammar of every value of a closed list: 1 to 64 bytes of

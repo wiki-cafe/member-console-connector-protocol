@@ -26,8 +26,8 @@ import (
 	"strings"
 	"testing/fstest"
 
-	"membcons.dev/connector/internal/checks"
-	"membcons.dev/connector/internal/defs"
+	"membcons.dev/connector/cmd/membcons-check/internal/checks"
+	"membcons.dev/connector/cmd/membcons-check/internal/defs"
 )
 
 func main() {

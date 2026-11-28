@@ -61,9 +61,10 @@ func TestStepProblemsFindsAStepThatCannotFail(t *testing.T) {
 func TestWorkflowRunsEveryCheck(t *testing.T) {
 	var wf struct {
 		Steps map[string]struct {
-			Commands []string `yaml:"commands"`
-			Failure  string   `yaml:"failure"`
-			When     any      `yaml:"when"`
+			Commands    []string          `yaml:"commands"`
+			Environment map[string]string `yaml:"environment"`
+			Failure     string            `yaml:"failure"`
+			When        any               `yaml:"when"`
 		} `yaml:"steps"`
 	}
 	if err := yaml.Unmarshal(realFile(t, ".woodpecker/ci.yaml"), &wf); err != nil {
@@ -71,6 +72,7 @@ func TestWorkflowRunsEveryCheck(t *testing.T) {
 	}
 	var runs []string
 	var tests []string
+	rootAlone := false
 	for name, s := range wf.Steps {
 		if s.Failure != "" || s.When != nil {
 			t.Errorf("step %q can pass without running", name)
@@ -83,6 +85,9 @@ func TestWorkflowRunsEveryCheck(t *testing.T) {
 			}
 			if strings.Contains(c, "go test ./...") {
 				tests = append(tests, dir)
+				if dir == "" && s.Environment["GOWORK"] == "off" {
+					rootAlone = true
+				}
 			}
 		}
 	}
@@ -95,14 +100,19 @@ func TestWorkflowRunsEveryCheck(t *testing.T) {
 	for _, p := range stepProblems(all, commands) {
 		t.Error(p)
 	}
-	if len(tests) != 3 {
-		t.Errorf("go test ./... runs in %v, want the three modules", tests)
+	if len(tests) != 4 {
+		t.Errorf("go test ./... runs in %v, want the four modules", tests)
+	}
+	// The root module's tests build on its own requirements, the ones a connector
+	// that imports it gets.
+	if !rootAlone {
+		t.Error("go test ./... runs in the root module without GOWORK off")
 	}
 	have := map[string]bool{}
 	for _, d := range tests {
 		have[d] = true
 	}
-	for _, d := range []string{"", "conformance", "sidecar"} {
+	for _, d := range []string{"", "conformance", "sidecar", "cmd/membcons-check"} {
 		if !have[d] {
 			t.Errorf("go test ./... does not run in module %q", d)
 		}

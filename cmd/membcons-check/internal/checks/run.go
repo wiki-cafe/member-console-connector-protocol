@@ -5,7 +5,7 @@ package checks
 import (
 	"io/fs"
 
-	"membcons.dev/connector/internal/defs"
+	"membcons.dev/connector/cmd/membcons-check/internal/defs"
 )
 
 // Options configure Run.

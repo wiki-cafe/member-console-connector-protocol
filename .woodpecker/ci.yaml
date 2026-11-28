@@ -53,7 +53,17 @@ steps:
 
   test-root:
     image: golang:1.27.1
+    environment:
+      # The root module is tested on its own requirements, the ones a connector that
+      # imports it gets, and not on the workspace's.
+      GOWORK: "off"
     commands:
+      - go test ./...
+
+  test-check:
+    image: golang:1.27.1
+    commands:
+      - cd cmd/membcons-check
       - go test ./...
 
   test-conformance:

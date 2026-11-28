@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
-package gen_test
+// Package gentest tests the generator, membcons.dev/connector/internal/gen, over
+// definitions that defs compiles. It lives in membcons-check's module because the
+// compiler, protocompile, is a dependency of the repository's own programs and not
+// of the protocol module a connector imports.
+package gentest
 
 import (
 	"encoding/json"
@@ -18,7 +22,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/pluginpb"
 
-	"membcons.dev/connector/internal/defs"
+	"membcons.dev/connector/cmd/membcons-check/internal/defs"
 	"membcons.dev/connector/internal/gen"
 )
 

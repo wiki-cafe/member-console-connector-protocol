@@ -9,7 +9,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"membcons.dev/connector/internal/checks"
+	"membcons.dev/connector/cmd/membcons-check/internal/checks"
 )
 
 func repoRoot(t *testing.T) string {
