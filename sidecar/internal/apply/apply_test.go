@@ -33,7 +33,7 @@ const manifestJSON = `{
     {"key": "refapp_editing", "display_name": "Editing", "recipient": "person", "kind": "switch", "while_off": "Read-only."},
     {"key": "refapp_comments", "display_name": "Comments", "recipient": "person", "kind": "switch", "while_off": "Closed."},
     {"key": "refapp_hosting", "display_name": "Hosting", "recipient": "workspace", "kind": "switch", "while_off": "Offline."},
-    {"key": "refapp_sites", "display_name": "Sites", "recipient": "workspace", "kind": "limit", "enforced_by": "application", "order": "least_recently_used",
+    {"key": "refapp_sites", "display_name": "Sites", "recipient": "workspace", "kind": "limit", "unit": "sites", "enforced_by": "application", "order": "least_recently_used",
      "steps": [{"id": "read_only", "does": "restrict", "sentence": "A site stays online."}]}
   ],
   "on_forget": {"value": "detach", "sentence": "The account stays."}

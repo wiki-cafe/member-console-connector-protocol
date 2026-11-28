@@ -218,7 +218,7 @@ func TestTheCodeIsGivenEntriesAsTheSpecificationReadsThem(t *testing.T) {
 	r := newRig(t)
 	r.writeManifest(strings.Replace(manifestBody("0.1", ""), `"kind": "switch", "while_off": "Read-only."}]`,
 		`"kind": "switch", "while_off": "Read-only."},
-  {"key": "refapp_sites", "display_name": "Sites", "recipient": "person", "kind": "limit", "enforced_by": "application", "order": "least_recently_used",
+  {"key": "refapp_sites", "display_name": "Sites", "recipient": "person", "kind": "limit", "unit": "sites", "enforced_by": "application", "order": "least_recently_used",
    "steps": [{"id": "read_only", "does": "restrict", "sentence": "Sites stay online."}]}]`, 1))
 	code := newStub(t)
 	sc := r.start(r.args(flags.Push, "--connector", code.address())...)
