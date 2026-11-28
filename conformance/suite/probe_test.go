@@ -184,14 +184,29 @@ func TestTheProbePassesAConnectorThatPasses(t *testing.T) {
 				t.Errorf("the second run's first record is at generation %d, not above the first run's highest %d", lowest, first.HighestGeneration)
 			}
 			ids := map[string]bool{}
+			highestSent := int64(0)
 			for _, m := range w.messages() {
 				ids[m.Case] = true
+				want := int64(0)
+				if m.Op == decode.OpApply {
+					want = generationOf(m.Body)
+					if want == 0 {
+						t.Errorf("an apply of case %s carries no generation: %s", m.Case, m.Body)
+					}
+				}
+				if m.Generation != want {
+					t.Errorf("%s message of case %s has Generation %d, its body says %d", m.Op, m.Case, m.Generation, want)
+				}
+				highestSent = max(highestSent, m.Generation)
 				checkEveryLevel(t, m)
 				if m.Op == decode.OpApply || m.Op == decode.OpForget {
 					if kind, id := recipientOfMessage(m.Body); !reservedRecipient(kind, id) {
 						t.Errorf("the probe sent a message naming the %s %q", kind, id)
 					}
 				}
+			}
+			if highestSent != second.HighestGeneration {
+				t.Errorf("the highest Generation of the messages is %d, the run reports %d", highestSent, second.HighestGeneration)
 			}
 			for _, id := range probeCases {
 				if !ids[id] {

@@ -41,6 +41,11 @@ type WireMessage struct {
 	Body   []byte
 	// Wait is how long to wait for a pull connector's answer.
 	Wait time.Duration
+	// Generation is the generation of the record an `apply` carries, and 0 for every
+	// other message. The suite sets it for each message it sends, so a transport that
+	// keeps the highest generation it sent, a run that stops midway included, reads
+	// it here and does not parse the body.
+	Generation int64
 }
 
 // WireAnswer is the connector's answer to a message.
@@ -166,12 +171,14 @@ func (t *T) sendProbe(id, op string, body []byte, wait time.Duration) (*Reply, e
 			return nil, errors.New(msg)
 		}
 	}
+	var generation int64
 	if op == decode.OpApply {
+		generation = generationOf(body)
 		p.mu.Lock()
-		p.highest = max(p.highest, generationOf(body))
+		p.highest = max(p.highest, generation)
 		p.mu.Unlock()
 	}
-	ans, err := p.wire.Send(t.Ctx, WireMessage{Case: t.ID, Op: op, ID: id, Body: body, Wait: wait})
+	ans, err := p.wire.Send(t.Ctx, WireMessage{Case: t.ID, Op: op, ID: id, Body: body, Wait: wait, Generation: generation})
 	rep := &Reply{Status: ans.Status, Exchange: Exchange{Sent: body, Received: ans.Body}}
 	if err != nil {
 		return rep, t.fail(rep, "the connector could not be reached: %v", err)
