@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package pushserver_test
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"io"
+	"math/big"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"membcons.dev/connector/sidecar/internal/pushserver"
+)
+
+type fakeAddr string
+
+func (a fakeAddr) Network() string { return "tcp" }
+func (a fakeAddr) String() string  { return string(a) }
+
+// fromPeer is a connection that says it came from addr.
+type fromPeer struct {
+	net.Conn
+	addr string
+}
+
+func (c fromPeer) RemoteAddr() net.Addr { return fakeAddr(c.addr) }
+
+// pipeListener hands out the server ends of pipes.
+type pipeListener struct {
+	conns chan net.Conn
+	done  chan struct{}
+}
+
+func (l *pipeListener) Accept() (net.Conn, error) {
+	select {
+	case c := <-l.conns:
+		return c, nil
+	case <-l.done:
+		return nil, net.ErrClosed
+	}
+}
+func (l *pipeListener) Close() error   { close(l.done); return nil }
+func (l *pipeListener) Addr() net.Addr { return fakeAddr("127.0.0.1:1") }
+
+func TestAPlainConnectionIsServedOnlyFromALoopbackPrivateOrSharedPeer(t *testing.T) {
+	cases := map[string]bool{
+		"203.0.113.7:5000":          false,
+		"127.0.0.1:5000":            true,
+		"10.0.0.5:5000":             true,
+		"172.16.0.1:5000":           true,
+		"192.168.1.2:5000":          true,
+		"100.64.0.1:5000":           true,
+		"100.128.0.1:5000":          false,
+		"[fd00::1]:5000":            true,
+		"[::1]:5000":                true,
+		"[2001:db8::1]:5000":        false,
+		"[::ffff:192.168.1.2]:5000": true,
+		"[::ffff:203.0.113.7]:5000": false,
+		"not an address":            false,
+	}
+	for addr, want := range cases {
+		if got := pushserver.AllowedPeer(fakeAddr(addr)); got != want {
+			t.Errorf("%s: %v, want %v", addr, got, want)
+		}
+	}
+}
+
+func TestAPlainConnectionFromAPublicPeerIsClosedBeforeARequestIsReadAndOthersAreServed(t *testing.T) {
+	ln := &pipeListener{conns: make(chan net.Conn), done: make(chan struct{})}
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTeapot) })
+	srv := pushserver.Serve(ln, h, pushserver.Files{}, nil)
+	defer srv.Close()
+
+	dial := func(peer string) net.Conn {
+		client, server := net.Pipe()
+		ln.conns <- fromPeer{Conn: server, addr: peer}
+		return client
+	}
+
+	// The public peer's connection is closed with no request sent.
+	c := dial("203.0.113.7:4000")
+	_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if n, err := c.Read(make([]byte, 1)); err != io.EOF && err != io.ErrClosedPipe || n != 0 {
+		t.Errorf("a public peer: read %d, %v", n, err)
+	}
+	c.Close()
+
+	for _, peer := range []string{"127.0.0.1:4000", "10.0.0.5:4000", "100.64.0.1:4000", "[fd00::1]:4000", "[::ffff:192.168.1.2]:4000"} {
+		c := dial(peer)
+		_ = c.SetDeadline(time.Now().Add(2 * time.Second))
+		go func() {
+			_, _ = c.Write([]byte("POST /connectors/pair HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n"))
+		}()
+		buf := make([]byte, 12)
+		if _, err := io.ReadFull(c, buf); err != nil || string(buf) != "HTTP/1.1 418" {
+			t.Errorf("%s: %q, %v", peer, buf, err)
+		}
+		c.Close()
+	}
+}
+
+// writeCert writes a certificate named name and its key under files and returns the
+// bytes of each, so a test can write them separately.
+func makePair(t *testing.T, name string) (certPEM, keyPEM []byte) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: name},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		IPAddresses: []net.IP{net.ParseIP("127.0.0.1")},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kb, _ := x509.MarshalECPrivateKey(key)
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: kb})
+}
+
+func served(t *testing.T, addr string) string {
+	t.Helper()
+	conn, err := tls.Dial("tcp", addr, &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	return conn.ConnectionState().PeerCertificates[0].Subject.CommonName
+}
+
+func TestARenewedPairIsServedAtTheNextHandshakeAndTheOldOneWhileOnlyOneFileChanged(t *testing.T) {
+	dir := t.TempDir()
+	files := pushserver.Files{Cert: filepath.Join(dir, "c.pem"), Key: filepath.Join(dir, "k.pem")}
+	oldC, oldK := makePair(t, "old")
+	newC, newK := makePair(t, "new")
+	write := func(path string, b []byte) {
+		if err := os.WriteFile(path, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(files.Cert, oldC)
+	write(files.Key, oldK)
+	initial, err := pushserver.LoadPair(files.Cert, files.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := pushserver.Listen("127.0.0.1:0", http.NotFoundHandler(), files, initial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+
+	if got := served(t, srv.Addr()); got != "old" {
+		t.Fatalf("%q", got)
+	}
+	// Only the certificate file changed: the old pair is served.
+	write(files.Cert, newC)
+	if got := served(t, srv.Addr()); got != "old" {
+		t.Errorf("a certificate that does not match its key was served: %q", got)
+	}
+	// The key follows, and the new pair is served with no restart.
+	write(files.Key, newK)
+	if got := served(t, srv.Addr()); got != "new" {
+		t.Errorf("the renewed pair is not served: %q", got)
+	}
+}
+
+func TestAConnectionAlreadyOpenKeepsItsPair(t *testing.T) {
+	dir := t.TempDir()
+	files := pushserver.Files{Cert: filepath.Join(dir, "c.pem"), Key: filepath.Join(dir, "k.pem")}
+	oldC, oldK := makePair(t, "old")
+	newC, newK := makePair(t, "new")
+	_ = os.WriteFile(files.Cert, oldC, 0o600)
+	_ = os.WriteFile(files.Key, oldK, 0o600)
+	initial, _ := pushserver.LoadPair(files.Cert, files.Key)
+	srv, err := pushserver.Listen("127.0.0.1:0", http.NotFoundHandler(), files, initial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	open, err := tls.Dial("tcp", srv.Addr(), &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer open.Close()
+	_ = os.WriteFile(files.Cert, newC, 0o600)
+	_ = os.WriteFile(files.Key, newK, 0o600)
+	if got := open.ConnectionState().PeerCertificates[0].Subject.CommonName; got != "old" {
+		t.Errorf("%q", got)
+	}
+	if got := served(t, srv.Addr()); got != "new" {
+		t.Errorf("%q", got)
+	}
+}

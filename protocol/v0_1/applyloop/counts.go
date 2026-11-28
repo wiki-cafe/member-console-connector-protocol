@@ -3,6 +3,8 @@
 package applyloop
 
 import (
+	"google.golang.org/protobuf/proto"
+
 	v0_1 "membcons.dev/connector/protocol/v0_1"
 	"membcons.dev/connector/protocol/v0_1/decode"
 )
@@ -20,6 +22,12 @@ type EntryCounts struct {
 	// and is in no other count; Moved counts what the connector moved, on an apply
 	// answer only.
 	Held, Restricted, Locked, BeforeDelete, Moved int64
+	// Reported, when set, is what the application reported for the key, with each
+	// count present only where the application knew it. BuildCounts writes it as it
+	// stands, so that a count the application left out stays out of the answer and
+	// is never 0. The other fields are ignored then. A connector whose application
+	// always knows every count leaves it nil.
+	Reported *v0_1.ReportedEntry
 }
 
 // BuildCounts builds, in one place, the counts of an apply answer (answer true) and
@@ -29,6 +37,15 @@ type EntryCounts struct {
 func BuildCounts(counts []EntryCounts, answer bool) []*v0_1.ReportedEntry {
 	out := make([]*v0_1.ReportedEntry, 0, len(counts))
 	for _, c := range counts {
+		if c.Reported != nil {
+			e := proto.Clone(c.Reported).(*v0_1.ReportedEntry)
+			e.Key = c.Key
+			if !answer {
+				e.Moved = nil
+			}
+			out = append(out, e)
+			continue
+		}
 		e := &v0_1.ReportedEntry{Key: c.Key}
 		if c.Kind == decode.KindSwitch {
 			g := c.Granted

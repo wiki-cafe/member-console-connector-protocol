@@ -28,7 +28,6 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	"membcons.dev/connector/internal/canonical"
 	"membcons.dev/connector/pairing"
 	"membcons.dev/connector/protocol/v0_1"
 	"membcons.dev/connector/protocol/v0_1/connectapi"
@@ -163,7 +162,7 @@ func (tc *testConnector) announce(id, base string) {
 	pool := x509.NewCertPool()
 	pool.AppendCertsFromPEM(pem)
 	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}}, Timeout: 5 * time.Second}
-	body, err := canonical.Marshal(&v0_1.Announce{
+	body, err := decode.Marshal(&v0_1.Announce{
 		ProtocolVersion: v0_1.Version, ConnectionId: id, Op: decode.OpAnnounce, Manifest: tc.manifest,
 	})
 	if err != nil {
@@ -660,7 +659,7 @@ func TestPullRunPrintsTheCodeAndServesWhatAConnectorCalls(t *testing.T) {
 	}
 	post := func(path, id string, msg *connectMessage) (*http.Response, []byte) {
 		t.Helper()
-		body, err := canonical.Marshal(msg.m)
+		body, err := decode.Marshal(msg.m)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -59,3 +59,11 @@ the pipeline's `CI_FORGE_URL` and `CI_REPO`. It makes the tag's release if there
 none, and refuses one that already holds a program: a published release is never
 changed. `go run ./cmd/membcons-release build` and `check`, run in `conformance/`,
 make and check the programs locally.
+
+## The sidecar programs
+
+Pushing a `sidecar/vX.Y.Z` tag runs `.woodpecker/release-sidecar.yaml`, the same release
+step with `-product sidecar`: it builds the sidecar for the same five platforms with
+Go 1.27, checks each program's build information, and attaches them to the tag's
+release as `membcons-sidecar_<os>_<arch>`. The token is the Woodpecker secret
+`forge_token`.

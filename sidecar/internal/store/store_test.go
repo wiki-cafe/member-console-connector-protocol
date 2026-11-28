@@ -1,0 +1,236 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package store_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"membcons.dev/connector/protocol/v0_1/applyloop"
+	"membcons.dev/connector/sidecar/internal/store"
+)
+
+const a = "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12"
+const b = "1c9d8b25-6e4f-4071-8b2c-3d5e7f901b23"
+
+func TestARestartKeepsKeysAndBase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "store.json")
+	s, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.Active(); ok {
+		t.Fatal("a new store is paired")
+	}
+	pending, err := s.PendingKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, _ := s.PendingKey()
+	if string(again) != string(pending) {
+		t.Error("the pending key changed between two reads")
+	}
+	if err := s.Promote(a, "push", "https://console.example.org", [][]byte{{1, 2, 3}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	id, ok := r.Active()
+	c, _ := r.Connection(a)
+	if !ok || id != a || string(c.OwnKey) != string(pending) || c.ConsoleBase != "https://console.example.org" || len(c.ConsoleKeys) != 1 {
+		t.Errorf("%q %+v", id, c)
+	}
+	next, _ := r.PendingKey()
+	if string(next) == string(pending) {
+		t.Error("the pending key outlived the pairing")
+	}
+	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
+		t.Errorf("mode %v", fi.Mode())
+	}
+}
+
+func TestConnectionsAreKeptApart(t *testing.T) {
+	s, _ := store.Open(filepath.Join(t.TempDir(), "s.json"))
+	_ = s.Update(a, func(c *store.Connection) error { c.ConsoleBase = "https://one.example"; return nil })
+	_ = s.Update(b, func(c *store.Connection) error { c.ConsoleBase = "https://two.example"; return nil })
+	ca, _ := s.Connection(a)
+	cb, _ := s.Connection(b)
+	if ca.ConsoleBase != "https://one.example" || cb.ConsoleBase != "https://two.example" {
+		t.Errorf("%+v %+v", ca, cb)
+	}
+	if _, ok := s.Connection("2d0e9c36-7f50-4182-9c3d-4e6f80a12c34"); ok {
+		t.Error("a connection that was never made exists")
+	}
+}
+
+func TestAnUpdateThatFailsChangesNothing(t *testing.T) {
+	s, _ := store.Open(filepath.Join(t.TempDir(), "s.json"))
+	_ = s.Update(a, func(c *store.Connection) error { c.ConsoleBase = "x"; return nil })
+	_ = s.Update(a, func(c *store.Connection) error { c.ConsoleBase = "y"; return os.ErrInvalid })
+	if c, _ := s.Connection(a); c.ConsoleBase != "x" {
+		t.Errorf("%+v", c)
+	}
+}
+
+func TestAFileThatIsNotAStoreIsRefused(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s.json")
+	_ = os.WriteFile(path, []byte("not json"), 0o600)
+	if _, err := store.Open(path); err == nil {
+		t.Error("accepted")
+	}
+	_ = os.WriteFile(path, []byte(`{"version":99}`), 0o600)
+	if _, err := store.Open(path); err == nil {
+		t.Error("a later layout was accepted")
+	}
+}
+
+func person(id string) applyloop.Key { return applyloop.Key{Kind: "person", ID: id} }
+
+func TestAGenerationAndAForgottenIdentifierSurviveARestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "store.json")
+	ctx := context.Background()
+	s, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	led := s.Recipients(a)
+	if err := led.Save(ctx, person("p1"), applyloop.State{Begun: 7, Whole: 5, WholeHash: "ab"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := led.Save(ctx, person("p2"), applyloop.State{Forgotten: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := led.AddDeclared(ctx, "person", []applyloop.KeyRef{{Kind: "switch", Key: "editing"}}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close()
+
+	r, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	led = r.Recipients(a)
+	got, _ := led.Load(ctx, person("p1"))
+	if got.Begun != 7 || got.Whole != 5 || got.WholeHash != "ab" {
+		t.Errorf("%+v", got)
+	}
+	if f, _ := led.Load(ctx, person("p2")); !f.Forgotten {
+		t.Errorf("the forgotten identifier was not kept: %+v", f)
+	}
+	keys, next, _ := led.List(ctx, "", 10)
+	if len(keys) != 2 || keys[0].ID != "p1" || next != "" {
+		t.Errorf("%v %q", keys, next)
+	}
+	if d, _ := led.AddDeclared(ctx, "person", nil); len(d) != 1 || d[0].Key != "editing" {
+		t.Errorf("declared %v", d)
+	}
+}
+
+func TestOneConnectionsLedgerIsNotAnothers(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "store.json")
+	ctx := context.Background()
+	s, _ := store.Open(path)
+	defer s.Close()
+	_ = s.Recipients(a).Save(ctx, person("p1"), applyloop.State{Begun: 3})
+	_, _ = s.Recipients(a).AddDeclared(ctx, "person", []applyloop.KeyRef{{Kind: "switch", Key: "editing"}})
+	before, _ := os.ReadFile(path)
+
+	other := s.Recipients(b)
+	if got, _ := other.Load(ctx, person("p1")); got.Begun != 0 {
+		t.Errorf("the second connection read the first's generation: %+v", got)
+	}
+	if keys, _, _ := other.List(ctx, "", 10); len(keys) != 0 {
+		t.Errorf("the second connection lists %v", keys)
+	}
+	if d, _ := other.AddDeclared(ctx, "person", nil); len(d) != 0 {
+		t.Errorf("the second connection holds the first's keys: %v", d)
+	}
+	_ = other.Save(ctx, person("p9"), applyloop.State{Begun: 1})
+	if got, _ := s.Recipients(a).Load(ctx, person("p9")); got.Begun != 0 {
+		t.Error("a write for the second connection reached the first")
+	}
+	if keys, _, _ := s.Recipients(a).List(ctx, "", 10); len(keys) != 1 {
+		t.Errorf("%v", keys)
+	}
+	if after, _ := os.ReadFile(path); string(before) == string(after) {
+		t.Error("the second connection's write was not kept")
+	}
+}
+
+func TestASecondSidecarOnALockedStoreRefusesAndNamesTheStore(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "store.json")
+	first, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.Open(path)
+	if !errors.Is(err, store.ErrLocked) || !strings.Contains(err.Error(), path) {
+		t.Fatalf("%v", err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	again, err := store.Open(path)
+	if err != nil {
+		t.Fatalf("the lock outlived the store: %v", err)
+	}
+	_ = again.Close()
+}
+
+func TestPeekReadsWhatALockedStoreHoldsAndChangesNothing(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "store.json")
+	s, _ := store.Open(path)
+	defer s.Close()
+	_ = s.Update(a, func(c *store.Connection) error { c.ConsoleBase = "https://one.example"; return nil })
+	p, err := store.Peek(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := p.Connection(a); c.ConsoleBase != "https://one.example" {
+		t.Errorf("%+v", c)
+	}
+	if err := p.Update(a, func(c *store.Connection) error { return nil }); !errors.Is(err, store.ErrReadOnly) {
+		t.Errorf("%v", err)
+	}
+	if err := p.Recipients(a).Save(context.Background(), person("p"), applyloop.State{Begun: 1}); !errors.Is(err, store.ErrReadOnly) {
+		t.Errorf("%v", err)
+	}
+}
+
+func TestOneRecipientIsLockedAtATime(t *testing.T) {
+	s, _ := store.Open(filepath.Join(t.TempDir(), "store.json"))
+	defer s.Close()
+	led := s.Recipients(a)
+	unlock, err := led.Lock(context.Background(), person("p1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if other, err := led.Lock(context.Background(), person("p2")); err != nil {
+		t.Fatal(err)
+	} else {
+		other()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := led.Lock(ctx, person("p1")); err == nil {
+		t.Fatal("a second lock of one recipient was granted")
+	}
+	unlock()
+	again, err := led.Lock(context.Background(), person("p1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	again()
+}

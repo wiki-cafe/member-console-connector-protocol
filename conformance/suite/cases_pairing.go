@@ -15,7 +15,6 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"membcons.dev/connector/internal/canonical"
 	"membcons.dev/connector/pairing"
 	"membcons.dev/connector/protocol/v0_1"
 	"membcons.dev/connector/protocol/v0_1/decode"
@@ -93,7 +92,7 @@ func pairCall(t *T, secret string, key ed25519.PrivateKey, mutate func(map[strin
 		return nil, err
 	}
 	pub := key.Public().(ed25519.PublicKey)
-	raw, err := canonical.Marshal(&v0_1.Pair{
+	raw, err := decode.Marshal(&v0_1.Pair{
 		ProtocolVersion: v0_1.Version, ConnectionId: id, Op: decode.OpPair,
 		CallerKey: pairing.EncodeKey(pub), Proof: pairing.CallerProof(k, pub, id), ConsoleBase: t.Console.Base,
 	})

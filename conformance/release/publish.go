@@ -85,13 +85,19 @@ func (f Forge) do(ctx context.Context, method, path string, contentType string, 
 // published, so that a failure half way leaves no public release with some of the
 // programs. A run again finds the draft and attaches the programs it lacks.
 func Publish(ctx context.Context, f Forge, tag, dir string) error {
-	if _, err := VersionOfTag(tag); err != nil {
+	return Conformance.Publish(ctx, f, tag, dir)
+}
+
+// Publish makes the release of a tag of the product and attaches its programs, as the
+// package's Publish does for the conformance suite.
+func (p Product) Publish(ctx context.Context, f Forge, tag, dir string) error {
+	if _, err := p.VersionOfTag(tag); err != nil {
 		return err
 	}
 	if f.BaseURL == "" || f.Repo == "" || f.Token == "" {
 		return errors.New("release: the forge's address, the repository and a token are needed")
 	}
-	if _, err := Listing(dir); err != nil {
+	if _, err := p.Listing(dir); err != nil {
 		return err
 	}
 	prerelease := strings.Contains(tag, "-")
@@ -117,12 +123,12 @@ func Publish(ctx context.Context, f Forge, tag, dir string) error {
 	for _, a := range rel.Assets {
 		have[a.Name] = true
 	}
-	for _, name := range Assets() {
+	for _, name := range p.Assets() {
 		if have[name] && !rel.Draft {
 			return fmt.Errorf("release: the release of %s already holds %s", tag, name)
 		}
 	}
-	for _, name := range Assets() {
+	for _, name := range p.Assets() {
 		if have[name] {
 			continue
 		}

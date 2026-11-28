@@ -28,7 +28,6 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	"membcons.dev/connector/internal/canonical"
 	"membcons.dev/connector/pairing"
 	"membcons.dev/connector/protocol/v0_1"
 	"membcons.dev/connector/protocol/v0_1/applyloop"
@@ -553,7 +552,7 @@ func (c *Connector) post(ctx context.Context, url string, req *retry.Request, ke
 // no answer, or an answer that fails a check, is sent again under its first
 // identifier and signed afresh, after the wait the specification gives.
 func (c *Connector) exchange(rt *runtime, base, path, connection string, key ed25519.PrivateKey, keys func() sign.Keys, op string, msg proto.Message, id string, attempts int) (body []byte, answerOp string, ok bool) {
-	raw, err := canonical.Marshal(msg)
+	raw, err := decode.Marshal(msg)
 	if err != nil {
 		return nil, "", false
 	}

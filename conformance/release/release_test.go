@@ -96,6 +96,9 @@ func TestMain(m *testing.M) {
 	if builtDir != "" {
 		_ = os.RemoveAll(builtDir)
 	}
+	if builtSidecarDir != "" {
+		_ = os.RemoveAll(builtSidecarDir)
+	}
 	os.Exit(code)
 }
 

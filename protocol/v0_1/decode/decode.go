@@ -16,11 +16,17 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
+	"membcons.dev/connector/internal/canonical"
 	v0_1 "membcons.dev/connector/protocol/v0_1"
 )
 
 // Version is the protocol version this package reads.
 const Version = v0_1.Version
+
+// Marshal returns the canonical bytes of a message: the one writer of the
+// protocol's JSON spelling, for a module outside this one that may not import
+// a package under internal/ (design.md, ruling 61). See canonical.Marshal.
+func Marshal(m proto.Message) ([]byte, error) { return canonical.Marshal(m) }
 
 // Unmarshal reads body into m. It first checks the raw body for every spelling
 // design.md, ruling 83, refuses (CheckSpelling), since protojson accepts each of

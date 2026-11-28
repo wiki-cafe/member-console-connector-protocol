@@ -68,6 +68,10 @@ steps:
 
   test-sidecar:
     image: golang:1.27.1
+    environment:
+      # The sidecar's tests run the conformance suite's core against it under each
+      # transport, and the suite waits out a Retry-After of five minutes in two cases.
+      GOFLAGS: "-timeout=30m"
     commands:
       - cd sidecar
       - go test ./...

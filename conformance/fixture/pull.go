@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"membcons.dev/connector/internal/canonical"
 	"membcons.dev/connector/pairing"
 	"membcons.dev/connector/protocol/v0_1"
 	"membcons.dev/connector/protocol/v0_1/decode"
@@ -69,7 +68,7 @@ func (c *Connector) pullPair(rt *runtime, pc pairing.PullCode) {
 		if err != nil {
 			return
 		}
-		body, err := canonical.Marshal(&v0_1.Pair{
+		body, err := decode.Marshal(&v0_1.Pair{
 			ProtocolVersion: v0_1.Version, ConnectionId: call.ConnectionID, Op: decode.OpPair,
 			CallerKey: call.CallerKey, Proof: call.Proof, Manifest: c.opts.Manifest,
 		})

@@ -13,7 +13,6 @@ import (
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"membcons.dev/connector/internal/canonical"
 	"membcons.dev/connector/protocol/v0_1"
 	"membcons.dev/connector/protocol/v0_1/decode"
 	"membcons.dev/connector/protocol/v0_1/envelope"
@@ -399,7 +398,7 @@ func keyReplacedNotRetried(t *T) error {
 		if !strings.HasSuffix(path, v0_1.PathManifest) {
 			return
 		}
-		body, err := canonical.Marshal(&v0_1.KeyReplaced{
+		body, err := decode.Marshal(&v0_1.KeyReplaced{
 			ProtocolVersion: v0_1.Version, ConnectionId: connection, Op: decode.OpAnnounceResult,
 			InReplyTo: a.RequestID, Outcome: decode.OutcomeKeyReplaced, ReplacedAt: timestamppb.New(time.Now().Add(-time.Minute)),
 		})
@@ -535,7 +534,7 @@ func answersNameTheRequest(t *T) error {
 		return err
 	}
 	t.Console.Book(rec)
-	rbBody, err := canonical.Marshal(&v0_1.ReadBack{
+	rbBody, err := decode.Marshal(&v0_1.ReadBack{
 		ProtocolVersion: v0_1.Version, ConnectionId: t.Console.ConnectionID(), Op: decode.OpReadBack, Limit: 10,
 	})
 	if err != nil {
@@ -548,7 +547,7 @@ func answersNameTheRequest(t *T) error {
 	if err := check("a read-back request", id, rep); err != nil {
 		return err
 	}
-	fgBody, err := canonical.Marshal(&v0_1.Forget{
+	fgBody, err := decode.Marshal(&v0_1.Forget{
 		ProtocolVersion: v0_1.Version, ConnectionId: t.Console.ConnectionID(), Op: decode.OpForget,
 		Recipient: t.recipient(decode.RecipientPerson),
 	})

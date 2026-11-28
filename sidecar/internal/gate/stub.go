@@ -1,0 +1,278 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package gate holds the sidecar's conformance gate: a connector's own code that does
+// only what the local interface gives it, and the test that runs the conformance
+// suite's core against the sidecar in front of it, under each transport.
+//
+// The stub is the smallest application that can pass: it keeps an account for each
+// recipient a record gives something to hold, holds what each entry says, and reports
+// back what it holds. It imports no signing code and no Protobuf runtime; it reads and
+// writes the JSON of the local interface.
+package gate
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"strconv"
+	"sync"
+)
+
+// Stub is the connector's own code behind the sidecar.
+type Stub struct {
+	mu       sync.Mutex
+	accounts map[string]*account
+	emails   map[string]string // email -> account key
+	refused  map[string]bool
+}
+
+type account struct {
+	email string
+	holds map[string]entry
+}
+
+type entry struct {
+	kind    string
+	granted bool
+	limit   int64
+}
+
+// NewStub returns a stub with no account.
+func NewStub() *Stub {
+	return &Stub{accounts: map[string]*account{}, emails: map[string]string{}, refused: map[string]bool{}}
+}
+
+// The JSON the local interface carries, as much of it as the stub reads and writes. A
+// 64-bit number is a string, as on the wire.
+type (
+	recipientJSON struct {
+		Kind string `json:"kind"`
+		ID   string `json:"id"`
+	}
+	entryJSON struct {
+		Kind    string  `json:"kind"`
+		Key     string  `json:"key"`
+		Granted *bool   `json:"granted,omitempty"`
+		Limit   *string `json:"limit,omitempty"`
+	}
+	recordJSON struct {
+		Recipient    recipientJSON `json:"recipient"`
+		Email        string        `json:"email"`
+		Entitlements []entryJSON   `json:"entitlements"`
+	}
+	reportedJSON struct {
+		Key          string  `json:"key"`
+		Granted      *bool   `json:"granted,omitempty"`
+		Limit        *string `json:"limit,omitempty"`
+		Held         *string `json:"held,omitempty"`
+		Restricted   *string `json:"restricted,omitempty"`
+		Locked       *string `json:"locked,omitempty"`
+		BeforeDelete *string `json:"before_delete,omitempty"`
+		Moved        *string `json:"moved,omitempty"`
+	}
+	resultJSON struct {
+		Outcome      string         `json:"outcome"`
+		NextAction   string         `json:"next_action,omitempty"`
+		Entitlements []reportedJSON `json:"entitlements,omitempty"`
+	}
+	itemJSON struct {
+		Recipient    recipientJSON  `json:"recipient"`
+		Entitlements []reportedJSON `json:"entitlements"`
+	}
+	forgetJSON struct {
+		Recipient recipientJSON `json:"recipient"`
+	}
+)
+
+// limit reports a limit and what is held behind it: the application holds no things
+// behind a limit, and says so with 0, not by leaving the counts out.
+func (r *reportedJSON) limit(n int64) {
+	r.Limit, r.Held, r.Restricted, r.Locked, r.BeforeDelete = num(n), num(0), num(0), num(0), num(0)
+}
+
+func keyOf(r recipientJSON) string { return r.Kind + "/" + r.ID }
+
+func num(n int64) *string { s := strconv.FormatInt(n, 10); return &s }
+
+// Handler serves the three paths the sidecar calls: /records, /counts and /forget.
+func (s *Stub) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /records", func(w http.ResponseWriter, r *http.Request) {
+		var rec recordJSON
+		if !read(w, r, &rec) {
+			return
+		}
+		write(w, s.records(rec))
+	})
+	mux.HandleFunc("POST /counts", func(w http.ResponseWriter, r *http.Request) {
+		var it itemJSON
+		if !read(w, r, &it) {
+			return
+		}
+		write(w, s.counts(it))
+	})
+	mux.HandleFunc("POST /forget", func(w http.ResponseWriter, r *http.Request) {
+		var f forgetJSON
+		if !read(w, r, &f) {
+			return
+		}
+		s.forget(f.Recipient)
+		write(w, map[string]string{"outcome": "forgotten"})
+	})
+	return mux
+}
+
+func read(w http.ResponseWriter, r *http.Request, into any) bool {
+	raw, _ := io.ReadAll(r.Body)
+	if err := json.Unmarshal(raw, into); err != nil {
+		http.Error(w, "not JSON", http.StatusBadRequest)
+		return false
+	}
+	return true
+}
+
+func write(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func entryOf(e entryJSON) entry {
+	out := entry{kind: e.Kind}
+	if e.Granted != nil {
+		out.granted = *e.Granted
+	}
+	if e.Limit != nil {
+		out.limit, _ = strconv.ParseInt(*e.Limit, 10, 64)
+	}
+	return out
+}
+
+func holdsSomething(es []entryJSON) bool {
+	for _, e := range es {
+		if x := entryOf(e); (x.kind == "switch" && x.granted) || (x.kind == "limit" && x.limit > 0) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Stub) records(rec recordJSON) resultJSON {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := keyOf(rec.Recipient)
+	acc := s.accounts[key]
+	if acc == nil {
+		if other, ok := s.emails[rec.Email]; ok && rec.Email != "" && other != key {
+			return resultJSON{Outcome: "linked_elsewhere"}
+		}
+		if !holdsSomething(rec.Entitlements) {
+			return resultJSON{Outcome: "unlinked", NextAction: "sign_in"}
+		}
+		acc = &account{email: rec.Email, holds: map[string]entry{}}
+		s.accounts[key] = acc
+		if rec.Email != "" {
+			s.emails[rec.Email] = key
+		}
+	}
+	out := resultJSON{Outcome: "applied"}
+	for _, e := range rec.Entitlements {
+		if s.refused[e.Key] {
+			// The application cannot hold the entry: nothing after it is carried out.
+			return resultJSON{Outcome: "failed"}
+		}
+		x := entryOf(e)
+		old, had := acc.holds[e.Key]
+		acc.holds[e.Key] = x
+		rep := reportedJSON{Key: e.Key}
+		if x.kind == "switch" {
+			g := x.granted
+			rep.Granted = &g
+			if !had || old.granted != x.granted {
+				rep.Moved = num(1)
+			} else {
+				rep.Moved = num(0)
+			}
+		} else {
+			rep.limit(x.limit)
+			rep.Moved = num(0)
+		}
+		out.Entitlements = append(out.Entitlements, rep)
+	}
+	return out
+}
+
+func (s *Stub) counts(it itemJSON) itemJSON {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	acc := s.accounts[keyOf(it.Recipient)]
+	out := itemJSON{Recipient: it.Recipient}
+	for _, k := range it.Entitlements {
+		var e entry
+		if acc != nil {
+			e = acc.holds[k.Key]
+		}
+		rep := reportedJSON{Key: k.Key}
+		if e.kind == "limit" {
+			rep.limit(e.limit)
+		} else {
+			g := e.granted
+			rep.Granted = &g
+			// A key the application never held reads as a limit of 0 too, so the
+			// answer carries both for a key it cannot tell the kind of.
+			if e.kind == "" {
+				rep.limit(0)
+			}
+		}
+		out.Entitlements = append(out.Entitlements, rep)
+	}
+	return out
+}
+
+func (s *Stub) forget(r recipientJSON) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := keyOf(r)
+	if acc := s.accounts[key]; acc != nil {
+		if acc.email != "" && s.emails[acc.email] == key {
+			delete(s.emails, acc.email)
+		}
+		delete(s.accounts, key)
+	}
+}
+
+// RefuseEntry makes the application refuse to hold any entry under key.
+func (s *Stub) RefuseEntry(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refused[key] = true
+}
+
+// AllowEntries ends every refusal.
+func (s *Stub) AllowEntries() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refused = map[string]bool{}
+}
+
+// SwitchOff turns a switch off in the application, as a person with access to it can,
+// without a record.
+func (s *Stub) SwitchOff(kind, id, key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if acc := s.accounts[kind+"/"+id]; acc != nil {
+		acc.holds[key] = entry{kind: "switch"}
+	}
+}
+
+// Held counts the things the application holds for a recipient under a key: one for a
+// switch that is on. The application holds no things behind a limit.
+func (s *Stub) Held(kind, id, key string) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if acc := s.accounts[kind+"/"+id]; acc != nil {
+		if e, ok := acc.holds[key]; ok && e.kind == "switch" && e.granted {
+			return 1
+		}
+	}
+	return 0
+}

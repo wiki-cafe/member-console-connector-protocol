@@ -21,7 +21,6 @@ import (
 	"testing"
 	"time"
 
-	"membcons.dev/connector/internal/canonical"
 	"membcons.dev/connector/pairing"
 	"membcons.dev/connector/protocol/v0_1"
 	"membcons.dev/connector/protocol/v0_1/decode"
@@ -82,7 +81,7 @@ func (rp *rawPush) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pub := rp.answer.Public().(ed25519.PublicKey)
-	out, err := canonical.Marshal(&v0_1.PairResult{
+	out, err := decode.Marshal(&v0_1.PairResult{
 		ProtocolVersion: v0_1.Version, ConnectionId: call.ConnectionId, Op: decode.OpPairResult,
 		InReplyTo: r.Header.Get("webhook-id"), Outcome: decode.PairPaired,
 		AnswerKey: pairing.EncodeKey(pub), AnswerProof: pairing.AnswerProof(k, callerKey, pub, call.ConnectionId),
@@ -359,7 +358,7 @@ func (p *pullPeer) pair(key ed25519.PrivateKey, secret string, manifest bool, mu
 	if manifest {
 		call.Manifest = sampleManifest(p.t, "lifecycle")
 	}
-	b, err := canonical.Marshal(call)
+	b, err := decode.Marshal(call)
 	if err != nil {
 		p.t.Fatal(err)
 	}
@@ -440,7 +439,7 @@ func TestPullConsoleChecksProofsAsThePairingPageSays(t *testing.T) {
 		if out, _ := p.pair(first, p.c.PullSecret(), true, nil); out != decode.PairPaired {
 			t.Fatalf("first proof: %q", out)
 		}
-		announce, _ := canonical.Marshal(&v0_1.Feed{ProtocolVersion: v0_1.Version, ConnectionId: p.c.ID, Op: decode.OpFeed})
+		announce, _ := decode.Marshal(&v0_1.Feed{ProtocolVersion: v0_1.Version, ConnectionId: p.c.ID, Op: decode.OpFeed})
 		if status, _ := p.post(v0_1.PathFeed, first, announce); status != http.StatusOK {
 			t.Fatalf("the first key's call before the second: HTTP status %d", status)
 		}
@@ -502,7 +501,7 @@ func TestPullConsoleRefusesAnAnnouncedManifestWithAnUnknownField(t *testing.T) {
 	if out, _ := p.pair(key, p.c.PullSecret(), true, nil); out != decode.PairPaired {
 		t.Fatalf("outcome %q", out)
 	}
-	body, err := canonical.Marshal(&v0_1.Announce{
+	body, err := decode.Marshal(&v0_1.Announce{
 		ProtocolVersion: v0_1.Version, ConnectionId: p.c.ID, Op: decode.OpAnnounce, Manifest: sampleManifest(t, "lifecycle"),
 	})
 	if err != nil {
@@ -531,7 +530,7 @@ func TestPullConsoleAnswersAnAnnouncedManifestOfAnotherSpellingWithItsClass(t *t
 		t.Fatalf("outcome %q", out)
 	}
 	announce := func(change func(manifest map[string]any)) (int, map[string]any) {
-		body, err := canonical.Marshal(&v0_1.Announce{
+		body, err := decode.Marshal(&v0_1.Announce{
 			ProtocolVersion: v0_1.Version, ConnectionId: p.c.ID, Op: decode.OpAnnounce, Manifest: sampleManifest(t, "lifecycle"),
 		})
 		if err != nil {

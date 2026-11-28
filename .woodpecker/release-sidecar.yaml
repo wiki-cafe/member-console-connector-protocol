@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Releases the sidecar as ready-made programs, so that a connector's author needs no Go
+# toolchain. It runs on a `sidecar/vX.Y.Z` tag and on nothing else: it builds the five
+# programs (Linux and macOS on amd64 and arm64, Windows on amd64) under the name
+# membcons-sidecar with Go 1.27, checks each one's build information, and attaches them
+# to the tag's release. The programs and the release step are the conformance suite's
+# (release.yaml), pointed at the sidecar's module. The token that may write releases is
+# the Woodpecker secret `forge_token`, and the forge's address and the repository come
+# from the pipeline's own CI_FORGE_URL and CI_REPO.
+when:
+  - event: tag
+    ref: refs/tags/sidecar/v*
+
+clone:
+  git:
+    image: woodpeckerci/plugin-git
+    settings:
+      tags: true
+
+steps:
+  release:
+    image: golang:1.27.1
+    environment:
+      FORGE_TOKEN:
+        from_secret: forge_token
+    commands:
+      - cd conformance
+      - go run ./cmd/membcons-release build -product sidecar -module ../sidecar -tag "$CI_COMMIT_TAG" -out ../dist
+      - go run ./cmd/membcons-release publish -product sidecar -tag "$CI_COMMIT_TAG" -dir ../dist

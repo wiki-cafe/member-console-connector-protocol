@@ -19,7 +19,6 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"membcons.dev/connector/internal/canonical"
 	"membcons.dev/connector/pairing"
 	"membcons.dev/connector/protocol/v0_1"
 	"membcons.dev/connector/protocol/v0_1/decode"
@@ -27,7 +26,7 @@ import (
 	"membcons.dev/connector/sign"
 )
 
-func canonicalBytes(m proto.Message) ([]byte, error) { return canonical.Marshal(m) }
+func canonicalBytes(m proto.Message) ([]byte, error) { return decode.Marshal(m) }
 
 // Exchange is one request the suite sent and the answer it got, as bytes.
 type Exchange struct {
@@ -82,7 +81,7 @@ type Response struct {
 // Send signs msg under the console's key and posts it to the connector's path,
 // after the whole address. The signature covers the body's bytes as sent.
 func (p *Pusher) Send(ctx context.Context, path string, msg proto.Message) (Response, error) {
-	body, err := canonical.Marshal(msg)
+	body, err := decode.Marshal(msg)
 	if err != nil {
 		return Response{}, err
 	}

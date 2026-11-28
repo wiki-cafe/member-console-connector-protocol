@@ -12,14 +12,10 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
-	"membcons.dev/connector/internal/vectors"
 	"membcons.dev/connector/protocol/v0_1"
 	"membcons.dev/connector/protocol/v0_1/decode"
+	"membcons.dev/connector/vectors"
 )
-
-// vectorSampleManifest is a manifest the vectors' generator needs to write the files this
-// suite does not read; no case reads it.
-const vectorSampleManifest = `{"protocol_version":"0.1","provider":"wikifarm","display_name":"Wiki farm","classes":[],"max_read_back_page":500,"identity":[],"keys":[{"key":"wikifarm_hosting","display_name":"Hosting","recipient":"workspace","kind":"switch","while_off":"Nothing the workspace made public stays reachable."}],"on_forget":{"value":"detach","sentence":"The account stays without the person's name and email address."}}`
 
 // vec is one message vector of protocol 0.1: a body, and what a receiver does with it.
 type vec struct {
@@ -73,22 +69,25 @@ var (
 	vectorErr  error
 )
 
-// loadVectors computes the vectors of protocol 0.1 from the definitions, as the
-// repository's generator does, so that the suite needs no file beside its program.
+// loadVectors reads the vectors of protocol 0.1 the root module embeds, so that the
+// suite needs no file beside its program.
 func loadVectors() (*vectorSet, error) {
 	vectorOnce.Do(func() {
-		files, err := vectors.Files([]byte(vectorSampleManifest))
-		if err != nil {
-			vectorErr = err
+		if vectorErr = readVector("messages.json", &vectorData.messages); vectorErr != nil {
 			return
 		}
-		if err := json.Unmarshal(files[vectors.Dir+"/messages.json"], &vectorData.messages); err != nil {
-			vectorErr = err
-			return
-		}
-		vectorErr = json.Unmarshal(files[vectors.Dir+"/pairing.json"], &vectorData.pairing)
+		vectorErr = readVector("pairing.json", &vectorData.pairing)
 	})
 	return &vectorData, vectorErr
+}
+
+// readVector reads a file of the vectors, by its path under vectors/0.1/, into v.
+func readVector(name string, v any) error {
+	b, err := vectors.File(vectors.Dir + "/" + name)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, v)
 }
 
 // find returns the vector of a list by its name.
@@ -348,15 +347,10 @@ var (
 // loadSignatureVectors computes the signature vectors of protocol 0.1.
 func loadSignatureVectors() ([]sigVector, error) {
 	sigVectorOnce.Do(func() {
-		files, err := vectors.Files([]byte(vectorSampleManifest))
-		if err != nil {
-			sigVectorErr = err
-			return
-		}
 		var f struct {
 			Vectors []sigVector `json:"vectors"`
 		}
-		if sigVectorErr = json.Unmarshal(files[vectors.Dir+"/signatures.json"], &f); sigVectorErr == nil {
+		if sigVectorErr = readVector("signatures.json", &f); sigVectorErr == nil {
 			sigVectors = f.Vectors
 		}
 	})
@@ -382,21 +376,16 @@ var (
 // loadManifestVectors computes the manifest vectors of protocol 0.1.
 func loadManifestVectors() (valid, refused []manifestVector, err error) {
 	manifestVectorOnce.Do(func() {
-		files, err := vectors.Files([]byte(vectorSampleManifest))
-		if err != nil {
-			manifestVectorErr = err
-			return
-		}
 		var v struct {
 			Manifests []manifestVector `json:"manifests"`
 		}
 		var r struct {
 			Refused []manifestVector `json:"refused"`
 		}
-		if manifestVectorErr = json.Unmarshal(files[vectors.Dir+"/manifest/valid.json"], &v); manifestVectorErr != nil {
+		if manifestVectorErr = readVector("manifest/valid.json", &v); manifestVectorErr != nil {
 			return
 		}
-		if manifestVectorErr = json.Unmarshal(files[vectors.Dir+"/manifest/refused.json"], &r); manifestVectorErr != nil {
+		if manifestVectorErr = readVector("manifest/refused.json", &r); manifestVectorErr != nil {
 			return
 		}
 		validManifests, refusedManifests = v.Manifests, r.Refused

@@ -14,7 +14,9 @@ import (
 )
 
 // Dependencies is the name of the check that the helpers, the conformance suite and
-// the sidecar hold no Temporal SDK (design.md, rulings 44 and 61; task 5.7). The
+// the sidecar hold no Temporal SDK, and that the conformance suite and the sidecar
+// import nothing under the root module's internal/ (design.md, rulings 44 and 61;
+// tasks 2.1 and 5.7). The
 // protocol is the same whether the console runs its workflows on Temporal or not,
 // and every connector imports the root module, so a Temporal package among its
 // dependencies would be a dependency forced on every connector's build.
@@ -86,11 +88,63 @@ func GoListDeps(dir string, env ...string) ([]string, error) {
 	return lines, nil
 }
 
+// CheckInternalImports returns a finding for each import path among imports, the
+// packages a nested module's own packages import, that lies under the root module's
+// internal/ (design.md, ruling 61; task 2.1): a nested module is versioned apart
+// from the root module, and minimal version selection can pair it with a newer or
+// older root module than the one whose internal packages it was written against.
+func CheckInternalImports(module, rootModule string, imports []string) []Finding {
+	var out []Finding
+	seen := map[string]bool{}
+	prefix := rootModule + "/internal/"
+	for _, p := range imports {
+		p = strings.TrimSpace(p)
+		if strings.HasPrefix(p, prefix) && !seen[p] {
+			seen[p] = true
+			out = append(out, finding(Dependencies, module, "imports %s, a package under the root module's internal/", p))
+		}
+	}
+	return sortFindings(out)
+}
+
+// ModulePath returns the module path a go.mod declares.
+func ModulePath(gomod []byte) string {
+	sc := bufio.NewScanner(bytes.NewReader(gomod))
+	for sc.Scan() {
+		if rest, ok := strings.CutPrefix(strings.TrimSpace(sc.Text()), "module "); ok {
+			return strings.Trim(strings.TrimSpace(rest), `"`)
+		}
+	}
+	return ""
+}
+
+// GoListImports runs `go list` in dir and returns the import paths the packages of
+// the module there, and their tests, name directly. env adds to the environment.
+func GoListImports(dir string, env ...string) ([]string, error) {
+	const format = `{{range .Imports}}{{.}}{{"\n"}}{{end}}{{range .TestImports}}{{.}}{{"\n"}}{{end}}{{range .XTestImports}}{{.}}{{"\n"}}{{end}}`
+	cmd := exec.Command("go", "list", "-f", format, "./...")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), env...)
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("go list in %s: %v: %s", dir, err, strings.TrimSpace(errb.String()))
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	sort.Strings(lines)
+	return lines, nil
+}
+
 // CheckDependencies checks each module of the repository under root: its go.mod
 // and the packages `go list -deps ./...` finds in it. env is added to the
 // environment of `go list`.
 func CheckDependencies(root string, env ...string) ([]Finding, error) {
 	var all []Finding
+	rootMod, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	if err != nil {
+		return nil, err
+	}
+	rootPath := ModulePath(rootMod)
 	for _, m := range Modules {
 		dir := filepath.Join(root, m)
 		gomod, err := os.ReadFile(filepath.Join(dir, "go.mod"))
@@ -103,6 +157,13 @@ func CheckDependencies(root string, env ...string) ([]Finding, error) {
 			return nil, err
 		}
 		all = append(all, CheckImports(m, imports)...)
+		if m != "." {
+			direct, err := GoListImports(dir, env...)
+			if err != nil {
+				return nil, err
+			}
+			all = append(all, CheckInternalImports(m, rootPath, direct)...)
+		}
 	}
 	return sortFindings(all), nil
 }

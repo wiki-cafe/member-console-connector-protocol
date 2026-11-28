@@ -49,7 +49,11 @@ const (
 	ReservedOrganization = "reserved-test-organization"
 )
 
-var errBadPosition = errors.New("applyloop: the store's position is not one it made")
+// ErrBadPosition is what a Store's List returns for a position it did not make; the
+// loop refuses the read-back cursor that carried it.
+var ErrBadPosition = errors.New("applyloop: the store's position is not one it made")
+
+var errBadPosition = ErrBadPosition
 
 // Link is what the application says of the account a recipient's identity resolves to.
 type Link int

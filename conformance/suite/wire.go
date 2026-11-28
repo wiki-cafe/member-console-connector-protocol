@@ -15,7 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"membcons.dev/connector/internal/canonical"
 	"membcons.dev/connector/protocol/v0_1"
 	"membcons.dev/connector/protocol/v0_1/decode"
 	"membcons.dev/connector/protocol/v0_1/envelope"
@@ -301,7 +300,7 @@ func (t *T) offerPull(id, op string, raw json.RawMessage, version string, wait t
 
 // ApplyBody is an `apply` message carrying rec, as the console writes it.
 func (t *T) ApplyBody(rec *v0_1.Record) ([]byte, error) {
-	return canonical.Marshal(&v0_1.Apply{
+	return decode.Marshal(&v0_1.Apply{
 		ProtocolVersion: v0_1.Version, ConnectionId: t.Console.ConnectionID(), Op: decode.OpApply, Record: rec,
 	})
 }
@@ -326,7 +325,7 @@ func (t *T) Apply(rec *v0_1.Record) (*Reply, error) {
 
 // ReadBack asks for one page of the read-back.
 func (t *T) ReadBack(cursor string, limit int) (*Reply, error) {
-	body, err := canonical.Marshal(&v0_1.ReadBack{
+	body, err := decode.Marshal(&v0_1.ReadBack{
 		ProtocolVersion: v0_1.Version, ConnectionId: t.Console.ConnectionID(), Op: decode.OpReadBack,
 		Cursor: cursor, Limit: int32(limit),
 	})
@@ -365,7 +364,7 @@ func (t *T) ReadBackAll() (map[string]*v0_1.ReadBackItem, []*Reply, error) {
 
 // Forget delivers a forget request.
 func (t *T) Forget(r *v0_1.Recipient) (*Reply, error) {
-	body, err := canonical.Marshal(&v0_1.Forget{
+	body, err := decode.Marshal(&v0_1.Forget{
 		ProtocolVersion: v0_1.Version, ConnectionId: t.Console.ConnectionID(), Op: decode.OpForget, Recipient: r,
 	})
 	if err != nil {

@@ -19,15 +19,37 @@ import (
 	"strings"
 )
 
+// Product is a program the repository releases: the conformance suite and the sidecar
+// are built, checked and attached the same way, each on a tag of its own.
+type Product struct {
+	// Program is the program's name, the start of every attached file's name.
+	Program string
+	// TagPrefix is the start of the product's tags: `conformance` for `conformance/vX.Y.Z`.
+	TagPrefix string
+	// Package is the program's main package, relative to its module.
+	Package string
+	// ReleaseVar, when set, is the variable the release's version is written to.
+	ReleaseVar string
+}
+
+// Conformance is the conformance suite's program.
+var Conformance = Product{
+	Program: "membcons-conformance", TagPrefix: "conformance", Package: "./cmd/membcons-conformance",
+	ReleaseVar: "membcons.dev/connector/conformance/suite.Release",
+}
+
+// Sidecar is the sidecar's program, which carries the protocol for a connector that
+// speaks plain JSON on the loopback interface.
+var Sidecar = Product{Program: "membcons-sidecar", TagPrefix: "sidecar", Package: "./cmd/membcons-sidecar"}
+
+// Products lists what the repository releases.
+func Products() []Product { return []Product{Conformance, Sidecar} }
+
 // Program is the name of the conformance program.
 const Program = "membcons-conformance"
 
-// Package is the main package of the program, relative to the conformance module.
+// Package is the main package of the conformance program, relative to its module.
 const Package = "./cmd/membcons-conformance"
-
-// releasePackage is the package whose `Release` variable names the release a report
-// carries.
-const releasePackage = "membcons.dev/connector/conformance/suite"
 
 // Target is one platform a program is built for.
 type Target struct{ OS, Arch string }
@@ -44,8 +66,14 @@ func Targets() []Target {
 
 // Asset is the name the program of a target is attached to a release under: the
 // program's name, the platform, and `.exe` on Windows.
-func (t Target) Asset() string {
-	name := Program + "_" + t.OS + "_" + t.Arch
+func (t Target) Asset() string { return Conformance.Asset(t) }
+
+// assetOf is the name the product's program of the target is attached under.
+func (t Target) assetOf(p Product) string { return p.Asset(t) }
+
+// Asset is the name the product's program of a target is attached to a release under.
+func (p Product) Asset(t Target) string {
+	name := p.Program + "_" + t.OS + "_" + t.Arch
 	if t.OS == "windows" {
 		name += ".exe"
 	}
@@ -53,22 +81,30 @@ func (t Target) Asset() string {
 }
 
 // Assets lists the names of the programs of a release, sorted.
-func Assets() []string {
+func Assets() []string { return Conformance.Assets() }
+
+// Assets lists the names of the programs of a release of the product, sorted.
+func (p Product) Assets() []string {
 	var out []string
 	for _, t := range Targets() {
-		out = append(out, t.Asset())
+		out = append(out, p.Asset(t))
 	}
 	sort.Strings(out)
 	return out
 }
 
-var tagShape = regexp.MustCompile(`^conformance/(v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?)$`)
+const versionShape = `(v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?)`
 
-// VersionOfTag returns the release a tag names: `conformance/v1.2.3` is `v1.2.3`.
-func VersionOfTag(tag string) (string, error) {
-	m := tagShape.FindStringSubmatch(tag)
+// VersionOfTag returns the release a conformance tag names: `conformance/v1.2.3` is
+// `v1.2.3`.
+func VersionOfTag(tag string) (string, error) { return Conformance.VersionOfTag(tag) }
+
+// VersionOfTag returns the release a tag of the product names: `sidecar/v1.2.3` is
+// `v1.2.3` for the sidecar.
+func (p Product) VersionOfTag(tag string) (string, error) {
+	m := regexp.MustCompile(`^` + regexp.QuoteMeta(p.TagPrefix) + `/` + versionShape + `$`).FindStringSubmatch(tag)
 	if m == nil {
-		return "", fmt.Errorf("release: %q is not a tag of the form conformance/vX.Y.Z", tag)
+		return "", fmt.Errorf("release: %q is not a tag of the form %s/vX.Y.Z", tag, p.TagPrefix)
 	}
 	return m[1], nil
 }
@@ -83,12 +119,22 @@ type BuildOptions struct {
 	Version string
 	// Go is the go command; it defaults to `go`.
 	Go string
+	// Product is what is built; it defaults to the conformance suite.
+	Product *Product
+}
+
+func (o BuildOptions) product() Product {
+	if o.Product != nil {
+		return *o.Product
+	}
+	return Conformance
 }
 
 // Build builds the program for every target into OutDir, with no C toolchain, with
 // file paths trimmed and the release named in the program. It returns the files'
 // paths.
 func Build(ctx context.Context, o BuildOptions) ([]string, error) {
+	p := o.product()
 	if o.Go == "" {
 		o.Go = "go"
 	}
@@ -104,13 +150,16 @@ func Build(ctx context.Context, o BuildOptions) ([]string, error) {
 	}
 	var files []string
 	for _, t := range Targets() {
-		file := filepath.Join(out, t.Asset())
-		cmd := exec.CommandContext(ctx, o.Go, "build", "-trimpath",
-			"-ldflags", "-s -w -X "+releasePackage+".Release="+o.Version, "-o", file, Package)
+		file := filepath.Join(out, p.Asset(t))
+		ldflags := "-s -w"
+		if p.ReleaseVar != "" {
+			ldflags += " -X " + p.ReleaseVar + "=" + o.Version
+		}
+		cmd := exec.CommandContext(ctx, o.Go, "build", "-trimpath", "-ldflags", ldflags, "-o", file, p.Package)
 		cmd.Dir = o.ModuleDir
 		cmd.Env = append(os.Environ(), "GOOS="+t.OS, "GOARCH="+t.Arch, "CGO_ENABLED=0")
 		if b, err := cmd.CombinedOutput(); err != nil {
-			return files, fmt.Errorf("release: building %s: %v\n%s", t.Asset(), err, b)
+			return files, fmt.Errorf("release: building %s: %v\n%s", p.Asset(t), err, b)
 		}
 		files = append(files, file)
 	}
@@ -119,7 +168,11 @@ func Build(ctx context.Context, o BuildOptions) ([]string, error) {
 
 // Listing returns the names of the files of a directory, and an error unless they are
 // exactly the programs of a release.
-func Listing(dir string) ([]string, error) {
+func Listing(dir string) ([]string, error) { return Conformance.Listing(dir) }
+
+// Listing returns the names of the files of a directory, and an error unless they are
+// exactly the programs of a release of the product.
+func (p Product) Listing(dir string) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
@@ -129,7 +182,7 @@ func Listing(dir string) ([]string, error) {
 		got = append(got, e.Name())
 	}
 	sort.Strings(got)
-	want := Assets()
+	want := p.Assets()
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		return got, fmt.Errorf("release: %s holds %v, and a release holds exactly %v", dir, got, want)
 	}
@@ -157,13 +210,18 @@ func goMinor(version string) (int, bool) {
 // Check reads each program's build information, as `go version -m` does, and fails
 // unless it was built by Go 1.27 or later with the setting x509sslcertoverrideplatform
 // at 1, so that it reads SSL_CERT_FILE and SSL_CERT_DIR on every platform.
-func Check(dir string) error {
-	if _, err := Listing(dir); err != nil {
+func Check(dir string) error { return Conformance.Check(dir) }
+
+// Check reads each program's build information, as `go version -m` does, and fails
+// unless it was built by Go 1.27 or later with the setting x509sslcertoverrideplatform
+// at 1, so that it reads SSL_CERT_FILE and SSL_CERT_DIR on every platform.
+func (p Product) Check(dir string) error {
+	if _, err := p.Listing(dir); err != nil {
 		return err
 	}
 	var problems []string
 	for _, t := range Targets() {
-		name := t.Asset()
+		name := p.Asset(t)
 		info, err := buildinfo.ReadFile(filepath.Join(dir, name))
 		if err != nil {
 			problems = append(problems, fmt.Sprintf("%s: %v", name, err))

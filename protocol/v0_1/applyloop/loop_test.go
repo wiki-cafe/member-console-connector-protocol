@@ -204,6 +204,19 @@ func TestTheCountsOfAnAnswerAndOfAReadBackItemComeFromOneFunction(t *testing.T) 
 	}
 }
 
+func TestACountTheApplicationLeftOutStaysOutOfTheAnswerAndTheReadBackItem(t *testing.T) {
+	zero := int64(0)
+	counts := []applyloop.EntryCounts{{Key: "sites", Kind: "limit", Held: 9, Reported: &v0_1.ReportedEntry{Key: "x", Held: &zero, Moved: &zero}}}
+	ans := applyloop.BuildCounts(counts, true)[0]
+	item := applyloop.BuildCounts(counts, false)[0]
+	if ans.Key != "sites" || ans.Held == nil || *ans.Held != 0 || ans.Restricted != nil || ans.Limit != nil || ans.Moved == nil {
+		t.Errorf("answer %+v", ans)
+	}
+	if item.Held == nil || item.Restricted != nil || item.Moved != nil {
+		t.Errorf("item %+v", item)
+	}
+}
+
 func TestAMovedCountIsCarriedIntoTheAnswer(t *testing.T) {
 	a := newApp()
 	a.moved = 2

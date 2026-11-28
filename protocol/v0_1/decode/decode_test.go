@@ -588,3 +588,20 @@ func TestAManifestDurationInAnotherSpellingIsAnInvalidValueAtTheMember(t *testin
 		}
 	}
 }
+
+// Marshal is the writer the signatures cover: a body it writes reads back through
+// Unmarshal, with the snake_case names.
+func TestMarshalWritesTheCanonicalSpellingUnmarshalReads(t *testing.T) {
+	in := &v0_1.ReadBack{ProtocolVersion: v0_1.Version, ConnectionId: "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12", Op: decode.OpReadBack, Limit: 10}
+	raw, err := decode.Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"protocol_version":"0.1","connection_id":"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12","op":"read_back","limit":10}`; string(raw) != want {
+		t.Errorf("%s", raw)
+	}
+	var out v0_1.ReadBack
+	if err := decode.Unmarshal(raw, &out); err != nil || out.GetLimit() != 10 {
+		t.Errorf("%v %+v", err, &out)
+	}
+}

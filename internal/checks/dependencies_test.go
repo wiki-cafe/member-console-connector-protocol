@@ -53,7 +53,7 @@ func write(t *testing.T, root string, files map[string]string) {
 
 // repo builds a repository of the three modules offline. A Temporal SDK is stood in
 // for by a local module under the SDK's path, so no network is used.
-func repo(t *testing.T, sidecarImportsTemporal bool) string {
+func repo(t *testing.T, sidecarImportsTemporal bool, nestedImportsInternal ...string) string {
 	t.Helper()
 	root := t.TempDir()
 	files := map[string]string{
@@ -69,6 +69,15 @@ func repo(t *testing.T, sidecarImportsTemporal bool) string {
 	if sidecarImportsTemporal {
 		files["sidecar/go.mod"] = "module example.test/root/sidecar\n\ngo 1.26\n\nrequire go.temporal.io/sdk v0.0.0\n\nreplace go.temporal.io/sdk => ../fake\n"
 		files["sidecar/s.go"] = "package s\n\nimport _ \"go.temporal.io/sdk/client\"\n"
+	}
+	for _, m := range nestedImportsInternal {
+		pkg, file := "c", "c.go"
+		if m == "sidecar" {
+			pkg, file = "s", "s.go"
+		}
+		files[m+"/go.mod"] = "module example.test/root/" + m + "\n\ngo 1.26\n\nrequire example.test/root v0.0.0\n\nreplace example.test/root => ../\n"
+		files[m+"/"+file] = "package " + pkg + "\n\nimport _ \"example.test/root/internal/x\"\n"
+		files["internal/x/x.go"] = "package x\n"
 	}
 	write(t, root, files)
 	return root
@@ -102,6 +111,24 @@ func TestTheCheckFailsWhenAModuleImportsATemporalSDK(t *testing.T) {
 	}
 	if !inGoMod || !inImports {
 		t.Fatalf("%v", got)
+	}
+}
+
+func TestANestedModuleThatImportsTheRootModulesInternalIsAFinding(t *testing.T) {
+	for _, m := range []string{"conformance", "sidecar"} {
+		got, err := checks.CheckDependencies(repo(t, false, m), offline...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 1 || got[0].Where != m || !strings.Contains(got[0].Msg, "example.test/root/internal/x") {
+			t.Fatalf("%s: %v", m, got)
+		}
+	}
+	// The root module's own packages may import it.
+	root := repo(t, false)
+	write(t, root, map[string]string{"a/a.go": "package a\n\nimport _ \"example.test/root/internal/x\"\n", "internal/x/x.go": "package x\n"})
+	if got, err := checks.CheckDependencies(root, offline...); err != nil || len(got) != 0 {
+		t.Fatalf("%v %v", got, err)
 	}
 }
 
