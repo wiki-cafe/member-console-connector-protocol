@@ -9,8 +9,10 @@ import (
 	"crypto/ed25519"
 	"crypto/sha512"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
+	"hash/crc32"
 	"strconv"
 	"strings"
 )
@@ -200,25 +202,16 @@ func buildSignatures(apply string) (*signaturesFile, error) {
 	valid(v)
 
 	// Content coding.
-	// Stored blocks, so that the bytes of the coded body are the same under every Go
-	// release: the compressor's output changes between releases.
-	var zipped bytes.Buffer
-	zw, err := gzip.NewWriterLevel(&zipped, gzip.NoCompression)
+	zipped, err := storedGzip(body)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := zw.Write(body); err != nil {
-		return nil, err
-	}
-	if err := zw.Close(); err != nil {
-		return nil, err
-	}
 	v = base("gzipped body signed over its uncoded bytes", "the signature covers the bytes before any content coding, and a receiver removes the coding before it verifies")
-	v.Body, v.ContentEncoding, v.BodyBase64 = "", "gzip", base64.StdEncoding.EncodeToString(zipped.Bytes())
+	v.Body, v.ContentEncoding, v.BodyBase64 = "", "gzip", base64.StdEncoding.EncodeToString(zipped)
 	valid(v)
 	v.Name = "gzipped body signed over its coded bytes"
 	v.Reason = "a signature over the gzipped bytes does not cover the uncoded body"
-	dz := SignedDigest(ConnID, v.WebhookID, tsS, zipped.Bytes())
+	dz := SignedDigest(ConnID, v.WebhookID, tsS, zipped)
 	v.WebhookSignature = "v2a," + base64.StdEncoding.EncodeToString(ed25519.Sign(main, dz[:]))
 	refused(v, ErrSignature)
 	last := &f.Vectors[len(f.Vectors)-1]
@@ -253,4 +246,24 @@ func decodedBody(v sigVector) []byte {
 		return out.Bytes()
 	}
 	return []byte(v.Body)
+}
+
+// storedGzip returns data as one gzip member (RFC 1952) holding one final stored
+// block (RFC 1951, section 3.2.4), written by hand so that the vector's bytes are
+// the same under every Go release: compress/gzip frames even uncompressed data
+// differently from one release, or one go line, to another. data is at most 65535
+// bytes, the most one stored block holds.
+func storedGzip(data []byte) ([]byte, error) {
+	if len(data) > 0xffff {
+		return nil, fmt.Errorf("vectors: a stored block holds at most 65535 bytes, not %d", len(data))
+	}
+	// ID1, ID2, CM deflate, no flags, no modification time, no extra flags, OS unknown.
+	out := []byte{0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff}
+	n := uint16(len(data))
+	out = append(out, 1) // BFINAL 1, BTYPE 00: the last block, stored.
+	out = binary.LittleEndian.AppendUint16(out, n)
+	out = binary.LittleEndian.AppendUint16(out, ^n)
+	out = append(out, data...)
+	out = binary.LittleEndian.AppendUint32(out, crc32.ChecksumIEEE(data))
+	return binary.LittleEndian.AppendUint32(out, uint32(len(data))), nil
 }
