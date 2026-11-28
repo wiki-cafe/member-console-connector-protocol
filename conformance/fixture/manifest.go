@@ -33,7 +33,7 @@ const manifestJSON = `{
      "while_off": "The person's sites stay online and read-only."},
     {"key": "refapp_hosting", "display_name": "Hosting", "recipient": "workspace", "kind": "switch",
      "while_off": "Nothing the workspace made public stays reachable."},
-    {"key": "refapp_sites", "display_name": "Sites", "recipient": "workspace", "kind": "limit",
+    {"key": "refapp_sites", "display_name": "Sites", "recipient": "workspace", "kind": "limit", "unit": "sites",
      "enforced_by": "application", "order": "least_recently_used",
      "steps": [{"id": "read_only", "does": "restrict", "sentence": "A site stays online and can no longer be edited."}]}
   ],
