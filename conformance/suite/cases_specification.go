@@ -4,6 +4,7 @@ package suite
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -370,7 +371,7 @@ func grantedText(g *bool) string {
 // switchExtraFields sends a switch entry that carries the members of a limit entry
 // and checks it is read as on or off alone.
 func switchExtraFields(t *T) error {
-	km, _, err := t.manifestKeys()
+	km, m, err := t.manifestKeys()
 	if err != nil {
 		return err
 	}
@@ -382,6 +383,14 @@ func switchExtraFields(t *T) error {
 		return ErrNotApplicable
 	}
 	r := t.recipient(kind)
+	// A person's record carries the identity items the manifest declares
+	// (protocol-specification), as every other case's person record does.
+	var identity v0_1.Record
+	if kind == decode.RecipientPerson {
+		if err := identityRecord(m, &identity, r.Id+"@conformance.invalid", "https://issuer.conformance.invalid", r.Id); err != nil && !errors.Is(err, ErrNotApplicable) {
+			return err
+		}
+	}
 	for _, step := range []struct {
 		gen     int64
 		granted bool
@@ -401,6 +410,12 @@ func switchExtraFields(t *T) error {
 		}
 		if r.OrganizationId == "" {
 			delete(body["record"].(map[string]any)["recipient"].(map[string]any), "organization_id")
+		}
+		if identity.Email != "" {
+			body["record"].(map[string]any)["email"] = identity.Email
+		}
+		if s := identity.OidcSubject; s != nil {
+			body["record"].(map[string]any)["oidc_subject"] = map[string]any{"iss": s.Iss, "sub": s.Sub}
 		}
 		raw, _ := json.Marshal(body)
 		rep, err := t.Send(decode.OpApply, raw, patience)
