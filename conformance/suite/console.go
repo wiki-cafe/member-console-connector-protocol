@@ -347,6 +347,17 @@ func (c *Console) Announces() int {
 	return c.announces
 }
 
+// ReadBackLimit is the page limit the console asks the read-back for: the smaller of
+// 200 and the largest page the manifest says the connector serves, and 200 while the
+// console holds no manifest (spec/transports.md, "The read-back").
+func (c *Console) ReadBackLimit() int {
+	m := c.Manifest()
+	if m == nil || m.MaxReadBackPage < 1 {
+		return 200
+	}
+	return int(min(int64(200), int64(m.MaxReadBackPage)))
+}
+
 func (c *Console) pin(key ed25519.PublicKey, m *v0_1.Manifest, raw []byte) {
 	c.mu.Lock()
 	if c.transport == Push {

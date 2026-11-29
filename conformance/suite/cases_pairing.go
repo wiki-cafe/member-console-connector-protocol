@@ -492,7 +492,7 @@ func restartKeepsItsKey(t *T) error {
 		var rep *Reply
 		var err error
 		for {
-			rep, err = t.ReadBack("", 0)
+			rep, err = t.ReadBack("", t.Console.ReadBackLimit())
 			if err == nil || time.Now().After(deadline) {
 				break
 			}

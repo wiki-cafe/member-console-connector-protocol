@@ -324,7 +324,9 @@ func (t *T) Apply(rec *v0_1.Record) (*Reply, error) {
 	return rep, nil
 }
 
-// ReadBack asks for one page of the read-back.
+// ReadBack asks for one page of the read-back. A limit of 0 is not written, so the
+// request carries none; the console's ordinary read-back asks with
+// t.Console.ReadBackLimit().
 func (t *T) ReadBack(cursor string, limit int) (*Reply, error) {
 	body, err := decode.Marshal(&v0_1.ReadBack{
 		ProtocolVersion: v0_1.Version, ConnectionId: t.Console.ConnectionID(), Op: decode.OpReadBack,
@@ -347,7 +349,7 @@ func (t *T) ReadBackAll() (map[string]*v0_1.ReadBackItem, []*Reply, error) {
 	var pages []*Reply
 	cursor := ""
 	for n := 0; n < 1000; n++ {
-		rep, err := t.ReadBack(cursor, 0)
+		rep, err := t.ReadBack(cursor, t.Console.ReadBackLimit())
 		if err != nil {
 			return nil, pages, err
 		}
