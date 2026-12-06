@@ -380,12 +380,50 @@ func TestAnAnswerIsNotCompressedWhenTheCallerAsksForGzip(t *testing.T) {
 	}
 }
 
-func TestARequestThatDecodesPastTheCapIsRefusedBeforeItIsVerified(t *testing.T) {
+// tooLarge says whether an answer is the refusal of a body above the bound: HTTP status
+// 413 and a Connect error whose code is resource_exhausted.
+func tooLarge(res *http.Response, body []byte) bool {
+	return res.StatusCode == http.StatusRequestEntityTooLarge && strings.Contains(string(body), `"code":"resource_exhausted"`)
+}
+
+// paddedApply is an apply body of exactly n bytes: white space after its opening brace.
+func paddedApply(t *testing.T, n int) string {
+	t.Helper()
+	b := applyBody(nil)
+	if n < len(b) {
+		t.Fatalf("an apply body is %d bytes", len(b))
+	}
+	return "{" + strings.Repeat(" ", n-len(b)) + b[1:]
+}
+
+// A body of exactly 1 MiB is taken, and one byte more is answered 413 with the Connect
+// code resource_exhausted and reaches no handler.
+func TestABodyOfExactly1MiBIsTakenAndOneByteMoreIsAnswered413(t *testing.T) {
 	srv, svc := server(t)
-	res := request{path: v0_1.PathApply, body: strings.Repeat(" ", sign.MaxBodyBytes+1), gzipBody: true, unsigned: true}.do(t, srv)
+	res := request{path: v0_1.PathApply, body: paddedApply(t, 1048576)}.do(t, srv)
 	body := readAll(t, res)
-	if res.StatusCode != 400 || svc.applies.Load() != 0 || !strings.Contains(string(body), "content coding") {
+	if res.StatusCode != 200 || svc.applies.Load() != 1 {
+		t.Fatalf("a body of exactly 1 MiB: status %d: %.300s", res.StatusCode, body)
+	}
+	res = request{path: v0_1.PathApply, body: paddedApply(t, 1048577)}.do(t, srv)
+	body = readAll(t, res)
+	if !tooLarge(res, body) || svc.applies.Load() != 1 {
+		t.Fatalf("a body one byte longer: status %d: %.300s", res.StatusCode, body)
+	}
+}
+
+// A gzip body of a few KiB that decodes past the bound is answered 413 before it is
+// verified, as a body that passes the bound as sent is.
+func TestARequestThatDecodesPastTheBoundIsAnswered413BeforeItIsVerified(t *testing.T) {
+	srv, svc := server(t)
+	r := request{path: v0_1.PathApply, body: strings.Repeat(" ", 4*sign.MaxBodyBytes), gzipBody: true, unsigned: true}
+	res := r.do(t, srv)
+	body := readAll(t, res)
+	if !tooLarge(res, body) || svc.applies.Load() != 0 {
 		t.Fatalf("status %d: %s", res.StatusCode, body)
+	}
+	if n := res.Request.ContentLength; n > 16<<10 {
+		t.Fatalf("the coded body sent is %d bytes, not a few KiB", n)
 	}
 }
 

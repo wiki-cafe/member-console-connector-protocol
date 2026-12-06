@@ -173,6 +173,10 @@ var breakRows = []struct {
 		"connector-manifest/manifest-after-a-restart-unchanged", fixture.Faults{ChangesItsManifestOnRestart: true}},
 	{"pins the console on a wrong answer_proof", Pull,
 		"connector-pairing/wrong-answer-proof-pins-nothing", fixture.Faults{PinsWithoutAnswerProof: true}},
+	{"names itself in 256 characters", Push,
+		"connector-manifest/announced-manifest-complete", fixture.Faults{NamesPastTheirLengths: true}},
+	{"labels a key in 256 characters and a limit in a unit of 51", Pull,
+		"connector-manifest/keys-declare-prefix-holder-and-kind", fixture.Faults{NamesPastTheirLengths: true}},
 }
 
 // A connector that breaks a rule fails the case that checks it, and only that case.

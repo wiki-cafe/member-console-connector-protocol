@@ -23,6 +23,7 @@ import (
 	"membcons.dev/connector/pairing"
 	"membcons.dev/connector/protocol/v0_1"
 	"membcons.dev/connector/protocol/v0_1/decode"
+	"membcons.dev/connector/protocol/v0_1/envelope"
 	"membcons.dev/connector/sign"
 )
 
@@ -193,7 +194,13 @@ func (c *Console) observe(next http.Handler) http.Handler {
 		// one that a case set while the request was being handled.
 		intercept := c.interceptFunc()
 		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, sign.MaxBodyBytes))
-		if err != nil {
+		var tooLong *http.MaxBytesError
+		switch {
+		case errors.As(err, &tooLong):
+			// A body above the bound is answered as a console answers it.
+			envelope.Refuse(w, http.StatusRequestEntityTooLarge, "resource_exhausted", envelope.TooLarge)
+			return
+		case err != nil:
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}

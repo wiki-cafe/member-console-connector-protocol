@@ -156,7 +156,22 @@ func buildValidManifests(sample []byte) *validManifestsFile {
 	two := manifestOf(switchKey(), hostingKey(), sitesKey(), seatsKey())
 	two["classes"] = []any{"reports", "usage"}
 	add("two classes and four keys", "", two)
+
+	at := atTheirLengths()
+	add("every name at its length", "a display_name of 255 characters, a key of 100, a key's display_name of 255 and a unit of 50, counted in Unicode code points: each é is one character and two bytes", at)
 	return f
+}
+
+// atTheirLengths is the base manifest with every name at its length (spec/manifest.md,
+// "Lengths"), the display names and the unit written with a character of two bytes, so
+// that a reading that counts bytes refuses it.
+func atTheirLengths() obj {
+	m := base()
+	m["display_name"] = strings.Repeat("\u00e9", 255)
+	key(m, 0)["display_name"] = strings.Repeat("\u00e9", 255)
+	key(m, 1)["key"] = "wikifarm_" + strings.Repeat("s", 91)
+	key(m, 1)["unit"] = strings.Repeat("\u00e9", 50)
+	return m
 }
 
 func buildRefusedManifests() *refusedManifestsFile {
@@ -374,6 +389,20 @@ func buildRefusedManifests() *refusedManifestsFile {
 		key(m, 1)["key"] = "storage_bytes"
 		key(m, 1)["through"] = "wikifarm_editing"
 	})
+	add("a key with a character outside its set", InvalidValue, "/keys/1/key", func(m obj) { key(m, 1)["key"] = "wikifarm_sites-old" })
+	// One character past each length; the manifest is otherwise every name at its length.
+	addAt := func(name, field string, mutate func(m obj)) {
+		add(name, InvalidValue, field, func(m obj) {
+			for k, v := range atTheirLengths() {
+				m[k] = v
+			}
+			mutate(m)
+		})
+	}
+	addAt("a display_name of 256 characters", "/display_name", func(m obj) { m["display_name"] = m["display_name"].(string) + "e" })
+	addAt("a key of 101 characters", "/keys/1/key", func(m obj) { key(m, 1)["key"] = key(m, 1)["key"].(string) + "s" })
+	addAt("a key's display_name of 256 characters", "/keys/0/display_name", func(m obj) { key(m, 0)["display_name"] = key(m, 0)["display_name"].(string) + "e" })
+	addAt("a unit of 51 characters", "/keys/1/unit", func(m obj) { key(m, 1)["unit"] = key(m, 1)["unit"].(string) + "e" })
 	add("max_read_back_page of 0", InvalidValue, "/max_read_back_page", func(m obj) { m["max_read_back_page"] = 0 })
 	add("max_read_back_page as a string", InvalidValue, "/max_read_back_page", func(m obj) { m["max_read_back_page"] = "500" })
 	addText := func(name, problem, field string, mutate func(text string) string) {

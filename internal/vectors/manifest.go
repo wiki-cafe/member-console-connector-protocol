@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"google.golang.org/protobuf/reflect/protoreflect"
 
@@ -55,7 +56,19 @@ var (
 	nameKindList  = []string{"host", "domain"}
 )
 
+// The lengths of a manifest's names, in Unicode code points (spec/manifest.md,
+// "Lengths"), and the characters of a key after its provider's prefix.
+const (
+	maxDisplayName = 255
+	maxKey         = 100
+	maxUnit        = 50
+)
+
+// tooLong reports whether s is longer than max code points.
+func tooLong(s string, max int) bool { return utf8.RuneCountInString(s) > max }
+
 var (
+	keyRest      = regexp.MustCompile(`^[a-z0-9_]+$`)
 	providerForm = regexp.MustCompile(`^[a-z0-9]+$`)
 	stepIDForm   = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 	durationForm = regexp.MustCompile(`^([0-9]+)(\.[0-9]{3}|\.[0-9]{6}|\.[0-9]{9})?s$`)
@@ -245,10 +258,12 @@ func (c *checker) manifest() *Fault {
 	case !providerForm.MatchString(provider):
 		return fault(InvalidValue, "provider")
 	}
-	if _, ok, wrong := str(m, "display_name"); wrong {
+	if name, ok, wrong := str(m, "display_name"); wrong {
 		return fault(InvalidValue, "display_name")
 	} else if !ok {
 		return fault(Missing, "display_name")
+	} else if tooLong(name, maxDisplayName) {
+		return fault(InvalidValue, "display_name")
 	}
 	if _, present, _ := list(m, "classes"); !present {
 		return fault(Missing, "classes")
@@ -406,16 +421,19 @@ func (c *checker) keys(provider string, keys []any, classes []string) *Fault {
 			return fault(InvalidValue, path("key")...)
 		case !ok:
 			return fault(Missing, path("key")...)
-		case !strings.HasPrefix(name, provider+"_") || len(name) == len(provider)+1:
+		case !strings.HasPrefix(name, provider+"_") || !keyRest.MatchString(name[len(provider)+1:]) || tooLong(name, maxKey):
+			// The provider's prefix, then one or more of a-z, 0-9 and _, 100 in all.
 			return fault(InvalidValue, path("key")...)
 		case seen[name]:
 			return fault(Duplicate, path("key")...)
 		}
 		seen[name] = true
-		if _, ok, wrong := str(ko, "display_name"); wrong {
+		if label, ok, wrong := str(ko, "display_name"); wrong {
 			return fault(InvalidValue, path("display_name")...)
 		} else if !ok {
 			return fault(Missing, path("display_name")...)
+		} else if tooLong(label, maxDisplayName) {
+			return fault(InvalidValue, path("display_name")...)
 		}
 		recipient, ok, wrong := str(ko, "recipient")
 		switch {
@@ -489,10 +507,12 @@ func (c *checker) byKind(ko obj, kind, recipient string, path func(...any) []any
 	if has("while_off") {
 		return fault(NotAllowed, path("while_off")...)
 	}
-	if _, ok, wrong := str(ko, "unit"); wrong {
+	if unit, ok, wrong := str(ko, "unit"); wrong {
 		return fault(InvalidValue, path("unit")...)
 	} else if !ok {
 		return fault(Missing, path("unit")...)
+	} else if tooLong(unit, maxUnit) {
+		return fault(InvalidValue, path("unit")...)
 	}
 	by, ok, wrong := str(ko, "enforced_by")
 	switch {

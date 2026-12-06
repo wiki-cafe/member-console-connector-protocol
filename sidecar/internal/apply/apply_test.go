@@ -5,6 +5,7 @@ package apply_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -22,6 +23,7 @@ import (
 	"membcons.dev/connector/sidecar/internal/apply"
 	"membcons.dev/connector/sidecar/internal/connector"
 	"membcons.dev/connector/sidecar/internal/store"
+	"membcons.dev/connector/sign"
 )
 
 const conn = "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12"
@@ -524,5 +526,58 @@ func TestASecondConnectionAppliesNothingFromTheFirst(t *testing.T) {
 	st, _ := r.store.Recipients(conn).Load(context.Background(), applyloop.Key{Kind: "person", ID: "p1"})
 	if st.Begun != 9 {
 		t.Errorf("the first connection's generation changed: %+v", st)
+	}
+}
+
+// A read-back page whose items would make a body longer than 1 MiB is sent in fewer
+// items, with a next cursor, and the next pages hold every recipient once.
+func TestAReadBackPageThatWouldPassTheBoundIsSentInFewerItems(t *testing.T) {
+	r := newRig(t)
+	var keys []string
+	var decl []string
+	for i := 0; i < 60; i++ {
+		k := fmt.Sprintf("refapp_k%02d", i)
+		k += strings.Repeat("x", decode.MaxKey-len(k))
+		keys = append(keys, k)
+		decl = append(decl, fmt.Sprintf(`{"key": %q, "display_name": "K", "recipient": "person", "kind": "switch", "while_off": "Off."}`, k))
+	}
+	m, err := decode.Manifest([]byte(`{"protocol_version": "0.1", "provider": "refapp", "display_name": "Reference application",
+		"classes": [], "max_read_back_page": 200, "identity": ["email"], "keys": [` + strings.Join(decl, ",") + `],
+		"on_forget": {"value": "detach", "sentence": "The account stays."}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.m = m
+	a := r.applier(conn)
+	for i := 0; i < 200; i++ {
+		var entries []*v0_1.Entry
+		for _, k := range keys {
+			entries = append(entries, sw(k, true))
+		}
+		r.apply(a, person(fmt.Sprintf("p%03d", i), 1, entries...))
+	}
+	items, next, err := a.ReadBack(context.Background(), "", 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) == 0 || len(items) >= 200 || next == "" {
+		t.Fatalf("a page of %d items and the next cursor %q, for 200 items that pass 1 MiB", len(items), next)
+	}
+	body, err := decode.Marshal(&v0_1.ReadBackResult{
+		ProtocolVersion: v0_1.Version, ConnectionId: conn, Op: decode.OpReadBackResult, InReplyTo: strings.Repeat("i", 256),
+		Items: items, NextCursor: next,
+	})
+	if err != nil || len(body) > sign.MaxBodyBytes {
+		t.Fatalf("the page's body is %d bytes: %v", len(body), err)
+	}
+	seen := len(items)
+	for pages := 1; next != "" && pages < 10; pages++ {
+		if items, next, err = a.ReadBack(context.Background(), next, 200); err != nil {
+			t.Fatal(err)
+		}
+		seen += len(items)
+	}
+	if seen != 200 || next != "" {
+		t.Fatalf("read back %d recipients, not 200, and the next cursor %q", seen, next)
 	}
 }

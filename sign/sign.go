@@ -24,10 +24,11 @@ import (
 // exactly Tolerance is accepted.
 const Tolerance = 5 * time.Minute
 
-// MaxBodyBytes is the largest body a receiver reads after removing a content
-// coding. A larger body is refused as a coding failure, so that a small coded
-// body cannot be made to fill memory.
-const MaxBodyBytes = 16 << 20
+// MaxBodyBytes is the bound on every body of the protocol, a request or an answer,
+// in either direction: 1 MiB, counted after any content coding is removed
+// (spec/transports.md). A longer body is refused whole with ErrTooLarge and never
+// read cut short at the bound, and a small coded body cannot be made to fill memory.
+const MaxBodyBytes = 1 << 20
 
 // Prefix begins every entry of the `webhook-signature` header that this package
 // reads or writes.
@@ -41,6 +42,7 @@ var (
 	ErrUnsigned   = errors.New("sign: no v2a entry: the message is unsigned")
 	ErrSignature  = errors.New("sign: no v2a entry verifies under a key of the list")
 	ErrCoding     = errors.New("sign: the body's content coding cannot be removed")
+	ErrTooLarge   = errors.New("sign: the body is larger than 1 MiB")
 	ErrKey        = errors.New("sign: a public key is 32 bytes written as 43 characters of unpadded base64url")
 	ErrNoSigners  = errors.New("sign: at least one key is needed to sign")
 	errWhpkPrefix = errors.New("sign: a whpk_ key starts with whpk_")
@@ -213,12 +215,16 @@ func parseTimestamp(s string) (int64, bool) {
 }
 
 // DecodeBody removes a content coding: none, `identity`, `gzip`, `deflate` or
-// their `x-` spellings. Any other coding, a stacked one and a body that decodes to
-// more than MaxBodyBytes fail with ErrCoding.
+// their `x-` spellings. Any other coding and a stacked one fail with ErrCoding, and a
+// body that is longer than MaxBodyBytes once decoded fails with ErrTooLarge: the
+// decoder stops reading one byte past the bound.
 func DecodeBody(contentEncoding string, body []byte) ([]byte, error) {
 	var r io.Reader
 	switch strings.ToLower(strings.TrimSpace(contentEncoding)) {
 	case "", "identity":
+		if len(body) > MaxBodyBytes {
+			return nil, ErrTooLarge
+		}
 		return body, nil
 	case "gzip", "x-gzip":
 		zr, err := gzip.NewReader(bytes.NewReader(body))
@@ -241,9 +247,23 @@ func DecodeBody(contentEncoding string, body []byte) ([]byte, error) {
 		return nil, fmt.Errorf("%w: %v", ErrCoding, err)
 	}
 	if len(out) > MaxBodyBytes {
-		return nil, fmt.Errorf("%w: more than %d bytes", ErrCoding, MaxBodyBytes)
+		return nil, ErrTooLarge
 	}
 	return out, nil
+}
+
+// ReadBody reads a body as it came, up to MaxBodyBytes, and refuses one that is longer
+// whole with ErrTooLarge: it reads one byte past the bound to tell, and never returns a
+// body cut short. A coded body is bounded again by DecodeBody once its coding is removed.
+func ReadBody(r io.Reader) ([]byte, error) {
+	b, err := io.ReadAll(io.LimitReader(r, MaxBodyBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > MaxBodyBytes {
+		return nil, ErrTooLarge
+	}
+	return b, nil
 }
 
 // EncodeKey writes a public key as the pull code's `k` does: unpadded base64url

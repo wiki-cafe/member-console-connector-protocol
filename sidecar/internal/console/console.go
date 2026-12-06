@@ -19,7 +19,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math/big"
 	"net"
 	"net/http"
@@ -185,7 +184,9 @@ func (c *Client) Post(ctx context.Context, address string, req *retry.Request, k
 		return Reply{Err: err}
 	}
 	defer resp.Body.Close()
-	got, err := io.ReadAll(io.LimitReader(resp.Body, sign.MaxBodyBytes))
+	// An answer longer than the bound is refused whole, never read cut short: it counts
+	// as no answer and is sent again.
+	got, err := sign.ReadBody(resp.Body)
 	if err != nil {
 		return Reply{Err: err}
 	}

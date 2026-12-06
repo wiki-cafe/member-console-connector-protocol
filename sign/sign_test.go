@@ -313,15 +313,41 @@ func TestADecodedBodyIsCappedAtMaxBodyBytes(t *testing.T) {
 			return buf.Bytes()
 		},
 	}
+	coders["identity"] = func(b []byte) []byte { return b }
+	coders[""] = coders["identity"]
 	for name, code := range coders {
 		t.Run(name, func(t *testing.T) {
 			if got, err := sign.DecodeBody(name, code(zeros(sign.MaxBodyBytes))); err != nil || len(got) != sign.MaxBodyBytes {
 				t.Fatalf("a body of exactly the cap: %d bytes, %v", len(got), err)
 			}
-			if _, err := sign.DecodeBody(name, code(zeros(sign.MaxBodyBytes+1))); !errors.Is(err, sign.ErrCoding) {
+			if _, err := sign.DecodeBody(name, code(zeros(sign.MaxBodyBytes+1))); !errors.Is(err, sign.ErrTooLarge) {
 				t.Fatalf("a body one byte over the cap: %v", err)
 			}
 		})
+	}
+	// A gzip body of a few KiB that decodes past the bound is refused.
+	small := coders["gzip"](zeros(16 * sign.MaxBodyBytes))
+	if len(small) > 64<<10 {
+		t.Fatalf("the coded body is %d bytes", len(small))
+	}
+	if _, err := sign.DecodeBody("gzip", small); !errors.Is(err, sign.ErrTooLarge) {
+		t.Fatalf("a small body that decodes past the bound: %v", err)
+	}
+}
+
+// The bound is 1 MiB, and a reader refuses a longer body whole instead of returning it
+// cut short at the bound.
+func TestReadBodyRefusesALongerBodyWhole(t *testing.T) {
+	if sign.MaxBodyBytes != 1048576 {
+		t.Fatalf("MaxBodyBytes is %d, not 1 MiB", sign.MaxBodyBytes)
+	}
+	got, err := sign.ReadBody(bytes.NewReader(make([]byte, sign.MaxBodyBytes)))
+	if err != nil || len(got) != sign.MaxBodyBytes {
+		t.Fatalf("a body of exactly 1 MiB: %d bytes, %v", len(got), err)
+	}
+	got, err = sign.ReadBody(bytes.NewReader(make([]byte, sign.MaxBodyBytes+1)))
+	if !errors.Is(err, sign.ErrTooLarge) || got != nil {
+		t.Fatalf("a body one byte longer: %d bytes, %v", len(got), err)
 	}
 }
 

@@ -13,9 +13,11 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"membcons.dev/connector/retry"
+	"membcons.dev/connector/sign"
 )
 
 // The client offers no HTTP/2 in its handshakes, so that a connection that closes with no
@@ -74,5 +76,27 @@ func TestACertificateThatDoesNotVerifyAndAnAddressThatIsNoHTTPSURLAreShown(t *te
 	c.NoteFailure(Reply{Err: errors.New("connection refused")})
 	if len(shown) != 2 || !strings.Contains(shown[0], "certificate does not verify") || !strings.Contains(shown[1], "not an https URL") {
 		t.Errorf("%q", shown)
+	}
+}
+
+// An answer of exactly 1 MiB is read whole, and one byte longer is refused whole and not
+// read cut short at the bound, so it counts as no answer.
+func TestAnAnswerLongerThan1MiBIsRefusedWholeAndNotCutShort(t *testing.T) {
+	var size atomic.Int64
+	size.Store(sign.MaxBodyBytes)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(make([]byte, size.Load()))
+	}))
+	defer srv.Close()
+	c := &Client{HTTP: srv.Client()}
+	_, key, _ := ed25519.GenerateKey(rand.Reader)
+	req := &retry.Request{ConnectionID: "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12", WebhookID: "msg_1", Body: []byte("{}")}
+	if r := c.Post(context.Background(), srv.URL, req, key); r.Err != nil || len(r.Body) != sign.MaxBodyBytes {
+		t.Fatalf("an answer of exactly 1 MiB: %d bytes, %v", len(r.Body), r.Err)
+	}
+	size.Add(1)
+	r := c.Post(context.Background(), srv.URL, req, key)
+	if !errors.Is(r.Err, sign.ErrTooLarge) || r.Body != nil || !retry.NoAnswer(r.Status, r.Err) {
+		t.Fatalf("an answer one byte longer: %d bytes, %v", len(r.Body), r.Err)
 	}
 }

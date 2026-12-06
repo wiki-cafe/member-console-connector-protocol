@@ -10,7 +10,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"time"
 
@@ -68,8 +67,11 @@ func (c *Client) Post(ctx context.Context, path string, in, out proto.Message) e
 		return fmt.Errorf("the connector's code at %s did not answer", path)
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, sign.MaxBodyBytes))
-	if err != nil {
+	raw, err := sign.ReadBody(resp.Body)
+	switch {
+	case errors.Is(err, sign.ErrTooLarge):
+		return fmt.Errorf("the connector's code at %s answered a body larger than 1 MiB", path)
+	case err != nil:
 		return fmt.Errorf("the connector's code at %s answered no body", path)
 	}
 	if resp.StatusCode != http.StatusOK {

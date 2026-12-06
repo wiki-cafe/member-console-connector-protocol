@@ -6,7 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -16,6 +18,7 @@ import (
 	v0_1 "membcons.dev/connector/protocol/v0_1"
 	"membcons.dev/connector/protocol/v0_1/applyloop"
 	"membcons.dev/connector/protocol/v0_1/decode"
+	"membcons.dev/connector/sign"
 )
 
 // app is a connector's code over a pretend application. It holds what was carried
@@ -788,6 +791,89 @@ func TestReadBackPagesAreBoundedAndCursorsFitTheirAlphabet(t *testing.T) {
 	}
 	if seen != 5 {
 		t.Fatalf("read back %d recipients, not 5", seen)
+	}
+}
+
+// manyKeys is a record that grants n switches whose keys are 100 characters long.
+func manyKeys(r *v0_1.Recipient, n int) *v0_1.Record {
+	var entries []*v0_1.Entry
+	for i := 0; i < n; i++ {
+		key := fmt.Sprintf("k%03d", i)
+		entries = append(entries, on(key+strings.Repeat("x", 100-len(key))))
+	}
+	return record(r, 1, "h", entries...)
+}
+
+// A read-back page whose limit items would make a body longer than 1 MiB holds as many
+// as fit, with a next cursor, and the pages that follow hold every recipient once.
+func TestAReadBackPageThatWouldPassTheBoundHoldsFewerItemsWithANextCursor(t *testing.T) {
+	a := newApp()
+	l := applyloop.New(applyloop.Config{Store: applyloop.NewMemoryStore(), App: a, Declared: declared, MaxPage: 200})
+	for i := 0; i < 200; i++ {
+		mustApply(t, l, manyKeys(person(fmt.Sprintf("p%03d", i)), 60))
+	}
+	items, next, err := l.ReadBack(context.Background(), "", 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) == 0 || len(items) >= 200 || next == "" {
+		t.Fatalf("a page of %d items and the next cursor %q, for 200 items that pass 1 MiB", len(items), next)
+	}
+	// The longest body that carries a page: a feed answer with an identifier of 256
+	// characters and a cursor of 4,096.
+	longest := func(items []*v0_1.ReadBackItem) int {
+		body, err := decode.Marshal(&v0_1.FeedAnswer{
+			ProtocolVersion: v0_1.Version, ConnectionId: "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12", Op: decode.OpFeedAnswer,
+			InReplyTo: strings.Repeat("i", 256), Items: items, NextCursor: strings.Repeat("c", decode.MaxReadBackCursor),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(body)
+	}
+	if n := longest(items); n > sign.MaxBodyBytes {
+		t.Fatalf("the page's body is %d bytes", n)
+	}
+	seen := map[string]bool{}
+	for _, it := range items {
+		seen[it.GetRecipient().GetId()] = true
+	}
+	for pages := 1; next != ""; pages++ {
+		if pages > 10 {
+			t.Fatal("the read-back does not end")
+		}
+		var page []*v0_1.ReadBackItem
+		if page, next, err = l.ReadBack(context.Background(), next, 200); err != nil {
+			t.Fatal(err)
+		}
+		if pages == 1 && len(page) > 0 {
+			// The first page ended where the next item would have passed the bound.
+			if n := longest(append(items[:len(items):len(items)], page[0])); n <= sign.MaxBodyBytes {
+				t.Fatalf("the first page of %d items had room for the next, %d bytes", len(items), n)
+			}
+		}
+		for _, it := range page {
+			if seen[it.GetRecipient().GetId()] {
+				t.Fatalf("%s is read back twice", it.GetRecipient().GetId())
+			}
+			seen[it.GetRecipient().GetId()] = true
+		}
+	}
+	if len(seen) != 200 {
+		t.Fatalf("read back %d recipients, not 200", len(seen))
+	}
+	// A page whose items fit holds as many as it was asked for.
+	if items, _, err := l.ReadBack(context.Background(), "", 10); err != nil || len(items) != 10 {
+		t.Fatalf("a page of 10 that fits: %d items, %v", len(items), err)
+	}
+}
+
+// One item that alone would make a body longer than 1 MiB is no page at all.
+func TestAReadBackItemThatAlonePassesTheBoundIsAnError(t *testing.T) {
+	l := applyloop.New(applyloop.Config{Store: applyloop.NewMemoryStore(), App: newApp(), Declared: declared, MaxPage: 200})
+	mustApply(t, l, manyKeys(person("p1"), 9000))
+	if _, _, err := l.ReadBack(context.Background(), "", 200); !errors.Is(err, applyloop.ErrItemTooLarge) {
+		t.Fatalf("got %v", err)
 	}
 }
 

@@ -1220,7 +1220,7 @@ func TestManifestVectors(t *testing.T) {
 			t.Errorf("%s: %v", m.Name, err)
 		}
 	}
-	for _, want := range []string{"sample manifest", "minimal", "limited key with its steps", "lifecycle with before_delete", "a key with names and rename", "a person's limit the application enforces"} {
+	for _, want := range []string{"sample manifest", "minimal", "limited key with its steps", "lifecycle with before_delete", "a key with names and rename", "a person's limit the application enforces", "every name at its length"} {
 		if !have[want] {
 			t.Errorf("no manifest %q", want)
 		}
@@ -1312,6 +1312,8 @@ func TestManifestVectors(t *testing.T) {
 		"states without the class lifecycle", "before_delete without the class lifecycle", "a limit with empty steps", "a limit without enforced_by",
 		"a limit without order", "a limit without steps", "a switch with unit", "a switch with enforced_by", "a switch with order", "a switch with through",
 		"through naming a key the manifest does not declare", "a switch with an empty while_off", "a names entry whose required is null",
+		"a display_name of 256 characters", "a key of 101 characters", "a key's display_name of 256 characters", "a unit of 51 characters",
+		"a key with a character outside its set",
 	} {
 		if !names[want] {
 			t.Errorf("no refused manifest %q", want)

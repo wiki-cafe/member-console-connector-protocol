@@ -127,6 +127,9 @@ type Faults struct {
 	// ChangesItsManifestOnRestart announces a manifest after a restart that is not the
 	// one it announced before.
 	ChangesItsManifestOnRestart bool
+	// NamesPastTheirLengths declares a manifest whose display_name is 256 characters, a
+	// key whose display_name is 256 and a unit of 51, one past each length.
+	NamesPastTheirLengths bool
 
 	// The mutants: each breaks one rule of one family of cases, so that a test sees the
 	// conformance suite fail the cases that rule belongs to and no other.
@@ -270,6 +273,9 @@ func New(o Options) (*Connector, error) {
 	}
 	if o.Manifest == nil {
 		o.Manifest = Manifest()
+	}
+	if o.Faults.NamesPastTheirLengths {
+		o.Manifest = pastTheirLengths(o.Manifest)
 	}
 	if o.Application == nil {
 		o.Application = NewApplication()
@@ -544,7 +550,8 @@ func (c *Connector) post(ctx context.Context, url string, req *retry.Request, ke
 		return reply{err: err}
 	}
 	defer resp.Body.Close()
-	got, err := io.ReadAll(io.LimitReader(resp.Body, sign.MaxBodyBytes))
+	// An answer longer than the bound is refused whole, and counts as no answer.
+	got, err := sign.ReadBody(resp.Body)
 	if err != nil {
 		return reply{err: err}
 	}

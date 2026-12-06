@@ -5,6 +5,7 @@ package decode_test
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"membcons.dev/connector/protocol/v0_1/decode"
@@ -138,5 +139,32 @@ func TestTheManifestVectorsWrittenAsTextAreRefusedAsTheyState(t *testing.T) {
 	}
 	if checked < 3 {
 		t.Fatalf("%d manifests written as text", checked)
+	}
+}
+
+// A key is its provider's prefix and then lowercase ASCII letters, digits and _, 100
+// characters in all, and a name's length counts Unicode code points, not bytes.
+func TestAKeysCharactersAndTheLengthsOfNames(t *testing.T) {
+	for key, want := range map[string]bool{
+		"wikifarm_sites":                      true,
+		"wikifarm_" + strings.Repeat("s", 91): true,
+		"wikifarm_" + strings.Repeat("s", 92): false,
+		"wikifarm_sites-old":                  false,
+		"wikifarm_Sites":                      false,
+		"wikifarm_":                           false,
+		"storage_bytes":                       false,
+		"wikifarm_sé":                         false,
+		"wikifarm_sites_2":                    true,
+		"wikifarm_" + strings.Repeat("é", 5):  false,
+	} {
+		if got := decode.ValidKey("wikifarm", key); got != want {
+			t.Errorf("ValidKey(%q) = %v", key, got)
+		}
+	}
+	if decode.LongerThan(strings.Repeat("é", decode.MaxDisplayName), decode.MaxDisplayName) {
+		t.Error("255 characters of two bytes each are longer than 255")
+	}
+	if !decode.LongerThan(strings.Repeat("e", decode.MaxUnit+1), decode.MaxUnit) {
+		t.Error("51 characters are not longer than 50")
 	}
 }

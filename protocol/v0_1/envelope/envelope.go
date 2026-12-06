@@ -10,6 +10,9 @@
 //
 //   - a request whose content type begins with `application/grpc`, with HTTP status
 //     415, because connect-go's handlers also serve gRPC and gRPC-Web (ruling 45);
+//   - a body longer than sign.MaxBodyBytes once any content coding is removed, with
+//     HTTP status 413 and the Connect code `resource_exhausted`, read no further than
+//     one byte past the bound;
 //   - a request with no signature that verifies under a key the receiver holds for
 //     the connection, after removing any content coding. A receiver that gives
 //     Config a Gate answers a request signed by a console key it dropped with
@@ -296,9 +299,12 @@ func getString(m protoreflect.Message, name string) string {
 	return ""
 }
 
-// refuse writes a Connect error answer: `code` and `message`, no `details` and no
-// outcome.
-func refuse(w http.ResponseWriter, status int, code, message string) {
+// TooLarge is the `message` of the refusal of a body longer than sign.MaxBodyBytes.
+const TooLarge = "the body is larger than 1 MiB"
+
+// Refuse writes a Connect error answer: `code` and `message`, no `details` and no
+// outcome. message is for whoever runs the sender, and no program parses it.
+func Refuse(w http.ResponseWriter, status int, code, message string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	b, _ := json.Marshal(map[string]string{"code": code, "message": message})
@@ -314,19 +320,29 @@ func (c Config) guard(ep endpoint, next http.Handler) http.Handler {
 			return
 		}
 		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, sign.MaxBodyBytes))
-		if err != nil {
-			refuse(w, http.StatusBadRequest, "invalid_argument", "the body cannot be read")
+		var tooLong *http.MaxBytesError
+		switch {
+		case errors.As(err, &tooLong):
+			Refuse(w, http.StatusRequestEntityTooLarge, "resource_exhausted", TooLarge)
+			return
+		case err != nil:
+			Refuse(w, http.StatusBadRequest, "invalid_argument", "the body cannot be read")
 			return
 		}
-		// A receiver removes any content coding before it verifies.
+		// A receiver removes any content coding before it verifies, and refuses a body
+		// that passes the bound once decoded as it refuses one that passes it as sent.
 		body, err := sign.DecodeBody(r.Header.Get("Content-Encoding"), raw)
-		if err != nil {
-			refuse(w, http.StatusBadRequest, "invalid_argument", "the body's content coding is refused")
+		switch {
+		case errors.Is(err, sign.ErrTooLarge):
+			Refuse(w, http.StatusRequestEntityTooLarge, "resource_exhausted", TooLarge)
+			return
+		case err != nil:
+			Refuse(w, http.StatusBadRequest, "invalid_argument", "the body's content coding is refused")
 			return
 		}
 		fields, err := parseEnvelope(body)
 		if err != nil {
-			refuse(w, http.StatusBadRequest, "invalid_argument", err.Error())
+			Refuse(w, http.StatusBadRequest, "invalid_argument", err.Error())
 			return
 		}
 		id, keys := c.ConnectionID, sign.Keys(nil)
@@ -373,11 +389,11 @@ func (c Config) guard(ep endpoint, next http.Handler) http.Handler {
 			if ep.op != decode.OpPair && c.droppedKey(w, ep, msg, fields) {
 				return
 			}
-			refuse(w, http.StatusUnauthorized, "unauthenticated", "the signature is refused")
+			Refuse(w, http.StatusUnauthorized, "unauthenticated", "the signature is refused")
 			return
 		}
 		if err := checkFields(fields, id, ep.op); err != nil {
-			refuse(w, http.StatusBadRequest, "invalid_argument", err.Error())
+			Refuse(w, http.StatusBadRequest, "invalid_argument", err.Error())
 			return
 		}
 		r = r.WithContext(context.WithValue(r.Context(), connectionKey{}, id))
@@ -429,7 +445,7 @@ func (c Config) pairNoCode(w http.ResponseWriter, id, requestID string) {
 	setString(r, "outcome", decode.PairNoCode)
 	b, err := canonical.Marshal(m)
 	if err != nil {
-		refuse(w, http.StatusInternalServerError, "internal", "the answer cannot be made")
+		Refuse(w, http.StatusInternalServerError, "internal", "the answer cannot be made")
 		return
 	}
 	rec := &recorder{header: http.Header{"Content-Type": {"application/json"}}, status: http.StatusOK}
@@ -461,7 +477,7 @@ func (c Config) droppedKey(w http.ResponseWriter, ep endpoint, msg sign.Message,
 	setString(r, "outcome", decode.PairCodeProvedTwice)
 	b, err := canonical.Marshal(m)
 	if err != nil {
-		refuse(w, http.StatusInternalServerError, "internal", "the answer cannot be made")
+		Refuse(w, http.StatusInternalServerError, "internal", "the answer cannot be made")
 		return true
 	}
 	rec := &recorder{header: http.Header{"Content-Type": {"application/json"}}, status: http.StatusOK}
@@ -536,7 +552,7 @@ func (c Config) send(w http.ResponseWriter, id string, rec *recorder) {
 	if enc := rec.header.Get("Content-Encoding"); enc != "" {
 		decoded, err := sign.DecodeBody(enc, body)
 		if err != nil {
-			refuse(w, http.StatusInternalServerError, "internal", "the answer cannot be signed")
+			Refuse(w, http.StatusInternalServerError, "internal", "the answer cannot be signed")
 			return
 		}
 		body = decoded
@@ -549,7 +565,7 @@ func (c Config) send(w http.ResponseWriter, id string, rec *recorder) {
 	if rec.status/100 == 2 && len(body) > 0 && c.SigningKeys != nil {
 		h, err := sign.SignMessage(c.SigningKeys(), id, newID(), c.now(), body)
 		if err != nil {
-			refuse(w, http.StatusInternalServerError, "internal", "the answer cannot be signed")
+			Refuse(w, http.StatusInternalServerError, "internal", "the answer cannot be signed")
 			return
 		}
 		w.Header().Set("webhook-id", h.ID)

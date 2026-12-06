@@ -69,6 +69,21 @@ func (f Faults) read(body []byte) []byte {
 	return body
 }
 
+// pastTheirLengths is a manifest with its display_name, its first key's display_name
+// and its first limit's unit each one character past its length.
+func pastTheirLengths(m *v0_1.Manifest) *v0_1.Manifest {
+	m = proto.Clone(m).(*v0_1.Manifest)
+	m.DisplayName = strings.Repeat("\u00e9", decode.MaxDisplayName+1)
+	m.Keys[0].DisplayName = strings.Repeat("e", decode.MaxDisplayName+1)
+	for _, k := range m.Keys {
+		if k.Kind == decode.KindLimit {
+			k.Unit = strings.Repeat("u", decode.MaxUnit+1)
+			break
+		}
+	}
+	return m
+}
+
 // guessed reads a body as a connector does that guesses a kind or an operation it does
 // not know.
 func guessed(body []byte) []byte {

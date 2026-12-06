@@ -1,7 +1,5 @@
-connector-manifest/announced-manifest-complete
 connector-manifest/announces-again-after-a-restart
 connector-manifest/declared-classes-carry-their-members
-connector-manifest/keys-declare-prefix-holder-and-kind
 connector-obligations/answer-before-any-applied-generation-carries-zero
 connector-obligations/applied-names-the-pushed-generation
 connector-obligations/nothing-is-linked-without-something-held

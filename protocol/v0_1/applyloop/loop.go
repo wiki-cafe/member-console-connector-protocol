@@ -33,10 +33,14 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"strings"
+
+	"google.golang.org/protobuf/proto"
 
 	v0_1 "membcons.dev/connector/protocol/v0_1"
 	"membcons.dev/connector/protocol/v0_1/decode"
 	"membcons.dev/connector/reserved"
+	"membcons.dev/connector/sign"
 )
 
 // Version is the protocol version the loop answers in.
@@ -412,11 +416,50 @@ func (l *Loop) Forget(ctx context.Context, r *v0_1.Recipient) error {
 	return l.cfg.App.Forget(ctx, r)
 }
 
+// pageRest is the most a body that carries a read-back page takes besides its items:
+// a `read_back_result` under push or a `feed_answer` under pull, whichever is longer,
+// with an `in_reply_to` of 256 characters, a `next_cursor` of 4,096 and every member
+// written on each, and the brackets of a list of items.
+var pageRest = func() int {
+	long := func(n int) string { return strings.Repeat("a", n) }
+	one := []*v0_1.ReadBackItem{{}}
+	most := 0
+	for _, m := range []proto.Message{
+		&v0_1.ReadBackResult{
+			ProtocolVersion: Version, ConnectionId: long(36), Op: decode.OpReadBackResult,
+			InReplyTo: long(256), NextCursor: long(decode.MaxReadBackCursor), Items: one,
+		},
+		&v0_1.FeedAnswer{
+			ProtocolVersion: Version, ConnectionId: long(36), Op: decode.OpFeedAnswer,
+			InReplyTo: long(256), NextCursor: long(decode.MaxReadBackCursor), Items: one,
+		},
+	} {
+		b, err := decode.Marshal(m)
+		if err != nil {
+			panic("applyloop: " + err.Error())
+		}
+		most = max(most, len(b))
+	}
+	empty, err := decode.Marshal(one[0])
+	if err != nil {
+		panic("applyloop: " + err.Error())
+	}
+	return most - len(empty)
+}()
+
+// ErrItemTooLarge is the failure of a read-back page whose first item alone would make
+// a body longer than sign.MaxBodyBytes, which no page can carry.
+var ErrItemTooLarge = errors.New("applyloop: one read-back item would make a body longer than 1 MiB")
+
 // ReadBack returns one page of read-back items, from the position the cursor names.
 // The cursor and the next cursor are the store's positions written as unpadded
 // base64url, so they fit the cursor alphabet and name no account. A forgotten
 // recipient is listed nowhere. A reserved recipient is read from the store and an
 // ordinary one from the application.
+//
+// A page holds at most limit items, and fewer when the body that carries it would pass
+// sign.MaxBodyBytes (spec/transports.md): the page then ends with the last item that
+// fits, and its next cursor names the recipient after it.
 func (l *Loop) ReadBack(ctx context.Context, cursor string, limit int) (items []*v0_1.ReadBackItem, next string, err error) {
 	if r := decode.CheckToken("cursor", cursor, decode.MaxReadBackCursor); r != nil {
 		return nil, "", r
@@ -439,7 +482,10 @@ func (l *Loop) ReadBack(ctx context.Context, cursor string, limit int) (items []
 		}
 		return nil, "", err
 	}
-	for _, k := range keys {
+	// size is what the body would take with the items so far; held counts the keys of
+	// the store whose items fit.
+	size, held := pageRest, len(keys)
+	for i, k := range keys {
 		st, err := l.cfg.Store.Load(ctx, k)
 		if err != nil {
 			return nil, "", err
@@ -458,13 +504,35 @@ func (l *Loop) ReadBack(ctx context.Context, cursor string, limit int) (items []
 			}
 			counts = align(st.Keys, got)
 		}
-		items = append(items, &v0_1.ReadBackItem{
+		item := &v0_1.ReadBackItem{
 			Recipient:          who,
 			AppliedGeneration:  st.Whole,
 			BegunGeneration:    st.Begun,
 			AppliedContentHash: st.WholeHash,
 			Entitlements:       BuildCounts(counts, false),
-		})
+		}
+		b, err := decode.Marshal(item)
+		if err != nil {
+			return nil, "", err
+		}
+		if len(items) > 0 {
+			size++ // the comma before it
+		}
+		if size += len(b); size > sign.MaxBodyBytes {
+			if len(items) == 0 {
+				return nil, "", ErrItemTooLarge
+			}
+			held = i
+			break
+		}
+		items = append(items, item)
+	}
+	if held < len(keys) {
+		// The page ends before the item that does not fit, and the next one begins at
+		// it: the store gives the position after the keys the page holds.
+		if _, pos, err = l.cfg.Store.List(ctx, after, held); err != nil {
+			return nil, "", err
+		}
 	}
 	if pos != "" {
 		next = base64.RawURLEncoding.EncodeToString([]byte(pos))

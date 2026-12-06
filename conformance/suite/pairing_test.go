@@ -654,3 +654,28 @@ func TestPullReportLeavesOutTheCodeInEveryFormItWasShown(t *testing.T) {
 		t.Errorf("exit %d, pairing %+v", rep.ExitCode(), rep.Pairing)
 	}
 }
+
+// The console the suite plays takes a body of exactly 1 MiB and answers one byte more
+// with HTTP status 413 and the Connect code resource_exhausted, as a console does.
+func TestPullConsoleTakesABodyOf1MiBAndAnswersOneByteMore413(t *testing.T) {
+	p := newPullPeer(t)
+	key := p.key()
+	if out, _ := p.pair(key, p.c.PullSecret(), true, nil); out != decode.PairPaired {
+		t.Fatalf("outcome %q", out)
+	}
+	read, err := decode.Marshal(&v0_1.FullRead{ProtocolVersion: v0_1.Version, ConnectionId: p.c.ID, Op: decode.OpFullRead})
+	if err != nil {
+		t.Fatal(err)
+	}
+	padded := func(n int) []byte {
+		return append([]byte("{"+strings.Repeat(" ", n-len(read))), read[1:]...)
+	}
+	status, ans := p.post(v0_1.PathRecords, key, padded(sign.MaxBodyBytes))
+	if status != http.StatusOK || ans["op"] != decode.OpFullReadPage {
+		t.Fatalf("a body of exactly 1 MiB: HTTP status %d, answer %v", status, ans)
+	}
+	status, ans = p.post(v0_1.PathRecords, key, padded(sign.MaxBodyBytes+1))
+	if status != http.StatusRequestEntityTooLarge || ans["code"] != "resource_exhausted" {
+		t.Fatalf("a body one byte longer: HTTP status %d, answer %v", status, ans)
+	}
+}

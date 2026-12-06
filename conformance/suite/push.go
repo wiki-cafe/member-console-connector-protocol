@@ -13,7 +13,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"time"
 
@@ -129,7 +128,8 @@ func (p *Pusher) Post(ctx context.Context, path string, h sign.Headers, contentE
 		return Response{Exchange: Exchange{Sent: sent}, RequestID: reqID}, err
 	}
 	defer resp.Body.Close()
-	got, err := io.ReadAll(io.LimitReader(resp.Body, sign.MaxBodyBytes))
+	// An answer longer than the bound is refused whole, as a console refuses it.
+	got, err := sign.ReadBody(resp.Body)
 	if err != nil {
 		return Response{Exchange: Exchange{Sent: sent}, RequestID: reqID}, err
 	}

@@ -6,8 +6,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -17,6 +19,29 @@ import (
 	"membcons.dev/connector/protocol/options"
 	v0_1 "membcons.dev/connector/protocol/v0_1"
 )
+
+// The lengths of a manifest's names, in Unicode code points (spec/manifest.md,
+// "Lengths"). A longer one is refused with `invalid_value` at its pointer.
+const (
+	// MaxDisplayName is the longest `display_name`, of the manifest and of a key.
+	MaxDisplayName = 255
+	// MaxKey is the longest key, its provider's prefix included.
+	MaxKey = 100
+	// MaxUnit is the longest `unit` of a limit.
+	MaxUnit = 50
+)
+
+var keyRest = regexp.MustCompile(`^[a-z0-9_]+$`)
+
+// LongerThan reports whether s is longer than max Unicode code points.
+func LongerThan(s string, max int) bool { return utf8.RuneCountInString(s) > max }
+
+// ValidKey reports whether key is a key of the provider's: the provider key, `_`, and
+// then one or more lowercase ASCII letters, digits and `_`, at most MaxKey in all.
+func ValidKey(provider, key string) bool {
+	rest, ok := strings.CutPrefix(key, provider+"_")
+	return ok && keyRest.MatchString(rest) && len(key) <= MaxKey
+}
 
 // ManifestError is a fault the strict reading of a manifest finds, as the console
 // answers it: `problem`, one of the closed list, and `field`, an RFC 6901 JSON Pointer

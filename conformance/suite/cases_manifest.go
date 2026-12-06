@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"membcons.dev/connector/protocol/v0_1/decode"
 )
@@ -89,6 +90,8 @@ func manifestComplete(t *T) error {
 		return &Failure{Message: fmt.Sprintf("the manifest's provider %q does not match ^[a-z0-9]+$", m.Provider), Sent: raw}
 	case strings.TrimSpace(m.DisplayName) == "":
 		return &Failure{Message: "the manifest's display_name is empty", Sent: raw}
+	case decode.LongerThan(m.DisplayName, decode.MaxDisplayName):
+		return &Failure{Message: fmt.Sprintf("the manifest's display_name is %d characters, and the most is %d", utf8.RuneCountInString(m.DisplayName), decode.MaxDisplayName), Sent: raw}
 	case m.MaxReadBackPage < 1:
 		return &Failure{Message: "the manifest's max_read_back_page is not a whole number of 1 or more", Sent: raw}
 	case len(m.Keys) == 0:
@@ -119,6 +122,12 @@ func keysDeclare(t *T) error {
 		switch {
 		case !strings.HasPrefix(k.Key, m.Provider+"_") || len(k.Key) == len(m.Provider)+1:
 			return fail("does not carry the provider's prefix %q", m.Provider+"_")
+		case !decode.ValidKey(m.Provider, k.Key):
+			return fail("is not the prefix and then lowercase ASCII letters, digits and _, at most %d characters in all", decode.MaxKey)
+		case decode.LongerThan(k.DisplayName, decode.MaxDisplayName):
+			return fail("has a display_name of %d characters, and the most is %d", utf8.RuneCountInString(k.DisplayName), decode.MaxDisplayName)
+		case decode.LongerThan(k.Unit, decode.MaxUnit):
+			return fail("has a unit of %d characters, and the most is %d", utf8.RuneCountInString(k.Unit), decode.MaxUnit)
 		case seen[k.Key]:
 			return fail("is declared twice")
 		case k.Recipient != decode.RecipientPerson && k.Recipient != decode.RecipientWorkspace:
