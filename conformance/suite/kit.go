@@ -1,0 +1,454 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package suite
+
+import (
+	"bytes"
+	"context"
+	"crypto/ecdsa"
+	"crypto/x509"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"time"
+)
+
+// The files the suite keeps in the author's directory.
+const (
+	// AuthorityFile is the authority's certificate, which a client that adds to its
+	// trust may be given alone.
+	AuthorityFile = "authority.pem"
+	// AuthorityKeyFile is the authority's lasting key, readable by its owner alone.
+	AuthorityKeyFile = "authority-key.pem"
+	// TrustFile holds the system's authorities and the test authority: the one file
+	// every runtime's variable names, because SSL_CERT_FILE and REQUESTS_CA_BUNDLE
+	// replace the whole pool.
+	TrustFile = "trust.pem"
+	// JavaTruststoreFile is where the printed line for Java makes a truststore.
+	JavaTruststoreFile = "java-truststore"
+	// JavaTruststorePassword is the password of that truststore: the one a JDK's own
+	// cacerts has, which the truststore is made from.
+	JavaTruststorePassword = "changeit"
+)
+
+// DefaultAuthorityDir is where the authority is kept when the author names no
+// directory: a folder of the user's configuration directory.
+func DefaultAuthorityDir() (string, error) {
+	base, err := os.UserConfigDir()
+	if err != nil {
+		return "", fmt.Errorf("no default directory for the test authority (%v): name one with --ca-dir", err)
+	}
+	return filepath.Join(base, "membcons-conformance"), nil
+}
+
+// AuthorityState says what opening the directory did.
+type AuthorityState int
+
+const (
+	// AuthorityCreated: the directory held no authority, and the suite made one.
+	AuthorityCreated AuthorityState = iota
+	// AuthorityReused: the directory's authority is the one earlier runs used.
+	AuthorityReused
+	// AuthorityRenewed: the authority there had expired, and the suite made another,
+	// which a connector must be given again if it holds a copy of the old one.
+	AuthorityRenewed
+)
+
+// Kit is the author's lasting authority and the trust file written from it.
+type Kit struct {
+	// Dir is the absolute path of the directory.
+	Dir       string
+	Authority *Authority
+	State     AuthorityState
+	// ExpiredOn is when the replaced authority expired, for AuthorityRenewed.
+	ExpiredOn time.Time
+	// Trust is the trust file, empty when none was written, and TrustErr says why.
+	Trust    string
+	TrustErr error
+}
+
+// Path is a file of the directory.
+func (k *Kit) Path(name string) string { return filepath.Join(k.Dir, name) }
+
+// OpenKit opens the lasting authority kept in dir, makes it when dir holds none, and
+// writes the trust file from the system's authorities and the test authority. The
+// system's authorities are read from systemRoots when it names a file, and found
+// where the platform keeps them when it does not. A failure to find them leaves no
+// trust file, never a trust file of the test authority alone, which would leave a
+// connector unable to reach anything else. The directory is made readable by its
+// owner alone when it is made.
+func OpenKit(dir, systemRoots string, now time.Time) (*Kit, error) {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	a, state, expired, err := openAuthority(dir, now)
+	if err != nil {
+		return nil, err
+	}
+	k := &Kit{Dir: dir, Authority: a, State: state, ExpiredOn: expired}
+	system, err := loadSystemRoots(systemRoots)
+	if err != nil {
+		k.TrustErr = err
+		return k, nil
+	}
+	if err := writeTrustFile(k.Path(TrustFile), system, a); err != nil {
+		k.TrustErr = err
+		return k, nil
+	}
+	k.Trust = k.Path(TrustFile)
+	return k, nil
+}
+
+// keyIsPrivate reports that nobody but the owner can read the key's file. The
+// permission bits mean nothing on Windows, where it is not asked.
+func keyIsPrivate(fi fs.FileInfo) bool {
+	return runtime.GOOS == "windows" || fi.Mode().Perm()&0o077 == 0
+}
+
+// lonePatience is how many tenths of a second a lone file is waited on.
+var lonePatience = 30
+
+func openAuthority(dir string, now time.Time) (a *Authority, state AuthorityState, expired time.Time, err error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, 0, time.Time{}, err
+	}
+	certPath, keyPath := filepath.Join(dir, AuthorityFile), filepath.Join(dir, AuthorityKeyFile)
+	var lone error
+	// A run that is making the pair publishes the key first and the certificate
+	// next, so a lone file is waited on for a moment before it is an error.
+	for try := 0; try < lonePatience; try++ {
+		certData, cerr := os.ReadFile(certPath)
+		keyData, kerr := os.ReadFile(keyPath)
+		switch {
+		case errors.Is(cerr, fs.ErrNotExist) && errors.Is(kerr, fs.ErrNotExist):
+			a, err := newLastingAuthority(now)
+			if err != nil {
+				return nil, 0, time.Time{}, err
+			}
+			err = publish(dir, a, false)
+			if errors.Is(err, fs.ErrExist) {
+				continue // another run made it first; read that one
+			}
+			if err != nil {
+				return nil, 0, time.Time{}, err
+			}
+			return a, AuthorityCreated, time.Time{}, nil
+		case cerr != nil && !errors.Is(cerr, fs.ErrNotExist):
+			return nil, 0, time.Time{}, cerr
+		case kerr != nil && !errors.Is(kerr, fs.ErrNotExist):
+			return nil, 0, time.Time{}, kerr
+		case cerr != nil || kerr != nil:
+			missing := certPath
+			if kerr != nil {
+				missing = keyPath
+			}
+			lone = fmt.Errorf("the authority's directory %s holds one of its two files and not the other (%s is missing); delete the one that is there to make a new authority", dir, missing)
+			time.Sleep(100 * time.Millisecond)
+			continue
+		}
+		fi, err := os.Stat(keyPath)
+		if err != nil {
+			return nil, 0, time.Time{}, err
+		}
+		if !keyIsPrivate(fi) {
+			return nil, 0, time.Time{}, fmt.Errorf("the authority's key %s can be read by others (mode %04o); keep it to its owner with: chmod 600 %s", keyPath, fi.Mode().Perm(), shellQuote(keyPath))
+		}
+		a, err := parseAuthority(certData, keyData)
+		if err != nil {
+			return nil, 0, time.Time{}, fmt.Errorf("the authority in %s: %w", dir, err)
+		}
+		if now.After(a.cert.NotAfter) {
+			old := a.cert.NotAfter
+			fresh, err := newLastingAuthority(now)
+			if err != nil {
+				return nil, 0, time.Time{}, err
+			}
+			if err := publish(dir, fresh, true); err != nil {
+				return nil, 0, time.Time{}, err
+			}
+			return fresh, AuthorityRenewed, old, nil
+		}
+		return a, AuthorityReused, time.Time{}, nil
+	}
+	if lone == nil {
+		lone = fmt.Errorf("the authority in %s could not be made: another run keeps replacing it", dir)
+	}
+	return nil, 0, time.Time{}, lone
+}
+
+// publish writes the authority into dir. A new pair is linked into place, so that a
+// run that finds the files already there leaves them be; a replacement is renamed
+// over the old pair. The key is written with its owner as its only reader before it
+// has its name.
+func publish(dir string, a *Authority, replace bool) error {
+	keyPEM, err := a.keyPEM()
+	if err != nil {
+		return err
+	}
+	keyTmp, err := writeTemp(dir, keyPEM, 0o600)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(keyTmp)
+	certTmp, err := writeTemp(dir, a.PEM, 0o644)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(certTmp)
+	put := os.Link
+	if replace {
+		put = os.Rename
+	}
+	if err := put(keyTmp, filepath.Join(dir, AuthorityKeyFile)); err != nil {
+		return err
+	}
+	return put(certTmp, filepath.Join(dir, AuthorityFile))
+}
+
+func writeTemp(dir string, data []byte, mode os.FileMode) (string, error) {
+	f, err := os.CreateTemp(dir, ".authority-*")
+	if err != nil {
+		return "", err
+	}
+	name := f.Name()
+	fail := func(err error) (string, error) { f.Close(); os.Remove(name); return "", err }
+	if err := f.Chmod(mode); err != nil && runtime.GOOS != "windows" {
+		return fail(err)
+	}
+	if _, err := f.Write(data); err != nil {
+		return fail(err)
+	}
+	if err := f.Close(); err != nil {
+		os.Remove(name)
+		return "", err
+	}
+	return name, nil
+}
+
+func parseAuthority(certData, keyData []byte) (*Authority, error) {
+	cb, _ := pem.Decode(certData)
+	if cb == nil || cb.Type != "CERTIFICATE" {
+		return nil, errors.New(AuthorityFile + " holds no certificate")
+	}
+	cert, err := x509.ParseCertificate(cb.Bytes)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", AuthorityFile, err)
+	}
+	kb, _ := pem.Decode(keyData)
+	if kb == nil || kb.Type != "PRIVATE KEY" {
+		return nil, errors.New(AuthorityKeyFile + " holds no PKCS #8 private key")
+	}
+	k, err := x509.ParsePKCS8PrivateKey(kb.Bytes)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", AuthorityKeyFile, err)
+	}
+	key, ok := k.(*ecdsa.PrivateKey)
+	if !ok {
+		return nil, errors.New(AuthorityKeyFile + " holds no ECDSA key")
+	}
+	if pub, ok := cert.PublicKey.(*ecdsa.PublicKey); !ok || !pub.Equal(&key.PublicKey) {
+		return nil, errors.New("its key and its certificate do not belong together")
+	}
+	if !limitedToPermittedNames(cert) {
+		return nil, errors.New("its certificate does not carry the name constraints this suite gives its authority; delete both files to make a new one")
+	}
+	return &Authority{cert: cert, key: key, Pool: poolOf(cert), PEM: certPEM(cert.Raw)}, nil
+}
+
+// limitedToPermittedNames reports that the certificate is an authority whose name
+// constraints are the permitted names and nothing wider.
+func limitedToPermittedNames(c *x509.Certificate) bool {
+	if !c.IsCA || !c.PermittedDNSDomainsCritical {
+		return false
+	}
+	var ips []string
+	for _, n := range c.PermittedIPRanges {
+		ips = append(ips, n.String())
+	}
+	return sameSet(c.PermittedDNSDomains, permittedDNS) && sameSet(ips, permittedIPs)
+}
+
+func sameSet(a, b []string) bool {
+	a, b = append([]string(nil), a...), append([]string(nil), b...)
+	sort.Strings(a)
+	sort.Strings(b)
+	return strings.Join(a, "\x00") == strings.Join(b, "\x00")
+}
+
+// Where the platforms keep the system's authorities as files: the places Go reads on
+// Linux and on the BSDs, the first file that exists, and then every file of the
+// directories.
+var (
+	systemRootFiles = []string{
+		"/etc/ssl/certs/ca-certificates.crt",                // Debian, Ubuntu, Gentoo
+		"/etc/pki/tls/certs/ca-bundle.crt",                  // Fedora, RHEL 6
+		"/etc/ssl/ca-bundle.pem",                            // openSUSE
+		"/etc/pki/tls/cacert.pem",                           // OpenELEC
+		"/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem", // CentOS, RHEL 7
+		"/etc/ssl/cert.pem",                                 // Alpine, OpenBSD
+		"/usr/local/etc/ssl/cert.pem",                       // FreeBSD
+		"/usr/local/share/certs/ca-root-nss.crt",            // DragonFly
+		"/etc/openssl/certs/ca-certificates.crt",            // NetBSD
+	}
+	systemRootDirs = []string{"/etc/ssl/certs", "/etc/pki/tls/certs", "/usr/local/share/certs"}
+	// macOSKeychains hold the system's authorities; `security` prints them as PEM.
+	macOSKeychains = []string{"/System/Library/Keychains/SystemRootCertificates.keychain", "/Library/Keychains/System.keychain"}
+)
+
+// loadSystemRoots returns the DER of the system's authorities.
+func loadSystemRoots(file string) ([][]byte, error) {
+	if file != "" {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return nil, fmt.Errorf("--system-roots: %w", err)
+		}
+		ders := derOf(data)
+		if len(ders) == 0 {
+			return nil, fmt.Errorf("--system-roots: %s holds no certificate", file)
+		}
+		return ders, nil
+	}
+	var ders [][]byte
+	switch runtime.GOOS {
+	case "darwin":
+		for _, kc := range macOSKeychains {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			out, err := exec.CommandContext(ctx, "/usr/bin/security", "find-certificate", "-a", "-p", kc).Output()
+			cancel()
+			if err == nil {
+				ders = append(ders, derOf(out)...)
+			}
+		}
+	case "windows":
+		// Windows keeps them in a store, not in a file.
+	default:
+		for _, f := range systemRootFiles {
+			if data, err := os.ReadFile(f); err == nil {
+				if d := derOf(data); len(d) > 0 {
+					ders = d
+					break
+				}
+			}
+		}
+		if len(ders) == 0 {
+			for _, d := range systemRootDirs {
+				entries, _ := os.ReadDir(d)
+				for _, e := range entries {
+					if data, err := os.ReadFile(filepath.Join(d, e.Name())); err == nil { // a link to a file is read, a directory is not
+						ders = append(ders, derOf(data)...)
+					}
+				}
+			}
+		}
+	}
+	ders = dedupe(ders)
+	if len(ders) == 0 {
+		return nil, errors.New("the system's authorities were not found; name a PEM file that holds them with --system-roots")
+	}
+	return ders, nil
+}
+
+// derOf returns the DER of every certificate in PEM data that parses, and leaves the
+// rest, as Go does when it loads a bundle.
+func derOf(data []byte) [][]byte {
+	var out [][]byte
+	for {
+		var b *pem.Block
+		b, data = pem.Decode(data)
+		if b == nil {
+			return out
+		}
+		if b.Type == "CERTIFICATE" {
+			if _, err := x509.ParseCertificate(b.Bytes); err == nil {
+				out = append(out, b.Bytes)
+			}
+		}
+	}
+}
+
+func dedupe(ders [][]byte) [][]byte {
+	seen := map[string]bool{}
+	var out [][]byte
+	for _, d := range ders {
+		if !seen[string(d)] {
+			seen[string(d)] = true
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// writeTrustFile writes the system's authorities and then the test authority. A file
+// that already holds exactly that is left alone, and one that differs is rewritten in
+// place, so that a container that has the file mounted keeps reading it.
+func writeTrustFile(path string, system [][]byte, a *Authority) error {
+	var buf bytes.Buffer
+	for _, d := range dedupe(append(append([][]byte(nil), system...), a.cert.Raw)) {
+		buf.Write(certPEM(d))
+	}
+	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, buf.Bytes()) {
+		return nil
+	}
+	return os.WriteFile(path, buf.Bytes(), 0o644)
+}
+
+// Announce says where the authority is and prints the trust line of each runtime.
+func (k *Kit) Announce(w io.Writer) {
+	const p = "membcons-conformance: "
+	switch k.State {
+	case AuthorityCreated:
+		fmt.Fprintf(w, p+"made the test authority in %s\n", k.Dir)
+	case AuthorityReused:
+		fmt.Fprintf(w, p+"the test authority in %s is the one earlier runs used, valid until %s\n", k.Dir, k.Authority.cert.NotAfter.UTC().Format("2006-01-02"))
+	case AuthorityRenewed:
+		fmt.Fprintf(w, p+"the test authority in %s expired on %s; made a new one, which a connector that holds a copy of the old one must be given\n", k.Dir, k.ExpiredOn.UTC().Format("2006-01-02"))
+	}
+	if k.Trust == "" {
+		fmt.Fprintf(w, p+"no trust file was written: %v\n", k.TrustErr)
+		fmt.Fprintf(w, p+"a connector that adds to its trust may be given %s\n", k.Path(AuthorityFile))
+		return
+	}
+	fmt.Fprintf(w, p+"trust it once, with the line of the connector's runtime; the file holds the system's authorities and this one:\n")
+	for _, l := range k.TrustLines() {
+		fmt.Fprintf(w, "  %s\n", l)
+	}
+}
+
+// TrustLines are the lines that trust the authority, one for each runtime.
+func (k *Kit) TrustLines() []string {
+	trust := shellQuote(k.Trust)
+	store := shellQuote(k.Path(JavaTruststoreFile))
+	return []string{
+		"Go      SSL_CERT_FILE=" + trust,
+		"Node    NODE_EXTRA_CA_CERTS=" + trust,
+		"Python  REQUESTS_CA_BUNDLE=" + trust,
+		"Java    once: cp \"${JAVA_HOME:?set JAVA_HOME}/lib/security/cacerts\" " + store +
+			" && chmod u+w " + store + " && keytool -importcert -noprompt -alias membcons-test -file " + shellQuote(k.Path(AuthorityFile)) +
+			" -keystore " + store + " -storepass " + JavaTruststorePassword,
+		"Java    then: -Djavax.net.ssl.trustStore=" + store + " -Djavax.net.ssl.trustStorePassword=" + JavaTruststorePassword,
+	}
+}
+
+// shellQuote writes s as one word of a POSIX shell.
+func shellQuote(s string) string {
+	safe := s != ""
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_@%+=:,./-", r)) {
+			safe = false
+			break
+		}
+	}
+	if safe {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
