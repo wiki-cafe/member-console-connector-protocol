@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/asn1"
 	"encoding/pem"
 	"os"
 	"path/filepath"
@@ -464,4 +465,57 @@ func TestTrustFileIsPEMOfCertificatesOnly(t *testing.T) {
 	if n != 2 || len(bytes.TrimSpace(data)) != 0 {
 		t.Errorf("%d blocks and %q left over", n, data)
 	}
+}
+
+// A certificate with no DNS name in its subject alternative names has its subject's
+// common name read as a host by OpenSSL, which checks it against the authority's DNS
+// constraints: "127.0.0.1" fails there (curl, Node, PHP and Ruby refuse the console),
+// and Go does not read the subject, so only a look at the subject catches it.
+func TestNoCertificateTheSuiteIssuesCarriesASubject(t *testing.T) {
+	a, err := newLastingAuthority(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	check := func(what string, c *x509.Certificate) {
+		t.Helper()
+		if c.Subject.CommonName != "" || len(c.Subject.Names) != 0 || len(c.RawSubject) > 2 {
+			t.Errorf("%s has the subject %q", what, c.Subject)
+		}
+		if len(c.DNSNames)+len(c.IPAddresses) == 0 {
+			t.Errorf("%s names no host", what)
+		}
+		for _, e := range c.Extensions {
+			if e.Id.Equal(asn1.ObjectIdentifier{2, 5, 29, 17}) && !e.Critical {
+				t.Errorf("%s: an empty subject needs a critical subject alternative name", what)
+			}
+		}
+	}
+	for _, host := range []string{"127.0.0.1", "::1", "localhost", "app.localhost", "host.docker.internal"} {
+		c, err := a.Issue(host, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check("the console's certificate for "+host, leafOf(t, c))
+	}
+	certPEM, _, _, err := a.IssueListener([]string{"127.0.0.1", "localhost", ContainerHost}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := pem.Decode(certPEM)
+	listener, err := x509.ParseCertificate(b.Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("the listener's certificate", listener)
+	// The per-run authority's certificate, for the unconstrained library path.
+	per, err := NewAuthority("per run", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := per.Issue("127.0.0.1", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("a per-run console certificate", leafOf(t, c))
 }

@@ -226,9 +226,14 @@ func (a *Authority) issue(hosts []string, now time.Time, life time.Duration) ([]
 	if a.cert.NotAfter.Before(notAfter) {
 		notAfter = a.cert.NotAfter
 	}
+	// The subject stays empty and the names live in the subject alternative names
+	// alone. A verifier that finds no DNS name there reads the subject's common name
+	// as a host and checks it against the authority's DNS constraints, and "127.0.0.1"
+	// reads as a DNS name that none of them permits (OpenSSL: permitted subtree
+	// violation). Go then marks the extension critical, as RFC 5280 section 4.1.2.6
+	// requires of a certificate with an empty subject.
 	tmpl := &x509.Certificate{
 		SerialNumber: sn,
-		Subject:      pkix.Name{CommonName: hosts[0]},
 		NotBefore:    now.Add(-time.Hour),
 		NotAfter:     notAfter,
 		KeyUsage:     x509.KeyUsageDigitalSignature,
