@@ -86,9 +86,10 @@ A person's entry of the secret is read by removing every character that is not a
 ASCII letter or digit, making the letters capitals by ASCII rules alone, reading `O`
 as `0` and `I` and `L` as `1`, and taking the first ten characters left. A secret of
 fewer than ten characters, or holding a `U`, is refused with no proof sent. A `pair`
-whose identifier is not in its form, or whose `caller_key` or `proof` does not
-decode to 32 bytes, is answered with HTTP status 400 and no body before the secret
-is stretched.
+whose identifier is not in its form, whose `caller_key` or `proof` does not
+decode to 32 bytes, or, under push, whose `console_base` does not have the scheme
+`https`, is answered with HTTP status 400 and no body before the secret is
+stretched.
 
 A pull code is `<base>/connectors/pair/<identifier>#k=<key>&s=<secret>`. It is
 malformed when its scheme is not `https`, its path does not end in

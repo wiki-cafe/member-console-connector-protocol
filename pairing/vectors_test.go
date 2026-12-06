@@ -55,6 +55,7 @@ type vectorFile struct {
 			ConnectionID string `json:"connection_id"`
 			CallerKey    string `json:"caller_key"`
 			Proof        string `json:"proof"`
+			ConsoleBase  string `json:"console_base"`
 		} `json:"body"`
 		Answer struct {
 			Shape      string `json:"shape"`
@@ -201,6 +202,9 @@ func TestProofsThatDoNotVerify(t *testing.T) {
 func TestMalformedPairs(t *testing.T) {
 	for _, p := range loadVectors(t).Pairs {
 		call, err := pairing.CheckPair(p.Body.ConnectionID, p.Body.CallerKey, p.Body.Proof)
+		if err == nil {
+			err = pairing.CheckConsoleBase(p.Body.ConsoleBase)
+		}
 		if p.Answer.HTTPStatus == 400 {
 			if err == nil {
 				t.Errorf("%s: accepted", p.Name)

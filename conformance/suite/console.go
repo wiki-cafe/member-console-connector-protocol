@@ -440,7 +440,7 @@ func (s consoleService) pair(ctx context.Context, req *connect.Request[v0_1.Pair
 	// The proofs are checked as pairing.md has the verifying side check them: five
 	// failed proofs end a code no proof verified, a valid proof under a second key
 	// ends it, and it lapses an hour after it was made.
-	r := c.verifier.Handle(c.clock(), m.ConnectionId, m.CallerKey, m.Proof, "")
+	r := c.verifier.HandlePull(c.clock(), m.ConnectionId, m.CallerKey, m.Proof)
 	switch {
 	case r.Malformed:
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("the pair call is malformed"))

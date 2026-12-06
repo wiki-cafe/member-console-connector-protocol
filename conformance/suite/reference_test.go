@@ -325,3 +325,18 @@ func TestAPullConnectorStopsAfterTwoLostPositionsOfAFullRead(t *testing.T) {
 		}
 	}
 }
+
+// The reference connector refuses a `pair` whose console_base has the scheme http, through
+// the helper, and the code stays live: the case passes it, under push, and is skipped
+// under pull.
+func TestTheReferenceConnectorRefusesAConsoleBaseThatIsNotHTTPS(t *testing.T) {
+	const id = "connector-pairing/console-base-not-https-answered-400-and-code-stays-live"
+	rep := runReference(t, Push, func(got string) bool { return got == id })
+	if len(rep.Results) != 1 || rep.Results[0].Outcome != Passed {
+		t.Fatalf("under push: %+v", rep.Results)
+	}
+	rep = runReference(t, Pull, func(got string) bool { return got == id })
+	if len(rep.Results) != 1 || rep.Results[0].Outcome != Skipped {
+		t.Fatalf("under pull: %+v", rep.Results)
+	}
+}

@@ -220,17 +220,37 @@ func (v *Verifier) why(now time.Time) EndReason {
 	return EndNone
 }
 
-// Handle answers a `pair`: connectionID, callerKey and proof are its members as
-// received and consoleBase its `console_base`. It refuses a malformed call at no
-// cost; answers `no_code` for a code that lapsed, that five failed proofs ended or
-// that the connector does not hold; answers `code_proved_twice` for every call after
-// a second key ended the code; verifies the proof before it pins any key; and
-// answers `paired` with its key, its proof and its manifest only on a proof that
-// verifies, `proof_failed` with none of them on one that does not. A repeat of the
-// first call with the same key is answered again and spends no attempt. A valid proof
-// under a second key ends the code, pins neither key, drops every pinned key and is
-// answered `code_proved_twice`, spending no attempt.
+// Handle answers a `pair` that a push connector receives from a console: connectionID,
+// callerKey and proof are its members as received and consoleBase its `console_base`.
+// It refuses a malformed call at no cost, and a call whose `console_base` does not
+// have the scheme `https` is malformed (CheckConsoleBase); answers `no_code` for a code
+// that lapsed, that five failed proofs ended or that the connector does not hold;
+// answers `code_proved_twice` for every call after a second key ended the code;
+// verifies the proof before it pins any key; and answers `paired` with its key, its
+// proof and its manifest only on a proof that verifies, `proof_failed` with none of
+// them on one that does not. A repeat of the first call with the same key is answered
+// again and spends no attempt. A valid proof under a second key ends the code, pins
+// neither key, drops every pinned key and is answered `code_proved_twice`, spending no
+// attempt.
+//
+// The console that verifies the proofs of a pull connector's `pair` uses HandlePull,
+// because that call carries no `console_base`.
 func (v *Verifier) Handle(now time.Time, connectionID, callerKey, proof, consoleBase string) Reply {
+	if CheckConsoleBase(consoleBase) != nil {
+		return Reply{Malformed: true}
+	}
+	return v.handle(now, connectionID, callerKey, proof, consoleBase)
+}
+
+// HandlePull answers a pull connector's `pair` at the console, which holds the code
+// under pull and so verifies its proofs as Handle does for a push connector. The call
+// carries no `console_base`, and none is checked or kept: the answer is Handle's in
+// every other respect.
+func (v *Verifier) HandlePull(now time.Time, connectionID, callerKey, proof string) Reply {
+	return v.handle(now, connectionID, callerKey, proof, "")
+}
+
+func (v *Verifier) handle(now time.Time, connectionID, callerKey, proof, consoleBase string) Reply {
 	call, err := CheckPair(connectionID, callerKey, proof)
 	if err != nil {
 		return Reply{Malformed: true}

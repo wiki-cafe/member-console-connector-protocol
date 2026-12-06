@@ -5,6 +5,7 @@ package pairing_test
 import (
 	"crypto/ed25519"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +14,9 @@ import (
 )
 
 const cid = "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12"
+
+// base is the `console_base` of a push `pair` where a test does not care which.
+const base = "https://console.example.org"
 
 var t0 = time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 
@@ -102,7 +106,7 @@ func TestFiveFailedProofsEndTheCode(t *testing.T) {
 	id, key, good := callOf(t, secret, callerPub)
 	_, _, wrong := callOf(t, "A0CDE1GHJK", callerPub)
 	for i := 1; i <= 5; i++ {
-		r := v.Handle(t0, id, key, wrong, "")
+		r := v.Handle(t0, id, key, wrong, base)
 		if r.Outcome != pairing.OutcomeProofFailed {
 			t.Fatalf("attempt %d: %v", i, r.Outcome)
 		}
@@ -110,7 +114,7 @@ func TestFiveFailedProofsEndTheCode(t *testing.T) {
 			t.Errorf("attempt %d ended %q", i, r.Ended)
 		}
 	}
-	if r := v.Handle(t0, id, key, good, ""); r.Outcome != pairing.OutcomeNoCode || r.Pin != nil {
+	if r := v.Handle(t0, id, key, good, base); r.Outcome != pairing.OutcomeNoCode || r.Pin != nil {
 		t.Errorf("sixth: %+v", r)
 	}
 	if v.Why(t0) != pairing.EndFailedProofs {
@@ -131,7 +135,7 @@ func TestAMalformedCallSpendsNothing(t *testing.T) {
 		{id, key, good[:42]},
 		{id, "whpk_" + key, good},
 	} {
-		if r := v.Handle(t0, c.id, c.key, c.proof, ""); !r.Malformed || r.Outcome != pairing.OutcomeUnknown || r.AnswerKey != "" {
+		if r := v.Handle(t0, c.id, c.key, c.proof, base); !r.Malformed || r.Outcome != pairing.OutcomeUnknown || r.AnswerKey != "" {
 			t.Fatalf("%+v: %+v", c, r)
 		}
 	}
@@ -139,9 +143,9 @@ func TestAMalformedCallSpendsNothing(t *testing.T) {
 		t.Fatalf("a malformed call spent %d attempts", v.FailedProofs())
 	}
 	for i := 0; i < 4; i++ {
-		v.Handle(t0, id, key, wrong, "")
+		v.Handle(t0, id, key, wrong, base)
 	}
-	if r := v.Handle(t0, id, key, good, ""); r.Outcome != pairing.OutcomePaired {
+	if r := v.Handle(t0, id, key, good, base); r.Outcome != pairing.OutcomePaired {
 		t.Errorf("code ended: %+v", r)
 	}
 }
@@ -150,7 +154,7 @@ func TestACodeLapsesAfterAnHour(t *testing.T) {
 	v, secret, _ := newVerifier(t)
 	callerPub, _ := newKey(t)
 	id, key, good := callOf(t, secret, callerPub)
-	if r := v.Handle(t0.Add(time.Hour+time.Second), id, key, good, ""); r.Outcome != pairing.OutcomeNoCode {
+	if r := v.Handle(t0.Add(time.Hour+time.Second), id, key, good, base); r.Outcome != pairing.OutcomeNoCode {
 		t.Errorf("after an hour: %+v", r)
 	}
 	if v.Why(t0.Add(time.Hour)) != pairing.EndLapsed {
@@ -162,7 +166,7 @@ func TestACodeLapsesAfterAnHour(t *testing.T) {
 	// A verifier with no code holds none.
 	_, priv := newKey(t)
 	empty, _ := pairing.NewVerifier(priv, pairing.Pairing{})
-	if r := empty.Handle(t0, id, key, good, ""); r.Outcome != pairing.OutcomeNoCode {
+	if r := empty.Handle(t0, id, key, good, base); r.Outcome != pairing.OutcomeNoCode {
 		t.Errorf("no code: %+v", r)
 	}
 }
@@ -210,7 +214,7 @@ func TestASecondKeyEndsTheCode(t *testing.T) {
 	}
 	// Every later proof of that code, under either key, is code_proved_twice.
 	for _, c := range [][2]string{{keyA, proofA}, {keyB, proofB}} {
-		if r := v.Handle(t0.Add(time.Minute), id, c[0], c[1], ""); r.Outcome != pairing.OutcomeCodeProvedTwice || r.Pin != nil || r.Malformed {
+		if r := v.Handle(t0.Add(time.Minute), id, c[0], c[1], base); r.Outcome != pairing.OutcomeCodeProvedTwice || r.Pin != nil || r.Malformed {
 			t.Errorf("later proof: %+v", r)
 		}
 	}
@@ -239,7 +243,7 @@ func TestASecondKeyEndsTheCode(t *testing.T) {
 	}
 	s2, _ := pairing.NormaliseSecret(shown)
 	_, k2, p2 := callOf(t, s2, b)
-	if r := v.Handle(later, id, k2, p2, ""); r.Outcome != pairing.OutcomePaired {
+	if r := v.Handle(later, id, k2, p2, base); r.Outcome != pairing.OutcomePaired {
 		t.Fatal(r)
 	}
 	if p := v.Pairing(); len(p.Dropped) != 0 || len(p.Pinned) != 1 {
@@ -254,7 +258,7 @@ func TestNewCodeWaitsForTheLastToEnd(t *testing.T) {
 	}
 	a, _ := newKey(t)
 	id, key, proof := callOf(t, secret, a)
-	v.Handle(t0, id, key, proof, "")
+	v.Handle(t0, id, key, proof, base)
 	if _, err := v.NewCode(t0.Add(time.Minute), ""); err != pairing.ErrCodeStillChecked {
 		t.Errorf("a proved code replaced before it lapsed: %v", err)
 	}
@@ -281,7 +285,7 @@ func TestPairingSurvivesARestart(t *testing.T) {
 		t.Error("kept pairing lost")
 	}
 	// The secret and the counts are in memory: the restarted connector holds no code.
-	if r := w.Handle(t0, id, key, proof, ""); r.Outcome != pairing.OutcomeNoCode {
+	if r := w.Handle(t0, id, key, proof, base); r.Outcome != pairing.OutcomeNoCode {
 		t.Errorf("%+v", r)
 	}
 }
@@ -345,7 +349,7 @@ func TestAPullConnectorPinsOnlyAVerifiedPairedAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The console answers the call.
-	reply := r.console.Handle(t0, call.ConnectionID, call.CallerKey, call.Proof, "")
+	reply := r.console.HandlePull(t0, call.ConnectionID, call.CallerKey, call.Proof)
 	if reply.Outcome != pairing.OutcomePaired {
 		t.Fatal(reply)
 	}
@@ -365,7 +369,7 @@ func TestAPullConnectorRefusesWhatItCannotVerify(t *testing.T) {
 	good := func(t *testing.T) (*pullRig, pairing.CallMembers, string) {
 		r := newPullRig(t)
 		call, _ := r.puller.Call()
-		reply := r.console.Handle(t0, call.ConnectionID, call.CallerKey, call.Proof, "")
+		reply := r.console.HandlePull(t0, call.ConnectionID, call.CallerKey, call.Proof)
 		return r, call, reply.AnswerProof
 	}
 	t.Run("answer_proof that does not verify", func(t *testing.T) {
@@ -526,21 +530,21 @@ func TestWrongProofsAfterAProofDoNotSwitchOffTheSecondKeyRule(t *testing.T) {
 		t.Fatal(r)
 	}
 	for i := 0; i < pairing.MaxFailedProofs+1; i++ {
-		if r := v.Handle(t0, id, keyA, wrong, ""); r.Outcome != pairing.OutcomeProofFailed || r.Ended != pairing.EndNone {
+		if r := v.Handle(t0, id, keyA, wrong, base); r.Outcome != pairing.OutcomeProofFailed || r.Ended != pairing.EndNone {
 			t.Fatalf("wrong proof %d after a proof: %+v", i, r)
 		}
 	}
 	if v.Why(t0) != pairing.EndProved {
 		t.Fatalf("a proved code ended as %q", v.Why(t0))
 	}
-	r := v.Handle(t0.Add(time.Second), id, keyB, proofB, "")
+	r := v.Handle(t0.Add(time.Second), id, keyB, proofB, base)
 	if r.Outcome != pairing.OutcomeCodeProvedTwice || !r.Dropped || r.Ended != pairing.EndSecondKey {
 		t.Fatalf("a second key after wrong proofs: %+v", r)
 	}
 	if p := v.Pairing(); len(p.Pinned) != 0 || len(p.Dropped) != 1 {
 		t.Errorf("pinned %d, dropped %d", len(p.Pinned), len(p.Dropped))
 	}
-	if r := v.Handle(t0.Add(2*time.Second), id, keyA, proofA, ""); r.Outcome != pairing.OutcomeCodeProvedTwice {
+	if r := v.Handle(t0.Add(2*time.Second), id, keyA, proofA, base); r.Outcome != pairing.OutcomeCodeProvedTwice {
 		t.Errorf("the first key's repeat: %+v", r)
 	}
 }
@@ -554,7 +558,7 @@ func TestAWrongProofAfterAVerifiedOneSpendsAnAttemptAndIsProofFailed(t *testing.
 		t.Fatal(r)
 	}
 	for i := 1; i <= pairing.MaxFailedProofs+1; i++ {
-		if r := v.Handle(t0, id, keyA, wrong, ""); r.Outcome != pairing.OutcomeProofFailed {
+		if r := v.Handle(t0, id, keyA, wrong, base); r.Outcome != pairing.OutcomeProofFailed {
 			t.Fatalf("wrong proof %d: %+v", i, r)
 		}
 		if got := v.FailedProofs(); got != i {
@@ -609,11 +613,11 @@ func TestOneKeyProvingOneCodeUnderTwoIdentifiersEndsTheCode(t *testing.T) {
 	v, secret, _ := newVerifier(t)
 	a, _ := newKey(t)
 	id, keyA, proofA := callOf(t, secret, a)
-	if r := v.Handle(t0, id, keyA, proofA, ""); r.Outcome != pairing.OutcomePaired {
+	if r := v.Handle(t0, id, keyA, proofA, base); r.Outcome != pairing.OutcomePaired {
 		t.Fatal(r)
 	}
 	keyA2, proofA2 := callUnder(t, otherID, secret, a)
-	r := v.Handle(t0.Add(time.Second), otherID, keyA2, proofA2, "")
+	r := v.Handle(t0.Add(time.Second), otherID, keyA2, proofA2, base)
 	if r.Outcome != pairing.OutcomeCodeProvedTwice || r.AnswerKey != "" || r.Ended != pairing.EndSecondKey {
 		t.Fatalf("%+v", r)
 	}
@@ -655,4 +659,64 @@ func TestClassifySaysWhatToDoWithAMessageByTheKeyThatSignedIt(t *testing.T) {
 
 	never, _ := pairing.NewVerifier(priv, pairing.Pairing{})
 	check("a connector that never paired", never, msg(pinnedPriv, t0), pairing.GateUnknown, sign.ErrSignature)
+}
+
+// A `pair` whose console_base does not have the scheme https is malformed: refused at
+// no cost, with no attempt spent and the code live, so that the call is not one that a
+// console sends and a connector pairs to.
+func TestAConsoleBaseThatIsNotHTTPSIsMalformedAndSpendsNothing(t *testing.T) {
+	v, secret, _ := newVerifier(t)
+	callerPub, _ := newKey(t)
+	id, key, good := callOf(t, secret, callerPub)
+	_, _, wrong := callOf(t, "A0CDE1GHJK", callerPub)
+	for _, bad := range []string{
+		"http://console.example.org", "HTTP://console.example.org", "", "console.example.org", "//console.example.org",
+		"ftp://console.example.org", "wss://console.example.org", "https://", "https:///console", "https://:443", "https:console.example.org",
+		"http://console.example.org/https://x", " https://console.example.org", "https://console.example.org\n",
+	} {
+		r := v.Handle(t0, id, key, good, bad)
+		if !r.Malformed || r.Outcome != pairing.OutcomeUnknown || r.Pin != nil || r.AnswerKey != "" {
+			t.Errorf("console_base %q: %+v", bad, r)
+		}
+		// Even a wrong proof is not counted: the call is refused before it is read.
+		if r := v.Handle(t0, id, key, wrong, bad); !r.Malformed {
+			t.Errorf("console_base %q with a wrong proof: %+v", bad, r)
+		}
+	}
+	if v.FailedProofs() != 0 || !v.Live(t0) || len(v.Pairing().Pinned) != 0 {
+		t.Fatalf("a refused call changed the verifier: %d failed proofs, live %v, pairing %+v", v.FailedProofs(), v.Live(t0), v.Pairing())
+	}
+	// The same proof under an https base, even in capitals, is paired.
+	if r := v.Handle(t0, id, key, good, "HTTPS://Console.example.org/forum"); r.Outcome != pairing.OutcomePaired || r.Malformed {
+		t.Errorf("an https base: %+v", r)
+	}
+}
+
+func TestCheckConsoleBase(t *testing.T) {
+	for _, ok := range []string{"https://console.example.org", "https://console.example.org:8443/console", "https://127.0.0.1:9", "https://[::1]:9", "HTTPS://c.example"} {
+		if err := pairing.CheckConsoleBase(ok); err != nil {
+			t.Errorf("%q: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"", "http://c.example", "c.example", "https://", "https://:1", "mailto:a@b", "https://c.example\x7f"} {
+		if err := pairing.CheckConsoleBase(bad); err != pairing.ErrMalformed {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+}
+
+// The console that verifies a pull connector's pair carries no console_base: it checks
+// none and keeps none, and answers as before.
+func TestHandlePullChecksNoConsoleBaseAndKeepsNone(t *testing.T) {
+	v, secret, _ := newVerifier(t)
+	callerPub, _ := newKey(t)
+	id, key, good := callOf(t, secret, callerPub)
+	r := v.HandlePull(t0, id, key, good)
+	if r.Malformed || r.Outcome != pairing.OutcomePaired || r.ConsoleBase != "" || v.Pairing().ConsoleBase != "" {
+		t.Errorf("%+v, pairing %+v", r, v.Pairing())
+	}
+	// It still refuses what makes a pair malformed.
+	if r := v.HandlePull(t0, strings.ToUpper(id), key, good); !r.Malformed {
+		t.Errorf("an upper-case identifier: %+v", r)
+	}
 }

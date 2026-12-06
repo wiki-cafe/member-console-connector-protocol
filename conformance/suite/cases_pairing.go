@@ -33,6 +33,7 @@ func init() {
 		{ID: "connector-pairing/repeated-first-call-answered-again", Group: ConnectorPairing, Run: repeatedFirstCall},
 		{ID: "connector-pairing/wrong-proof-answered-bare-and-sixth-proof-no-code", Group: ConnectorPairing, Run: wrongProofsEndTheCode},
 		{ID: "connector-pairing/malformed-pair-answered-400-and-code-stays-live", Group: ConnectorPairing, Run: malformedPair},
+		{ID: "connector-pairing/console-base-not-https-answered-400-and-code-stays-live", Group: ConnectorPairing, Run: consoleBaseNotHTTPS},
 		{ID: "connector-pairing/restart-keeps-its-key", Group: ConnectorPairing, Run: restartKeepsItsKey},
 		{ID: "connector-pairing/second-key-pins-neither", Group: ConnectorPairing, Run: secondKeyPinsNeither},
 		{ID: "connector-pairing/store-lost-paired-again-same-counts", Group: ConnectorPairing, Run: storeLostPairedAgain},
@@ -382,6 +383,36 @@ func malformedPair(t *T) error {
 	res, err := t.Push.Pair(t.Ctx, secret)
 	if err != nil || !res.Paired {
 		return t.fail(&Reply{Exchange: res.Exchange}, "four wrong proofs after malformed calls did not leave the code live: %v", err)
+	}
+	return nil
+}
+
+// consoleBaseNotHTTPS sends a `pair` whose proof is right and whose `console_base` is the
+// console's own base with the scheme http. A connector refuses it as a malformed call
+// (spec/pairing.md, "A malformed call"): HTTP status 400 and no body, the code spent
+// no attempt and still live, so that the same proof under the https base pairs after it.
+// A connector that pairs to it would send its announcements and full reads to a console
+// over a connection that carries no certificate to verify.
+func consoleBaseNotHTTPS(t *T) error {
+	if err := pushOnly(t); err != nil {
+		return err
+	}
+	secret, err := liveCode(t)
+	if err != nil {
+		return err
+	}
+	defer t.Codes.Ended()
+	insecure := "http://" + strings.TrimPrefix(t.Console.Base, "https://")
+	rep, err := pairCall(t, secret, t.Console.PrivateKey(), func(m map[string]any) { m["console_base"] = insecure })
+	if err != nil {
+		return err
+	}
+	if rep.Status != http.StatusBadRequest || len(rep.Resp.Body) != 0 {
+		return t.fail(&Reply{Exchange: rep.Resp.Exchange}, "a pair whose console_base is %s was answered HTTP status %d with %d bytes, not 400 and no body", insecure, rep.Status, len(rep.Resp.Body))
+	}
+	res, err := t.Push.Pair(t.Ctx, secret)
+	if err != nil || !res.Paired {
+		return t.fail(&Reply{Exchange: res.Exchange}, "the refusal of a console_base that is not https spent the code: the same proof under the console's https base did not pair: %v", err)
 	}
 	return nil
 }

@@ -133,6 +133,17 @@ func PairShape(id, callerKey, proof string) error {
 	return nil
 }
 
+// ConsoleBaseShape is the check a push connector makes of a `pair`'s `console_base`,
+// in the same place as PairShape: the base has the scheme `https`. A pair that fails
+// it is answered with HTTP status 400 and no body.
+func ConsoleBaseShape(base string) error {
+	u, err := url.Parse(base)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" {
+		return errors.New("console_base does not have the scheme https")
+	}
+	return nil
+}
+
 // PullCode is what a connector reads from a pull code.
 type PullCode struct {
 	Base         string

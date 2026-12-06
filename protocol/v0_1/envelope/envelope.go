@@ -327,7 +327,18 @@ func (c Config) guard(ep endpoint, next http.Handler) http.Handler {
 				w.WriteHeader(pairing.MalformedStatus)
 				return
 			}
-			if pathID, ok := pairPathID(r.URL.Path); ok && pathID != call.ConnectionID {
+			pathID, onPullRoute := pairPathID(r.URL.Path)
+			if !onPullRoute {
+				// A push connector's `pair` carries the console's base, and one that
+				// does not have the scheme https is malformed as the other members are.
+				// The pull route's call comes from a connector and carries none.
+				base, _ := stringField(fields, "console_base")
+				if pairing.CheckConsoleBase(base) != nil {
+					w.WriteHeader(pairing.MalformedStatus)
+					return
+				}
+			}
+			if onPullRoute && pathID != call.ConnectionID {
 				// The pull route names the receiver's connection in its path, and a
 				// body of another connection is not for it: the path names no code
 				// this call proves.

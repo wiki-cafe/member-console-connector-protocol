@@ -118,6 +118,12 @@ var mutantRows = []mutantRow{
 		push: []string{"connector-obligations/reserved-recipient-matches"},
 	},
 	{
+		name: "pairs to a console base that is not https", faults: fixture.Faults{PairsToAnyConsoleBase: true}, groups: true,
+		push: []string{"connector-pairing/console-base-not-https-answered-400-and-code-stays-live"},
+		// The case is about the code a push connector shows, and is skipped under pull.
+		pull: []string{},
+	},
+	{
 		name: "makes again after losing its store", faults: fixture.Faults{MakesAgainAfterLostStore: true}, groups: true,
 		push: []string{"connector-obligations/lost-store-reads-every-record-and-makes-nothing-twice"},
 	},

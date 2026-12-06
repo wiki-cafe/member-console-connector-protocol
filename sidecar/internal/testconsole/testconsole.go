@@ -268,7 +268,7 @@ func (c *Console) pair(w http.ResponseWriter, r *http.Request, body []byte) {
 		InReplyTo: call.WebhookID, Outcome: decode.PairNoCode,
 	}
 	if v != nil && call.Verified {
-		reply := v.Handle(time.Now(), msg.ConnectionId, msg.CallerKey, msg.Proof, "")
+		reply := v.HandlePull(time.Now(), msg.ConnectionId, msg.CallerKey, msg.Proof)
 		res.Outcome = string(reply.Outcome)
 		if reply.Outcome == pairing.OutcomePaired {
 			res.AnswerProof = reply.AnswerProof

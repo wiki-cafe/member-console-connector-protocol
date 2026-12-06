@@ -218,9 +218,10 @@ func buildPairing() (*pairingData, error) {
 	wrong("caller's input under the answer's label", "answerer", "an answer's proof over the caller's bytes: the labels keep a proof for one purpose from passing for another", cat(label("caller"), d.callerKey, d.answerKey, []byte(ConnID)))
 
 	// A pair refused before any stretching: HTTP status 400 and no body.
-	pairBody := func(id, callerKey, proof string) rawJSON {
-		return rawJSON(fmt.Sprintf(`{"protocol_version":"0.1","connection_id":%q,"op":"pair","caller_key":%q,"proof":%q,"console_base":%q}`, id, callerKey, proof, consoleBase))
+	pairBodyOf := func(id, callerKey, proof, base string) rawJSON {
+		return rawJSON(fmt.Sprintf(`{"protocol_version":"0.1","connection_id":%q,"op":"pair","caller_key":%q,"proof":%q,"console_base":%q}`, id, callerKey, proof, base))
 	}
+	pairBody := func(id, callerKey, proof string) rawJSON { return pairBodyOf(id, callerKey, proof, consoleBase) }
 	good := pairBody(ConnID, f.Code.Caller.Key, d.callerProof)
 	short := func(b []byte) string { return base64.RawURLEncoding.EncodeToString(b[:31]) }
 	refusedAnswer := map[string]any{"http_status": 400, "body": nil, "stretches_secret": false, "spends_attempt": false}
@@ -232,6 +233,8 @@ func buildPairing() (*pairingData, error) {
 		{Name: "upper-case identifier", Reason: "the identifier is not in the lowercase 8-4-4-4-12 form, though its proof is right for the lowercase one", Body: pairBody(strings.ToUpper(ConnID), f.Code.Caller.Key, d.callerProof), Answer: refusedAnswer},
 		{Name: "padded caller_key", Reason: "a key travels as unpadded base64url", Body: pairBody(ConnID, f.Code.Caller.Key+"=", d.callerProof), Answer: refusedAnswer},
 		{Name: "caller_key in its whpk_ form", Reason: "a key travels as unpadded base64url of its 32 bytes, never in its whpk_ form", Body: pairBody(ConnID, f.Code.Caller.Whpk, d.callerProof), Answer: refusedAnswer},
+		{Name: "console_base with the scheme http", Reason: "under push, the console's base has the scheme http and not https, though the identifier, the key and the proof are right",
+			Body: pairBodyOf(ConnID, f.Code.Caller.Key, d.callerProof, "http://console.example.org"), Answer: refusedAnswer},
 		{Name: "identifier without hyphens", Reason: "the identifier is not in the 8-4-4-4-12 form", Body: pairBody(strings.ReplaceAll(ConnID, "-", ""), f.Code.Caller.Key, d.callerProof), Answer: refusedAnswer},
 	}
 

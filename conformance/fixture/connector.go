@@ -174,6 +174,10 @@ type Faults struct {
 	// AcceptsUnsafeWebhookID accepts a signed message whose webhook-id is outside its
 	// shape.
 	AcceptsUnsafeWebhookID bool
+	// PairsToAnyConsoleBase, under push, answers a `pair` whose proof verifies whatever
+	// scheme its `console_base` has, where a correct connector refuses one that is not
+	// https as a malformed call.
+	PairsToAnyConsoleBase bool
 	// AppliesWithoutGeneration reads a record whose generation is 0 or absent as one of
 	// generation 1 and carries it out.
 	AppliesWithoutGeneration bool
@@ -890,6 +894,12 @@ func (s pushService) Pair(_ context.Context, req *connect.Request[v0_1.Pair]) (*
 	m := req.Msg
 	v := s.c.verifier(s.rt)
 	r := v.Handle(time.Now(), m.ConnectionId, m.CallerKey, m.Proof, m.ConsoleBase)
+	if r.Malformed {
+		// The envelope refuses a malformed call, with HTTP status 400 and no body,
+		// before it reaches here; the helper's own refusal is kept as well, for a
+		// call that does.
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("the pair call is malformed"))
+	}
 	s.c.mu.Lock()
 	s.c.st.pairing = v.Pairing()
 	s.c.mu.Unlock()

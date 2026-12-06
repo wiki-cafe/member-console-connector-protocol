@@ -1058,6 +1058,9 @@ func TestPairingVectors(t *testing.T) {
 			t.Fatal(err)
 		}
 		err := vectors.PairShape(b.ConnectionID, b.CallerKey, b.Proof)
+		if err == nil {
+			err = vectors.ConsoleBaseShape(b.ConsoleBase)
+		}
 		if p.Name == "well formed" {
 			if err != nil || p.Answer["shape"] != "accepted" {
 				t.Errorf("well formed: %v", err)
@@ -1071,7 +1074,7 @@ func TestPairingVectors(t *testing.T) {
 			t.Errorf("%s: answer %v", p.Name, p.Answer)
 		}
 	}
-	for _, want := range []string{"caller_key of 31 bytes", "proof of 31 bytes", "upper-case identifier"} {
+	for _, want := range []string{"caller_key of 31 bytes", "proof of 31 bytes", "upper-case identifier", "console_base with the scheme http"} {
 		found := false
 		for _, p := range f.Pairs {
 			found = found || p.Name == want

@@ -274,11 +274,15 @@ func (p *Push) unpaired(kept pairing.Pairing) error {
 
 // ValidConsoleBase reports whether base is what a console's base is: an absolute `https`
 // URL with a host and a path, if any, and no user information, query, fragment or
-// trailing slash.
+// trailing slash. The scheme and the host are the check every push connector makes
+// (pairing.CheckConsoleBase); the rest is the sidecar's own, stricter reading.
 func ValidConsoleBase(base string) bool {
+	if pairing.CheckConsoleBase(base) != nil {
+		return false
+	}
 	u, err := url.Parse(base)
-	return err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil &&
-		u.RawQuery == "" && !u.ForceQuery && u.Fragment == "" && !strings.ContainsAny(base, "#?") && !strings.HasSuffix(base, "/")
+	return err == nil && u.User == nil && u.RawQuery == "" && !u.ForceQuery && u.Fragment == "" &&
+		!strings.ContainsAny(base, "#?") && !strings.HasSuffix(base, "/")
 }
 
 // Service is the connect-go service of the push endpoints this version serves: `pair`.

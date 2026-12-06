@@ -745,3 +745,39 @@ func TestFeedAnswersAreAnsweredWithTheirOperation(t *testing.T) {
 		t.Fatalf("op %q, err %v: %s", op, err, body)
 	}
 }
+
+// A `pair` that a push connector receives, whose console_base does not have the scheme
+// https, is malformed as the other members are: HTTP status 400 and no body, and the
+// handler is not reached. The pull route's call comes from a connector, carries no
+// console_base, and reaches the handler without one.
+func TestAPushPairWhoseConsoleBaseIsNotHTTPSIsRefused400WithNoBody(t *testing.T) {
+	srv, svc := server(t)
+	fresh := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{9}, 32))
+	key := sign.EncodeKey(fresh.Public().(ed25519.PublicKey))
+	withBase := func(member string) string {
+		return `{"protocol_version":"0.1","connection_id":"` + connection + `","op":"pair","caller_key":"` + key + `","proof":"` + proof32 + `"` + member + `}`
+	}
+	for name, body := range map[string]string{
+		"http":       withBase(`,"console_base":"http://console.example.org"`),
+		"no scheme":  withBase(`,"console_base":"console.example.org"`),
+		"empty":      withBase(`,"console_base":""`),
+		"absent":     withBase(``),
+		"not a text": withBase(`,"console_base":7`),
+	} {
+		res := request{path: v0_1.PathPair, body: body, key: fresh}.do(t, srv)
+		if got := readAll(t, res); res.StatusCode != 400 || len(got) != 0 || svc.pairs.Load() != 0 {
+			t.Errorf("%s: status %d, body %q, handler calls %d", name, res.StatusCode, got, svc.pairs.Load())
+		}
+	}
+	res := request{path: v0_1.PathPair, body: withBase(`,"console_base":"https://console.example.org"`), key: fresh}.do(t, srv)
+	readAll(t, res)
+	if res.StatusCode != 200 || svc.pairs.Load() != 1 {
+		t.Fatalf("an https base: status %d, handler calls %d", res.StatusCode, svc.pairs.Load())
+	}
+	// The pull route carries no base and is not refused for it.
+	res = request{path: v0_1.PairPath(connection), body: withBase(``), key: fresh}.do(t, srv)
+	readAll(t, res)
+	if res.StatusCode != 200 || svc.pairs.Load() != 2 {
+		t.Fatalf("a pair on the pull route with no console_base: status %d, handler calls %d", res.StatusCode, svc.pairs.Load())
+	}
+}

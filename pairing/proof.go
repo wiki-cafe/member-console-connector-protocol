@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"net/url"
 	"regexp"
 
 	"membcons.dev/connector/sign"
@@ -22,8 +23,9 @@ const Iterations = 100000
 const MalformedStatus = 400
 
 // ErrMalformed is the refusal of a `pair` whose identifier is not 36 lowercase ASCII
-// characters in the 8-4-4-4-12 form, or whose `caller_key` or `proof` does not decode
-// to 32 bytes. It is made before the secret is stretched and spends no attempt. The
+// characters in the 8-4-4-4-12 form, whose `caller_key` or `proof` does not decode to
+// 32 bytes, or, sent to a push connector, whose `console_base` does not have the
+// scheme `https`. It is made before the secret is stretched and spends no attempt. The
 // answer is HTTP status 400 with no body, and the caller reads it as not paired and
 // does not send that call again.
 var ErrMalformed = errors.New("pairing: malformed pair")
@@ -134,6 +136,21 @@ func CheckPair(connectionID, callerKey, proof string) (Call, error) {
 		return Call{}, ErrMalformed
 	}
 	return Call{ConnectionID: connectionID, CallerKey: key, Proof: p}, nil
+}
+
+// CheckConsoleBase is a push connector's check of the `console_base` of a `pair`,
+// made before it stretches the secret and without spending an attempt. It returns
+// ErrMalformed for a base that does not have the scheme `https` or names no host: a
+// connector sends its announcements and full reads under that base, and every call to
+// the console is HTTPS. It reads the scheme as a pull code's is read, so `HTTPS://`
+// is `https`. A base the connector holds to a stricter form, such as one with no
+// trailing slash, is its own to refuse further.
+func CheckConsoleBase(base string) error {
+	u, err := url.Parse(base)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" {
+		return ErrMalformed
+	}
+	return nil
 }
 
 // EncodeKey writes a public key as the pull code's `k` does: unpadded base64url of

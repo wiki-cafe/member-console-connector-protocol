@@ -18,6 +18,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
+	"membcons.dev/connector/pairing"
 	"membcons.dev/connector/protocol/v0_1"
 	"membcons.dev/connector/protocol/v0_1/applyloop"
 	"membcons.dev/connector/protocol/v0_1/decode"
@@ -84,13 +85,16 @@ func guessed(body []byte) []byte {
 func (c *Connector) faultyRequests(next http.Handler, connection string, pinned func() sign.Keys) http.Handler {
 	f := c.opts.Faults
 	if !f.SkipsSignatureCheck && !f.RefusesReservedField && !f.ActsOnReservedField && !f.PinsKeyOfWrongProof &&
-		!f.GuessesAKind && !f.GuessesEveryKind && !f.relaxesEnvelope() {
+		!f.GuessesAKind && !f.GuessesEveryKind && !f.relaxesEnvelope() && !f.PairsToAnyConsoleBase {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, v0_1.PathPair) {
 			if f.PinsKeyOfWrongProof {
 				c.keepCallerKey(r)
+			}
+			if f.PairsToAnyConsoleBase && c.pairsToAnyConsoleBase(w, r) {
+				return
 			}
 			next.ServeHTTP(w, r)
 			return
@@ -142,6 +146,51 @@ func (c *Connector) faultyRequests(next http.Handler, connection string, pinned 
 		r.ContentLength = int64(len(raw))
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), reservedSeen{}, seen)))
 	})
+}
+
+// pairsToAnyConsoleBase answers a `pair` whose `console_base` is not https as a connector
+// does that never checks it: the call is paired as the helper would pair one with an
+// https base, and the answer is signed under the connector's key. It returns false, and
+// writes nothing, for a call whose base is https, which the envelope answers.
+func (c *Connector) pairsToAnyConsoleBase(w http.ResponseWriter, r *http.Request) bool {
+	raw, err := io.ReadAll(io.LimitReader(r.Body, sign.MaxBodyBytes+1))
+	if err != nil {
+		return false
+	}
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	var m v0_1.Pair
+	if decode.Unmarshal(raw, &m) != nil || pairing.CheckConsoleBase(m.ConsoleBase) == nil {
+		return false
+	}
+	rt := c.current()
+	if rt == nil {
+		return false
+	}
+	// The base is read as https, which is what the connector would use under it.
+	m.ConsoleBase = "https://" + m.ConsoleBase[strings.Index(m.ConsoleBase, "://")+len("://"):]
+	res, err := pushService{c: c, rt: rt}.Pair(r.Context(), connect.NewRequest(&m))
+	if err != nil {
+		return false
+	}
+	out := res.Msg
+	out.ProtocolVersion, out.ConnectionId, out.Op, out.InReplyTo = v0_1.Version, m.ConnectionId, decode.OpPairResult, r.Header.Get("webhook-id")
+	body, err := decode.Marshal(out)
+	if err != nil {
+		return false
+	}
+	c.mu.Lock()
+	key := c.st.key
+	c.mu.Unlock()
+	h, err := sign.SignMessage([]ed25519.PrivateKey{key}, m.ConnectionId, "msg_pair_answer", time.Now(), body)
+	if err != nil {
+		return false
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("webhook-id", h.ID)
+	w.Header().Set("webhook-timestamp", h.Timestamp)
+	w.Header().Set("webhook-signature", h.Signature)
+	_, _ = w.Write(body)
+	return true
 }
 
 // keepCallerKey remembers the key a call of `pair` names, whatever its proof.
