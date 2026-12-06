@@ -478,6 +478,7 @@ func (k *Kit) TrustLines() []string {
 	store := shellQuote(k.Path(JavaTruststoreFile))
 	return []string{
 		"Go      SSL_CERT_FILE=" + trust,
+		"        on macOS and Windows a go.mod that names a Go older than 1.27 makes Go ignore it, with no message",
 		"Node    NODE_EXTRA_CA_CERTS=" + trust,
 		"Python  REQUESTS_CA_BUNDLE=" + trust,
 		"Java    once: cp \"${JAVA_HOME:?set JAVA_HOME}/lib/security/cacerts\" " + store +

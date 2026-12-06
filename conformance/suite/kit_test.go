@@ -433,7 +433,8 @@ func TestTrustLinesNameEachRuntimeAndQuoteThePath(t *testing.T) {
 	all := strings.Join(k.TrustLines(), "\n")
 	for _, want := range []string{
 		"SSL_CERT_FILE='/home/a b/ca/trust.pem'", "NODE_EXTRA_CA_CERTS='/home/a b/ca/trust.pem'",
-		"REQUESTS_CA_BUNDLE='/home/a b/ca/trust.pem'", "keytool -importcert", "-Djavax.net.ssl.trustStore='/home/a b/ca/java-truststore'",
+		"REQUESTS_CA_BUNDLE='/home/a b/ca/trust.pem'", "keytool -importcert",
+		"on macOS and Windows a go.mod that names a Go older than 1.27 makes Go ignore it, with no message", "-Djavax.net.ssl.trustStore='/home/a b/ca/java-truststore'",
 	} {
 		if !strings.Contains(all, want) {
 			t.Errorf("the lines do not hold %q:\n%s", want, all)
