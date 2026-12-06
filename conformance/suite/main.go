@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 )
 
 // Main runs the command line and returns the program's exit status: 0 when every
@@ -27,6 +28,9 @@ func runMain(ctx context.Context, args []string, o Options) int {
 		o.Stderr = io.Discard
 	}
 	stdout, stderr := o.Stdout, o.Stderr
+	if len(args) > 0 && args[0] == "cert" {
+		return certMain(args[1:], o)
+	}
 	cfg, err := ParseArgs(args, stderr)
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -56,4 +60,25 @@ func runMain(ctx context.Context, args []string, o Options) int {
 		}
 	}
 	return rep.ExitCode()
+}
+
+// certMain runs the cert command: 0 when it wrote the files, 2 when it could not.
+func certMain(args []string, o Options) int {
+	cfg, err := ParseCertArgs(args, o.Stderr)
+	if err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		fmt.Fprintf(o.Stderr, "membcons-conformance cert: %v\n", err)
+		return 2
+	}
+	now := time.Now
+	if o.Now != nil {
+		now = o.Now
+	}
+	if err := Cert(cfg, now(), o.Stdout); err != nil {
+		fmt.Fprintf(o.Stderr, "membcons-conformance cert: %v\n", err)
+		return 2
+	}
+	return 0
 }
