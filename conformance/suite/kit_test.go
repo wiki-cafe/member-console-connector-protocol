@@ -551,3 +551,88 @@ func TestSystemRootsFlagThatCannotBeReadIsAFlagError(t *testing.T) {
 		}
 	}
 }
+
+// Whoever can write the directory can swap trust.pem for a file that holds an
+// authority of their own, so a directory its group or others can write is refused with
+// the fix, and one they can only read is not.
+func TestOpenKitRefusesADirectoryOthersCanWrite(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("permission bits mean nothing on Windows")
+	}
+	sysFile, _ := systemRootsFile(t)
+	dir := filepath.Join(t.TempDir(), "ca")
+	if _, err := OpenKit(dir, sysFile, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []os.FileMode{0o770, 0o707, 0o777, 0o720} {
+		if err := os.Chmod(dir, mode); err != nil {
+			t.Fatal(err)
+		}
+		_, err := OpenKit(dir, sysFile, time.Now())
+		if err == nil || !strings.Contains(err.Error(), "chmod 700 "+dir) {
+			t.Errorf("a directory of mode %04o was not refused with the fix: %v", mode, err)
+		}
+	}
+	// Made by the suite, a directory is the owner's alone; one that others may read
+	// but not write is accepted.
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenKit(dir, sysFile, time.Now()); err != nil {
+		t.Errorf("a directory of mode 0755 is refused: %v", err)
+	}
+	// The cert command refuses it too, with exit status 2 and writes nothing.
+	if err := os.Chmod(dir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	work := t.TempDir()
+	code, _, errOut := certRun(t, work, "--ca-dir", dir, "--system-roots", sysFile,
+		"--cert-out", filepath.Join(work, "c.pem"), "--key-out", filepath.Join(work, "k.pem"))
+	if code != 2 || !strings.Contains(errOut, "chmod 700") {
+		t.Errorf("cert: exit status %d: %s", code, errOut)
+	}
+	if entries, _ := os.ReadDir(work); len(entries) != 0 {
+		t.Errorf("cert wrote %d files", len(entries))
+	}
+}
+
+// The suite writes trust.pem in place, which follows a link, so a link in the
+// directory is refused and the file it names is not touched.
+func TestOpenKitWritesAndReadsNothingThroughASymbolicLink(t *testing.T) {
+	sysFile, _ := systemRootsFile(t)
+	for _, name := range []string{TrustFile, AuthorityFile, AuthorityKeyFile} {
+		t.Run(name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "ca")
+			if _, err := OpenKit(dir, sysFile, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			victim := filepath.Join(t.TempDir(), "victim")
+			if err := os.WriteFile(victim, []byte("keep me"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, name)
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(victim, path); err != nil {
+				t.Skipf("no symbolic links here: %v", err)
+			}
+			_, err := OpenKit(dir, sysFile, time.Now())
+			if err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "symbolic link") {
+				t.Fatalf("a link in place of %s was not refused: %v", name, err)
+			}
+			if got, _ := os.ReadFile(victim); string(got) != "keep me" {
+				t.Errorf("the file the link names holds %q", got)
+			}
+			work := t.TempDir()
+			code, _, errOut := certRun(t, work, "--ca-dir", dir, "--system-roots", sysFile,
+				"--cert-out", filepath.Join(work, "c.pem"), "--key-out", filepath.Join(work, "k.pem"))
+			if code != 2 || !strings.Contains(errOut, "symbolic link") {
+				t.Errorf("cert: exit status %d: %s", code, errOut)
+			}
+			if got, _ := os.ReadFile(victim); string(got) != "keep me" {
+				t.Errorf("the cert command wrote through the link: %q", got)
+			}
+		})
+	}
+}

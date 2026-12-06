@@ -84,7 +84,8 @@ func (k *Kit) Path(name string) string { return filepath.Join(k.Dir, name) }
 // where the platform keeps them when it does not. A failure to find them leaves no
 // trust file, never a trust file of the test authority alone, which would leave a
 // connector unable to reach anything else. The directory is made readable by its
-// owner alone when it is made.
+// owner alone when it is made, and a directory that others can write is refused, as
+// is a file of the suite that is a symbolic link.
 func OpenKit(dir, systemRoots string, now time.Time) (*Kit, error) {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
@@ -117,8 +118,41 @@ func keyIsPrivate(fi fs.FileInfo) bool {
 // lonePatience is how many tenths of a second a lone file is waited on.
 var lonePatience = 30
 
-func openAuthority(dir string, now time.Time) (a *Authority, state AuthorityState, expired time.Time, err error) {
+// checkDirectory makes the directory when it is not there and refuses one that its
+// group or others can write, because whoever can write it can swap the trust file the
+// author's connectors then trust, and a file of the suite that is a symbolic link,
+// because the suite would then read or write the file the link names. The permission
+// bits mean nothing on Windows, where the first is not asked.
+func checkDirectory(dir string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	fi, err := os.Stat(dir)
+	if err != nil {
+		return err
+	}
+	if runtime.GOOS != "windows" && fi.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("the authority's directory %s can be written by others (mode %04o); keep it to its owner with: chmod 700 %s", dir, fi.Mode().Perm(), shellQuote(dir))
+	}
+	for _, name := range []string{AuthorityFile, AuthorityKeyFile, TrustFile} {
+		if err := refuseLink(filepath.Join(dir, name)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// refuseLink refuses a path that is a symbolic link, and accepts one that is not
+// there.
+func refuseLink(path string) error {
+	if fi, err := os.Lstat(path); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
+		return fmt.Errorf("%s is a symbolic link; the suite keeps its files in the directory itself and does not read or write through a link: delete it and run again", path)
+	}
+	return nil
+}
+
+func openAuthority(dir string, now time.Time) (a *Authority, state AuthorityState, expired time.Time, err error) {
+	if err := checkDirectory(dir); err != nil {
 		return nil, 0, time.Time{}, err
 	}
 	certPath, keyPath := filepath.Join(dir, AuthorityFile), filepath.Join(dir, AuthorityKeyFile)
@@ -406,6 +440,9 @@ func writeTrustFile(path string, system [][]byte, a *Authority) error {
 	var buf bytes.Buffer
 	for _, d := range dedupe(append(append([][]byte(nil), system...), a.cert.Raw)) {
 		buf.Write(certPEM(d))
+	}
+	if err := refuseLink(path); err != nil {
+		return err
 	}
 	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, buf.Bytes()) {
 		return nil
