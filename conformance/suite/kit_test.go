@@ -5,10 +5,17 @@ package suite
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/asn1"
 	"encoding/pem"
+	"io/fs"
+	"math/big"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -23,6 +30,14 @@ func leafOf(t *testing.T, c tls.Certificate) *x509.Certificate {
 	leaf, err := x509.ParseCertificate(c.Certificate[0])
 	if err != nil {
 		t.Fatal(err)
+	}
+	return leaf
+}
+
+func leafOfCert(c tls.Certificate) *x509.Certificate {
+	leaf, err := x509.ParseCertificate(c.Certificate[0])
+	if err != nil {
+		panic(err)
 	}
 	return leaf
 }
@@ -55,10 +70,24 @@ func poolFromFile(t *testing.T, file string) *x509.CertPool {
 	return pool
 }
 
-func verifies(c *x509.Certificate, roots *x509.CertPool, name string, now time.Time) error {
-	_, err := c.Verify(x509.VerifyOptions{
-		Roots: roots, DNSName: name, CurrentTime: now, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-	})
+// chainOptions are the options a client verifies with: the roots it trusts and the
+// certificates after the leaf that the server sent, as intermediates.
+func chainOptions(c tls.Certificate, roots *x509.CertPool, name string, now time.Time) x509.VerifyOptions {
+	inter := x509.NewCertPool()
+	for _, der := range c.Certificate[1:] {
+		cert, err := x509.ParseCertificate(der)
+		if err != nil {
+			panic(err)
+		}
+		inter.AddCert(cert)
+	}
+	return x509.VerifyOptions{
+		Roots: roots, Intermediates: inter, DNSName: name, CurrentTime: now, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+}
+
+func verifies(c tls.Certificate, roots *x509.CertPool, name string, now time.Time) error {
+	_, err := leafOfCert(c).Verify(chainOptions(c, roots, name, now))
 	return err
 }
 
@@ -82,9 +111,10 @@ func TestPermittedNames(t *testing.T) {
 	}
 }
 
-// A certificate for a name outside the constraints does not verify under Go's
-// verifier, though the authority signed it; one inside does.
-func TestAuthorityNameConstraintsRefuseOtherNamesUnderGo(t *testing.T) {
+// The name constraints sit on the intermediate. A leaf the intermediate signed for a
+// name outside them does not verify under Go's verifier, though the key signed it; one
+// inside them verifies through the chain of two.
+func TestIntermediateNameConstraintsRefuseOtherNamesUnderGo(t *testing.T) {
 	a, err := newLastingAuthority(time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -95,27 +125,202 @@ func TestAuthorityNameConstraintsRefuseOtherNamesUnderGo(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		leaf := leafOf(t, c)
-		if err := leaf.VerifyHostname(name); err != nil {
+		if len(c.Certificate) != 2 {
+			t.Fatalf("the chain for %s holds %d certificates, want a leaf and the intermediate", name, len(c.Certificate))
+		}
+		if err := leafOf(t, c).VerifyHostname(name); err != nil {
 			t.Fatal(err)
 		}
-		opts := x509.VerifyOptions{Roots: a.Pool, CurrentTime: now, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
-		if _, err := leaf.Verify(opts); err != nil {
-			t.Errorf("a certificate for %s does not verify: %v", name, err)
+		if err := verifies(c, a.Pool, dnsOnly(name), now); err != nil {
+			t.Errorf("a certificate for %s does not verify through the chain: %v", name, err)
+		}
+		// The leaf alone does not reach the root: the intermediate is what links them.
+		if _, err := leafOf(t, c).Verify(x509.VerifyOptions{Roots: a.Pool, CurrentTime: now, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}); err == nil {
+			t.Errorf("the leaf for %s verifies without the intermediate", name)
 		}
 	}
-	for _, name := range []string{"example.com", "localhost.example.com", "evil.docker.internal", "127.0.0.2", "10.1.2.3", "::2"} {
+	for _, name := range []string{"evil.example.com", "example.com", "localhost.example.com", "evil.docker.internal", "127.0.0.2", "10.1.2.3", "::2"} {
 		c, err := a.Issue(name, now) // Issue signs it: the verifier is what refuses it
 		if err != nil {
 			t.Fatal(err)
 		}
-		opts := x509.VerifyOptions{Roots: a.Pool, CurrentTime: now, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
-		_, err = leafOf(t, c).Verify(opts)
+		_, err = leafOf(t, c).Verify(chainOptions(c, a.Pool, "", now))
 		var invalid x509.CertificateInvalidError
 		if err == nil {
 			t.Errorf("a certificate for %s verifies", name)
 		} else if !asInvalid(err, &invalid) || invalid.Reason != x509.CANotAuthorizedForThisName {
 			t.Errorf("a certificate for %s was refused for another reason: %v", name, err)
+		}
+	}
+}
+
+// dnsOnly is the name to verify a host by: an address is checked by VerifyHostname, and
+// Verify takes DNS names only.
+func dnsOnly(name string) string {
+	if net.ParseIP(name) != nil {
+		return ""
+	}
+	return name
+}
+
+// The root holds no constraints and no key survives: the intermediate cannot sign
+// another authority, and the root's public key is not the one the authority signs with.
+func TestLastingAuthorityIsARootAndOneIntermediateOfPathLengthZero(t *testing.T) {
+	a, err := newLastingAuthority(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.root == nil || !a.root.IsCA || a.root.CheckSignatureFrom(a.root) != nil {
+		t.Fatal("the root is not a self-signed authority")
+	}
+	if a.cert.CheckSignatureFrom(a.root) != nil || a.cert.Issuer.String() != a.root.Subject.String() {
+		t.Error("the intermediate was not signed by the root")
+	}
+	if !a.cert.IsCA || a.cert.MaxPathLen != 0 || !a.cert.MaxPathLenZero {
+		t.Errorf("the intermediate is not an authority of path length zero: %v %d", a.cert.IsCA, a.cert.MaxPathLen)
+	}
+	if !limitedToPermittedNames(a.cert) {
+		t.Error("the intermediate does not carry the permitted names")
+	}
+	if a.root.PermittedDNSDomainsCritical || len(a.root.PermittedDNSDomains) != 0 {
+		t.Error("the root carries name constraints, which a verifier that trusts it as an anchor does not apply")
+	}
+	if pub := a.key.PublicKey; a.root.PublicKey.(*ecdsa.PublicKey).Equal(&pub) {
+		t.Error("the authority holds the root's key")
+	}
+	if !bytes.Equal(a.PEM, certPEM(a.root.Raw)) {
+		t.Error("the authority's PEM is not the root's")
+	}
+	// A second authority under the intermediate is refused by Go: path length zero.
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(7), Subject: pkix.Name{CommonName: "sub"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		KeyUsage: x509.KeyUsageCertSign, BasicConstraintsValid: true, IsCA: true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, a.cert, &key.PublicKey, a.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, _ := x509.ParseCertificate(der)
+	leafKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	leafTmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(8), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		DNSNames: []string{"localhost"}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	leafDER, err := x509.CreateCertificate(rand.Reader, leafTmpl, sub, &leafKey.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, _ := x509.ParseCertificate(leafDER)
+	inter := x509.NewCertPool()
+	inter.AddCert(a.cert)
+	inter.AddCert(sub)
+	if _, err := leaf.Verify(x509.VerifyOptions{Roots: a.Pool, Intermediates: inter, DNSName: "localhost", KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}); err == nil {
+		t.Error("a leaf under a second authority below the intermediate verifies")
+	}
+}
+
+func TestDestroyKeyZeroesTheSecret(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := key.D
+	words := d.Bits()
+	if len(words) == 0 {
+		t.Fatal("no secret to destroy")
+	}
+	destroyKey(key)
+	if d.Sign() != 0 {
+		t.Error("the secret is not zero")
+	}
+	for _, w := range words {
+		if w != 0 {
+			t.Fatal("a word of the secret is left in the memory that held it")
+		}
+	}
+}
+
+// privateKeysIn returns the public key of every private key found in the PEM files
+// under dir, so that a test can say which keys are on disk.
+func privateKeysIn(t *testing.T, dir string) []*ecdsa.PublicKey {
+	t.Helper()
+	var out []*ecdsa.PublicKey
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for {
+			var b *pem.Block
+			b, data = pem.Decode(data)
+			if b == nil {
+				return nil
+			}
+			if !strings.HasSuffix(b.Type, "PRIVATE KEY") {
+				continue
+			}
+			var key any
+			var perr error
+			switch b.Type {
+			case "EC PRIVATE KEY":
+				key, perr = x509.ParseECPrivateKey(b.Bytes)
+			default:
+				key, perr = x509.ParsePKCS8PrivateKey(b.Bytes)
+			}
+			if perr != nil {
+				t.Errorf("%s holds a %s that does not parse: %v", path, b.Type, perr)
+				continue
+			}
+			out = append(out, &key.(*ecdsa.PrivateKey).PublicKey)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// The root's key is made, used once and gone: after a run the only private key in the
+// directory is the intermediate's, and what the cert command wrote holds the leaf's.
+func TestRootKeyIsNowhereOnDiskAfterARun(t *testing.T) {
+	sysFile, _ := systemRootsFile(t)
+	work := t.TempDir()
+	ca := filepath.Join(work, "ca")
+	now := time.Now()
+	kit, err := OpenKit(ca, sysFile, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errOut := certRun(t, work, "--ca-dir", ca, "--system-roots", sysFile, "--cert-out", filepath.Join(work, "c.pem"), "--key-out", filepath.Join(work, "k.pem")); code != 0 {
+		t.Fatalf("exit status %d: %s", code, errOut)
+	}
+	rootPub := kit.Authority.root.PublicKey.(*ecdsa.PublicKey)
+	interPub := kit.Authority.cert.PublicKey.(*ecdsa.PublicKey)
+	if keys := privateKeysIn(t, ca); len(keys) != 1 || !keys[0].Equal(interPub) {
+		t.Errorf("the directory holds %d private keys, and the one there should be the intermediate's", len(keys))
+	}
+	for _, k := range privateKeysIn(t, work) {
+		if k.Equal(rootPub) {
+			t.Error("the root's key is on disk")
+		}
+	}
+	// Also after the authority has been replaced.
+	later := now.Add(lastingAuthorityLife + 48*time.Hour)
+	second, err := OpenKit(ca, sysFile, later)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if keys := privateKeysIn(t, ca); len(keys) != 1 || !keys[0].Equal(second.Authority.cert.PublicKey.(*ecdsa.PublicKey)) {
+		t.Errorf("after a replacement the directory holds %d private keys", len(keys))
+	}
+	entries, _ := os.ReadDir(ca)
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".authority-") {
+			t.Errorf("%s was left behind", e.Name())
 		}
 	}
 }
@@ -146,14 +351,14 @@ func TestTrustFileVerifiesTheSystemsAuthoritiesAndTheSuites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := verifies(leafOf(t, theirs), pool, "shop.example.org", now); err != nil {
+	if err := verifies(theirs, pool, "shop.example.org", now); err != nil {
 		t.Errorf("a certificate of the system's authorities: %v", err)
 	}
 	own, err := kit.Authority.Issue("localhost", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := verifies(leafOf(t, own), pool, "localhost", now); err != nil {
+	if err := verifies(own, pool, "localhost", now); err != nil {
 		t.Errorf("a certificate of the suite's own authority: %v", err)
 	}
 	stranger, err := NewAuthority("a stranger", now)
@@ -164,7 +369,7 @@ func TestTrustFileVerifiesTheSystemsAuthoritiesAndTheSuites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := verifies(leafOf(t, other), pool, "localhost", now); err == nil {
+	if err := verifies(other, pool, "localhost", now); err == nil {
 		t.Error("a certificate of an authority in neither set verifies")
 	}
 	// The authority is in the file once, after the system's.
@@ -204,16 +409,27 @@ func TestSecondRunReusesTheAuthorityAndNeedsNoNewTrustStep(t *testing.T) {
 	if !bytes.Equal(first.Authority.PEM, second.Authority.PEM) {
 		t.Error("the second run made another authority")
 	}
+	if !bytes.Equal(first.Authority.cert.Raw, second.Authority.cert.Raw) {
+		t.Error("the second run made another intermediate")
+	}
+	interBefore, _ := os.ReadFile(filepath.Join(dir, IntermediateFile))
+	rootBefore, _ := os.ReadFile(filepath.Join(dir, AuthorityFile))
 	trustAfter, _ := os.ReadFile(second.Trust)
 	infoAfter, _ := os.Stat(second.Trust)
 	if !bytes.Equal(trustBefore, trustAfter) || !os.SameFile(infoBefore, infoAfter) || !infoBefore.ModTime().Equal(infoAfter.ModTime()) {
 		t.Error("the second run rewrote the trust file")
 	}
+	if interAfter, _ := os.ReadFile(filepath.Join(dir, IntermediateFile)); !bytes.Equal(interBefore, interAfter) {
+		t.Error("the second run rewrote the intermediate")
+	}
+	if rootAfter, _ := os.ReadFile(filepath.Join(dir, AuthorityFile)); !bytes.Equal(rootBefore, rootAfter) {
+		t.Error("the second run rewrote the root")
+	}
 	c, err := second.Authority.Issue("127.0.0.1", now.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := verifies(leafOf(t, c), connectorsPool, "127.0.0.1", now.Add(time.Hour)); err != nil {
+	if err := verifies(c, connectorsPool, "127.0.0.1", now.Add(time.Hour)); err != nil {
 		t.Errorf("a connector that trusted the first run's file does not trust the second run's certificate: %v", err)
 	}
 }
@@ -227,7 +443,7 @@ func TestAuthorityKeyStaysWithItsOwnerAlone(t *testing.T) {
 	if _, err := OpenKit(dir, sysFile, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	for name, want := range map[string]os.FileMode{"": 0o700, AuthorityKeyFile: 0o600} {
+	for name, want := range map[string]os.FileMode{"": 0o700, IntermediateFile: 0o600} {
 		fi, err := os.Stat(filepath.Join(dir, name))
 		if err != nil {
 			t.Fatal(err)
@@ -243,7 +459,7 @@ func TestAuthorityKeyStaysWithItsOwnerAlone(t *testing.T) {
 			t.Errorf("%s was left behind", e.Name())
 		}
 	}
-	key := filepath.Join(dir, AuthorityKeyFile)
+	key := filepath.Join(dir, IntermediateFile)
 	if err := os.Chmod(key, 0o640); err != nil {
 		t.Fatal(err)
 	}
@@ -282,8 +498,20 @@ func TestExpiredAuthorityIsReplacedAndSaysSo(t *testing.T) {
 	if !bytes.Equal(stored, second.Authority.PEM) {
 		t.Error("the new authority was not stored")
 	}
+	// A new root and a new intermediate, not a new intermediate under the old root,
+	// whose key is gone and could not sign one.
+	if bytes.Equal(first.Authority.root.Raw, second.Authority.root.Raw) || bytes.Equal(first.Authority.cert.Raw, second.Authority.cert.Raw) {
+		t.Error("the root or the intermediate of the expired authority was kept")
+	}
+	if second.Authority.cert.CheckSignatureFrom(second.Authority.root) != nil {
+		t.Error("the new intermediate was not signed by the new root")
+	}
+	reopened, err := OpenKit(dir, sysFile, later.Add(time.Hour))
+	if err != nil || reopened.State != AuthorityReused || !bytes.Equal(reopened.Authority.cert.Raw, second.Authority.cert.Raw) {
+		t.Errorf("the replacement was not kept: %v, state %v", err, reopened.State)
+	}
 	if runtime.GOOS != "windows" {
-		if fi, _ := os.Stat(filepath.Join(dir, AuthorityKeyFile)); fi.Mode().Perm() != 0o600 {
+		if fi, _ := os.Stat(filepath.Join(dir, IntermediateFile)); fi.Mode().Perm() != 0o600 {
 			t.Errorf("the new key has mode %04o", fi.Mode().Perm())
 		}
 	}
@@ -305,41 +533,69 @@ func TestOpenKitRefusesAnAuthorityItDidNotMake(t *testing.T) {
 		lonePatience = 2
 		t.Cleanup(func() { lonePatience = old })
 		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, AuthorityKeyFile), []byte("x"), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, IntermediateFile), []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		_, err := OpenKit(dir, sysFile, time.Now())
 		if err == nil || !strings.Contains(err.Error(), AuthorityFile+" is missing") {
 			t.Errorf("err = %v", err)
 		}
-		if b, _ := os.ReadFile(filepath.Join(dir, AuthorityKeyFile)); string(b) != "x" {
+		if b, _ := os.ReadFile(filepath.Join(dir, IntermediateFile)); string(b) != "x" {
 			t.Error("the lone file was overwritten")
 		}
 	})
-	t.Run("an authority with no name constraints", func(t *testing.T) {
+	t.Run("an intermediate with no name constraints", func(t *testing.T) {
+		dir := t.TempDir()
+		wide, err := newChain(time.Now(), lastingAuthorityLife, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeAuthority(t, dir, wide)
+		_, err = OpenKit(dir, sysFile, time.Now())
+		if err == nil || !strings.Contains(err.Error(), "name constraints") {
+			t.Errorf("err = %v", err)
+		}
+	})
+	t.Run("a per-run authority in place of the chain", func(t *testing.T) {
 		dir := t.TempDir()
 		wide, err := NewAuthority("wide", time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}
 		kp, _ := wide.keyPEM()
-		if err := os.WriteFile(filepath.Join(dir, AuthorityKeyFile), kp, 0o600); err != nil {
+		kp = append(kp, certPEM(wide.cert.Raw)...)
+		if err := os.WriteFile(filepath.Join(dir, IntermediateFile), kp, 0o600); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(filepath.Join(dir, AuthorityFile), wide.PEM, 0o644); err != nil {
 			t.Fatal(err)
 		}
-		_, err = OpenKit(dir, sysFile, time.Now())
-		if err == nil || !strings.Contains(err.Error(), "name constraints") {
-			t.Errorf("err = %v", err)
+		if _, err = OpenKit(dir, sysFile, time.Now()); err == nil {
+			t.Error("an authority that holds no intermediate was accepted")
 		}
 	})
-	t.Run("a key that is not the certificate's", func(t *testing.T) {
+	t.Run("an intermediate its root did not sign", func(t *testing.T) {
 		dir := t.TempDir()
 		a, _ := newLastingAuthority(time.Now())
 		b, _ := newLastingAuthority(time.Now())
-		kp, _ := b.keyPEM()
-		if err := os.WriteFile(filepath.Join(dir, AuthorityKeyFile), kp, 0o600); err != nil {
+		kp, _ := a.keyPEM()
+		if err := os.WriteFile(filepath.Join(dir, IntermediateFile), kp, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, AuthorityFile), b.PEM, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := OpenKit(dir, sysFile, time.Now()); err == nil || !strings.Contains(err.Error(), "not signed by its root") {
+			t.Errorf("err = %v", err)
+		}
+	})
+	t.Run("a key that is not the intermediate's", func(t *testing.T) {
+		dir := t.TempDir()
+		a, _ := newLastingAuthority(time.Now())
+		b, _ := newLastingAuthority(time.Now())
+		der, _ := x509.MarshalPKCS8PrivateKey(b.key)
+		kp := append(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), certPEM(a.cert.Raw)...)
+		if err := os.WriteFile(filepath.Join(dir, IntermediateFile), kp, 0o600); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(filepath.Join(dir, AuthorityFile), a.PEM, 0o644); err != nil {
@@ -349,6 +605,21 @@ func TestOpenKitRefusesAnAuthorityItDidNotMake(t *testing.T) {
 			t.Errorf("err = %v", err)
 		}
 	})
+}
+
+// writeAuthority writes an authority's two files into dir as the suite does.
+func writeAuthority(t *testing.T, dir string, a *Authority) {
+	t.Helper()
+	kp, err := a.keyPEM()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, IntermediateFile), kp, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, AuthorityFile), a.PEM, 0o644); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // Runs that start together on an empty directory end with one authority.
@@ -434,7 +705,6 @@ func TestTrustLinesNameEachRuntimeAndQuoteThePath(t *testing.T) {
 	for _, want := range []string{
 		"SSL_CERT_FILE='/home/a b/ca/trust.pem'", "NODE_EXTRA_CA_CERTS='/home/a b/ca/trust.pem'",
 		"REQUESTS_CA_BUNDLE='/home/a b/ca/trust.pem'", "keytool -importcert",
-		"Java does not apply the authority's name limits: on Java it is trusted for every name",
 		"on macOS and Windows a go.mod that names a Go older than 1.27 makes Go ignore it, with no message", "-Djavax.net.ssl.trustStore='/home/a b/ca/java-truststore'",
 	} {
 		if !strings.Contains(all, want) {
@@ -602,7 +872,7 @@ func TestOpenKitRefusesADirectoryOthersCanWrite(t *testing.T) {
 // directory is refused and the file it names is not touched.
 func TestOpenKitWritesAndReadsNothingThroughASymbolicLink(t *testing.T) {
 	sysFile, _ := systemRootsFile(t)
-	for _, name := range []string{TrustFile, AuthorityFile, AuthorityKeyFile} {
+	for _, name := range []string{TrustFile, AuthorityFile, IntermediateFile} {
 		t.Run(name, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "ca")
 			if _, err := OpenKit(dir, sysFile, time.Now()); err != nil {

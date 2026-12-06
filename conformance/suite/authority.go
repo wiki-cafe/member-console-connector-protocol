@@ -19,15 +19,43 @@ import (
 )
 
 // Authority is a test authority and the certificates it issues. A run makes one that
-// lives for a day (NewAuthority), or opens the lasting one the author keeps
-// (OpenKit), whose names are limited to those the author's own machine has.
+// lives for a day (NewAuthority), a single self-signed certificate, or opens the lasting
+// one the author keeps (OpenKit), whose names are limited to those the author's own
+// machine has. The lasting one is a root and an intermediate: the root signed the
+// intermediate once and its key was destroyed at once, so the root is what a verifier
+// trusts and the intermediate, which carries the name constraints, is what signs.
 type Authority struct {
+	// cert and key are what signs a certificate: the intermediate of a lasting
+	// authority, the authority itself for a per-run one.
 	cert *x509.Certificate
 	key  *ecdsa.PrivateKey
-	// Pool holds the authority, for a client that trusts it.
+	// root is the root of a lasting authority, which holds no key; nil for a per-run
+	// authority.
+	root *x509.Certificate
+	// Pool holds what a client trusts: the root of a lasting authority, the authority
+	// itself for a per-run one. A certificate it issued verifies against it with the
+	// certificates of its chain given as intermediates.
 	Pool *x509.CertPool
-	// PEM is the authority's certificate.
+	// PEM is the certificate a client trusts, which the authority file holds.
 	PEM []byte
+}
+
+// anchor is the certificate a client trusts: the root of a lasting authority, the
+// authority itself for a per-run one.
+func (a *Authority) anchor() *x509.Certificate {
+	if a.root != nil {
+		return a.root
+	}
+	return a.cert
+}
+
+// chainTail is the DER of the certificates that follow a leaf in what the authority
+// serves: the intermediate of a lasting authority, and nothing for a per-run one.
+func (a *Authority) chainTail() [][]byte {
+	if a.root == nil {
+		return nil
+	}
+	return [][]byte{a.cert.Raw}
 }
 
 func serial() (*big.Int, error) {
@@ -101,16 +129,105 @@ func PermittedName(name string) (string, error) {
 // NewAuthority makes an authority that lives for a day, with no limit on the names it
 // signs. name only labels it.
 func NewAuthority(name string, now time.Time) (*Authority, error) {
-	return newAuthority(name, now, 24*time.Hour, false)
+	return newAuthority(name, now, 24*time.Hour)
 }
 
-// newLastingAuthority makes the authority an author keeps: ten years, and limited by
-// name constraints to the permitted names.
+// newLastingAuthority makes the authority an author keeps: a root that signs one
+// intermediate, ten years each. The intermediate carries the name constraints and a
+// path length of zero, and is the only certificate that signs. The root's key is made
+// in memory, used once and destroyed before this returns: it is never written, and
+// nothing keeps it. A verifier that trusts the root therefore trusts a key that signs
+// the permitted names alone, whether or not it applies the constraints of a trust
+// anchor, which Java does not.
 func newLastingAuthority(now time.Time) (*Authority, error) {
-	return newAuthority("membcons conformance test authority (local names only)", now, lastingAuthorityLife, true)
+	return newChain(now, lastingAuthorityLife, true)
 }
 
-func newAuthority(name string, now time.Time, life time.Duration, constrained bool) (*Authority, error) {
+// newChain is newLastingAuthority, with the intermediate's name constraints left out
+// when constrained is false, for a test that stands for an authority that has none.
+func newChain(now time.Time, life time.Duration, constrained bool) (*Authority, error) {
+	rootKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	defer destroyKey(rootKey)
+	interKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	rootSN, err := serial()
+	if err != nil {
+		return nil, err
+	}
+	rootTmpl := &x509.Certificate{
+		SerialNumber:          rootSN,
+		Subject:               pkix.Name{CommonName: "membcons conformance test root"},
+		NotBefore:             now.Add(-time.Hour),
+		NotAfter:              now.Add(life),
+		KeyUsage:              x509.KeyUsageCertSign,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+		MaxPathLen:            1,
+	}
+	rootDER, err := x509.CreateCertificate(rand.Reader, rootTmpl, rootTmpl, &rootKey.PublicKey, rootKey)
+	if err != nil {
+		return nil, err
+	}
+	root, err := x509.ParseCertificate(rootDER)
+	if err != nil {
+		return nil, err
+	}
+	interSN, err := serial()
+	if err != nil {
+		return nil, err
+	}
+	interTmpl := &x509.Certificate{
+		SerialNumber:          interSN,
+		Subject:               pkix.Name{CommonName: "membcons conformance test authority (local names only)"},
+		NotBefore:             now.Add(-time.Hour),
+		NotAfter:              now.Add(life),
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+		MaxPathLen:            0,
+		MaxPathLenZero:        true,
+	}
+	if constrained {
+		constrain(interTmpl)
+	}
+	interDER, err := x509.CreateCertificate(rand.Reader, interTmpl, root, &interKey.PublicKey, rootKey)
+	if err != nil {
+		return nil, err
+	}
+	inter, err := x509.ParseCertificate(interDER)
+	if err != nil {
+		return nil, err
+	}
+	return &Authority{cert: inter, key: interKey, root: root, Pool: poolOf(root), PEM: certPEM(rootDER)}, nil
+}
+
+// destroyKey overwrites a private key's secret. The key is already out of reach when
+// this runs, and this keeps its value out of memory that is later reused, as far as
+// Go lets a program: the words of the big integer that holds it are zeroed.
+func destroyKey(k *ecdsa.PrivateKey) {
+	words := k.D.Bits()
+	for i := range words {
+		words[i] = 0
+	}
+	k.D.SetInt64(0)
+}
+
+// constrain gives a certificate the permitted names as critical name constraints.
+func constrain(tmpl *x509.Certificate) {
+	tmpl.PermittedDNSDomainsCritical = true
+	tmpl.PermittedDNSDomains = permittedDNS
+	for _, c := range permittedIPs {
+		_, n, _ := net.ParseCIDR(c)
+		tmpl.PermittedIPRanges = append(tmpl.PermittedIPRanges, n)
+	}
+}
+
+func newAuthority(name string, now time.Time, life time.Duration) (*Authority, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, err
@@ -127,14 +244,6 @@ func newAuthority(name string, now time.Time, life time.Duration, constrained bo
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
 		BasicConstraintsValid: true,
 		IsCA:                  true,
-	}
-	if constrained {
-		tmpl.PermittedDNSDomainsCritical = true
-		tmpl.PermittedDNSDomains = permittedDNS
-		for _, c := range permittedIPs {
-			_, n, _ := net.ParseCIDR(c)
-			tmpl.PermittedIPRanges = append(tmpl.PermittedIPRanges, n)
-		}
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 	if err != nil {
@@ -157,13 +266,19 @@ func certPEM(der []byte) []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 }
 
-// keyPEM is the authority's private key in PKCS #8.
+// keyPEM is the signing key in PKCS #8, and for a lasting authority the intermediate
+// certificate that belongs to it, in one file so that the two are made and replaced
+// together.
 func (a *Authority) keyPEM() ([]byte, error) {
 	der, err := x509.MarshalPKCS8PrivateKey(a.key)
 	if err != nil {
 		return nil, err
 	}
-	return pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), nil
+	out := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
+	if a.root != nil {
+		out = append(out, certPEM(a.cert.Raw)...)
+	}
+	return out, nil
 }
 
 // NotAfter is when the authority expires.
@@ -175,14 +290,15 @@ func (a *Authority) Issue(host string, now time.Time) (tls.Certificate, error) {
 	if err != nil {
 		return tls.Certificate{}, err
 	}
-	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, nil
+	return tls.Certificate{Certificate: append([][]byte{der}, a.chainTail()...), PrivateKey: key}, nil
 }
 
 // IssueListener makes the certificate and key of a push connector's listener, as PEM
 // files the sidecar's --tls-cert and --tls-key accept. Every name must be one the
-// authority permits, and nothing is issued when one is not. The certificate lives for
-// 820 days, or until the authority expires if that is sooner. The names are the
-// certificate's subject alternative names, in the order given and without a repeat.
+// authority permits, and nothing is issued when one is not. The certificate file is a
+// chain, the certificate and then the intermediate that signed it. The certificate
+// lives for 820 days, or until the authority expires if that is sooner. The names are
+// the certificate's subject alternative names, in the order given and without a repeat.
 func (a *Authority) IssueListener(names []string, now time.Time) (certPEMBytes, keyPEMBytes []byte, notAfter time.Time, err error) {
 	var checked []string
 	seen := map[string]bool{}
@@ -211,7 +327,11 @@ func (a *Authority) IssueListener(names []string, now time.Time) (certPEMBytes, 
 	if a.cert.NotAfter.Before(notAfter) {
 		notAfter = a.cert.NotAfter
 	}
-	return certPEM(der), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: kder}), notAfter, nil
+	chain := certPEM(der)
+	for _, d := range a.chainTail() {
+		chain = append(chain, certPEM(d)...)
+	}
+	return chain, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: kder}), notAfter, nil
 }
 
 func (a *Authority) issue(hosts []string, now time.Time, life time.Duration) ([]byte, *ecdsa.PrivateKey, error) {

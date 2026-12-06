@@ -43,6 +43,10 @@ func TestCertWritesAPairThatVerifiesForEachPermittedName(t *testing.T) {
 			if err != nil {
 				t.Fatalf("the files do not load as a pair: %v", err)
 			}
+			// The file is a chain of two: the certificate, and the intermediate that signed it.
+			if len(pair.Certificate) != 2 {
+				t.Fatalf("the certificate file holds %d certificates, want the certificate and the intermediate", len(pair.Certificate))
+			}
 			leaf, err := x509.ParseCertificate(pair.Certificate[0])
 			if err != nil {
 				t.Fatal(err)
@@ -50,11 +54,7 @@ func TestCertWritesAPairThatVerifiesForEachPermittedName(t *testing.T) {
 			pool := poolFromFile(t, filepath.Join(ca, TrustFile))
 			now := time.Now()
 			opts := func(host string) x509.VerifyOptions {
-				o := x509.VerifyOptions{Roots: pool, CurrentTime: now, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
-				if net.ParseIP(host) == nil {
-					o.DNSName = host
-				}
-				return o
+				return chainOptions(pair, pool, dnsOnly(host), now)
 			}
 			for _, host := range []string{name, ContainerHost} {
 				if _, err := leaf.Verify(opts(host)); err != nil {
@@ -177,6 +177,7 @@ func TestCertDefaultsToLocalhostAndEveryNameIsListedOnce(t *testing.T) {
 	}
 }
 
+// leafFromFile is the first certificate of a chain file.
 func leafFromFile(t *testing.T, file string) *x509.Certificate {
 	t.Helper()
 	data, err := os.ReadFile(file)
@@ -184,7 +185,7 @@ func leafFromFile(t *testing.T, file string) *x509.Certificate {
 		t.Fatal(err)
 	}
 	ders := derOf(data)
-	if len(ders) != 1 {
+	if len(ders) != 2 { // the certificate and the intermediate that signed it
 		t.Fatalf("%s holds %d certificates", file, len(ders))
 	}
 	c, err := x509.ParseCertificate(ders[0])

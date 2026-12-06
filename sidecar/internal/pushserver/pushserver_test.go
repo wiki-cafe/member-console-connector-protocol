@@ -205,3 +205,69 @@ func TestAConnectionAlreadyOpenKeepsItsPair(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+// A certificate file that holds a chain, the leaf and then the intermediate that signed
+// it, is served whole, so a client that trusts the root alone verifies it.
+func TestACertificateChainFileIsServedWholeToAClientThatTrustsTheRootAlone(t *testing.T) {
+	newCA := func(tmpl *x509.Certificate, parent *x509.Certificate, parentKey *ecdsa.PrivateKey) (*x509.Certificate, *ecdsa.PrivateKey, []byte) {
+		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if parent == nil {
+			parent, parentKey = tmpl, key
+		}
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, parent, &key.PublicKey, parentKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := x509.ParseCertificate(der)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c, key, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	}
+	span := func(n int64, ca bool) *x509.Certificate {
+		return &x509.Certificate{
+			SerialNumber: big.NewInt(n), Subject: pkix.Name{CommonName: "test"},
+			NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+			BasicConstraintsValid: true, IsCA: ca, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
+		}
+	}
+	root, rootKey, _ := newCA(span(1, true), nil, nil)
+	inter, interKey, interPEM := newCA(span(2, true), root, rootKey)
+	leafTmpl := span(3, false)
+	leafTmpl.Subject = pkix.Name{}
+	leafTmpl.IPAddresses = []net.IP{net.ParseIP("127.0.0.1")}
+	leafTmpl.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}
+	_, leafKey, leafPEM := newCA(leafTmpl, inter, interKey)
+	kb, _ := x509.MarshalECPrivateKey(leafKey)
+
+	dir := t.TempDir()
+	files := pushserver.Files{Cert: filepath.Join(dir, "c.pem"), Key: filepath.Join(dir, "k.pem")}
+	if err := os.WriteFile(files.Cert, append(leafPEM, interPEM...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(files.Key, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: kb}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	initial, err := pushserver.LoadPair(files.Cert, files.Key)
+	if err != nil {
+		t.Fatalf("a chain file does not load: %v", err)
+	}
+	srv, err := pushserver.Listen("127.0.0.1:0", http.NotFoundHandler(), files, initial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	roots := x509.NewCertPool()
+	roots.AddCert(root)
+	conn, err := tls.Dial("tcp", srv.Addr(), &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12})
+	if err != nil {
+		t.Fatalf("a client that trusts the root alone does not verify the chain: %v", err)
+	}
+	defer conn.Close()
+	if n := len(conn.ConnectionState().PeerCertificates); n != 2 {
+		t.Errorf("the listener served %d certificates, want the leaf and the intermediate", n)
+	}
+}

@@ -18,6 +18,7 @@ const certUsage = `usage: membcons-conformance cert [flags]
 
 Issues a push connector's listener certificate and key from the test authority kept
 in --ca-dir, as the PEM files the sidecar's --tls-cert and --tls-key take. The
+certificate file holds the certificate and then the intermediate that signed it. The
 certificate names every --name and host.docker.internal.
 `
 

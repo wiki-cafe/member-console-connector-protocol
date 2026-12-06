@@ -113,15 +113,18 @@ serve it itself.
 The suite plays the console, and a connection is HTTPS with a verified certificate on
 your machine as in production. The suite keeps one test authority across runs, in the
 directory `--ca-dir` names (by default `membcons-conformance` in your user
-configuration directory), so that a connector trusts it once. The directory holds
-`authority.pem`, the authority's key `authority-key.pem`, which only you can read, and
-`trust.pem`. The authority carries name constraints (RFC 5280, section 4.2.1.10) that
-permit `localhost`, names under `.localhost`, `127.0.0.1`, `::1` and
-`host.docker.internal`, so a copy of it that leaks signs nothing else, for a verifier
-that enforces them, as Go's does. Java does not enforce them, so on Java the authority
-is trusted for every name. `--public-url` names its host from those names. The suite
-refuses a directory that its group or others can write, and a link in place of its
-files.
+configuration directory), so that a connector trusts it once. The authority is a root and
+one intermediate. The suite made the root, signed the intermediate with it and destroyed
+the root's key at once: the key was never written to disk and is nowhere. The
+intermediate carries name constraints (RFC 5280, section 4.2.1.10) that permit
+`localhost`, names under `.localhost`, `127.0.0.1`, `::1` and `host.docker.internal`,
+and a path length of zero, and its key is the only one that signs. The directory holds
+`authority.pem`, the root, `intermediate.pem`, the intermediate's key and certificate,
+which only you can read, and `trust.pem`. A copy of the intermediate's key that leaks
+signs nothing outside the permitted names, for every verifier that applies name
+constraints to an intermediate, as Go, OpenSSL, Node and Java do. `--public-url` names
+its host from those names. The suite refuses a directory that its group or others can
+write, and a link in place of its files.
 
 `trust.pem` holds the system's authorities and the test authority. `SSL_CERT_FILE` and
 `REQUESTS_CA_BUNDLE` replace the whole pool a program reads, and a file that held the
@@ -135,11 +138,10 @@ Node    NODE_EXTRA_CA_CERTS=/home/you/.config/membcons-conformance/trust.pem
 Python  REQUESTS_CA_BUNDLE=/home/you/.config/membcons-conformance/trust.pem
 Java    once: cp "$JAVA_HOME/lib/security/cacerts" ... && keytool -importcert ...
 Java    then: -Djavax.net.ssl.trustStore=... -Djavax.net.ssl.trustStorePassword=changeit
-        Java does not apply the authority's name limits: on Java it is trusted for every name
 ```
 
 The Java line makes a truststore from the JDK's own `cacerts`, whose password is
-`changeit`, and adds the test authority to the copy. A second run finds the authority
+`changeit`, and adds the test authority's root to the copy. A second run finds the authority
 in the directory and makes no other, so a connector that trusts the file needs no new
 step. On macOS and Windows a Go program whose `go.mod` names a Go older than 1.27
 ignores `SSL_CERT_FILE` with no message.
@@ -147,14 +149,17 @@ ignores `SSL_CERT_FILE` with no message.
 The suite finds the system's authorities in the files Linux and the BSDs keep them in,
 and in the system keychains on macOS. Where it finds none, it writes no trust file and
 says so; `--system-roots FILE` names a PEM file that holds them, as it must on Windows.
-An authority is valid for ten years. When the one in the directory has expired, the
-suite makes another, says so, and rewrites `trust.pem` in place; a connector that holds
-a copy of the old one needs the new one.
+The root and the intermediate are valid for ten years. When the intermediate in the
+directory has expired, the suite makes a new root and a new intermediate, says so, and
+rewrites `trust.pem` in place; a connector that holds a copy of the old root needs the
+new one.
 
 A push connector needs a certificate of its own. `membcons-conformance cert` issues one
 from the same authority, for `localhost` or each name given with `--name`, and always
 for `host.docker.internal`, and writes it and its key as the PEM files the sidecar's
-`--tls-cert` and `--tls-key` take:
+`--tls-cert` and `--tls-key` take. The certificate file is a chain of two, the
+certificate and then the intermediate that signed it, so that a connector that trusts the
+root alone can verify it:
 
 ```
 membcons-conformance cert --name connector.localhost \

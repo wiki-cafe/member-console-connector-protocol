@@ -23,11 +23,14 @@ import (
 
 // The files the suite keeps in the author's directory.
 const (
-	// AuthorityFile is the authority's certificate, which a client that adds to its
-	// trust may be given alone.
+	// AuthorityFile is the authority's root certificate, which a client that adds to
+	// its trust may be given alone. The root's key was destroyed when the root signed
+	// the intermediate, and is nowhere.
 	AuthorityFile = "authority.pem"
-	// AuthorityKeyFile is the authority's lasting key, readable by its owner alone.
-	AuthorityKeyFile = "authority-key.pem"
+	// IntermediateFile holds the intermediate's private key and its certificate, and
+	// is readable by its owner alone. The intermediate carries the name constraints
+	// and is the only key that signs.
+	IntermediateFile = "intermediate.pem"
 	// TrustFile holds the system's authorities and the test authority: the one file
 	// every runtime's variable names, because SSL_CERT_FILE and REQUESTS_CA_BUNDLE
 	// replace the whole pool.
@@ -62,7 +65,8 @@ const (
 	AuthorityRenewed
 )
 
-// Kit is the author's lasting authority and the trust file written from it.
+// Kit is the author's lasting authority and the trust file written from it. Its
+// Authority's PEM is the root, which AuthorityFile and the trust file hold.
 type Kit struct {
 	// Dir is the absolute path of the directory.
 	Dir       string
@@ -134,7 +138,7 @@ func checkDirectory(dir string) error {
 	if runtime.GOOS != "windows" && fi.Mode().Perm()&0o022 != 0 {
 		return fmt.Errorf("the authority's directory %s can be written by others (mode %04o); keep it to its owner with: chmod 700 %s", dir, fi.Mode().Perm(), shellQuote(dir))
 	}
-	for _, name := range []string{AuthorityFile, AuthorityKeyFile, TrustFile} {
+	for _, name := range []string{AuthorityFile, IntermediateFile, TrustFile} {
 		if err := refuseLink(filepath.Join(dir, name)); err != nil {
 			return err
 		}
@@ -155,9 +159,9 @@ func openAuthority(dir string, now time.Time) (a *Authority, state AuthorityStat
 	if err := checkDirectory(dir); err != nil {
 		return nil, 0, time.Time{}, err
 	}
-	certPath, keyPath := filepath.Join(dir, AuthorityFile), filepath.Join(dir, AuthorityKeyFile)
+	certPath, keyPath := filepath.Join(dir, AuthorityFile), filepath.Join(dir, IntermediateFile)
 	var lone error
-	// A run that is making the pair publishes the key first and the certificate
+	// A run that is making the pair publishes the intermediate first and the root
 	// next, so a lone file is waited on for a moment before it is an error.
 	for try := 0; try < lonePatience; try++ {
 		certData, cerr := os.ReadFile(certPath)
@@ -194,14 +198,17 @@ func openAuthority(dir string, now time.Time) (a *Authority, state AuthorityStat
 			return nil, 0, time.Time{}, err
 		}
 		if !keyIsPrivate(fi) {
-			return nil, 0, time.Time{}, fmt.Errorf("the authority's key %s can be read by others (mode %04o); keep it to its owner with: chmod 600 %s", keyPath, fi.Mode().Perm(), shellQuote(keyPath))
+			return nil, 0, time.Time{}, fmt.Errorf("the intermediate's key %s can be read by others (mode %04o); keep it to its owner with: chmod 600 %s", keyPath, fi.Mode().Perm(), shellQuote(keyPath))
 		}
 		a, err := parseAuthority(certData, keyData)
 		if err != nil {
 			return nil, 0, time.Time{}, fmt.Errorf("the authority in %s: %w", dir, err)
 		}
-		if now.After(a.cert.NotAfter) {
+		if now.After(a.cert.NotAfter) || now.After(a.root.NotAfter) {
 			old := a.cert.NotAfter
+			if a.root.NotAfter.Before(old) {
+				old = a.root.NotAfter
+			}
 			fresh, err := newLastingAuthority(now)
 			if err != nil {
 				return nil, 0, time.Time{}, err
@@ -221,8 +228,8 @@ func openAuthority(dir string, now time.Time) (a *Authority, state AuthorityStat
 
 // publish writes the authority into dir. A new pair is linked into place, so that a
 // run that finds the files already there leaves them be; a replacement is renamed
-// over the old pair. The key is written with its owner as its only reader before it
-// has its name.
+// over the old pair. The intermediate's key is written with its owner as its only
+// reader before it has its name.
 func publish(dir string, a *Authority, replace bool) error {
 	keyPEM, err := a.keyPEM()
 	if err != nil {
@@ -242,7 +249,7 @@ func publish(dir string, a *Authority, replace bool) error {
 	if replace {
 		put = os.Rename
 	}
-	if err := put(keyTmp, filepath.Join(dir, AuthorityKeyFile)); err != nil {
+	if err := put(keyTmp, filepath.Join(dir, IntermediateFile)); err != nil {
 		return err
 	}
 	return put(certTmp, filepath.Join(dir, AuthorityFile))
@@ -268,40 +275,67 @@ func writeTemp(dir string, data []byte, mode os.FileMode) (string, error) {
 	return name, nil
 }
 
-func parseAuthority(certData, keyData []byte) (*Authority, error) {
-	cb, _ := pem.Decode(certData)
-	if cb == nil || cb.Type != "CERTIFICATE" {
+// parseAuthority reads the root from AuthorityFile's data and the intermediate's key
+// and certificate from IntermediateFile's, and checks that they make the authority the
+// suite makes: a root that signed an intermediate, the key that belongs to the
+// intermediate, and the permitted names as the intermediate's only names.
+func parseAuthority(rootData, interData []byte) (*Authority, error) {
+	rb, _ := pem.Decode(rootData)
+	if rb == nil || rb.Type != "CERTIFICATE" {
 		return nil, errors.New(AuthorityFile + " holds no certificate")
 	}
-	cert, err := x509.ParseCertificate(cb.Bytes)
+	root, err := x509.ParseCertificate(rb.Bytes)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", AuthorityFile, err)
 	}
-	kb, _ := pem.Decode(keyData)
-	if kb == nil || kb.Type != "PRIVATE KEY" {
-		return nil, errors.New(AuthorityKeyFile + " holds no PKCS #8 private key")
+	var key *ecdsa.PrivateKey
+	var inter *x509.Certificate
+	for rest := interData; ; {
+		var b *pem.Block
+		b, rest = pem.Decode(rest)
+		if b == nil {
+			break
+		}
+		switch b.Type {
+		case "PRIVATE KEY":
+			k, err := x509.ParsePKCS8PrivateKey(b.Bytes)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", IntermediateFile, err)
+			}
+			ek, ok := k.(*ecdsa.PrivateKey)
+			if !ok {
+				return nil, errors.New(IntermediateFile + " holds no ECDSA key")
+			}
+			key = ek
+		case "CERTIFICATE":
+			if inter, err = x509.ParseCertificate(b.Bytes); err != nil {
+				return nil, fmt.Errorf("%s: %w", IntermediateFile, err)
+			}
+		}
 	}
-	k, err := x509.ParsePKCS8PrivateKey(kb.Bytes)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", AuthorityKeyFile, err)
+	if key == nil {
+		return nil, errors.New(IntermediateFile + " holds no PKCS #8 private key")
 	}
-	key, ok := k.(*ecdsa.PrivateKey)
-	if !ok {
-		return nil, errors.New(AuthorityKeyFile + " holds no ECDSA key")
+	if inter == nil {
+		return nil, errors.New(IntermediateFile + " holds no certificate")
 	}
-	if pub, ok := cert.PublicKey.(*ecdsa.PublicKey); !ok || !pub.Equal(&key.PublicKey) {
+	if pub, ok := inter.PublicKey.(*ecdsa.PublicKey); !ok || !pub.Equal(&key.PublicKey) {
 		return nil, errors.New("its key and its certificate do not belong together")
 	}
-	if !limitedToPermittedNames(cert) {
-		return nil, errors.New("its certificate does not carry the name constraints this suite gives its authority; delete both files to make a new one")
+	if !root.IsCA || root.CheckSignatureFrom(root) != nil || inter.CheckSignatureFrom(root) != nil {
+		return nil, errors.New("its intermediate was not signed by its root; delete both files to make a new authority")
 	}
-	return &Authority{cert: cert, key: key, Pool: poolOf(cert), PEM: certPEM(cert.Raw)}, nil
+	if !limitedToPermittedNames(inter) {
+		return nil, errors.New("its intermediate does not carry the name constraints this suite gives its authority; delete both files to make a new one")
+	}
+	return &Authority{cert: inter, key: key, root: root, Pool: poolOf(root), PEM: certPEM(root.Raw)}, nil
 }
 
-// limitedToPermittedNames reports that the certificate is an authority whose name
-// constraints are the permitted names and nothing wider.
+// limitedToPermittedNames reports that the certificate is an authority that signs no
+// further authority and whose name constraints are the permitted names and nothing
+// wider.
 func limitedToPermittedNames(c *x509.Certificate) bool {
-	if !c.IsCA || !c.PermittedDNSDomainsCritical {
+	if !c.IsCA || !c.PermittedDNSDomainsCritical || c.MaxPathLen != 0 || !c.MaxPathLenZero {
 		return false
 	}
 	var ips []string
@@ -438,7 +472,7 @@ func dedupe(ders [][]byte) [][]byte {
 // place, so that a container that has the file mounted keeps reading it.
 func writeTrustFile(path string, system [][]byte, a *Authority) error {
 	var buf bytes.Buffer
-	for _, d := range dedupe(append(append([][]byte(nil), system...), a.cert.Raw)) {
+	for _, d := range dedupe(append(append([][]byte(nil), system...), a.anchor().Raw)) {
 		buf.Write(certPEM(d))
 	}
 	if err := refuseLink(path); err != nil {
@@ -485,7 +519,6 @@ func (k *Kit) TrustLines() []string {
 			" && chmod u+w " + store + " && keytool -importcert -noprompt -alias membcons-test -file " + shellQuote(k.Path(AuthorityFile)) +
 			" -keystore " + store + " -storepass " + JavaTruststorePassword,
 		"Java    then: -Djavax.net.ssl.trustStore=" + store + " -Djavax.net.ssl.trustStorePassword=" + JavaTruststorePassword,
-		"        Java does not apply the authority's name limits: on Java it is trusted for every name",
 	}
 }
 
