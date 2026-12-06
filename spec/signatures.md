@@ -106,6 +106,10 @@ holds, and never under an identifier it reads from the request. The body's
 
 > "The signature header is a space delimited list of signatures associated with this webhook." (Standard Webhooks, "Webhook headers (sending metadata to consumers)")
 
+The header holds at most eight entries. A receiver refuses a message whose header
+holds more, before it verifies any entry, as it refuses one whose signature does not
+verify.
+
 A sender sends no `v1` and no `v1a` entry. A receiver skips every entry whose prefix
 is not `v2a,`, and a message whose only entries are skipped is unsigned. A `v1a`
 entry beside a `v2a` entry that verifies does not make the message invalid.
@@ -159,8 +163,8 @@ before any handler runs, and acts on nothing of a message that fails one.
    of `transports.md`.
 4. The body is one JSON object whose `connection_id` names a connection the receiver
    holds keys for: for a connector, the identifier of its own connection.
-5. A `v2a` entry of `webhook-signature` verifies under a key of the receiver's list
-   for that connection.
+5. `webhook-signature` holds at most eight entries (see "The header"), and a `v2a`
+   entry of it verifies under a key of the receiver's list for that connection.
 6. The body's `op` is present, is one of the operation names of `transports.md`, and
    is the operation of the endpoint the message arrived at. A body of operation
    `apply` posted to the forget endpoint fails here.
@@ -290,6 +294,7 @@ signature.
 signature checked under another identifier, a body signed under a connection
 identifier, an upper-cased identifier, a `v1a` entry alone and beside a `v2a` entry,
 an Ed25519ph signature, a message with no entry, a signature of another key, a body
-changed by one byte, two entries under each key, timestamps at 300 and 301 seconds in
-both directions, a `webhook-id` with a full stop, and a gzipped body signed over its
-uncoded and over its coded bytes. A verifier reaches each vector's verdict.
+changed by one byte, two entries under each key, headers of eight and of nine entries,
+timestamps at 300 and 301 seconds in both directions, a `webhook-id` with a full stop,
+and a gzipped body signed over its uncoded and over its coded bytes. A verifier reaches
+each vector's verdict.

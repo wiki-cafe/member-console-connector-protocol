@@ -174,6 +174,14 @@ func buildSignatures(apply string) (*signaturesFile, error) {
 	two.PublicKeys = []string{strangerKey}
 	refused(two, ErrSignature)
 
+	// The number of entries.
+	v = base("eight entries", "a header holds at most eight entries, and a receiver accepts one of eight whose last entry verifies")
+	v.WebhookSignature = strings.Repeat(SignV2a(old, ConnID, v.WebhookID, tsS, body)+" ", MaxEntries-1) + v.WebhookSignature
+	valid(v)
+	v = base("nine entries", "a header of more than eight entries is refused before any entry is verified, though its first entry verifies")
+	v.WebhookSignature += strings.Repeat(" "+SignV2a(old, ConnID, v.WebhookID, tsS, body), MaxEntries)
+	refused(v, ErrSignature)
+
 	// The clock.
 	v = base("timestamp six minutes old", "a timestamp more than five minutes before the verifier's clock")
 	v.VerifierClock = ts + 360

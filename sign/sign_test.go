@@ -385,6 +385,36 @@ func TestKeyForms(t *testing.T) {
 	}
 }
 
+// A header of more than eight entries is refused as a signature that does not verify,
+// before any entry is verified: nine entries that each verify are refused, and the same
+// eight are not. A signer makes no header of more than eight.
+func TestAHeaderOfMoreThanEightEntriesIsRefusedBeforeAnyIsVerified(t *testing.T) {
+	cid := "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12"
+	t0 := time.Unix(1767225600, 0)
+	pub, priv, _ := ed25519.GenerateKey(nil)
+	body := []byte(`{"op":"feed"}`)
+	h, err := sign.SignMessage([]ed25519.PrivateKey{priv}, cid, "msg_1", t0, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries := func(n int) string { return strings.TrimSpace(strings.Repeat(h.Signature+" ", n)) }
+	m := sign.Message{ConnectionID: cid, WebhookID: h.ID, Timestamp: h.Timestamp, Signature: entries(sign.MaxEntries), Body: body}
+	if err := sign.Verify(m, []ed25519.PublicKey{pub}, t0); err != nil {
+		t.Fatalf("eight entries: %v", err)
+	}
+	m.Signature = entries(sign.MaxEntries + 1)
+	if err := sign.Verify(m, []ed25519.PublicKey{pub}, t0); !errors.Is(err, sign.ErrEntries) || !errors.Is(err, sign.ErrSignature) {
+		t.Fatalf("nine entries: %v", err)
+	}
+	keys := make([]ed25519.PrivateKey, sign.MaxEntries+1)
+	for i := range keys {
+		keys[i] = priv
+	}
+	if _, err := sign.SignMessage(keys, cid, "msg_1", t0, body); !errors.Is(err, sign.ErrEntries) {
+		t.Fatalf("a signer of nine keys: %v", err)
+	}
+}
+
 // The headers are checked before the body is read: a body above the bound is refused for
 // its headers when they are missing or its timestamp is stale, and for its size only
 // when they pass.

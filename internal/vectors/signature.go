@@ -20,6 +20,10 @@ import (
 // receiver's clock beyond which the message is refused.
 const Tolerance = 300
 
+// MaxEntries is the most entries a `webhook-signature` header holds; a header with more
+// is refused as one whose signature does not verify, before any entry is verified.
+const MaxEntries = 8
+
 // The reasons Verify gives, which the vectors name as the verdict's refusal.
 var (
 	ErrWebhookID  = errors.New("webhook-id is outside its shape")
@@ -70,9 +74,10 @@ type Check struct {
 }
 
 // Verify checks a message as every receiver does: the identifier's shape, the
-// timestamp's tolerance, then each `v2a,` entry of the header under each key,
-// over the body with its coding removed. It skips every entry with another
-// prefix, so a message whose only entries are skipped is unsigned.
+// timestamp's tolerance, the removal of the body's coding, the number of the header's
+// entries, then each `v2a,` entry of the header under each key, over the body with its
+// coding removed. It skips every entry with another prefix, so a message whose only
+// entries are skipped is unsigned.
 func Verify(c Check) error {
 	if !webhookID.MatchString(c.WebhookID) {
 		return ErrWebhookID
@@ -98,9 +103,13 @@ func Verify(c Check) error {
 	default:
 		return ErrBodyCoding
 	}
+	entries := strings.Split(c.Signature, " ")
+	if len(entries) > MaxEntries {
+		return ErrSignature
+	}
 	digest := SignedDigest(c.ConnectionID, c.WebhookID, c.Timestamp, body)
 	any := false
-	for _, entry := range strings.Split(c.Signature, " ") {
+	for _, entry := range entries {
 		enc, ok := strings.CutPrefix(entry, "v2a,")
 		if !ok {
 			continue

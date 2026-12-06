@@ -34,6 +34,11 @@ const MaxBodyBytes = 1 << 20
 // reads or writes.
 const Prefix = "v2a,"
 
+// MaxEntries is the most entries a `webhook-signature` header carries. Each entry costs
+// a receiver a verification, so a header with more is refused, as one whose entries do
+// not verify is, before any is verified.
+const MaxEntries = 8
+
 // The reasons Verify gives. Each names the check that refuses, as the vectors'
 // `refusal` member does.
 var (
@@ -45,6 +50,7 @@ var (
 	ErrTooLarge   = errors.New("sign: the body is larger than 1 MiB")
 	ErrKey        = errors.New("sign: a public key is 32 bytes written as 43 characters of unpadded base64url")
 	ErrNoSigners  = errors.New("sign: at least one key is needed to sign")
+	ErrEntries    = fmt.Errorf("%w: the header carries more than 8 entries", ErrSignature)
 	errWhpkPrefix = errors.New("sign: a whpk_ key starts with whpk_")
 )
 
@@ -113,6 +119,9 @@ type Headers struct {
 func SignMessage(keys []ed25519.PrivateKey, connectionID, webhookID string, at time.Time, body []byte) (Headers, error) {
 	if len(keys) == 0 {
 		return Headers{}, ErrNoSigners
+	}
+	if len(keys) > MaxEntries {
+		return Headers{}, ErrEntries
 	}
 	ts := Timestamp(at)
 	entries := make([]string, 0, len(keys))
@@ -189,8 +198,9 @@ func CheckHeaders(webhookID, timestamp, signature string, now time.Time) error {
 // Verify checks a message as every receiver does, in the order of
 // `spec/signatures.md`: the headers' presence, the identifier's shape and the
 // timestamp's tolerance against now (CheckHeaders), the removal of the content coding
-// within the bound, and then each `v2a` entry under each key, over the decoded body. It
-// does not refuse a message whose webhook-id it has seen.
+// within the bound, and then, once a header of more than MaxEntries entries is refused
+// unread, each `v2a` entry under each key, over the decoded body. It does not refuse a
+// message whose webhook-id it has seen.
 func (k Keys) Verify(m Message, now time.Time) error {
 	if err := CheckHeaders(m.WebhookID, m.Timestamp, m.Signature, now); err != nil {
 		return err
@@ -198,6 +208,9 @@ func (k Keys) Verify(m Message, now time.Time) error {
 	body, err := DecodeBody(m.ContentEncoding, m.Body)
 	if err != nil {
 		return err
+	}
+	if strings.Count(m.Signature, " ")+1 > MaxEntries {
+		return ErrEntries
 	}
 	sigs, saw := ParseHeader(m.Signature)
 	if !saw {
