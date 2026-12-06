@@ -50,8 +50,8 @@ Windows. A connector's author runs one without a Go toolchain.
 
 The programs are built with the `x509sslcertoverrideplatform` setting at 1, from a
 `//go:debug` line in the main package, so that each reads `SSL_CERT_FILE` and
-`SSL_CERT_DIR` on every platform: the author trusts the run's test authority with
-them. The pipeline's images are Go 1.27 for the same reason.
+`SSL_CERT_DIR` on every platform: the author trusts the test authority the suite keeps
+in the directory `--ca-dir` names with them. The pipeline's images are Go 1.27 for the same reason.
 
 The step takes its token from the Woodpecker secret `forge_token`, which may write
 releases of this repository, and takes the forge's address and the repository from

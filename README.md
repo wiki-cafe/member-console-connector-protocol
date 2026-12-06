@@ -102,11 +102,68 @@ Everything a connector's author needs is in this repository. In order:
    reads the messages and holds the closed lists' values as constants, and
    `protocol/v0_1/applyloop` carries out records, one recipient at a time, and
    answers them.
-6. Run the conformance suite in `conformance/` against the connector; its reports are
-   kept in `reports/`.
+6. Run the conformance suite in `conformance/` against the connector, as the next
+   section says; its reports are kept in `reports/`.
 
 The sidecar in `sidecar/` carries the protocol's side for an application that cannot
 serve it itself.
+
+## Running the conformance suite on your machine
+
+The suite plays the console, and a connection is HTTPS with a verified certificate on
+your machine as in production. The suite keeps one test authority across runs, in the
+directory `--ca-dir` names (by default `membcons-conformance` in your user
+configuration directory), so that a connector trusts it once. The directory holds
+`authority.pem`, the authority's key `authority-key.pem`, which only you can read, and
+`trust.pem`. The authority carries name constraints (RFC 5280, section 4.2.1.10) that
+permit `localhost`, names under `.localhost`, `127.0.0.1`, `::1` and
+`host.docker.internal`, so a copy of it that leaks signs nothing else, for a verifier
+that enforces them, as Go's does. `--public-url` names its host from those names.
+
+`trust.pem` holds the system's authorities and the test authority. `SSL_CERT_FILE` and
+`REQUESTS_CA_BUNDLE` replace the whole pool a program reads, and a file that held the
+test authority alone would leave the connector unable to reach its own application.
+Every run prints the line that trusts the file for each runtime:
+
+```
+Go      SSL_CERT_FILE=/home/you/.config/membcons-conformance/trust.pem
+Node    NODE_EXTRA_CA_CERTS=/home/you/.config/membcons-conformance/trust.pem
+Python  REQUESTS_CA_BUNDLE=/home/you/.config/membcons-conformance/trust.pem
+Java    once: cp "$JAVA_HOME/lib/security/cacerts" ... && keytool -importcert ...
+Java    then: -Djavax.net.ssl.trustStore=... -Djavax.net.ssl.trustStorePassword=changeit
+```
+
+The Java line makes a truststore from the JDK's own `cacerts`, whose password is
+`changeit`, and adds the test authority to the copy. A second run finds the authority
+in the directory and makes no other, so a connector that trusts the file needs no new
+step. On macOS and Windows a Go program whose `go.mod` names a Go older than 1.27
+ignores `SSL_CERT_FILE` with no message.
+
+The suite finds the system's authorities in the files Linux and the BSDs keep them in,
+and in the system keychains on macOS. Where it finds none, it writes no trust file and
+says so; `--system-roots FILE` names a PEM file that holds them, as it must on Windows.
+An authority is valid for ten years. When the one in the directory has expired, the
+suite makes another, says so, and rewrites `trust.pem` in place; a connector that holds
+a copy of the old one needs the new one.
+
+A push connector needs a certificate of its own. `membcons-conformance cert` issues one
+from the same authority, for `localhost` or each name given with `--name`, and always
+for `host.docker.internal`, and writes it and its key as the PEM files the sidecar's
+`--tls-cert` and `--tls-key` take:
+
+```
+membcons-conformance cert --name connector.localhost \
+  --cert-out connector.pem --key-out connector-key.pem
+```
+
+The certificate lives for 825 days. A name outside the permitted names is refused
+before anything is issued. Run the suite with the Go line set, so that it trusts the
+connector's certificate by the same file the connector trusts the console's with.
+
+A connector in a container reaches a console on the host as `host.docker.internal`:
+map the name with `--add-host host.docker.internal:host-gateway`, mount `trust.pem`,
+set the variable of its runtime, and run the suite with `--listen 0.0.0.0:8443` and
+`--public-url https://host.docker.internal:8443`.
 
 ## Generating code
 

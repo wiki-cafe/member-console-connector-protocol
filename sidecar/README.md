@@ -180,12 +180,15 @@ http:
 Under either transport the sidecar verifies the console's certificate against Go's
 system pool and sends no request to a console whose certificate does not verify. The
 released programs read `SSL_CERT_FILE` and `SSL_CERT_DIR` on every platform, so an author
-can name an authority of their own, such as the one the conformance suite prints with
-`--ca-out`:
+can name an authority of their own. The conformance suite keeps one for development and
+writes `trust.pem`, which holds the system's authorities and the suite's own:
 
 ```
-SSL_CERT_FILE=/etc/membcons/console-ca.pem membcons-sidecar ...
+SSL_CERT_FILE=$HOME/.config/membcons-conformance/trust.pem membcons-sidecar ...
 ```
+
+`membcons-conformance cert` issues the files `--tls-cert` and `--tls-key` take from that
+authority. The README of the repository's root says how.
 
 On Linux, `SSL_CERT_FILE` leaves the distribution's certificate directories loaded unless
 `SSL_CERT_DIR` is set too. On Windows and macOS it replaces the platform's trust store:
