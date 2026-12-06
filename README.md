@@ -119,7 +119,9 @@ configuration directory), so that a connector trusts it once. The directory hold
 permit `localhost`, names under `.localhost`, `127.0.0.1`, `::1` and
 `host.docker.internal`, so a copy of it that leaks signs nothing else, for a verifier
 that enforces them, as Go's does. Java does not enforce them, so on Java the authority
-is trusted for every name. `--public-url` names its host from those names.
+is trusted for every name. `--public-url` names its host from those names. The suite
+refuses a directory that its group or others can write, and a link in place of its
+files.
 
 `trust.pem` holds the system's authorities and the test authority. `SSL_CERT_FILE` and
 `REQUESTS_CA_BUNDLE` replace the whole pool a program reads, and a file that held the
