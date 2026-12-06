@@ -156,7 +156,7 @@ membcons-conformance cert --name connector.localhost \
   --cert-out connector.pem --key-out connector-key.pem
 ```
 
-The certificate lives for 825 days. A name outside the permitted names is refused
+The certificate lives for 820 days. A name outside the permitted names is refused
 before anything is issued. Run the suite with the Go line set, so that it trusts the
 connector's certificate by the same file the connector trusts the console's with.
 

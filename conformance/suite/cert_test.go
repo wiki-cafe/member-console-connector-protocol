@@ -64,8 +64,9 @@ func TestCertWritesAPairThatVerifiesForEachPermittedName(t *testing.T) {
 					t.Errorf("the certificate does not name %s: %v", host, err)
 				}
 			}
-			if leaf.NotAfter.Sub(now) < 800*24*time.Hour {
-				t.Errorf("the certificate lives until %s", leaf.NotAfter)
+			// Apple refuses a validity of more than 825 days and an hour.
+			if life := leaf.NotAfter.Sub(leaf.NotBefore); life < 800*24*time.Hour || life > 825*24*time.Hour {
+				t.Errorf("the certificate is valid from %s to %s", leaf.NotBefore, leaf.NotAfter)
 			}
 			for _, want := range []string{"--tls-cert " + certFile, "--tls-key " + keyFile, "SSL_CERT_FILE="} {
 				if !strings.Contains(out, want) {

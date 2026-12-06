@@ -35,11 +35,12 @@ func serial() (*big.Int, error) {
 }
 
 // The lasting authority's lifetime, and the longest a certificate it issues for a
-// listener lives. 825 days is the longest macOS accepts for a certificate from an
-// authority the user added.
+// listener lives. macOS refuses a certificate from an authority the user added when
+// notAfter minus notBefore is more than 825 days and an hour, and notBefore is set an
+// hour back, so the certificate lives 820 days and keeps a margin under the limit.
 const (
 	lastingAuthorityLife = 10 * 365 * 24 * time.Hour
-	listenerLife         = 825 * 24 * time.Hour
+	listenerLife         = 820 * 24 * time.Hour
 )
 
 // The names a lasting authority permits (RFC 5280, section 4.2.1.10): `localhost` and
@@ -180,7 +181,7 @@ func (a *Authority) Issue(host string, now time.Time) (tls.Certificate, error) {
 // IssueListener makes the certificate and key of a push connector's listener, as PEM
 // files the sidecar's --tls-cert and --tls-key accept. Every name must be one the
 // authority permits, and nothing is issued when one is not. The certificate lives for
-// 825 days, or until the authority expires if that is sooner. The names are the
+// 820 days, or until the authority expires if that is sooner. The names are the
 // certificate's subject alternative names, in the order given and without a repeat.
 func (a *Authority) IssueListener(names []string, now time.Time) (certPEMBytes, keyPEMBytes []byte, notAfter time.Time, err error) {
 	var checked []string
