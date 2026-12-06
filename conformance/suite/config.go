@@ -72,7 +72,7 @@ func ParseArgs(args []string, errOut io.Writer) (Config, error) {
 	fs.StringVar(&c.PublicURL, "public-url", "", "the console's base the connector reaches, an https URL")
 	fs.StringVar(&c.Report, "report", "", "write the JSON report to this file")
 	fs.StringVar(&c.CAOut, "ca-out", "", "write the test authority's certificate to this file")
-	fs.StringVar(&c.CADir, "ca-dir", "", "the directory the test authority is kept in across runs (default: membcons-conformance in the user's configuration directory)")
+	fs.StringVar(&c.CADir, "ca-dir", "", "the directory the test authority is kept in across runs (default: membcons-conformance in the user's data directory)")
 	fs.StringVar(&c.SystemRoots, "system-roots", "", "a PEM file of the system's authorities, for the trust file, where the platform keeps them in no file")
 	fs.BoolVar(&perRun, "per-run-authority", false, "use an authority made for this run alone, which lives for a day and signs any name, in place of the lasting one; for a console name outside the permitted names (not with --ca-dir or --system-roots)")
 	fs.DurationVar(&c.PairTimeout, "pair-timeout", 10*time.Minute, "pull: how long to wait for the connector to pair")

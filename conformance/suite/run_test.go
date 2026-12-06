@@ -58,11 +58,12 @@ func TestMain(m *testing.M) {
 	if err := os.Mkdir(empty, 0o700); err != nil {
 		log.Fatal(err)
 	}
-	// A run that names no --ca-dir keeps its authority in the user's configuration
-	// directory, which a test never touches.
+	// A run that names no --ca-dir keeps its authority in the user's data directory,
+	// which a test never touches.
 	home := filepath.Join(dir, "home")
 	os.Setenv("HOME", home)
-	os.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	os.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
+	os.Setenv("LocalAppData", filepath.Join(home, "AppData", "Local"))
 	os.Setenv("SSL_CERT_FILE", file)
 	os.Setenv("SSL_CERT_DIR", empty)
 	// Most of a run against a reference connector is waiting, and two cases wait five

@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -42,14 +43,61 @@ const (
 	JavaTruststorePassword = "changeit"
 )
 
+// authorityDirName is the folder of the authority's directory.
+const authorityDirName = "membcons-conformance"
+
 // DefaultAuthorityDir is where the authority is kept when the author names no
-// directory: a folder of the user's configuration directory.
+// directory: a folder of the user's data directory, where the authority's key is not
+// swept up with the configuration that people keep in a repository or have a domain copy
+// to a profile server.
 func DefaultAuthorityDir() (string, error) {
-	base, err := os.UserConfigDir()
+	dir, err := authorityDirIn(runtime.GOOS, os.Getenv)
 	if err != nil {
 		return "", fmt.Errorf("no default directory for the test authority (%v): name one with --ca-dir", err)
 	}
-	return filepath.Join(base, "membcons-conformance"), nil
+	return dir, nil
+}
+
+// authorityDirIn is DefaultAuthorityDir for a system and its environment, so that each
+// system's branch is tested on any host. Go has no os.UserDataDir; this is the data
+// directory the platforms name:
+//
+//   - Linux and the BSDs: $XDG_DATA_HOME, which must be an absolute path as the XDG Base
+//     Directory Specification says, or $HOME/.local/share;
+//   - macOS: $HOME/Library/Application Support;
+//   - Windows: %LocalAppData%, the profile's local folder, which a roaming profile does not
+//     copy.
+//
+// The folder is joined with the separator of the system.
+func authorityDirIn(goos string, getenv func(string) string) (string, error) {
+	switch goos {
+	case "windows":
+		dir := getenv("LocalAppData")
+		if dir == "" {
+			return "", errors.New("%LocalAppData% is not defined")
+		}
+		return strings.TrimRight(dir, `\/`) + `\` + authorityDirName, nil
+	case "plan9", "js", "wasip1":
+		return "", fmt.Errorf("%s has no data directory the suite knows", goos)
+	case "darwin", "ios":
+		home := getenv("HOME")
+		if home == "" {
+			return "", errors.New("$HOME is not defined")
+		}
+		return path.Join(home, "Library", "Application Support", authorityDirName), nil
+	default:
+		if dir := getenv("XDG_DATA_HOME"); dir != "" {
+			if !strings.HasPrefix(dir, "/") {
+				return "", errors.New("path in $XDG_DATA_HOME is relative")
+			}
+			return path.Join(dir, authorityDirName), nil
+		}
+		home := getenv("HOME")
+		if home == "" {
+			return "", errors.New("neither $XDG_DATA_HOME nor $HOME are defined")
+		}
+		return path.Join(home, ".local", "share", authorityDirName), nil
+	}
 }
 
 // AuthorityState says what opening the directory did.

@@ -69,15 +69,15 @@ func TestParseArgsRefusesAPublicURLOutsideThePermittedNames(t *testing.T) {
 	}
 }
 
-func TestParseArgsKeepsTheAuthorityInTheNamedDirectoryOrTheUsersConfiguration(t *testing.T) {
+func TestParseArgsKeepsTheAuthorityInTheNamedDirectoryOrTheUsersDataDirectory(t *testing.T) {
 	c, err := ParseArgs([]string{"--transport", "pull", "--public-url", "https://localhost", "--ca-dir", "/some/dir"}, io.Discard)
 	if err != nil || c.CADir != "/some/dir" {
 		t.Fatalf("CADir = %q, %v", c.CADir, err)
 	}
 	if runtime.GOOS == "linux" {
-		t.Setenv("XDG_CONFIG_HOME", "/home/author/.config")
+		t.Setenv("XDG_DATA_HOME", "/home/author/.local/share")
 		c, err := ParseArgs([]string{"--transport", "pull", "--public-url", "https://localhost"}, io.Discard)
-		if err != nil || c.CADir != "/home/author/.config/membcons-conformance" {
+		if err != nil || c.CADir != "/home/author/.local/share/membcons-conformance" {
 			t.Fatalf("CADir = %q, %v", c.CADir, err)
 		}
 	}

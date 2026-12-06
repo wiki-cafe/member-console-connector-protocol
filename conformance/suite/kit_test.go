@@ -908,3 +908,70 @@ func TestOpenKitWritesAndReadsNothingThroughASymbolicLink(t *testing.T) {
 		})
 	}
 }
+
+// The default directory is the data directory of each system, written from an
+// environment given and not from the host's, so that every branch is tested on any host.
+func TestDefaultAuthorityDirIsTheDataDirectoryOfEachSystem(t *testing.T) {
+	env := func(kv ...string) func(string) string {
+		m := map[string]string{}
+		for i := 0; i < len(kv); i += 2 {
+			m[kv[i]] = kv[i+1]
+		}
+		return func(k string) string { return m[k] }
+	}
+	for _, tc := range []struct {
+		name, goos string
+		env        func(string) string
+		want       string
+	}{
+		{"linux, XDG_DATA_HOME", "linux", env("XDG_DATA_HOME", "/data/author", "HOME", "/home/a"), "/data/author/membcons-conformance"},
+		{"linux, a trailing slash", "linux", env("XDG_DATA_HOME", "/data/author/", "HOME", "/home/a"), "/data/author/membcons-conformance"},
+		{"linux, HOME only", "linux", env("HOME", "/home/a"), "/home/a/.local/share/membcons-conformance"},
+		{"linux, XDG_DATA_HOME empty", "linux", env("XDG_DATA_HOME", "", "HOME", "/home/a"), "/home/a/.local/share/membcons-conformance"},
+		{"linux, XDG_CONFIG_HOME is not read", "linux", env("XDG_CONFIG_HOME", "/cfg", "HOME", "/home/a"), "/home/a/.local/share/membcons-conformance"},
+		{"freebsd", "freebsd", env("HOME", "/home/a"), "/home/a/.local/share/membcons-conformance"},
+		{"openbsd, XDG_DATA_HOME", "openbsd", env("XDG_DATA_HOME", "/d", "HOME", "/home/a"), "/d/membcons-conformance"},
+		{"netbsd", "netbsd", env("HOME", "/home/a"), "/home/a/.local/share/membcons-conformance"},
+		{"macOS", "darwin", env("HOME", "/Users/a"), "/Users/a/Library/Application Support/membcons-conformance"},
+		{"macOS ignores XDG_DATA_HOME", "darwin", env("HOME", "/Users/a", "XDG_DATA_HOME", "/x"), "/Users/a/Library/Application Support/membcons-conformance"},
+		{"windows", "windows", env("LocalAppData", `C:\Users\a\AppData\Local`), `C:\Users\a\AppData\Local\membcons-conformance`},
+		{"windows, trailing separator", "windows", env("LocalAppData", `C:\Users\a\AppData\Local\`), `C:\Users\a\AppData\Local\membcons-conformance`},
+		{"windows ignores AppData and HOME", "windows", env("LocalAppData", `D:\L`, "AppData", `D:\Roaming`, "HOME", "/h"), `D:\L\membcons-conformance`},
+	} {
+		got, err := authorityDirIn(tc.goos, tc.env)
+		if err != nil || got != tc.want {
+			t.Errorf("%s: %q, %v; want %q", tc.name, got, err, tc.want)
+		}
+	}
+	for _, tc := range []struct {
+		name, goos string
+		env        func(string) string
+	}{
+		{"linux, nothing defined", "linux", env()},
+		{"linux, XDG_DATA_HOME relative", "linux", env("XDG_DATA_HOME", "data", "HOME", "/home/a")},
+		{"macOS, no HOME", "darwin", env()},
+		{"windows, no LocalAppData", "windows", env("AppData", `C:\Roaming`, "HOME", "/h")},
+		{"plan9", "plan9", env("HOME", "/h")},
+		{"js", "js", env("HOME", "/h")},
+	} {
+		if got, err := authorityDirIn(tc.goos, tc.env); err == nil {
+			t.Errorf("%s: %q, want an error", tc.name, got)
+		}
+	}
+}
+
+// A host with no default directory is told to name one.
+func TestNoDefaultAuthorityDirNamesTheFlag(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Setenv("LocalAppData", "")
+	} else {
+		t.Setenv("XDG_DATA_HOME", "")
+		t.Setenv("HOME", "")
+	}
+	if runtime.GOOS == "plan9" || runtime.GOOS == "js" || runtime.GOOS == "wasip1" {
+		t.Skip("no default on this system whatever the environment")
+	}
+	if _, err := DefaultAuthorityDir(); err == nil || !strings.Contains(err.Error(), "--ca-dir") {
+		t.Errorf("err = %v", err)
+	}
+}

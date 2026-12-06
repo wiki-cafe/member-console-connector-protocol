@@ -112,8 +112,10 @@ serve it itself.
 
 The suite plays the console, and a connection is HTTPS with a verified certificate on
 your machine as in production. The suite keeps one test authority across runs, in the
-directory `--ca-dir` names (by default `membcons-conformance` in your user
-configuration directory), so that a connector trusts it once. The authority is a root and
+directory `--ca-dir` names, so that a connector trusts it once. By default that is
+`membcons-conformance` in your user data directory, which is `$XDG_DATA_HOME` or
+`~/.local/share` on Linux and the BSDs, `~/Library/Application Support` on macOS and
+`%LocalAppData%` on Windows. The authority is a root and
 one intermediate. The suite made the root, signed the intermediate with it and destroyed
 the root's key at once: the key was never written to disk and is nowhere. The
 intermediate carries name constraints (RFC 5280, section 4.2.1.10) that permit
@@ -140,10 +142,10 @@ test authority alone would leave the connector unable to reach its own applicati
 Every run prints the line that trusts the file for each runtime:
 
 ```
-Go      SSL_CERT_FILE=/home/you/.config/membcons-conformance/trust.pem
+Go      SSL_CERT_FILE=/home/you/.local/share/membcons-conformance/trust.pem
         on macOS and Windows a go.mod that names a Go older than 1.27 makes Go ignore it, with no message
-Node    NODE_EXTRA_CA_CERTS=/home/you/.config/membcons-conformance/trust.pem
-Python  REQUESTS_CA_BUNDLE=/home/you/.config/membcons-conformance/trust.pem
+Node    NODE_EXTRA_CA_CERTS=/home/you/.local/share/membcons-conformance/trust.pem
+Python  REQUESTS_CA_BUNDLE=/home/you/.local/share/membcons-conformance/trust.pem
 Java    once: cp "$JAVA_HOME/lib/security/cacerts" ... && keytool -importcert ...
 Java    then: -Djavax.net.ssl.trustStore=... -Djavax.net.ssl.trustStorePassword=changeit
 ```

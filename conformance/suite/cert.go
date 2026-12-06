@@ -54,7 +54,7 @@ func ParseCertArgs(args []string, errOut io.Writer) (CertConfig, error) {
 		fmt.Fprint(errOut, certUsage)
 		fs.PrintDefaults()
 	}
-	fs.StringVar(&c.CADir, "ca-dir", "", "the directory the test authority is kept in (default: membcons-conformance in the user's configuration directory)")
+	fs.StringVar(&c.CADir, "ca-dir", "", "the directory the test authority is kept in (default: membcons-conformance in the user's data directory)")
 	fs.StringVar(&c.SystemRoots, "system-roots", "", "a PEM file of the system's authorities, for the trust file, where the platform keeps them in no file")
 	fs.Var(&names, "name", "a name the certificate carries: localhost, a name under .localhost, 127.0.0.1 or ::1; repeat it for more (default: localhost)")
 	fs.StringVar(&c.CertOut, "cert-out", "membcons-listener.pem", "write the certificate to this file")
