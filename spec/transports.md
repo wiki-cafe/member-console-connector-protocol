@@ -132,11 +132,13 @@ operation `feed`, with a body that holds a `position` or none.
 ### The answer to a feed item
 
 A pull connector answers each feed item with a `POST` to `/connectors/feed/answers`,
-operation `feed_answer`, whose body holds `in_reply_to` with the item's `id` and the
-answer to the item's operation: an apply answer, a page of the read-back, or the
-answer to a forget. The console gives the answer the effect on its stored state that
-the same answer has under push. The console refuses an answer whose `in_reply_to`
-names an item it never offered the connection, and treats the item as unanswered.
+operation `feed_answer`, whose body holds `in_reply_to` with the item's `id` as it was
+served and the answer to the item's operation: an apply answer, a page of the
+read-back, or the answer to a forget. One item can be served under several ids, since
+an item for a record carries the message identifier of the generation it is served at.
+The console gives the answer the effect on its stored state that the same answer has
+under push. A console MAY refuse an answer whose `in_reply_to` names an id it did not
+serve the connection, and then treats the item as unanswered.
 
 ### A record offered again
 
