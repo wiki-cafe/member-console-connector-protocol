@@ -126,6 +126,14 @@ constraints to an intermediate, as Go, OpenSSL, Node and Java do. `--public-url`
 its host from those names. The suite refuses a directory that its group or others can
 write, and a link in place of its files.
 
+A console on another name, such as a staging host, takes `--per-run-authority`. The suite
+then makes an authority for that run alone, which lives for a day and signs any name, and
+prints its certificate for the connector to trust, saying it is "for this run alone". It
+keeps nothing in a directory and writes no trust file, so the flag is not given with
+`--ca-dir` or `--system-roots`. Without the flag a name outside the permitted names is
+refused, so that a mistake in a local name does not quietly get the authority that signs
+any name.
+
 `trust.pem` holds the system's authorities and the test authority. `SSL_CERT_FILE` and
 `REQUESTS_CA_BUNDLE` replace the whole pool a program reads, and a file that held the
 test authority alone would leave the connector unable to reach its own application.

@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -93,5 +94,43 @@ func TestCAOutHoldsTheLastingAuthority(t *testing.T) {
 	b, _ := os.ReadFile(filepath.Join(ca, AuthorityFile))
 	if len(a) == 0 || !bytes.Equal(a, b) {
 		t.Error("--ca-out does not hold the lasting authority's certificate")
+	}
+}
+
+// A run with --per-run-authority serves a console named outside the permitted names
+// from an authority made for the run, says so as it did before the lasting authority
+// existed, and keeps nothing in the default directory.
+func TestPerRunAuthorityRunServesAnyNameAndSaysItIsForThisRunAlone(t *testing.T) {
+	// A home of this test's own, so that no other test's run has made a directory in it.
+	home := t.TempDir()
+	for k, v := range map[string]string{
+		"HOME": home, "XDG_CONFIG_HOME": filepath.Join(home, "config"), "XDG_DATA_HOME": filepath.Join(home, "data"),
+		"AppData": filepath.Join(home, "roaming"), "LocalAppData": filepath.Join(home, "local"),
+	} {
+		t.Setenv(k, v)
+	}
+	ln, _ := consoleAt(t)
+	cfg, err := ParseArgs([]string{"--transport", "pull", "--public-url", "https://console.example.test:8443", "--per-run-authority", "--pair-timeout", "50ms"}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "ca-out.pem")
+	cfg.CAOut = out
+	var errOut bytes.Buffer
+	if _, err := Run(context.Background(), cfg, Options{Registry: NewRegistry(), Listener: ln, Stderr: &errOut}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(errOut.String(), "trust this authority for this run alone") {
+		t.Errorf("the run said:\n%s", errOut.String())
+	}
+	if strings.Contains(errOut.String(), "SSL_CERT_FILE") {
+		t.Errorf("a per-run authority printed the lasting authority's trust lines:\n%s", errOut.String())
+	}
+	pem, _ := os.ReadFile(out)
+	if len(pem) == 0 || !strings.Contains(errOut.String(), string(pem)) {
+		t.Error("--ca-out does not hold the certificate the run printed")
+	}
+	if entries, _ := os.ReadDir(home); len(entries) != 0 {
+		t.Errorf("the run made %d entries in the user's directories, the first %s", len(entries), entries[0].Name())
 	}
 }

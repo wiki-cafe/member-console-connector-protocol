@@ -3,6 +3,8 @@
 package suite
 
 import (
+	"bytes"
+	"context"
 	"io"
 	"runtime"
 	"strings"
@@ -77,6 +79,43 @@ func TestParseArgsKeepsTheAuthorityInTheNamedDirectoryOrTheUsersConfiguration(t 
 		c, err := ParseArgs([]string{"--transport", "pull", "--public-url", "https://localhost"}, io.Discard)
 		if err != nil || c.CADir != "/home/author/.config/membcons-conformance" {
 			t.Fatalf("CADir = %q, %v", c.CADir, err)
+		}
+	}
+}
+
+// --per-run-authority is the explicit way to the authority of one run: the console's
+// name is then not limited to the permitted names, and nothing is kept in a directory.
+func TestParseArgsPerRunAuthorityLeavesTheDirectoryEmptyAndTheNameFree(t *testing.T) {
+	c, err := ParseArgs([]string{"--transport", "pull", "--public-url", "https://console.example.test:8443", "--per-run-authority"}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.CADir != "" {
+		t.Errorf("CADir = %q: the run's own authority keeps nothing in a directory", c.CADir)
+	}
+	// Without the flag the same name is refused, so a mistyped local name is not
+	// quietly given the authority that signs any name.
+	_, err = ParseArgs([]string{"--transport", "pull", "--public-url", "https://console.example.test:8443"}, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "outside the names the test authority permits") {
+		t.Errorf("without the flag: %v", err)
+	}
+}
+
+func TestParseArgsPerRunAuthorityWithADirectoryOrSystemRootsIsAFlagError(t *testing.T) {
+	for _, extra := range [][]string{
+		{"--ca-dir", t.TempDir()},
+		{"--system-roots", "/etc/ssl/cert.pem"},
+		{"--ca-dir", t.TempDir(), "--system-roots", "/etc/ssl/cert.pem"},
+	} {
+		args := append([]string{"--transport", "pull", "--public-url", "https://localhost", "--per-run-authority"}, extra...)
+		_, err := ParseArgs(args, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), "--per-run-authority and --") || !strings.Contains(err.Error(), "exclusive") {
+			t.Errorf("%v: err = %v", extra, err)
+		}
+		// Through the command, a flag error is exit status 2 with nothing on standard output.
+		var out, errOut bytes.Buffer
+		if code := runMain(context.Background(), args, Options{Stdout: &out, Stderr: &errOut}); code != 2 || out.Len() != 0 || !strings.Contains(errOut.String(), "--per-run-authority") {
+			t.Errorf("%v: exit status %d, stdout %q, stderr %q", extra, code, out.String(), errOut.String())
 		}
 	}
 }

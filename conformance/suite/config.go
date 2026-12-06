@@ -44,8 +44,9 @@ type Config struct {
 	// suite has made it, so a connector can trust it before the run pairs.
 	CAOut string
 	// CADir is the directory the test authority is kept in across runs. ParseArgs
-	// defaults it to DefaultAuthorityDir. A Config that leaves it empty makes the run's
-	// own authority, which lives for a day and limits no name.
+	// defaults it to DefaultAuthorityDir, unless --per-run-authority is given. A Config
+	// that leaves it empty makes the run's own authority, which lives for a day and
+	// limits no name.
 	CADir string
 	// SystemRoots is a PEM file of the system's authorities for the trust file, for a
 	// platform that keeps them in no file.
@@ -57,6 +58,7 @@ type Config struct {
 // ParseArgs reads the command line. Usage and flag errors go to errOut.
 func ParseArgs(args []string, errOut io.Writer) (Config, error) {
 	var c Config
+	var perRun bool
 	fs := flag.NewFlagSet("membcons-conformance", flag.ContinueOnError)
 	fs.SetOutput(errOut)
 	fs.Usage = func() {
@@ -72,6 +74,7 @@ func ParseArgs(args []string, errOut io.Writer) (Config, error) {
 	fs.StringVar(&c.CAOut, "ca-out", "", "write the test authority's certificate to this file")
 	fs.StringVar(&c.CADir, "ca-dir", "", "the directory the test authority is kept in across runs (default: membcons-conformance in the user's configuration directory)")
 	fs.StringVar(&c.SystemRoots, "system-roots", "", "a PEM file of the system's authorities, for the trust file, where the platform keeps them in no file")
+	fs.BoolVar(&perRun, "per-run-authority", false, "use an authority made for this run alone, which lives for a day and signs any name, in place of the lasting one; for a console name outside the permitted names (not with --ca-dir or --system-roots)")
 	fs.DurationVar(&c.PairTimeout, "pair-timeout", 10*time.Minute, "pull: how long to wait for the connector to pair")
 	if err := fs.Parse(args); err != nil {
 		return Config{}, err
@@ -79,15 +82,26 @@ func ParseArgs(args []string, errOut io.Writer) (Config, error) {
 	if fs.NArg() > 0 {
 		return Config{}, fmt.Errorf("unexpected argument %q", fs.Arg(0))
 	}
-	if err := checkSystemRootsFlag(c.SystemRoots); err != nil {
-		return Config{}, err
-	}
-	if c.CADir == "" {
-		dir, err := DefaultAuthorityDir()
-		if err != nil {
+	if perRun {
+		// The run's own authority keeps nothing in a directory, so a flag about the
+		// directory is a mistake that would otherwise do nothing.
+		if c.CADir != "" {
+			return Config{}, errors.New("--per-run-authority and --ca-dir are exclusive: the authority of one run is kept in no directory")
+		}
+		if c.SystemRoots != "" {
+			return Config{}, errors.New("--per-run-authority and --system-roots are exclusive: the authority of one run writes no trust file")
+		}
+	} else {
+		if err := checkSystemRootsFlag(c.SystemRoots); err != nil {
 			return Config{}, err
 		}
-		c.CADir = dir
+		if c.CADir == "" {
+			dir, err := DefaultAuthorityDir()
+			if err != nil {
+				return Config{}, err
+			}
+			c.CADir = dir
+		}
 	}
 	if err := c.Normalise(); err != nil {
 		return Config{}, err
