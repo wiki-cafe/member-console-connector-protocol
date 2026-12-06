@@ -372,7 +372,7 @@ func runGate(t *testing.T, transport, sidecarBin, suiteBin string) {
 
 	consoleAddr := freeAddr(t)
 	suiteArgs := []string{"-transport", transport, "-public-url", "https://" + consoleAddr + "/console",
-		"-ca-out", consoleCA, "-report", filepath.Join(work, "report.json")}
+		"-ca-dir", filepath.Join(work, "authority"), "-ca-out", consoleCA, "-report", filepath.Join(work, "report.json")}
 	suiteEnv := os.Environ()
 	if transport == "push" {
 		auth := newAuthority(t)

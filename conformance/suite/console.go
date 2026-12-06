@@ -93,7 +93,10 @@ type ConsoleOptions struct {
 	// address when it is nil.
 	Listener net.Listener
 	Listen   string
-	Now      time.Time
+	// Authority signs the console's certificate, and is the one the author trusts. It
+	// defaults to an authority made for the run.
+	Authority *Authority
+	Now       time.Time
 	// Clock tells the time the pull code's hour is counted by; it defaults to
 	// time.Now.
 	Clock func() time.Time
@@ -110,9 +113,11 @@ func NewConsole(o ConsoleOptions) (*Console, error) {
 	if err != nil {
 		return nil, err
 	}
-	trusted, err := NewAuthority("membcons conformance test authority", o.Now)
-	if err != nil {
-		return nil, err
+	trusted := o.Authority
+	if trusted == nil {
+		if trusted, err = NewAuthority("membcons conformance test authority", o.Now); err != nil {
+			return nil, err
+		}
 	}
 	rogue, err := NewAuthority("membcons conformance untrusted authority", o.Now)
 	if err != nil {

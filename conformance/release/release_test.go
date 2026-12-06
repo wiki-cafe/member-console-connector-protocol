@@ -586,7 +586,7 @@ func TestTheLinuxProgramRunsTheCoreCasesInAContainerWithNoGoToolchain(t *testing
 		"-v", work+":/work", "-e", "SSL_CERT_FILE=/work/connector-ca.pem", "--entrypoint", "/membcons-conformance", image,
 		"-transport", "push", "-address", conn.Address(), "-code", conn.Code(),
 		"-listen", listen, "-public-url", "https://"+listen+"/console",
-		"-ca-out", "/work/console-ca.pem", "-report", "/work/report.json")
+		"-ca-dir", "/work/authority", "-ca-out", "/work/console-ca.pem", "-report", "/work/report.json")
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)

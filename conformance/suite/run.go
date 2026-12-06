@@ -108,15 +108,26 @@ func Run(ctx context.Context, cfg Config, o Options) (Report, error) {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	console, err := NewConsole(ConsoleOptions{
+	var kit *Kit
+	if cfg.CADir != "" {
+		var err error
+		if kit, err = OpenKit(cfg.CADir, cfg.SystemRoots, o.Now()); err != nil {
+			return Report{}, fmt.Errorf("--ca-dir: %w", err)
+		}
+	}
+	co := ConsoleOptions{
 		Transport: cfg.Transport, PublicURL: cfg.PublicURL, Listener: o.Listener,
 		Listen: cfg.Listen, Now: o.Now(), Clock: o.Now,
-	})
+	}
+	if kit != nil {
+		co.Authority = kit.Authority
+	}
+	console, err := NewConsole(co)
 	if err != nil {
 		return Report{}, err
 	}
 	defer func() { _ = console.Close() }() // the run is over; nothing waits on the answer
-	if err := announceAuthority(console, cfg, o.Stderr); err != nil {
+	if err := announceAuthority(console, kit, cfg, o.Stderr); err != nil {
 		return Report{}, err
 	}
 
@@ -182,8 +193,12 @@ func Run(ctx context.Context, cfg Config, o Options) (Report, error) {
 	return rep, nil
 }
 
-func announceAuthority(c *Console, cfg Config, w io.Writer) error {
-	fmt.Fprintf(w, "membcons-conformance: trust this authority for this run alone:\n%s", c.Trusted.PEM)
+func announceAuthority(c *Console, kit *Kit, cfg Config, w io.Writer) error {
+	if kit != nil {
+		kit.Announce(w)
+	} else {
+		fmt.Fprintf(w, "membcons-conformance: trust this authority for this run alone:\n%s", c.Trusted.PEM)
+	}
 	if cfg.CAOut != "" {
 		if err := os.WriteFile(cfg.CAOut, c.Trusted.PEM, 0o644); err != nil {
 			return fmt.Errorf("--ca-out: %w", err)

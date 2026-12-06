@@ -43,6 +43,13 @@ type Config struct {
 	// CAOut is a file the test authority's certificate is written to as soon as the
 	// suite has made it, so a connector can trust it before the run pairs.
 	CAOut string
+	// CADir is the directory the test authority is kept in across runs. ParseArgs
+	// defaults it to DefaultAuthorityDir. A Config that leaves it empty makes the run's
+	// own authority, which lives for a day and limits no name.
+	CADir string
+	// SystemRoots is a PEM file of the system's authorities for the trust file, for a
+	// platform that keeps them in no file.
+	SystemRoots string
 	// PairTimeout is how long a pull run waits for the connector to pair.
 	PairTimeout time.Duration
 }
@@ -52,6 +59,10 @@ func ParseArgs(args []string, errOut io.Writer) (Config, error) {
 	var c Config
 	fs := flag.NewFlagSet("membcons-conformance", flag.ContinueOnError)
 	fs.SetOutput(errOut)
+	fs.Usage = func() {
+		fmt.Fprint(errOut, "usage: membcons-conformance --transport push|pull --public-url URL [flags]\n       membcons-conformance cert [flags]\n\nThe cert command issues a push connector's listener certificate from the test authority.\n")
+		fs.PrintDefaults()
+	}
 	fs.StringVar(&c.Transport, "transport", "", "the transport to play: push or pull")
 	fs.StringVar(&c.Address, "address", "", "push: the connector's address, an https URL that may carry a path")
 	fs.StringVar(&c.Code, "code", "", "push: the pairing code the connector shows")
@@ -59,12 +70,21 @@ func ParseArgs(args []string, errOut io.Writer) (Config, error) {
 	fs.StringVar(&c.PublicURL, "public-url", "", "the console's base the connector reaches, an https URL")
 	fs.StringVar(&c.Report, "report", "", "write the JSON report to this file")
 	fs.StringVar(&c.CAOut, "ca-out", "", "write the test authority's certificate to this file")
+	fs.StringVar(&c.CADir, "ca-dir", "", "the directory the test authority is kept in across runs (default: membcons-conformance in the user's configuration directory)")
+	fs.StringVar(&c.SystemRoots, "system-roots", "", "a PEM file of the system's authorities, for the trust file, where the platform keeps them in no file")
 	fs.DurationVar(&c.PairTimeout, "pair-timeout", 10*time.Minute, "pull: how long to wait for the connector to pair")
 	if err := fs.Parse(args); err != nil {
 		return Config{}, err
 	}
 	if fs.NArg() > 0 {
 		return Config{}, fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	if c.CADir == "" {
+		dir, err := DefaultAuthorityDir()
+		if err != nil {
+			return Config{}, err
+		}
+		c.CADir = dir
 	}
 	if err := c.Normalise(); err != nil {
 		return Config{}, err
@@ -102,6 +122,12 @@ func (c *Config) Normalise() error {
 		return err
 	}
 	c.PublicURL = base
+	if c.CADir != "" {
+		u, _ := url.Parse(base)
+		if _, err := PermittedName(u.Hostname()); err != nil {
+			return fmt.Errorf("--public-url: %w; its host is the name the console's certificate carries", err)
+		}
+	}
 	if c.Listen == "" {
 		u, _ := url.Parse(base)
 		port := u.Port()

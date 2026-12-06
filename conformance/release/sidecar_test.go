@@ -328,7 +328,7 @@ func TestTheLinuxSidecarPairsFromAContainerImageWithNoGoToolchain(t *testing.T) 
 
 	var suiteErr linesOf
 	suite := exec.CommandContext(ctx, suiteBin, "-transport", "push", "-address", "https://"+pushAddr, "-code", code,
-		"-public-url", "https://"+consoleAddr+"/console", "-ca-out", filepath.Join(work, "console-ca.pem"))
+		"-public-url", "https://"+consoleAddr+"/console", "-ca-dir", filepath.Join(work, "authority"), "-ca-out", filepath.Join(work, "console-ca.pem"))
 	suite.Env = append(os.Environ(), "SSL_CERT_FILE="+authFile)
 	suite.Stderr = &suiteErr
 	suite.Stdin = strings.NewReader("")
