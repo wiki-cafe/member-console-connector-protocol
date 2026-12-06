@@ -485,6 +485,7 @@ func (k *Kit) TrustLines() []string {
 			" && chmod u+w " + store + " && keytool -importcert -noprompt -alias membcons-test -file " + shellQuote(k.Path(AuthorityFile)) +
 			" -keystore " + store + " -storepass " + JavaTruststorePassword,
 		"Java    then: -Djavax.net.ssl.trustStore=" + store + " -Djavax.net.ssl.trustStorePassword=" + JavaTruststorePassword,
+		"        Java does not apply the authority's name limits: on Java it is trusted for every name",
 	}
 }
 

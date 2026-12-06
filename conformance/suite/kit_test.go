@@ -434,6 +434,7 @@ func TestTrustLinesNameEachRuntimeAndQuoteThePath(t *testing.T) {
 	for _, want := range []string{
 		"SSL_CERT_FILE='/home/a b/ca/trust.pem'", "NODE_EXTRA_CA_CERTS='/home/a b/ca/trust.pem'",
 		"REQUESTS_CA_BUNDLE='/home/a b/ca/trust.pem'", "keytool -importcert",
+		"Java does not apply the authority's name limits: on Java it is trusted for every name",
 		"on macOS and Windows a go.mod that names a Go older than 1.27 makes Go ignore it, with no message", "-Djavax.net.ssl.trustStore='/home/a b/ca/java-truststore'",
 	} {
 		if !strings.Contains(all, want) {

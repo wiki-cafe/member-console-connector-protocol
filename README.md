@@ -118,7 +118,8 @@ configuration directory), so that a connector trusts it once. The directory hold
 `trust.pem`. The authority carries name constraints (RFC 5280, section 4.2.1.10) that
 permit `localhost`, names under `.localhost`, `127.0.0.1`, `::1` and
 `host.docker.internal`, so a copy of it that leaks signs nothing else, for a verifier
-that enforces them, as Go's does. `--public-url` names its host from those names.
+that enforces them, as Go's does. Java does not enforce them, so on Java the authority
+is trusted for every name. `--public-url` names its host from those names.
 
 `trust.pem` holds the system's authorities and the test authority. `SSL_CERT_FILE` and
 `REQUESTS_CA_BUNDLE` replace the whole pool a program reads, and a file that held the
@@ -127,10 +128,12 @@ Every run prints the line that trusts the file for each runtime:
 
 ```
 Go      SSL_CERT_FILE=/home/you/.config/membcons-conformance/trust.pem
+        on macOS and Windows a go.mod that names a Go older than 1.27 makes Go ignore it, with no message
 Node    NODE_EXTRA_CA_CERTS=/home/you/.config/membcons-conformance/trust.pem
 Python  REQUESTS_CA_BUNDLE=/home/you/.config/membcons-conformance/trust.pem
 Java    once: cp "$JAVA_HOME/lib/security/cacerts" ... && keytool -importcert ...
 Java    then: -Djavax.net.ssl.trustStore=... -Djavax.net.ssl.trustStorePassword=changeit
+        Java does not apply the authority's name limits: on Java it is trusted for every name
 ```
 
 The Java line makes a truststore from the JDK's own `cacerts`, whose password is
