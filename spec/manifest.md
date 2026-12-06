@@ -68,6 +68,10 @@ A character is a Unicode code point, not a byte. A key's `key` is the provider k
 member longer than its length, or a key with a character outside that set, is refused
 with the problem `invalid_value` at the member's pointer, such as `/keys/1/unit`.
 
+No string of a manifest holds the character U+0000. A manifest with a string that holds
+it is refused with the problem `invalid_value` at the string's pointer, such as
+`/keys/1/steps/0/sentence`.
+
 ### The closed lists
 
 | Where | Values |
@@ -260,10 +264,11 @@ A console refuses a manifest that holds a field it does not know at any depth, a
 outside its list in a field whose values come from a closed list, a `protocol_version`
 above the versions it speaks, a missing or zero value where a field is required, a
 number below its minimum, a `max_read_back_page` of 0 or less, a `classes` list that
-holds a name outside the list or a name twice, a member longer than its length, and
-every fault named above. It decodes a manifest strictly even where its transport's
-decoder discards unknown fields, and a manifest is read under the snake_case names
-only, so `displayName` is a field it does not know (`json-spelling.md`).
+holds a name outside the list or a name twice, a member longer than its length, a
+string that holds U+0000, and every fault named above. It decodes a manifest strictly
+even where its transport's decoder discards unknown fields, and a manifest is read
+under the snake_case names only, so `displayName` is a field it does not know
+(`json-spelling.md`).
 
 A refused announcement stages nothing, leaves the approved manifest and any staged
 manifest as they were, and is answered with a signed answer that carries `problem` and

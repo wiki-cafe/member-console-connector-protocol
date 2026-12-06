@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -58,8 +59,9 @@ func (e *ManifestError) Error() string {
 // Manifest reads a manifest strictly from the raw body, where Connect's reader
 // discards unknown fields: a field the version does not define at any depth, a
 // lowerCamelCase spelling of one included (a manifest is read under the snake_case
-// names only), and a value outside the closed list of its field refuse the
-// manifest. An unknown field names the object that holds it. The reading does not
+// names only), a value outside the closed list of its field, and a string that holds
+// U+0000 refuse the manifest. An unknown field names the object that holds it, and a
+// string that holds U+0000 is `invalid_value` at its own pointer. The reading does not
 // make the console's other checks (a missing field, a duplicate, a rule between
 // declarations); the console makes those.
 func Manifest(raw []byte) (*v0_1.Manifest, error) {
@@ -79,6 +81,9 @@ func Manifest(raw []byte) (*v0_1.Manifest, error) {
 	}
 	if e := strictObject(obj, md, ""); e != nil {
 		return nil, e
+	}
+	if at, ok := nulIn(obj, ""); ok {
+		return nil, &ManifestError{Problem: ProblemInvalidValue, Field: at}
 	}
 	m := &v0_1.Manifest{}
 	if err := (protojson.UnmarshalOptions{DiscardUnknown: false}).Unmarshal(raw, m); err != nil {
@@ -164,6 +169,34 @@ func strictObject(o map[string]any, md protoreflect.MessageDescriptor, at string
 		}
 	}
 	return nil
+}
+
+// nulIn returns the pointer of a string of v that holds U+0000, which no string of a
+// manifest holds (spec/manifest.md, "Lengths"). It walks members in the order of their
+// names.
+func nulIn(v any, at string) (string, bool) {
+	switch x := v.(type) {
+	case string:
+		return at, strings.ContainsRune(x, 0)
+	case map[string]any:
+		names := make([]string, 0, len(x))
+		for n := range x {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		for _, n := range names {
+			if p, ok := nulIn(x[n], pointer(at, n)); ok {
+				return p, true
+			}
+		}
+	case []any:
+		for i, e := range x {
+			if p, ok := nulIn(e, pointer(at, i)); ok {
+				return p, true
+			}
+		}
+	}
+	return "", false
 }
 
 func contains(list []string, s string) bool {

@@ -135,7 +135,41 @@ func CheckManifest(raw []byte, consoleVersions []string) *Fault {
 		return f
 	}
 	c := &checker{m: m}
-	return c.manifest()
+	if f := c.manifest(); f != nil {
+		return f
+	}
+	if at, ok := nulIn(m, ""); ok {
+		return &Fault{Problem: InvalidValue, Field: at}
+	}
+	return nil
+}
+
+// nulIn returns the pointer of a string of v that holds U+0000, which no string of a
+// manifest holds (spec/manifest.md, "Lengths"). It walks members in the order of their
+// names.
+func nulIn(v any, at string) (string, bool) {
+	switch x := v.(type) {
+	case string:
+		return at, strings.ContainsRune(x, 0)
+	case obj:
+		names := make([]string, 0, len(x))
+		for n := range x {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		for _, n := range names {
+			if p, ok := nulIn(x[n], at+ptr(n)); ok {
+				return p, true
+			}
+		}
+	case []any:
+		for i, e := range x {
+			if p, ok := nulIn(e, at+ptr(i)); ok {
+				return p, true
+			}
+		}
+	}
+	return "", false
 }
 
 func unknownFields(o obj, md protoreflect.MessageDescriptor, at string) *Fault {

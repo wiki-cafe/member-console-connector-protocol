@@ -403,6 +403,10 @@ func buildRefusedManifests() *refusedManifestsFile {
 	addAt("a key of 101 characters", "/keys/1/key", func(m obj) { key(m, 1)["key"] = key(m, 1)["key"].(string) + "s" })
 	addAt("a key's display_name of 256 characters", "/keys/0/display_name", func(m obj) { key(m, 0)["display_name"] = key(m, 0)["display_name"].(string) + "e" })
 	addAt("a unit of 51 characters", "/keys/1/unit", func(m obj) { key(m, 1)["unit"] = key(m, 1)["unit"].(string) + "e" })
+	add("a display_name holding U+0000", InvalidValue, "/display_name", func(m obj) { m["display_name"] = m["display_name"].(string) + "\u0000" })
+	add("a step's sentence holding U+0000", InvalidValue, "/keys/1/steps/0/sentence", func(m obj) {
+		step(m, 1, 0)["sentence"] = "\u0000" + step(m, 1, 0)["sentence"].(string)
+	})
 	add("max_read_back_page of 0", InvalidValue, "/max_read_back_page", func(m obj) { m["max_read_back_page"] = 0 })
 	add("max_read_back_page as a string", InvalidValue, "/max_read_back_page", func(m obj) { m["max_read_back_page"] = "500" })
 	addText := func(name, problem, field string, mutate func(text string) string) {

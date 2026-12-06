@@ -168,3 +168,39 @@ func TestAKeysCharactersAndTheLengthsOfNames(t *testing.T) {
 		t.Error("51 characters are not longer than 50")
 	}
 }
+
+func TestAStringThatHoldsUPlus0000IsRefusedAtItsPointer(t *testing.T) {
+	var v struct {
+		Refused []struct {
+			Name     string          `json:"name"`
+			Manifest json.RawMessage `json:"manifest"`
+			Problem  string          `json:"problem"`
+			Field    string          `json:"field"`
+		} `json:"refused"`
+	}
+	load(t, "manifest/refused.json", &v)
+	checked := 0
+	for _, r := range v.Refused {
+		if !strings.HasSuffix(r.Name, "holding U+0000") {
+			continue
+		}
+		checked++
+		t.Run(r.Name, func(t *testing.T) {
+			_, err := decode.Manifest(r.Manifest)
+			var me *decode.ManifestError
+			if !errors.As(err, &me) {
+				t.Fatalf("the manifest was read: %v", err)
+			}
+			if me.Problem != decode.ProblemInvalidValue || me.Field != r.Field {
+				t.Fatalf("refused as %s at %q, vector says %s at %q", me.Problem, me.Field, r.Problem, r.Field)
+			}
+			// The same manifest with the character taken out is read whole.
+			if _, err := decode.Manifest([]byte(strings.ReplaceAll(string(r.Manifest), `\u0000`, ""))); err != nil {
+				t.Fatalf("without U+0000 the manifest is refused: %v", err)
+			}
+		})
+	}
+	if checked < 2 {
+		t.Fatalf("only %d vectors checked", checked)
+	}
+}

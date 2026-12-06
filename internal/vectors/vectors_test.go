@@ -1313,7 +1313,7 @@ func TestManifestVectors(t *testing.T) {
 		"a limit without order", "a limit without steps", "a switch with unit", "a switch with enforced_by", "a switch with order", "a switch with through",
 		"through naming a key the manifest does not declare", "a switch with an empty while_off", "a names entry whose required is null",
 		"a display_name of 256 characters", "a key of 101 characters", "a key's display_name of 256 characters", "a unit of 51 characters",
-		"a key with a character outside its set",
+		"a key with a character outside its set", "a display_name holding U+0000", "a step's sentence holding U+0000",
 	} {
 		if !names[want] {
 			t.Errorf("no refused manifest %q", want)
