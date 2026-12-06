@@ -4,6 +4,7 @@ package suite
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/asn1"
@@ -518,4 +519,35 @@ func TestNoCertificateTheSuiteIssuesCarriesASubject(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("a per-run console certificate", leafOf(t, c))
+}
+
+// A --system-roots file that is missing or holds no certificate is a mistake of the
+// command line: exit status 2 with a message, and nothing is made in the directory.
+func TestSystemRootsFlagThatCannotBeReadIsAFlagError(t *testing.T) {
+	empty := filepath.Join(t.TempDir(), "empty.pem")
+	if err := os.WriteFile(empty, []byte("no certificates here"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for name, file := range map[string]string{"missing": filepath.Join(t.TempDir(), "absent.pem"), "no certificate": empty} {
+		for command, args := range map[string][]string{
+			"run":  {"--transport", "pull", "--public-url", "https://localhost"},
+			"cert": {"cert", "--cert-out", filepath.Join(t.TempDir(), "c.pem"), "--key-out", filepath.Join(t.TempDir(), "k.pem")},
+		} {
+			dir := filepath.Join(t.TempDir(), "ca")
+			var out, errOut bytes.Buffer
+			full := append(append([]string(nil), args...), "--ca-dir", dir, "--system-roots", file)
+			if code := runMain(context.Background(), full, Options{Stdout: &out, Stderr: &errOut}); code != 2 {
+				t.Errorf("%s, %s: exit status %d, want 2", command, name, code)
+			}
+			if !strings.Contains(errOut.String(), "--system-roots") {
+				t.Errorf("%s, %s: the message does not name the flag: %s", command, name, errOut.String())
+			}
+			if out.Len() != 0 {
+				t.Errorf("%s, %s: standard output: %s", command, name, out.String())
+			}
+			if _, err := os.Stat(dir); err == nil {
+				t.Errorf("%s, %s: the authority's directory was made", command, name)
+			}
+		}
+	}
 }

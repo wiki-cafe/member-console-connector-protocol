@@ -79,6 +79,9 @@ func ParseArgs(args []string, errOut io.Writer) (Config, error) {
 	if fs.NArg() > 0 {
 		return Config{}, fmt.Errorf("unexpected argument %q", fs.Arg(0))
 	}
+	if err := checkSystemRootsFlag(c.SystemRoots); err != nil {
+		return Config{}, err
+	}
 	if c.CADir == "" {
 		dir, err := DefaultAuthorityDir()
 		if err != nil {

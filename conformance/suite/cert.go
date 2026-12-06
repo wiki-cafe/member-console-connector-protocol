@@ -77,6 +77,9 @@ func ParseCertArgs(args []string, errOut io.Writer) (CertConfig, error) {
 	if c.CertOut == c.KeyOut {
 		return CertConfig{}, errors.New("--cert-out and --key-out name one file")
 	}
+	if err := checkSystemRootsFlag(c.SystemRoots); err != nil {
+		return CertConfig{}, err
+	}
 	if c.CADir == "" {
 		dir, err := DefaultAuthorityDir()
 		if err != nil {

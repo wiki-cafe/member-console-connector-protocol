@@ -357,6 +357,18 @@ func loadSystemRoots(file string) ([][]byte, error) {
 	return ders, nil
 }
 
+// checkSystemRootsFlag refuses a --system-roots file that cannot be read or holds no
+// certificate: a mistyped flag is an error of the command line, and the run does not
+// go on without the trust file the author asked for. A run that names no file is not
+// asked, because a platform that keeps no system authorities is not an error.
+func checkSystemRootsFlag(file string) error {
+	if file == "" {
+		return nil
+	}
+	_, err := loadSystemRoots(file)
+	return err
+}
+
 // derOf returns the DER of every certificate in PEM data that parses, and leaves the
 // rest, as Go does when it loads a bundle.
 func derOf(data []byte) [][]byte {
