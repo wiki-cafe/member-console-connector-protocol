@@ -171,7 +171,9 @@ only when the proof verifies.
 
 The push connector takes the console's base from the call's `console_base`, as a pull
 connector takes it from the code, and sends its later announcements and full reads
-under `<console_base>/connectors/`.
+under `<console_base>/connectors/`. The base has the scheme `https`, as a pull code's
+does, because every call to the console is over HTTPS: the connector refuses a `pair`
+whose `console_base` has another scheme as a malformed call (see "A malformed call").
 
 ## The first call and its answer
 
@@ -183,7 +185,7 @@ The side that makes the first call sends `pair` with the members of the envelope
 | `caller_key` | the caller's public key, unpadded base64url of its 32 bytes |
 | `proof` | the caller's proof of the code over its own key and the connection identifier, unpadded base64url of 32 bytes |
 | `manifest` | under pull, the connector's manifest |
-| `console_base` | under push, the console's `base-url` without a trailing slash |
+| `console_base` | under push, the console's `base-url` without a trailing slash; its scheme is `https` |
 
 The answerer verifies the proof before it pins any key, pins the caller's key only
 on a proof that verifies, and answers `pair_result` with an `outcome`:
@@ -237,8 +239,8 @@ absent value another meaning.
 A receiver refuses, without stretching the secret and spending no attempt, a `pair`
 
 - whose `connection_id` is not 36 lowercase ASCII characters in the 8-4-4-4-12 form,
-  or
-- whose `caller_key` or `proof` does not decode to 32 bytes.
+- whose `caller_key` or `proof` does not decode to 32 bytes, or
+- sent to a push connector, whose `console_base` does not have the scheme `https`.
 
 It answers with HTTP status 400 and no body. The caller reads that answer as not
 paired, pins nothing, and does not send that call again. The forms that do not
