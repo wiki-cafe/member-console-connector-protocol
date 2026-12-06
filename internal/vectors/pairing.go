@@ -134,12 +134,26 @@ func PairShape(id, callerKey, proof string) error {
 }
 
 // ConsoleBaseShape is the check a push connector makes of a `pair`'s `console_base`,
-// in the same place as PairShape: the base has the scheme `https`. A pair that fails
-// it is answered with HTTP status 400 and no body.
+// in the same place as PairShape: the base is an `https` URL with a host and with no
+// user information, query, fragment or trailing slash, and it may carry a path. A bare
+// `?` is a query and a bare `#` a fragment. A pair that fails it is answered with HTTP
+// status 400 and no body.
 func ConsoleBaseShape(base string) error {
 	u, err := url.Parse(base)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" {
-		return errors.New("console_base does not have the scheme https")
+		return errors.New("console_base is not an https URL with a host")
+	}
+	if u.User != nil {
+		return errors.New("console_base has user information")
+	}
+	if u.RawQuery != "" || u.ForceQuery || strings.Contains(base, "?") {
+		return errors.New("console_base has a query")
+	}
+	if u.Fragment != "" || strings.Contains(base, "#") {
+		return errors.New("console_base has a fragment")
+	}
+	if strings.HasSuffix(base, "/") {
+		return errors.New("console_base has a trailing slash")
 	}
 	return nil
 }

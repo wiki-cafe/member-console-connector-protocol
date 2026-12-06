@@ -661,8 +661,8 @@ func TestClassifySaysWhatToDoWithAMessageByTheKeyThatSignedIt(t *testing.T) {
 	check("a connector that never paired", never, msg(pinnedPriv, t0), pairing.GateUnknown, sign.ErrSignature)
 }
 
-// A `pair` whose console_base does not have the scheme https is malformed: refused at
-// no cost, with no attempt spent and the code live, so that the call is not one that a
+// A `pair` whose console_base is not an https URL with a host and no user information,
+// query, fragment or trailing slash is malformed: refused at no cost, with no attempt spent and the code live, so that the call is not one that a
 // console sends and a connector pairs to.
 func TestAConsoleBaseThatIsNotHTTPSIsMalformedAndSpendsNothing(t *testing.T) {
 	v, secret, _ := newVerifier(t)
@@ -673,6 +673,10 @@ func TestAConsoleBaseThatIsNotHTTPSIsMalformedAndSpendsNothing(t *testing.T) {
 		"http://console.example.org", "HTTP://console.example.org", "", "console.example.org", "//console.example.org",
 		"ftp://console.example.org", "wss://console.example.org", "https://", "https:///console", "https://:443", "https:console.example.org",
 		"http://console.example.org/https://x", " https://console.example.org", "https://console.example.org\n",
+		// A trailing slash, a query, a fragment and user information: the console's base has none.
+		"https://console.example.org/", "https://console.example.org/forum/", "https://console.example.org?x=1", "https://console.example.org?",
+		"https://console.example.org/forum?", "https://console.example.org#f", "https://console.example.org#", "https://console.example.org/forum#",
+		"https://user@console.example.org", "https://user:secret@console.example.org", "https://@console.example.org", "https://:@console.example.org",
 	} {
 		r := v.Handle(t0, id, key, good, bad)
 		if !r.Malformed || r.Outcome != pairing.OutcomeUnknown || r.Pin != nil || r.AnswerKey != "" {
@@ -693,12 +697,15 @@ func TestAConsoleBaseThatIsNotHTTPSIsMalformedAndSpendsNothing(t *testing.T) {
 }
 
 func TestCheckConsoleBase(t *testing.T) {
-	for _, ok := range []string{"https://console.example.org", "https://console.example.org:8443/console", "https://127.0.0.1:9", "https://[::1]:9", "HTTPS://c.example"} {
+	for _, ok := range []string{"https://console.example.org", "https://console.example.org:8443/console", "https://127.0.0.1:9", "https://[::1]:9", "HTTPS://c.example", "https://c.example/a/b", "https://u.example/%2F"} {
 		if err := pairing.CheckConsoleBase(ok); err != nil {
 			t.Errorf("%q: %v", ok, err)
 		}
 	}
-	for _, bad := range []string{"", "http://c.example", "c.example", "https://", "https://:1", "mailto:a@b", "https://c.example\x7f"} {
+	for _, bad := range []string{"", "http://c.example", "c.example", "https://", "https://:1", "mailto:a@b", "https://c.example\x7f",
+		"https://c.example/", "https://c.example/a/", "https://c.example//", "https://c.example?", "https://c.example?x=1", "https://c.example/a?x=1",
+		"https://c.example#", "https://c.example#f", "https://c.example/a#f", "https://c.example?x=1#f", "https://u@c.example", "https://u:p@c.example",
+		"https://@c.example", "https://:@c.example"} {
 		if err := pairing.CheckConsoleBase(bad); err != pairing.ErrMalformed {
 			t.Errorf("%q: %v", bad, err)
 		}

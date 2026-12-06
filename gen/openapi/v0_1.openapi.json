@@ -885,7 +885,7 @@
             ]
           },
           "console_base": {
-            "description": "console_base is, under push, the console's `base-url` without a trailing\nslash.",
+            "description": "console_base is, under push, the console's `base-url` without a trailing\nslash: an `https` URL with a host, which may carry a path and carries no user\ninformation, query, fragment or trailing slash.",
             "type": [
               "string",
               "null"

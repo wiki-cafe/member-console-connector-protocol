@@ -758,11 +758,17 @@ func TestAPushPairWhoseConsoleBaseIsNotHTTPSIsRefused400WithNoBody(t *testing.T)
 		return `{"protocol_version":"0.1","connection_id":"` + connection + `","op":"pair","caller_key":"` + key + `","proof":"` + proof32 + `"` + member + `}`
 	}
 	for name, body := range map[string]string{
-		"http":       withBase(`,"console_base":"http://console.example.org"`),
-		"no scheme":  withBase(`,"console_base":"console.example.org"`),
-		"empty":      withBase(`,"console_base":""`),
-		"absent":     withBase(``),
-		"not a text": withBase(`,"console_base":7`),
+		"http":              withBase(`,"console_base":"http://console.example.org"`),
+		"no scheme":         withBase(`,"console_base":"console.example.org"`),
+		"empty":             withBase(`,"console_base":""`),
+		"absent":            withBase(``),
+		"not a text":        withBase(`,"console_base":7`),
+		"a trailing slash":  withBase(`,"console_base":"https://console.example.org/"`),
+		"a query":           withBase(`,"console_base":"https://console.example.org?x=1"`),
+		"an empty query":    withBase(`,"console_base":"https://console.example.org?"`),
+		"a fragment":        withBase(`,"console_base":"https://console.example.org#f"`),
+		"an empty fragment": withBase(`,"console_base":"https://console.example.org#"`),
+		"user information":  withBase(`,"console_base":"https://user:secret@console.example.org"`),
 	} {
 		res := request{path: v0_1.PathPair, body: body, key: fresh}.do(t, srv)
 		if got := readAll(t, res); res.StatusCode != 400 || len(got) != 0 || svc.pairs.Load() != 0 {

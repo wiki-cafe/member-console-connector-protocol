@@ -11,6 +11,7 @@ import (
 	"errors"
 	"net/url"
 	"regexp"
+	"strings"
 
 	"membcons.dev/connector/sign"
 )
@@ -140,14 +141,20 @@ func CheckPair(connectionID, callerKey, proof string) (Call, error) {
 
 // CheckConsoleBase is a push connector's check of the `console_base` of a `pair`,
 // made before it stretches the secret and without spending an attempt. It returns
-// ErrMalformed for a base that does not have the scheme `https` or names no host: a
-// connector sends its announcements and full reads under that base, and every call to
-// the console is HTTPS. It reads the scheme as a pull code's is read, so `HTTPS://`
-// is `https`. A base the connector holds to a stricter form, such as one with no
-// trailing slash, is its own to refuse further.
+// ErrMalformed for a base that is not an `https` URL with a host and with no user
+// information, query, fragment or trailing slash: a connector sends its
+// announcements and full reads under that base, every call to the console is HTTPS,
+// and a path appended to a base with a query or a fragment lands in the query or is
+// never sent. A bare `?` is a query and a bare `#` a fragment. It keeps a path, which
+// a console may serve under, and reads the scheme as a pull code's is read, so
+// `HTTPS://` is `https`.
 func CheckConsoleBase(base string) error {
 	u, err := url.Parse(base)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" {
+		return ErrMalformed
+	}
+	if u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" ||
+		strings.ContainsAny(base, "?#") || strings.HasSuffix(base, "/") {
 		return ErrMalformed
 	}
 	return nil

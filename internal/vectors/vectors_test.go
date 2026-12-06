@@ -1061,9 +1061,9 @@ func TestPairingVectors(t *testing.T) {
 		if err == nil {
 			err = vectors.ConsoleBaseShape(b.ConsoleBase)
 		}
-		if p.Name == "well formed" {
-			if err != nil || p.Answer["shape"] != "accepted" {
-				t.Errorf("well formed: %v", err)
+		if p.Answer["shape"] == "accepted" {
+			if err != nil {
+				t.Errorf("%s: %v", p.Name, err)
 			}
 			continue
 		}
@@ -1074,7 +1074,10 @@ func TestPairingVectors(t *testing.T) {
 			t.Errorf("%s: answer %v", p.Name, p.Answer)
 		}
 	}
-	for _, want := range []string{"caller_key of 31 bytes", "proof of 31 bytes", "upper-case identifier", "console_base with the scheme http"} {
+	for _, want := range []string{"caller_key of 31 bytes", "proof of 31 bytes", "upper-case identifier", "console_base with the scheme http",
+		"console_base with a trailing slash", "console_base with a path and a trailing slash", "console_base with a query",
+		"console_base with an empty query", "console_base with a fragment", "console_base with an empty fragment",
+		"console_base with user information", "console_base with a path", "console_base with an upper-case scheme"} {
 		found := false
 		for _, p := range f.Pairs {
 			found = found || p.Name == want

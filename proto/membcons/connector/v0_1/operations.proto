@@ -50,7 +50,8 @@ message Pair {
   Manifest manifest = 6;
 
   // console_base is, under push, the console's `base-url` without a trailing
-  // slash.
+  // slash: an `https` URL with a host, which may carry a path and carries no user
+  // information, query, fragment or trailing slash.
   string console_base = 7;
 }
 

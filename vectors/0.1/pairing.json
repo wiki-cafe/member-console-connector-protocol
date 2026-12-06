@@ -353,6 +353,162 @@
       }
     },
     {
+      "name": "console_base with a trailing slash",
+      "reason": "under push, the console's base ends in a slash, which the console's base-url never does: a path written after it would begin with two slashes",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "pair",
+        "caller_key": "ibG_6IMT3P7t9W9PKLHVCpHivt4wUF12VQEgxqTmwmk",
+        "proof": "waGzmOpGIzUFPrO0QlvaYAMZKxIqPWPT7lVHyd4Q9ks",
+        "console_base": "https://console.example.org/"
+      },
+      "answer": {
+        "body": null,
+        "http_status": 400,
+        "spends_attempt": false,
+        "stretches_secret": false
+      }
+    },
+    {
+      "name": "console_base with a path and a trailing slash",
+      "reason": "under push, the console's base ends in a slash after a path",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "pair",
+        "caller_key": "ibG_6IMT3P7t9W9PKLHVCpHivt4wUF12VQEgxqTmwmk",
+        "proof": "waGzmOpGIzUFPrO0QlvaYAMZKxIqPWPT7lVHyd4Q9ks",
+        "console_base": "https://console.example.org/forum/"
+      },
+      "answer": {
+        "body": null,
+        "http_status": 400,
+        "spends_attempt": false,
+        "stretches_secret": false
+      }
+    },
+    {
+      "name": "console_base with a query",
+      "reason": "under push, the console's base carries a query, and a path written after it would land in the query",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "pair",
+        "caller_key": "ibG_6IMT3P7t9W9PKLHVCpHivt4wUF12VQEgxqTmwmk",
+        "proof": "waGzmOpGIzUFPrO0QlvaYAMZKxIqPWPT7lVHyd4Q9ks",
+        "console_base": "https://console.example.org?x=1"
+      },
+      "answer": {
+        "body": null,
+        "http_status": 400,
+        "spends_attempt": false,
+        "stretches_secret": false
+      }
+    },
+    {
+      "name": "console_base with an empty query",
+      "reason": "under push, the console's base ends in a question mark with nothing after it, which is still a query",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "pair",
+        "caller_key": "ibG_6IMT3P7t9W9PKLHVCpHivt4wUF12VQEgxqTmwmk",
+        "proof": "waGzmOpGIzUFPrO0QlvaYAMZKxIqPWPT7lVHyd4Q9ks",
+        "console_base": "https://console.example.org?"
+      },
+      "answer": {
+        "body": null,
+        "http_status": 400,
+        "spends_attempt": false,
+        "stretches_secret": false
+      }
+    },
+    {
+      "name": "console_base with a fragment",
+      "reason": "under push, the console's base carries a fragment, which is never sent, so a path written after it would be lost",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "pair",
+        "caller_key": "ibG_6IMT3P7t9W9PKLHVCpHivt4wUF12VQEgxqTmwmk",
+        "proof": "waGzmOpGIzUFPrO0QlvaYAMZKxIqPWPT7lVHyd4Q9ks",
+        "console_base": "https://console.example.org#f"
+      },
+      "answer": {
+        "body": null,
+        "http_status": 400,
+        "spends_attempt": false,
+        "stretches_secret": false
+      }
+    },
+    {
+      "name": "console_base with an empty fragment",
+      "reason": "under push, the console's base ends in a number sign with nothing after it, which is still a fragment",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "pair",
+        "caller_key": "ibG_6IMT3P7t9W9PKLHVCpHivt4wUF12VQEgxqTmwmk",
+        "proof": "waGzmOpGIzUFPrO0QlvaYAMZKxIqPWPT7lVHyd4Q9ks",
+        "console_base": "https://console.example.org#"
+      },
+      "answer": {
+        "body": null,
+        "http_status": 400,
+        "spends_attempt": false,
+        "stretches_secret": false
+      }
+    },
+    {
+      "name": "console_base with user information",
+      "reason": "under push, the console's base carries a user name and a password before its host",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "pair",
+        "caller_key": "ibG_6IMT3P7t9W9PKLHVCpHivt4wUF12VQEgxqTmwmk",
+        "proof": "waGzmOpGIzUFPrO0QlvaYAMZKxIqPWPT7lVHyd4Q9ks",
+        "console_base": "https://user:secret@console.example.org"
+      },
+      "answer": {
+        "body": null,
+        "http_status": 400,
+        "spends_attempt": false,
+        "stretches_secret": false
+      }
+    },
+    {
+      "name": "console_base with a path",
+      "reason": "under push, the console's base may carry a path, as a console served under one has: the pair is answered after the proof is checked",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "pair",
+        "caller_key": "ibG_6IMT3P7t9W9PKLHVCpHivt4wUF12VQEgxqTmwmk",
+        "proof": "waGzmOpGIzUFPrO0QlvaYAMZKxIqPWPT7lVHyd4Q9ks",
+        "console_base": "https://console.example.org/forum"
+      },
+      "answer": {
+        "shape": "accepted"
+      }
+    },
+    {
+      "name": "console_base with an upper-case scheme",
+      "reason": "under push, the scheme is read as a pull code's is, so HTTPS is https: the pair is answered after the proof is checked",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "pair",
+        "caller_key": "ibG_6IMT3P7t9W9PKLHVCpHivt4wUF12VQEgxqTmwmk",
+        "proof": "waGzmOpGIzUFPrO0QlvaYAMZKxIqPWPT7lVHyd4Q9ks",
+        "console_base": "HTTPS://console.example.org"
+      },
+      "answer": {
+        "shape": "accepted"
+      }
+    },
+    {
       "name": "identifier without hyphens",
       "reason": "the identifier is not in the 8-4-4-4-12 form",
       "body": {

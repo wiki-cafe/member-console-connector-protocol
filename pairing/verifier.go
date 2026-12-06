@@ -222,8 +222,9 @@ func (v *Verifier) why(now time.Time) EndReason {
 
 // Handle answers a `pair` that a push connector receives from a console: connectionID,
 // callerKey and proof are its members as received and consoleBase its `console_base`.
-// It refuses a malformed call at no cost, and a call whose `console_base` does not
-// have the scheme `https` is malformed (CheckConsoleBase); answers `no_code` for a code
+// It refuses a malformed call at no cost, and a call whose `console_base` is not an
+// `https` URL with a host and with no user information, query, fragment or trailing
+// slash is malformed (CheckConsoleBase); answers `no_code` for a code
 // that lapsed, that five failed proofs ended or that the connector does not hold;
 // answers `code_proved_twice` for every call after a second key ended the code;
 // verifies the proof before it pins any key; and answers `paired` with its key, its
