@@ -30,6 +30,23 @@ does not. A connector imports no Temporal SDK and holds no credential to the
 console's Temporal frontend: the console's own workflows that relay, retry and read
 back run inside the console and are invisible on the wire.
 
+## The size of a body
+
+Every body, of a request or of an answer, in either direction, is at most 1 MiB
+(1,048,576 bytes), counted as the bytes the signature covers: the body after any
+content coding is removed (`signatures.md`). A body of exactly 1,048,576 bytes is
+accepted and one of 1,048,577 is not.
+
+- A sender never sends a longer body. A console's full-read page and feed answer, and
+  a connector's read-back page (see "The read-back"), hold fewer records or items when
+  their full number would pass the bound.
+- A receiver stops reading once the decoded bytes pass the bound, so a small coded body
+  cannot make it hold more, and refuses the body whole: it never reads a body cut short
+  at the bound.
+- A receiver answers a request whose body passes the bound with HTTP status 413 and the
+  Connect error code `resource_exhausted` (`json-spelling.md`). An answer that passes it
+  is refused as any answer that fails a check is (`signatures.md`).
+
 ## The console's base and the connector's address
 
 A console path follows the console's base, which a connector takes from the pull
@@ -206,6 +223,11 @@ The connector's answer holds `op` `read_back_result`, `in_reply_to`, the `items`
 `next_cursor` that is absent on the last page. A read-back cursor is a token of at most
 4,096 characters from `A-Z`, `a-z`, `0-9`, `-` and `_`, and names no account in any
 encoding (`json-spelling.md`).
+
+A page holds at most `limit` items, and fewer when `limit` items would pass the bound
+of a body (see "The size of a body"): the connector then sends as many as fit, with a
+`next_cursor`. A page with fewer items than `limit` and a `next_cursor` is not the
+last.
 
 Every attempt at one page carries one message identifier, and a later page carries
 another. The console places what a page reports at the moment it first sent that

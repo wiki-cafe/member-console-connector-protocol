@@ -54,6 +54,20 @@ announced on is refused.
 }
 ```
 
+### Lengths
+
+| Member | At most |
+| --- | --- |
+| the manifest's `display_name` | 255 characters |
+| a key's `key` | 100 characters |
+| a key's `display_name` | 255 characters |
+| a limit's `unit` | 50 characters |
+
+A character is a Unicode code point, not a byte. A key's `key` is the provider key,
+`_`, and then one or more lowercase ASCII letters, digits and `_`. A manifest with a
+member longer than its length, or a key with a character outside that set, is refused
+with the problem `invalid_value` at the member's pointer, such as `/keys/1/unit`.
+
 ### The closed lists
 
 | Where | Values |
@@ -106,8 +120,8 @@ connector's `list`, and every connector has one without declaring it.
 
 Each entry of `keys` carries `key`, `display_name`, `recipient` and `kind`.
 
-- `key` is prefixed `<provider>_` and is unique in the manifest. A key outside the
-  provider's prefix is refused.
+- `key` is prefixed `<provider>_`, holds only the characters given under "Lengths",
+  and is unique in the manifest. A key outside the provider's prefix is refused.
 - `recipient` is the holder the key is delivered to through the connection: `person`
   or `workspace`.
 - `kind` is `switch`, a key that is on or off, or `limit`, a whole number of zero or
@@ -246,10 +260,10 @@ A console refuses a manifest that holds a field it does not know at any depth, a
 outside its list in a field whose values come from a closed list, a `protocol_version`
 above the versions it speaks, a missing or zero value where a field is required, a
 number below its minimum, a `max_read_back_page` of 0 or less, a `classes` list that
-holds a name outside the list or a name twice, and every fault named above. It decodes
-a manifest strictly even where its transport's decoder discards unknown fields, and a
-manifest is read under the snake_case names only, so `displayName` is a field it does
-not know (`json-spelling.md`).
+holds a name outside the list or a name twice, a member longer than its length, and
+every fault named above. It decodes a manifest strictly even where its transport's
+decoder discards unknown fields, and a manifest is read under the snake_case names
+only, so `displayName` is a field it does not know (`json-spelling.md`).
 
 A refused announcement stages nothing, leaves the approved manifest and any staged
 manifest as they were, and is answered with a signed answer that carries `problem` and
@@ -270,7 +284,7 @@ operator pairs with a new code once the connector's manifest changes.
 | `missing` | a required field absent, `null` or empty, whether the version or another declaration requires it |
 | `not_allowed` | a known field or value that another declaration, the connection, or another connection forbids in that place, such as a provider the console already has, whether a connection holds it or not |
 | `duplicate` | a value repeated where values must be unique, `identity`, `operations` and `states` included, or a member given twice in one object that the version defines; `field` names the repeat |
-| `invalid_value` | a value that breaks its own form: its grammar, its prefix, its JSON type (a `max_read_back_page` written as a string, say) or its minimum |
+| `invalid_value` | a value that breaks its own form: its grammar, its prefix, its length, its characters, its JSON type (a `max_read_back_page` written as a string, say) or its minimum |
 
 A connector reads a class it does not know as a refusal it cannot correct by itself: it
 shows `problem` and `field`, and announces again only after its manifest changes
