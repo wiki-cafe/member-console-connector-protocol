@@ -348,7 +348,8 @@ When a first key had already been confirmed, the rule runs in both directions.
 
 - A console that had confirmed the first key stops delivering to the connection, sets
   the approval back to pending, and keeps that state until the connection is paired
-  again. Nothing the connection holds is taken.
+  again, unless a later pairing again of the connection has been confirmed since.
+  Nothing the connection holds is taken.
 - A connector that had pinned the first console key drops it and stays unpaired until
   it is paired again. A push connector then answers every later message signed by the
   dropped key `code_proved_twice` until it is paired again, and the console takes
