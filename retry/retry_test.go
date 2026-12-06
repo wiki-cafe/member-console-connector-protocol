@@ -163,6 +163,40 @@ func TestAnAnswerIsNotSentAgain(t *testing.T) {
 	}
 }
 
+// A request refused with 401 is sent again with the wait of one that got no answer, its
+// own wait doubling from one second to five minutes; a refusal never ends a key.
+func TestARequestRefused401IsSentAgainWithTheOwnBackoff(t *testing.T) {
+	r := &retry.Request{ConnectionID: "c", WebhookID: "msg_1", Body: []byte("{}")}
+	for attempt := 1; attempt <= 10; attempt++ {
+		r.Attempts = attempt
+		at, again := r.Next(t0, http.StatusUnauthorized, nil, "", 0, nil)
+		if !again || at.Sub(t0) != retry.OwnWait(attempt)/2 {
+			t.Errorf("attempt %d: again %v after %v, want %v", attempt, again, at.Sub(t0), retry.OwnWait(attempt)/2)
+		}
+	}
+	if !retry.Refused(401) || retry.Refused(400) || retry.Refused(403) {
+		t.Error("Refused names another status than 401")
+	}
+}
+
+// A body within the bound refused with 413 is sent again at the backoff's cap, since only
+// something in front of the receiver with a lower limit refuses it, at a scheduled
+// connector's first run after that; a body above the bound is not sent again.
+func TestABodyRefused413IsSentAgainAtTheCapOnlyWithinTheBound(t *testing.T) {
+	within := &retry.Request{ConnectionID: "c", WebhookID: "msg_1", Body: make([]byte, sign.MaxBodyBytes), Attempts: 1}
+	if at, again := within.Next(t0, http.StatusRequestEntityTooLarge, nil, "", 0, nil); !again || at.Sub(t0) != retry.MaxWait {
+		t.Errorf("a body of 1 MiB: again %v after %v", again, at.Sub(t0))
+	}
+	sched := retry.Every(7*time.Minute, t0)
+	if at, again := within.Next(t0, http.StatusRequestEntityTooLarge, nil, "", 0, sched); !again || at.Sub(t0) != 7*time.Minute {
+		t.Errorf("a scheduled connector: again %v after %v", again, at.Sub(t0))
+	}
+	above := &retry.Request{ConnectionID: "c", WebhookID: "msg_1", Body: make([]byte, sign.MaxBodyBytes+1), Attempts: 1}
+	if _, again := above.Next(t0, http.StatusRequestEntityTooLarge, nil, "", 0, nil); again {
+		t.Error("a body above the bound is sent again")
+	}
+}
+
 // An answer Answers.Verify refused counts as not done: the request is sent again,
 // whatever status the answer carried.
 func TestARefusedAnswerIsSentAgain(t *testing.T) {

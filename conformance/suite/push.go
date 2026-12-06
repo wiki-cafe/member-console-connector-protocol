@@ -176,6 +176,18 @@ func (p *Pusher) Pair(ctx context.Context, secret string) (PairResultOf, error) 
 		Proof:           pairing.CallerProof(k, pub, id),
 		ConsoleBase:     p.c.Base,
 	}
+	// The connector may call the console as soon as it answers: those calls wait until
+	// the answer is read (Console.serve).
+	reading := make(chan struct{})
+	p.c.mu.Lock()
+	p.c.reading = reading
+	p.c.mu.Unlock()
+	defer func() {
+		p.c.mu.Lock()
+		p.c.reading = nil
+		p.c.mu.Unlock()
+		close(reading)
+	}()
 	resp, err := p.Send(ctx, v0_1.PathPair, call)
 	out := PairResultOf{Exchange: resp.Exchange, RequestID: resp.RequestID, Status: resp.Status}
 	if err != nil {

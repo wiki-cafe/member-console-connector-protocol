@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -67,6 +68,29 @@ func (f Faults) read(body []byte) []byte {
 		body = guessedKinds(body)
 	}
 	return body
+}
+
+// dropKey is what a connector that takes a refusal for the end of its pairing does: it
+// drops its key, its pairing and its store, stops reading its feed, and answers the
+// console's pushes no more, until it is paired again.
+func (c *Connector) dropKey() {
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.st = persisted{key: key, stores: map[string]*applyloop.MemoryStore{}}
+	if rt := c.rt; rt != nil {
+		if rt.loopCancel != nil {
+			rt.loopCancel()
+		}
+		if c.opts.Transport == Push {
+			if v, err := pairing.NewVerifier(key, pairing.Pairing{}); err == nil {
+				rt.verifier = v
+			}
+		}
+	}
 }
 
 // pastTheirLengths is a manifest with its display_name, its first key's display_name

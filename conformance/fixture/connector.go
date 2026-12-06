@@ -214,6 +214,14 @@ type Faults struct {
 	// PinsAnswerSignedByAnotherKey, under pull, takes a `paired` answer for the console's
 	// when it is signed by a key other than the pull code's.
 	PinsAnswerSignedByAnotherKey bool
+	// DropsKeyOnRefusal reads a request refused with 401 as the end of its pairing: it
+	// drops its key, its pairing and its store and waits to be paired again, where a
+	// correct connector keeps them and sends the request again.
+	DropsKeyOnRefusal bool
+	// RetriesARefusalAtOnce sends a request refused with 401 again 300 ms later, however
+	// often it was refused, where a correct connector waits as for a request that got no
+	// answer.
+	RetriesARefusalAtOnce bool
 }
 
 // persisted is what the connector keeps across a restart and loses with its store.
@@ -561,7 +569,11 @@ func (c *Connector) post(ctx context.Context, url string, req *retry.Request, ke
 // exchange sends a request until it is answered with a message that verifies, which
 // it returns decoded, or until attempts run out or the run ends. A request that gets
 // no answer, or an answer that fails a check, is sent again under its first
-// identifier and signed afresh, after the wait the specification gives.
+// identifier and signed afresh, after the wait the specification gives. A request
+// refused with 401 is shown and sent again the same way, however many attempts it took,
+// with the connector's key and store kept: a refusal never ends a key. One refused with
+// 413 is shown with its size and sent again at the backoff's cap of five minutes, since
+// its body is within the bound and only something in front of the console refuses it.
 func (c *Connector) exchange(rt *runtime, base, path, connection string, key ed25519.PrivateKey, keys func() sign.Keys, op string, msg proto.Message, id string, attempts int) (body []byte, answerOp string, ok bool) {
 	raw, err := decode.Marshal(msg)
 	if err != nil {
@@ -570,9 +582,14 @@ func (c *Connector) exchange(rt *runtime, base, path, connection string, key ed2
 	if id == "" {
 		id = newMessageID("msg_")
 	}
+	if len(raw) > sign.MaxBodyBytes {
+		// A body above the bound is never sent.
+		c.show("%s is %d bytes, larger than 1 MiB, and is not sent", op, len(raw))
+		return nil, "", false
+	}
 	req := &retry.Request{ConnectionID: connection, WebhookID: id, Body: raw}
 	answers := envelope.Answers{ConnectionID: connection, Keys: keys}
-	for n := 1; n <= attempts; n++ {
+	for n := 1; ; n++ {
 		r := c.post(rt.ctx, base+path, req, key)
 		if rt.ctx.Err() != nil {
 			return nil, "", false
@@ -582,7 +599,17 @@ func (c *Connector) exchange(rt *runtime, base, path, connection string, key ed2
 			return nil, "", false
 		}
 		var verr error
-		if !retry.NoAnswer(r.status, r.err) {
+		refused := r.err == nil && (retry.Refused(r.status) || retry.TooLarge(r.status))
+		switch {
+		case refused && retry.Refused(r.status):
+			c.show("%s was refused with HTTP status 401: %s", op, refusalMessage(r.body))
+			if c.opts.Faults.DropsKeyOnRefusal {
+				c.dropKey()
+				return nil, "", false
+			}
+		case refused:
+			c.show("%s was refused with HTTP status 413, for a body of %d bytes", op, len(raw))
+		case !retry.NoAnswer(r.status, r.err):
 			if r.status == http.StatusOK {
 				var decoded []byte
 				decoded, answerOp, verr = answers.VerifyAnswer(op, id, r.header, r.body)
@@ -611,17 +638,22 @@ func (c *Connector) exchange(rt *runtime, base, path, connection string, key ed2
 					return decoded, answerOp, true
 				}
 			} else {
-				// An answer that is no message: a refusal. It is not sent again.
+				// Any other answer that is no message is a refusal that is not sent again.
 				c.show("%s was refused with HTTP status %d", op, r.status)
 				return nil, "", false
 			}
 		}
-		if c.opts.Faults.NeverRetries {
+		if c.opts.Faults.NeverRetries || (n >= attempts && !refused) {
 			return nil, "", false
 		}
 		ra, _ := retry.ParseRetryAfter(r.header.Get("Retry-After"), time.Now())
 		wait := c.opts.Wait(n, ra)
-		if c.opts.Faults.IgnoresOwnBackoff && ra > 0 {
+		switch {
+		case refused && retry.TooLarge(r.status):
+			wait = retry.MaxWait
+		case refused && c.opts.Faults.RetriesARefusalAtOnce:
+			wait = 300 * time.Millisecond
+		case c.opts.Faults.IgnoresOwnBackoff && ra > 0:
 			wait = c.opts.Wait(1, ra)
 		}
 		select {
@@ -630,7 +662,18 @@ func (c *Connector) exchange(rt *runtime, base, path, connection string, key ed2
 			return nil, "", false
 		}
 	}
-	return nil, "", false
+}
+
+// refusalMessage is the `message` of a Connect error answer, for whoever runs the
+// connector to read; nothing acts on it.
+func refusalMessage(body []byte) string {
+	var e struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(body, &e) != nil || e.Message == "" {
+		return "no message"
+	}
+	return e.Message
 }
 
 // opOf reads the `op` of a message, empty when it carries none.

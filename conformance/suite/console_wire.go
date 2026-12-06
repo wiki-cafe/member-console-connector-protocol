@@ -68,6 +68,9 @@ type Canned struct {
 	Status     int
 	RetryAfter string
 	Drop       bool
+	// Code and Message, when Code is set, make the answer a Connect error answer as a
+	// console writes it, a 401 with its challenge.
+	Code, Message string
 	// Delay holds the answer, or the dropped connection, this long after the request.
 	Delay time.Duration
 }
@@ -197,7 +200,12 @@ func (c *Console) observe(next http.Handler) http.Handler {
 		var tooLong *http.MaxBytesError
 		switch {
 		case errors.As(err, &tooLong):
-			// A body above the bound is answered as a console answers it.
+			// A body above the bound is answered as a console answers it: for its headers
+			// when they fail, since they are checked first, and otherwise for its size.
+			if sign.CheckHeaders(r.Header.Get("webhook-id"), r.Header.Get("webhook-timestamp"), r.Header.Get("webhook-signature"), time.Now()) != nil {
+				envelope.Refuse(w, http.StatusUnauthorized, "unauthenticated", "the signature is refused")
+				return
+			}
 			envelope.Refuse(w, http.StatusRequestEntityTooLarge, "resource_exhausted", envelope.TooLarge)
 			return
 		case err != nil:
@@ -242,6 +250,10 @@ func (c *Console) observe(next http.Handler) http.Handler {
 			}
 			if canned.RetryAfter != "" {
 				w.Header().Set("Retry-After", canned.RetryAfter)
+			}
+			if canned.Code != "" {
+				envelope.Refuse(w, canned.Status, canned.Code, canned.Message)
+				return
 			}
 			w.WriteHeader(canned.Status)
 			return

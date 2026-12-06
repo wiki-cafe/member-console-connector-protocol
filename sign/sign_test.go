@@ -384,3 +384,35 @@ func TestKeyForms(t *testing.T) {
 		}
 	}
 }
+
+// The headers are checked before the body is read: a body above the bound is refused for
+// its headers when they are missing or its timestamp is stale, and for its size only
+// when they pass.
+func TestTheHeadersAreCheckedBeforeTheBody(t *testing.T) {
+	cid := "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12"
+	t0 := time.Unix(1767225600, 0)
+	pub, priv, _ := ed25519.GenerateKey(nil)
+	body := make([]byte, sign.MaxBodyBytes+1)
+	h, err := sign.SignMessage([]ed25519.PrivateKey{priv}, cid, "msg_1", t0, []byte("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := []ed25519.PublicKey{pub}
+	for _, c := range []struct {
+		name string
+		m    sign.Message
+		want error
+	}{
+		{"no signature header", sign.Message{ConnectionID: cid, WebhookID: h.ID, Timestamp: h.Timestamp, Body: body}, sign.ErrUnsigned},
+		{"no identifier", sign.Message{ConnectionID: cid, Timestamp: h.Timestamp, Signature: h.Signature, Body: body}, sign.ErrWebhookID},
+		{"a stale timestamp", sign.Message{ConnectionID: cid, WebhookID: h.ID, Timestamp: sign.Timestamp(t0.Add(-6 * time.Minute)), Signature: h.Signature, Body: body}, sign.ErrTimestamp},
+		{"headers that pass", sign.Message{ConnectionID: cid, WebhookID: h.ID, Timestamp: h.Timestamp, Signature: h.Signature, Body: body}, sign.ErrTooLarge},
+	} {
+		if err := sign.Verify(c.m, keys, t0); !errors.Is(err, c.want) {
+			t.Errorf("%s: %v, want %v", c.name, err, c.want)
+		}
+	}
+	if err := sign.CheckHeaders(h.ID, h.Timestamp, h.Signature, t0); err != nil {
+		t.Errorf("CheckHeaders of headers that pass: %v", err)
+	}
+}

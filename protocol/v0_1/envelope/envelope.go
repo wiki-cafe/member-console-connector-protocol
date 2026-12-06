@@ -10,16 +10,28 @@
 //
 //   - a request whose content type begins with `application/grpc`, with HTTP status
 //     415, because connect-go's handlers also serve gRPC and gRPC-Web (ruling 45);
+//
+// and then, in the order of spec/signatures.md:
+//
+//   - a request whose three headers are not present, whose `webhook-id` is outside its
+//     shape or whose timestamp is outside the tolerance, before its body is read;
 //   - a body longer than sign.MaxBodyBytes once any content coding is removed, with
 //     HTTP status 413 and the Connect code `resource_exhausted`, read no further than
 //     one byte past the bound;
+//   - a body that is not one JSON object, with HTTP status 400 and `invalid_argument`,
+//     and one that names another connection than the receiver's;
 //   - a request with no signature that verifies under a key the receiver holds for
-//     the connection, after removing any content coding. A receiver that gives
-//     Config a Gate answers a request signed by a console key it dropped with
-//     `code_proved_twice` instead, and runs no handler;
-//   - a body whose `connection_id` is not the receiver's connection, whose `op` is
-//     missing, unknown or not the operation of the endpoint it arrived at, or whose
-//     `protocol_version` names another major than this version's.
+//     the connection, over the decoded body. A receiver that gives Config a Gate
+//     answers a request signed by a console key it dropped with `code_proved_twice`
+//     instead, and runs no handler;
+//   - a body whose `op` is missing, unknown or not the operation of the endpoint it
+//     arrived at, or whose `protocol_version` names another major than this version's,
+//     with HTTP status 400 and `invalid_argument`.
+//
+// A refusal of the headers, the connection or the signature is HTTP status 401, the
+// Connect code `unauthenticated` and the header `WWW-Authenticate: Webhook-Signature`. A
+// refusal never ends a key (spec/signatures.md): the package refuses the message and
+// changes nothing it holds.
 //
 // A console that receives a pull connector's `pair` at `/connectors/pair/<identifier>`
 // must set Config.PullConsole. That call carries no `console_base`, and a receiver
@@ -302,10 +314,19 @@ func getString(m protoreflect.Message, name string) string {
 // TooLarge is the `message` of the refusal of a body longer than sign.MaxBodyBytes.
 const TooLarge = "the body is larger than 1 MiB"
 
+// Challenge is the `WWW-Authenticate` value of every 401: a challenge with no parameter
+// that names the header holding the signature (RFC 9110, section 15.5.2, requires one).
+// A sender reads nothing from it.
+const Challenge = "Webhook-Signature"
+
 // Refuse writes a Connect error answer: `code` and `message`, no `details` and no
-// outcome. message is for whoever runs the sender, and no program parses it.
+// outcome. message is for whoever runs the sender, and no program parses it. A 401
+// carries the challenge.
 func Refuse(w http.ResponseWriter, status int, code, message string) {
 	w.Header().Set("Content-Type", "application/json")
+	if status == http.StatusUnauthorized {
+		w.Header().Set("WWW-Authenticate", Challenge)
+	}
 	w.WriteHeader(status)
 	b, _ := json.Marshal(map[string]string{"code": code, "message": message})
 	_, _ = w.Write(b)
@@ -317,6 +338,12 @@ func (c Config) guard(ep endpoint, next http.Handler) http.Handler {
 		// over HTTP only, and the request reaches no handler.
 		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type"))), "application/grpc") {
 			http.Error(w, "unsupported content type", http.StatusUnsupportedMediaType)
+			return
+		}
+		// The headers are checked before the body is read, so a body above the bound whose
+		// headers are missing or stale is refused for them (spec/signatures.md).
+		if sign.CheckHeaders(r.Header.Get("webhook-id"), r.Header.Get("webhook-timestamp"), r.Header.Get("webhook-signature"), c.now()) != nil {
+			Refuse(w, http.StatusUnauthorized, "unauthenticated", "the signature is refused")
 			return
 		}
 		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, sign.MaxBodyBytes))
@@ -375,8 +402,16 @@ func (c Config) guard(ep endpoint, next http.Handler) http.Handler {
 				return
 			}
 			id, keys = call.ConnectionID, sign.Keys{call.CallerKey}
-		} else if c.Keys != nil {
-			keys = c.Keys()
+		} else {
+			// A body that names another connection than the receiver's names one it holds no
+			// key for, and is refused as its signature would be.
+			if got, ok := stringField(fields, "connection_id"); !ok || got != c.ConnectionID || c.ConnectionID == "" {
+				Refuse(w, http.StatusUnauthorized, "unauthenticated", "the signature is refused")
+				return
+			}
+			if c.Keys != nil {
+				keys = c.Keys()
+			}
 		}
 		msg := sign.Message{
 			ConnectionID: id,

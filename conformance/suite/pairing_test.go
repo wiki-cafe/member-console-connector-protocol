@@ -678,4 +678,15 @@ func TestPullConsoleTakesABodyOf1MiBAndAnswersOneByteMore413(t *testing.T) {
 	if status != http.StatusRequestEntityTooLarge || ans["code"] != "resource_exhausted" {
 		t.Fatalf("a body one byte longer: HTTP status %d, answer %v", status, ans)
 	}
+	// The headers are checked first: the same body with no headers is answered 401.
+	req, _ := http.NewRequest(http.MethodPost, p.c.Base+v0_1.PathRecords, bytes.NewReader(padded(sign.MaxBodyBytes+1)))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := p.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized || resp.Header.Get("WWW-Authenticate") != "Webhook-Signature" {
+		t.Fatalf("a body one byte longer with no headers: HTTP status %d", resp.StatusCode)
+	}
 }

@@ -82,6 +82,9 @@ type Console struct {
 	proved       string // push: the secret of the code the last pairing proved
 	paired       chan struct{}
 	pairedOnce   sync.Once
+	// reading is open while the console reads a push connector's answer to its pairing
+	// call, and nil otherwise.
+	reading chan struct{}
 }
 
 // ConsoleOptions are what NewConsole needs.
@@ -175,8 +178,22 @@ func NewConsole(o ConsoleOptions) (*Console, error) {
 }
 
 // serve answers a request with the checks of the envelope package under the identity
-// the console has now.
+// the console has now. A request that comes while the console reads a push connector's
+// answer to its pairing call waits for that answer to be read, so that a connector that
+// calls as soon as it answers is judged under the key the answer pins and is not refused
+// for a race of the console's own.
 func (c *Console) serve(w http.ResponseWriter, r *http.Request) {
+	c.mu.Lock()
+	reading := c.reading
+	c.mu.Unlock()
+	if reading != nil {
+		select {
+		case <-reading:
+		case <-time.After(10 * time.Second):
+		case <-r.Context().Done():
+			return
+		}
+	}
 	c.mu.Lock()
 	id := c.ID
 	c.mu.Unlock()

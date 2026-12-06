@@ -165,20 +165,35 @@ type Message struct {
 // accepted when any `v2a` entry verifies under any key of the list.
 type Keys []ed25519.PublicKey
 
-// Verify checks a message as every receiver does, in the order of
-// `spec/signatures.md`: the identifier's shape, the timestamp's tolerance against
-// now, the removal of the content coding, and then each `v2a` entry under each key,
-// over the decoded body. It does not refuse a message whose webhook-id it has seen.
-func (k Keys) Verify(m Message, now time.Time) error {
-	if !ValidWebhookID(m.WebhookID) {
+// CheckHeaders makes the first checks of `spec/signatures.md`, which need no body: the
+// three headers are present, the identifier is in its shape, and the timestamp is within
+// the tolerance of now. A receiver makes them before it reads the body, so that a body
+// above the bound whose headers fail is refused for its headers.
+func CheckHeaders(webhookID, timestamp, signature string, now time.Time) error {
+	if !ValidWebhookID(webhookID) {
 		return ErrWebhookID
 	}
-	ts, ok := parseTimestamp(m.Timestamp)
+	ts, ok := parseTimestamp(timestamp)
 	if !ok {
 		return ErrTimestamp
 	}
 	if d := now.Unix() - ts; d > int64(Tolerance/time.Second) || d < -int64(Tolerance/time.Second) {
 		return ErrTimestamp
+	}
+	if signature == "" {
+		return ErrUnsigned
+	}
+	return nil
+}
+
+// Verify checks a message as every receiver does, in the order of
+// `spec/signatures.md`: the headers' presence, the identifier's shape and the
+// timestamp's tolerance against now (CheckHeaders), the removal of the content coding
+// within the bound, and then each `v2a` entry under each key, over the decoded body. It
+// does not refuse a message whose webhook-id it has seen.
+func (k Keys) Verify(m Message, now time.Time) error {
+	if err := CheckHeaders(m.WebhookID, m.Timestamp, m.Signature, now); err != nil {
+		return err
 	}
 	body, err := DecodeBody(m.ContentEncoding, m.Body)
 	if err != nil {

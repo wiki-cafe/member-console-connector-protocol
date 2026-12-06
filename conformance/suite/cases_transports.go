@@ -3,11 +3,14 @@
 package suite
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -20,7 +23,7 @@ import (
 
 // The cases of the group protocol-transports (spec/transports.md): the push call, the
 // feed and its answers under pull, the paged full read, the read-back's page, and
-// what a connector does when a request of its own gets no answer.
+// what a connector does when a request of its own gets no answer or is refused.
 func init() {
 	for _, c := range []Case{
 		{ID: "protocol-transports/push-apply-answered-with-in-reply-to", Group: ProtocolTransports, Run: pushApplyAnswered},
@@ -45,6 +48,10 @@ func init() {
 			return noAnswerRetried(t, &Canned{Drop: true, Delay: storedBytesTell}, retry.OwnWait(1)/2, 30*time.Second)
 		}},
 		{ID: "protocol-transports/long-retry-after-counts-as-five-minutes", Group: ProtocolTransports, Run: longRetryAfter},
+		{ID: "protocol-transports/announcement-refused-401-sent-again-after-backoff", Group: ProtocolTransports, Run: refusedAnnouncement},
+		{ID: "protocol-transports/full-read-page-refused-401-sent-again-after-backoff", Group: ProtocolTransports, Run: refusedFullReadPage},
+		{ID: "protocol-transports/feed-poll-refused-401-sent-again-after-backoff", Group: ProtocolTransports, Run: refusedFeedPoll},
+		{ID: "protocol-transports/feed-answer-refused-401-sent-again-after-backoff", Group: ProtocolTransports, Run: refusedFeedAnswer},
 	} {
 		Register(c)
 	}
@@ -634,22 +641,22 @@ func noAnswerRetried(t *T, canned *Canned, floor, wait time.Duration) error {
 	if err != nil {
 		return err
 	}
-	return retriedAfter(t, first, again, canned.Delay, floor, wait)
+	return retriedAfter(t, "announcement", first, again, canned.Delay, floor, wait)
 }
 
-// retriedAfter checks the attempt that follows a first one answered with a canned answer
-// held for delay: sent again within the wait, under the first's identifier, no sooner
-// than the floor after the answer, and signed afresh.
-func retriedAfter(t *T, first Event, again *Event, delay, floor, wait time.Duration) error {
+// retriedAfter checks the attempt of a request (what names it) that follows a first one
+// answered with a canned answer held for delay: sent again within the wait, under the
+// first's identifier, no sooner than the floor after the answer, and signed afresh.
+func retriedAfter(t *T, what string, first Event, again *Event, delay, floor, wait time.Duration) error {
 	if again == nil {
-		return &Failure{Message: fmt.Sprintf("the connector did not send its announcement again within %v of a request that got no answer", wait), Sent: first.Body}
+		return &Failure{Message: fmt.Sprintf("the connector did not send its %s again within %v of a request that got no answer", what, wait), Sent: first.Body}
 	}
 	if again.ID != first.ID {
-		return &Failure{Message: fmt.Sprintf("the connector sent its announcement again under the identifier %q, not the first attempt's %q", again.ID, first.ID), Sent: again.Body}
+		return &Failure{Message: fmt.Sprintf("the connector sent its %s again under the identifier %q, not the first attempt's %q", what, again.ID, first.ID), Sent: again.Body}
 	}
 	answered := first.At.Add(delay)
 	if gap := again.At.Sub(answered); gap < floor-50*time.Millisecond {
-		return &Failure{Message: fmt.Sprintf("the connector sent its announcement again %v after the answer, and the specification allows no sooner than %v", gap.Round(time.Millisecond), floor), Sent: again.Body}
+		return &Failure{Message: fmt.Sprintf("the connector sent its %s again %v after the answer, and the specification allows no sooner than %v", what, gap.Round(time.Millisecond), floor), Sent: again.Body}
 	}
 	// An attempt a second or more after the first that carries the first's timestamp is
 	// the first attempt's stored bytes sent again.
@@ -703,7 +710,7 @@ func shortRetryAfterUnderBackoff(t *T) error {
 	if len(all) > len(canned) {
 		again = &all[len(canned)]
 	}
-	return retriedAfter(t, all[len(canned)-1], again, 0, retry.Floor(4, 2*time.Second), wait)
+	return retriedAfter(t, "announcement", all[len(canned)-1], again, 0, retry.Floor(4, 2*time.Second), wait)
 }
 
 // longRetryAfter answers an announcement 429 with a Retry-After of a day, which counts
@@ -711,4 +718,234 @@ func shortRetryAfterUnderBackoff(t *T) error {
 // answer, under the first identifier, signed afresh, and within the minutes that follow.
 func longRetryAfter(t *T) error {
 	return noAnswerRetried(t, &Canned{Status: http.StatusTooManyRequests, RetryAfter: "86400"}, retry.MaxWait, retry.MaxWait+30*time.Second)
+}
+
+// ---------------------------------------------------------------- a refused request
+
+// refusals is how many attempts of a request a case of refusals answers 401 before it
+// lets the request through: enough that a wait that does not grow is caught, since the
+// wait the backoff allows before the fourth attempt after a refusal is four seconds.
+const refusals = 4
+
+// refusedWait is how long a case of refusals waits for the attempts it refuses and the
+// one it lets through: the backoff's waits after four refusals, spread, come to at most
+// 15 seconds.
+const refusedWait = 60 * time.Second
+
+// unauthenticated is a console's answer to a message it did not accept (spec/signatures.md).
+func unauthenticated() *Canned {
+	return &Canned{Status: http.StatusUnauthorized, Code: "unauthenticated", Message: "the signature is refused"}
+}
+
+// refuseRequest sets the console's script to base and refuses, with 401, the first
+// refusals attempts of one request: the nth request to the path, counted from 1, and every
+// attempt after it that carries its identifier. It returns the identifier, once the
+// request came, and the function that ends the script.
+func refuseRequest(t *T, base Script, path string, nth int) (target func() string, stop func()) {
+	var mu sync.Mutex
+	seen, id, refused := 0, "", 0
+	base.Intercept = func(p, got string) *Canned {
+		if !strings.HasSuffix(p, path) {
+			return nil
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if id == "" {
+			if seen++; seen < nth {
+				return nil
+			}
+			id = got
+		}
+		if got != id || refused >= refusals {
+			return nil
+		}
+		refused++
+		return unauthenticated()
+	}
+	t.Console.SetScript(base)
+	return func() string { mu.Lock(); defer mu.Unlock(); return id },
+		func() { t.Console.SetScript(Script{}) }
+}
+
+// attemptsOf returns the requests to a path, after the first n events, that carry the
+// identifier target gives.
+func attemptsOf(t *T, n int, path string, target func() string) []Event {
+	id := target()
+	if id == "" {
+		return nil
+	}
+	var out []Event
+	for _, e := range eventsOn(t.Console.EventsFrom(n), path) {
+		if e.ID == id {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// sentAgainAfterRefusals checks the attempts of a request the console refused refusals
+// times with 401: each sent again under the first attempt's identifier and with its body,
+// signed afresh under the key the connector was paired with, and no sooner after the
+// refusal before it than the backoff of a request that got no answer allows; and the
+// attempt after the last refusal sent within the wait.
+func sentAgainAfterRefusals(t *T, what string, attempts func() []Event) error {
+	done := t.Console.Await(t.Ctx, refusedWait, func([]Event) bool { return len(attempts()) > refusals })
+	got := attempts()
+	if len(got) == 0 {
+		return fmt.Errorf("the connector sent no %s for the console to refuse", what)
+	}
+	for i := 1; i < len(got) && i <= refusals; i++ {
+		if !bytes.Equal(got[i].Body, got[0].Body) {
+			return &Failure{Message: fmt.Sprintf("the connector sent another body under the identifier of its %s refused with HTTP status 401", what), Sent: got[i].Body}
+		}
+		if err := retriedAfter(t, what, got[i-1], &got[i], 0, retry.Floor(i, 0), refusedWait); err != nil {
+			return err
+		}
+	}
+	if !done {
+		return &Failure{
+			Message: fmt.Sprintf("the connector sent its %s %d times under its identifier within %v while the console refused it with HTTP status 401, and then not again: a refusal ends no key, and a refused request is sent again", what, len(got), refusedWait),
+			Sent:    got[len(got)-1].Body,
+		}
+	}
+	return nil
+}
+
+// storeKept checks the connector reads back a recipient it held before its requests were
+// refused, at the generation it carried out: it kept its store and its key.
+func storeKept(t *T, rec *v0_1.Record) error {
+	items, pages, err := t.ReadBackAll()
+	if err != nil {
+		return fmt.Errorf("after its requests were refused the connector does not answer the read-back: %w", err)
+	}
+	if it := items[bookKey(rec.GetRecipient())]; it == nil || it.GetAppliedGeneration() != rec.GetGeneration() {
+		return t.fail(pages[len(pages)-1], "after its requests were refused the connector does not read back %s at generation %d: it did not keep its store", bookKey(rec.GetRecipient()), rec.GetGeneration())
+	}
+	return nil
+}
+
+// afterRefusals pairs the connector again when a case of refusals failed, so that a
+// connector that took a refusal for the end of its pairing is paired for the cases
+// after it, and returns the case's error.
+func afterRefusals(t *T, err error) error {
+	t.Console.SetScript(Script{})
+	if err != nil && !errors.Is(err, ErrNotApplicable) {
+		_ = pairAgain(t) // the case has failed already; a connector that does not pair fails the cases after it
+	}
+	return err
+}
+
+// refusedAnnouncement restarts the connector and refuses its announcement four times.
+func refusedAnnouncement(t *T) error {
+	rec, _, err := appliedRecord(t)
+	if err != nil {
+		return err
+	}
+	return afterRefusals(t, func() error {
+		n := t.Console.EventCount()
+		target, stop := refuseRequest(t, Script{}, v0_1.PathManifest, 1)
+		defer stop()
+		if err := t.Driver.Restart(t.Ctx); err != nil {
+			return err
+		}
+		if err := sentAgainAfterRefusals(t, "announcement", func() []Event { return attemptsOf(t, n, v0_1.PathManifest, target) }); err != nil {
+			return err
+		}
+		stop()
+		return storeKept(t, rec)
+	}())
+}
+
+// refusedFullReadPage makes the connector read every record in two pages, with its store
+// kept, and refuses the second page four times: under pull the feed answers
+// position_lost, and under push the connector is paired again.
+func refusedFullReadPage(t *T) error {
+	if err := bookRecipients(t, 1); err != nil {
+		return err
+	}
+	rec, _, err := appliedRecord(t)
+	if err != nil {
+		return err
+	}
+	restore := withPageSize(t, max(t.Console.BookSize()-1, 1))
+	defer restore()
+	return afterRefusals(t, func() error {
+		n := t.Console.EventCount()
+		base := Script{}
+		if t.Config.Transport == Pull {
+			base.FeedLost = 1
+		}
+		target, stop := refuseRequest(t, base, v0_1.PathRecords, 2)
+		defer stop()
+		if t.Config.Transport == Push {
+			if err := rePair(t); err != nil {
+				return err
+			}
+		}
+		attempts := func() []Event { return attemptsOf(t, n, v0_1.PathRecords, target) }
+		if err := sentAgainAfterRefusals(t, "page of the full read", attempts); err != nil {
+			return err
+		}
+		if c, _ := bodyMember(attempts()[0].Body, "cursor"); c == "" {
+			return &Failure{Message: "the request of the full read the console refused is not its second page", Sent: attempts()[0].Body}
+		}
+		stop()
+		return storeKept(t, rec)
+	}())
+}
+
+// refusedFeedPoll refuses a pull connector's next poll of the feed four times.
+func refusedFeedPoll(t *T) error {
+	if err := only(t, Pull); err != nil {
+		return err
+	}
+	rec, _, err := appliedRecord(t)
+	if err != nil {
+		return err
+	}
+	return afterRefusals(t, func() error {
+		n := t.Console.EventCount()
+		target, stop := refuseRequest(t, Script{}, v0_1.PathFeed, 1)
+		defer stop()
+		if err := sentAgainAfterRefusals(t, "poll of the feed", func() []Event { return attemptsOf(t, n, v0_1.PathFeed, target) }); err != nil {
+			return err
+		}
+		stop()
+		return storeKept(t, rec)
+	}())
+}
+
+// refusedFeedAnswer offers a pull connector a record and refuses its answer four times.
+func refusedFeedAnswer(t *T) error {
+	if err := only(t, Pull); err != nil {
+		return err
+	}
+	rec, body, err := freshApply(t)
+	if err != nil {
+		return err
+	}
+	raw, _, err := pullItem(decode.OpApply, recordID(rec), body)
+	if err != nil {
+		return err
+	}
+	return afterRefusals(t, func() error {
+		n := t.Console.EventCount()
+		target, stop := refuseRequest(t, Script{}, v0_1.PathFeedAnswers, 1)
+		defer stop()
+		reply := t.Console.Offer(&v0_1.FeedItem{Id: recordID(rec), Op: decode.OpApply}, raw, "")
+		defer t.Console.Withdraw(recordID(rec))
+		if err := sentAgainAfterRefusals(t, "answer to a feed item", func() []Event { return attemptsOf(t, n, v0_1.PathFeedAnswers, target) }); err != nil {
+			return err
+		}
+		select {
+		case <-reply:
+		case <-time.After(patience):
+			return fmt.Errorf("the console took no answer to the item %s after it stopped refusing them", recordID(rec))
+		case <-t.Ctx.Done():
+			return t.Ctx.Err()
+		}
+		stop()
+		t.Console.Book(rec)
+		return storeKept(t, rec)
+	}())
 }

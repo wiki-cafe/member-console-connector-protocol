@@ -246,8 +246,9 @@ func TestARequestTheChecksRefuseReachesNoHandler(t *testing.T) {
 		want int
 	}{
 		{"an apply body posted to the forget endpoint", request{path: v0_1.PathForget, body: applyBody(nil)}, 400},
-		{"another connection", request{path: v0_1.PathApply, body: applyBody(map[string]string{"connection_id": `"1c9d8b25-6e4f-4071-8b2c-3d5e7f901b23"`})}, 400},
-		{"an upper-cased connection", request{path: v0_1.PathApply, body: applyBody(map[string]string{"connection_id": `"` + strings.ToUpper(connection) + `"`})}, 400},
+		// A body that names another connection names one the receiver holds no key for.
+		{"another connection", request{path: v0_1.PathApply, body: applyBody(map[string]string{"connection_id": `"1c9d8b25-6e4f-4071-8b2c-3d5e7f901b23"`})}, 401},
+		{"an upper-cased connection", request{path: v0_1.PathApply, body: applyBody(map[string]string{"connection_id": `"` + strings.ToUpper(connection) + `"`})}, 401},
 		{"a missing operation", request{path: v0_1.PathApply, body: applyBody(map[string]string{"op": ""})}, 400},
 		{"an unknown operation", request{path: v0_1.PathApply, body: applyBody(map[string]string{"op": `"reserved_value"`})}, 400},
 		{"a null operation", request{path: v0_1.PathApply, body: applyBody(map[string]string{"op": `null`})}, 400},
@@ -260,6 +261,10 @@ func TestARequestTheChecksRefuseReachesNoHandler(t *testing.T) {
 		{"a stale timestamp", request{path: v0_1.PathApply, body: applyBody(nil), at: clock.Add(-6 * time.Minute)}, 401},
 		{"another key", request{path: v0_1.PathApply, body: applyBody(nil), key: connectorKey}, 401},
 		{"a webhook-id with a full stop", request{path: v0_1.PathApply, body: applyBody(nil), id: "msg.1"}, 401},
+		// The headers are checked first, then the body is read, then the signature.
+		{"no JSON object, unsigned", request{path: v0_1.PathApply, body: `[1, 2]`, unsigned: true}, 401},
+		{"no JSON object, signed", request{path: v0_1.PathApply, body: `[1, 2]`}, 400},
+		{"no JSON object, with a bad signature", request{path: v0_1.PathApply, body: `[1, 2]`, key: connectorKey}, 400},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -268,6 +273,14 @@ func TestARequestTheChecksRefuseReachesNoHandler(t *testing.T) {
 			body := readAll(t, res)
 			if res.StatusCode != c.want {
 				t.Fatalf("status %d, want %d: %s", res.StatusCode, c.want, body)
+			}
+			// Every 401 carries a challenge (RFC 9110, section 15.5.2), and no other
+			// refusal does.
+			if got := res.Header.Get("WWW-Authenticate"); (got == envelope.Challenge) != (c.want == 401) || (got != "" && got != "Webhook-Signature") {
+				t.Fatalf("status %d with WWW-Authenticate %q", res.StatusCode, got)
+			}
+			if code := map[int]string{400: "invalid_argument", 401: "unauthenticated"}[c.want]; !strings.Contains(string(body), `"code":"`+code+`"`) {
+				t.Fatalf("status %d with the body %s", res.StatusCode, body)
 			}
 			if svc.applies.Load()+svc.forgets.Load() != 0 {
 				t.Fatal("a handler ran")
@@ -412,11 +425,29 @@ func TestABodyOfExactly1MiBIsTakenAndOneByteMoreIsAnswered413(t *testing.T) {
 	}
 }
 
+// The headers are checked before the body is read: a body above the bound whose headers
+// are missing or whose timestamp is stale is answered 401, not 413.
+func TestABodyAboveTheBoundWithFailingHeadersIsAnswered401(t *testing.T) {
+	for name, r := range map[string]request{
+		"unsigned":          {path: v0_1.PathApply, body: paddedApply(t, 1048577), unsigned: true},
+		"a stale timestamp": {path: v0_1.PathApply, body: paddedApply(t, 1048577), at: clock.Add(-6 * time.Minute)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, _ := server(t)
+			res := r.do(t, srv)
+			body := readAll(t, res)
+			if res.StatusCode != http.StatusUnauthorized || res.Header.Get("WWW-Authenticate") != envelope.Challenge {
+				t.Fatalf("status %d: %.200s", res.StatusCode, body)
+			}
+		})
+	}
+}
+
 // A gzip body of a few KiB that decodes past the bound is answered 413 before it is
 // verified, as a body that passes the bound as sent is.
 func TestARequestThatDecodesPastTheBoundIsAnswered413BeforeItIsVerified(t *testing.T) {
 	srv, svc := server(t)
-	r := request{path: v0_1.PathApply, body: strings.Repeat(" ", 4*sign.MaxBodyBytes), gzipBody: true, unsigned: true}
+	r := request{path: v0_1.PathApply, body: strings.Repeat(" ", 4*sign.MaxBodyBytes), gzipBody: true}
 	res := r.do(t, srv)
 	body := readAll(t, res)
 	if !tooLarge(res, body) || svc.applies.Load() != 0 {

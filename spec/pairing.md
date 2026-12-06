@@ -248,7 +248,9 @@ It answers with HTTP status 400 and no body. The caller reads that answer as not
 paired, pins nothing, and does not send that call again. The forms that do not
 decode are a padded value, a value in the standard base64 alphabet, a value in the
 `whpk_` form and a value of 31 or 33 bytes. Four wrong proofs after such a call leave
-the code live.
+the code live. The headers and the timestamp of a `pair` are checked before its body,
+as every message's are (`signatures.md`), so a malformed `pair` whose headers fail is
+answered 401.
 
 RFC 9562 spells a UUID in either case:
 
@@ -388,10 +390,11 @@ change (`manifest.md`).
 - Before confirming, the console shows the new address beside the old, where the old
   key last signed a message the console verified, and the line "Records stop reaching
   the old connector. What its application holds stays as it is."
-- Between the proof and the confirmation the console sends the new key nothing and
-  keeps accepting the old key. Under push the new address waits in the record the
-  console keeps for the code and becomes the connection's address only at the
-  confirmation, so records go to the old connector until then.
+- Between the proof and the confirmation the console sends the new key nothing, keeps
+  accepting the old key, and refuses a message signed by a new key with HTTP status
+  401, which the connector sends again (`transports.md`). Under push the new address
+  waits in the record the console keeps for the code and becomes the connection's
+  address only at the confirmation, so records go to the old connector until then.
 - From the confirmation the console refuses the old key and answers a message it
   signs `key_replaced` (`signatures.md`).
 - A retired connection accepts no message and returns only by pairing again.
@@ -416,9 +419,14 @@ console serves from its own code is refused, and no connection is made for it. A
 
 An operator suspends and resumes a connection from its page. While a connection is
 suspended the console sends it no push, read-back or feed item and acts on no message
-from its connector, which it refuses like any other refusal. The connector keeps its
-key and its approval and every record stays as it is. Resuming delivers what changed
-while the connection was suspended.
+from its connector: it refuses each with HTTP status 401 once its signature verifies,
+with a `message` that names the suspension (`signatures.md`). The connection keeps its
+key and its approval, and every record stays as it is.
+
+The connector keeps its key and its store, shows whoever runs it that its messages are
+refused, and sends each refused message again as `transports.md` says, so that it is
+heard within five minutes of a resume. Resuming delivers what changed while the
+connection was suspended.
 
 ## The identifiers a connector keeps for good
 

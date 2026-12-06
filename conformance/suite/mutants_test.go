@@ -14,6 +14,15 @@ import (
 // longRetryAfterCase waits five minutes, so a run of every mutant leaves it out.
 const longRetryAfterCase = "protocol-transports/long-retry-after-counts-as-five-minutes"
 
+// The cases of a request refused with 401: the announcement and a page of the full read
+// under either transport, and the feed's poll and answer under pull alone.
+const (
+	refusedAnnouncementCase = "protocol-transports/announcement-refused-401-sent-again-after-backoff"
+	refusedFeedAnswerCase   = "protocol-transports/feed-answer-refused-401-sent-again-after-backoff"
+	refusedFeedPollCase     = "protocol-transports/feed-poll-refused-401-sent-again-after-backoff"
+	refusedFullReadCase     = "protocol-transports/full-read-page-refused-401-sent-again-after-backoff"
+)
+
 // mutantRow is a fault and the cases it fails.
 type mutantRow struct {
 	name   string
@@ -91,13 +100,38 @@ var mutantRows = []mutantRow{
 		},
 	},
 	{
+		// A request refused with 401 is sent again as one that got no answer is, signed
+		// afresh, so the cases of refusals fail it too.
 		name: "retries with stored bytes", faults: fixture.Faults{RetriesWithStoredBytes: true},
 		push: []string{
+			refusedAnnouncementCase,
 			"protocol-transports/bare-503-met-with-own-backoff",
+			refusedFullReadCase,
 			"protocol-transports/missing-answer-sent-again",
 			"protocol-transports/short-retry-after-under-longer-backoff",
 			"protocol-transports/short-retry-after-waited",
 		},
+		pull: []string{
+			refusedAnnouncementCase,
+			"protocol-transports/bare-503-met-with-own-backoff",
+			refusedFeedAnswerCase,
+			refusedFeedPollCase,
+			refusedFullReadCase,
+			"protocol-transports/missing-answer-sent-again",
+			"protocol-transports/short-retry-after-under-longer-backoff",
+			"protocol-transports/short-retry-after-waited",
+		},
+	},
+	{
+		// Under push the connector polls no feed and answers none.
+		name: "drops its key on a refusal", faults: fixture.Faults{DropsKeyOnRefusal: true}, groups: true,
+		push: []string{refusedAnnouncementCase, refusedFullReadCase},
+		pull: []string{refusedAnnouncementCase, refusedFeedAnswerCase, refusedFeedPollCase, refusedFullReadCase},
+	},
+	{
+		name: "sends a refused request again within a second", faults: fixture.Faults{RetriesARefusalAtOnce: true}, groups: true,
+		push: []string{refusedAnnouncementCase, refusedFullReadCase},
+		pull: []string{refusedAnnouncementCase, refusedFeedAnswerCase, refusedFeedPollCase, refusedFullReadCase},
 	},
 	{
 		name: "answers applied for half a record", faults: fixture.Faults{AppliesHalfARecord: true},

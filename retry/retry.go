@@ -31,6 +31,17 @@ func NoAnswer(status int, err error) bool {
 	return err != nil || status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable
 }
 
+// Refused reports whether a request was refused at the signature layer, HTTP status
+// 401: the message was not accepted. A refusal never ends a key, so the sender keeps its
+// key and its state, shows the refusal, and sends the request again as it sends one that
+// got no answer (spec/transports.md). Next does so.
+func Refused(status int) bool { return status == http.StatusUnauthorized }
+
+// TooLarge reports whether a request was refused for the size of its body, HTTP status
+// 413, by the receiver or by something in front of it. A body above sign.MaxBodyBytes is
+// not sent again; one within it is sent again at MaxWait (Next).
+func TooLarge(status int) bool { return status == http.StatusRequestEntityTooLarge }
+
 // OwnWait is a sender's own wait after its attempt-th attempt, counted from 1: one
 // second, doubling on each attempt up to five minutes. An attempt below 1 counts as
 // the first.
@@ -147,14 +158,27 @@ func (r *Request) Sign(keys []ed25519.PrivateKey, now time.Time) (sign.Headers, 
 }
 
 // Next is the time of the attempt after the answer the request just got, and false
-// when the request was answered and is not sent again. status is the answer's
-// status, err the failure when there was none, retryAfter the Retry-After header's
-// value as received, jitter a number in [0, 1) and schedule the connector's runs.
-// A caller whose answer was refused by Answers.Verify passes that error as err.
+// when the request is not sent again. status is the answer's status, err the failure
+// when there was none, retryAfter the Retry-After header's value as received, jitter a
+// number in [0, 1) and schedule the connector's runs. A caller whose answer was refused
+// by Answers.Verify passes that error as err.
+//
+// A request with no answer, and one refused with HTTP status 401, is sent again after
+// Wait. One refused with 413 is sent again at MaxWait when its body is within
+// sign.MaxBodyBytes, since only something in front of the receiver whose limit is set
+// lower refuses such a body, and never when the body is above the bound. Any other
+// answer is not sent again.
 func (r *Request) Next(now time.Time, status int, err error, retryAfter string, jitter float64, schedule NextRun) (time.Time, bool) {
-	if !NoAnswer(status, err) {
-		return time.Time{}, false
+	switch {
+	case NoAnswer(status, err) || Refused(status):
+		ra, _ := ParseRetryAfter(retryAfter, now)
+		return At(now, max(r.Attempts, 1), ra, jitter, schedule), true
+	case TooLarge(status) && len(r.Body) <= sign.MaxBodyBytes:
+		at := now.Add(MaxWait)
+		if schedule != nil {
+			at = schedule(at)
+		}
+		return at, true
 	}
-	ra, _ := ParseRetryAfter(retryAfter, now)
-	return At(now, max(r.Attempts, 1), ra, jitter, schedule), true
+	return time.Time{}, false
 }

@@ -101,9 +101,10 @@ and nothing of it is applied:
 | a member under its lowerCamelCase name | `appliedGeneration` |
 | a name given twice in an object | `"generation": "9", "generation": "9"` |
 
-- A refusal of a request is the Connect error code `invalid_argument` with HTTP status
-  400. A refusal of an answer counts as not done: the requester sends the request again
-  and shows the lag. A record a connector refuses is applied in nothing.
+- A request in one of these spellings whose signature verifies is refused with HTTP
+  status 400 and the Connect error code `invalid_argument` (see "Errors"). A refusal of
+  an answer counts as not done: the requester sends the request again and shows the
+  lag. A record a connector refuses is applied in nothing.
 - In a manifest, a lowerCamelCase name is `unknown_field`, a member given twice is
   `duplicate` with `field` naming the repeat, and a number of the wrong form or JSON
   type is `invalid_value` (`manifest.md`). A name given twice that the version does not
@@ -228,6 +229,20 @@ names the whole manifest. The Go helpers write all of these.
 
 ## Errors
 
-A Connect error answer carries `code` and `message` and no `details`. No message
+A Connect error answer carries `code` and `message` and no `details`. `message` is the
+receiver's own words for whoever runs the sender, and no program parses it. No message
 uses `google.protobuf.Any`. No Protobuf package name travels on the wire, and the
 request paths carry no version.
+
+A refusal of a request is one of three kinds (`signatures.md`, "The answer to a refused
+request"):
+
+| HTTP status | `code` | Meaning |
+| --- | --- | --- |
+| 401 | `unauthenticated` | the message was not accepted: its headers, its timestamp, the connection it names or its signature failed; it carries `WWW-Authenticate: Webhook-Signature` |
+| 413 | `resource_exhausted` | the body is larger than the bound of `transports.md`; the receiver or anything in front of it answers it |
+| 400 | `invalid_argument` | the body does not decode or is not one JSON object, or, once its signature verified, names another operation or major than the endpoint's |
+
+A 413 from anything in front of the receiver, such as a proxy, carries no Connect body,
+and a sender acts on the HTTP status alone. What a sender does after each is in
+`transports.md`.

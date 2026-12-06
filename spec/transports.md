@@ -282,6 +282,29 @@ and any failure to answer leave the console's schedule as it is. A push answered
 with `Retry-After: 120`, where the console's next delay would be 2 seconds, is
 attempted again after 120 seconds.
 
+## A refused request, and what a sender does
+
+A request answered HTTP 401 was not accepted (`signatures.md`). A refusal never ends a
+key, so the sender keeps its key and its state, its store, its feed's position and its
+full read's cursor included, and sends the request again as it sends one that got no
+answer (above), under the same message identifier and signed afresh. It shows the
+refusal, with the answer's `message`, to whoever runs it. A request refused for good,
+such as one for a retired connection, is therefore sent again every five minutes until
+whoever runs the connector acts, and a suspended connection's connector is heard again
+within five minutes of the resume.
+
+A request answered HTTP 413 was refused for the size of its body, by the receiver or by
+something in front of it. A body above the bound is not sent again, and a sender sends
+none (see "The size of a body"). A 413 for a body within the bound can only come from
+something in front of the receiver whose own limit is set below the bound: the sender
+shows the refusal, with the body's size, and sends the body again at the backoff's cap,
+five minutes, so that the connection heals once that limit is raised, with no restart.
+
+Every answer of a console carries the console's clock in its `Date` header (RFC 9110,
+section 6.6.1). A connector MAY compare it with its own clock to tell whoever runs it
+that its clock is off, the cause of a refused timestamp (`signatures.md`). It sets
+nothing from the header.
+
 ## `failed` and an answer the version does not define
 
 An answer `failed` carries no reason and no claim about whether sending again will
