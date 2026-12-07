@@ -182,7 +182,7 @@ type ManifestKey struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// key is the key's name, unique in the manifest.
 	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
-	// display_name is the key's label on operator pages.
+	// display_name is the key's label, shown to operators and members.
 	DisplayName string `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
 	// recipient is the holder the key is delivered to: `person` or `workspace`.
 	//
@@ -410,7 +410,7 @@ type Manifest struct {
 	// provider is the provider key, matching ^[a-z0-9]+$, and the provider of the
 	// connection the manifest is announced on.
 	Provider string `protobuf:"bytes,2,opt,name=provider,proto3" json:"provider,omitempty"`
-	// display_name is the provider's label on operator pages.
+	// display_name is the provider's label, shown to operators and members.
 	DisplayName string `protobuf:"bytes,3,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
 	// classes lists the optional classes the connector implements. A connector
 	// with none declares an empty list. Forget is not a class.

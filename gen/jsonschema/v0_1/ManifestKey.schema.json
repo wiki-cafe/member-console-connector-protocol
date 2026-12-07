@@ -9,7 +9,7 @@
       "type": "string"
     },
     "display_name": {
-      "description": "display_name is the key's label on operator pages.",
+      "description": "display_name is the key's label, shown to operators and members.",
       "type": "string"
     },
     "recipient": {

@@ -8,8 +8,8 @@ The key words MUST, MUST NOT, SHOULD and MAY are used as RFC 2119 and RFC 8174 u
 them.
 
 The rule behind the page is that the console sends a connector what the connector must
-know about a person, and a connector sends back nothing the console has not minted or
-closed in a list. A connector's application is free to hold any text. None of it
+know about a person, and a connector sends back nothing the console has not minted,
+closed in a list or approved in the connector's manifest. A connector's application is free to hold any text. None of it
 travels back except in a manifest, which an operator reads and approves, and in region
 data, which the console only draws.
 
@@ -53,6 +53,8 @@ one of:
 - an identifier the console minted;
 - a cursor or message identifier that the console only returns;
 - a public key or a pairing proof, each 32 bytes in unpadded base64url (`pairing.md`);
+- a name the connection's approved manifest declares, such as a key or a step's `id`,
+  in a field that names one;
 - in the version that defines lifecycle requests, a lifecycle state that the
   connection's approved manifest declares.
 
@@ -86,9 +88,9 @@ field that carries a sentence is neither stored nor logged.
 
 Protocol 0.1 defines no region data and no manifest member that declares a region:
 the version that first sends region data publishes both, and this section binds that
-version. Region data is what a connector supplies for the console to draw in the regions of the
-`regions` class. It is the only text an application supplies, and the manifest, not the
-data, gives its labels.
+version. Region data is what a connector supplies for the console to draw in the
+regions of the `regions` class. Apart from the manifest, it is the only text an
+application supplies, and the manifest, not the data, gives its labels.
 
 The value types of region data are:
 

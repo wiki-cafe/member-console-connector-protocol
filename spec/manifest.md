@@ -26,7 +26,7 @@ member but `operations`, `states` and `before_delete` is present, `classes` and
 | --- | --- |
 | `protocol_version` | the version the declarations are written in, `"major.minor"` (`versions.md`) |
 | `provider` | the provider key, matching `^[a-z0-9]+$`, and the provider of the connection the manifest is announced on |
-| `display_name` | the provider's label on operator pages |
+| `display_name` | the provider's label, shown to operators and members |
 | `classes` | the optional classes the connector implements |
 | `max_read_back_page` | the largest read-back page it serves, a whole number of 1 or more, a JSON number |
 | `identity` | the identity items it links a person's account by, possibly none |

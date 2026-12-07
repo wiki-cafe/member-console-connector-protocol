@@ -64,7 +64,7 @@ message ManifestKey {
   // key is the key's name, unique in the manifest.
   string key = 1;
 
-  // display_name is the key's label on operator pages.
+  // display_name is the key's label, shown to operators and members.
   string display_name = 2;
 
   // recipient is the holder the key is delivered to: `person` or `workspace`.
@@ -141,7 +141,7 @@ message Manifest {
   // connection the manifest is announced on.
   string provider = 2;
 
-  // display_name is the provider's label on operator pages.
+  // display_name is the provider's label, shown to operators and members.
   string display_name = 3;
 
   // classes lists the optional classes the connector implements. A connector
