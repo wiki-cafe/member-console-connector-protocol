@@ -32,8 +32,9 @@ import (
 // its SSL_CERT_FILE, and trusts the authority the suite printed through its own. The
 // run must exit 0.
 //
-// The suite waits out a Retry-After of five minutes in two cases, so a run takes longer
-// than the ten minutes a test binary has by default; the pipeline sets -timeout.
+// The suite waits five minutes in each of two cases, a Retry-After of a day and a 413, so
+// a run takes longer than the ten minutes a test binary has by default; the pipeline sets
+// -timeout.
 
 const manifestText = `{
   "protocol_version": "0.1",

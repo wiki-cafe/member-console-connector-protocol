@@ -156,7 +156,8 @@ func guessed(body []byte) []byte {
 func (c *Connector) faultyRequests(next http.Handler, connection string, pinned func() sign.Keys) http.Handler {
 	f := c.opts.Faults
 	if !f.SkipsSignatureCheck && !f.RefusesReservedField && !f.ActsOnReservedField && !f.PinsKeyOfWrongProof &&
-		!f.GuessesAKind && !f.GuessesEveryKind && !f.relaxesEnvelope() && !f.PairsToAnyConsoleBase {
+		!f.GuessesAKind && !f.GuessesEveryKind && !f.relaxesEnvelope() && !f.PairsToAnyConsoleBase &&
+		!f.AcceptsMoreThanEightEntries && !f.TakesABodyPastTheBound {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -170,7 +171,14 @@ func (c *Connector) faultyRequests(next http.Handler, connection string, pinned 
 			next.ServeHTTP(w, r)
 			return
 		}
-		raw, err := io.ReadAll(io.LimitReader(r.Body, sign.MaxBodyBytes+1))
+		if f.AcceptsMoreThanEightEntries {
+			r.Header.Set("webhook-signature", firstEntries(r.Header.Get("webhook-signature")))
+		}
+		limit := int64(sign.MaxBodyBytes + 1)
+		if f.TakesABodyPastTheBound {
+			limit = sign.MaxCodedBytes
+		}
+		raw, err := io.ReadAll(io.LimitReader(r.Body, limit))
 		if err != nil {
 			w.WriteHeader(http.StatusBadRequest)
 			return
@@ -178,6 +186,19 @@ func (c *Connector) faultyRequests(next http.Handler, connection string, pinned 
 		body, err := sign.DecodeBody(r.Header.Get("Content-Encoding"), raw)
 		if err != nil {
 			body = raw
+		}
+		if f.TakesABodyPastTheBound && len(body) > sign.MaxBodyBytes {
+			// The connector reads the whole body, checks the console's signature over it,
+			// and acts on it: it passes it on, written without its white space, under a
+			// signature of its own key, which it trusts.
+			if compact, ok := pastTheBound(r, body, connection, pinned()); ok {
+				if h, err := sign.SignMessage([]ed25519.PrivateKey{c.mutantKey}, connection, r.Header.Get("webhook-id"), time.Now(), compact); err == nil {
+					r.Header.Set("webhook-timestamp", h.Timestamp)
+					r.Header.Set("webhook-signature", h.Signature)
+					r.Header.Del("Content-Encoding")
+					raw, body = compact, compact
+				}
+			}
 		}
 		if f.relaxesEnvelope() {
 			if relaxed, ok := c.relaxedRequest(r, body, connection, pinned(), strings.HasSuffix(r.URL.Path, v0_1.PathForget)); ok {
@@ -296,12 +317,12 @@ func (c *Connector) keepCallerKey(r *http.Request) {
 // connector that pins on a wrong proof took from its callers.
 func (c *Connector) trustedKeys(pinned func() sign.Keys) func() sign.Keys {
 	f := c.opts.Faults
-	if !f.SkipsSignatureCheck && !f.PinsKeyOfWrongProof && !f.GuessesAKind && !f.GuessesEveryKind && !f.relaxesEnvelope() {
+	if !f.SkipsSignatureCheck && !f.PinsKeyOfWrongProof && !f.GuessesAKind && !f.GuessesEveryKind && !f.relaxesEnvelope() && !f.TakesABodyPastTheBound {
 		return pinned
 	}
 	return func() sign.Keys {
 		keys := pinned()
-		if f.SkipsSignatureCheck || f.GuessesAKind || f.GuessesEveryKind || f.relaxesEnvelope() {
+		if f.SkipsSignatureCheck || f.GuessesAKind || f.GuessesEveryKind || f.relaxesEnvelope() || f.TakesABodyPastTheBound {
 			keys = append(keys, c.mutantKey.Public().(ed25519.PublicKey))
 		}
 		c.mu.Lock()
@@ -531,6 +552,14 @@ func (c *Connector) relaxedRequest(r *http.Request, body []byte, connection stri
 // fault relaxes is the only one it fails.
 func (c *Connector) relaxedAnswer(answers envelope.Answers, op, requestID string, r reply, verr error) ([]byte, string, bool) {
 	f := c.opts.Faults
+	if f.TakesABodyPastTheBound && errors.Is(verr, sign.ErrTooLarge) {
+		// The connector checks the console's signature over the whole answer and acts on it.
+		hr := httptestRequest(r.header)
+		if compact, ok := pastTheBound(hr, r.body, answers.ConnectionID, answers.Keys()); ok {
+			return compact, opOf(compact), true
+		}
+		return nil, "", false
+	}
 	decoded, err := sign.DecodeBody(r.header.Get("Content-Encoding"), r.body)
 	if err != nil {
 		return nil, "", false
@@ -728,4 +757,44 @@ func contains(list []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// firstEntries is a `webhook-signature` cut to its first eight entries, as a receiver
+// reads it that does not refuse a header of more.
+func firstEntries(header string) string {
+	entries := strings.Split(header, " ")
+	if len(entries) > sign.MaxEntries {
+		entries = entries[:sign.MaxEntries]
+	}
+	return strings.Join(entries, " ")
+}
+
+// httptestRequest carries an answer's headers where pastTheBound reads a request's.
+func httptestRequest(h http.Header) *http.Request {
+	return &http.Request{Header: h}
+}
+
+// pastTheBound checks the signature of a body longer than 1 MiB under keys, as a
+// receiver does that reads such a body whole, and returns the body written without its
+// white space.
+func pastTheBound(r *http.Request, body []byte, connection string, keys sign.Keys) ([]byte, bool) {
+	stamp := r.Header.Get("webhook-timestamp")
+	ts, err := strconv.ParseInt(stamp, 10, 64)
+	if err != nil || time.Duration(max(time.Now().Unix()-ts, ts-time.Now().Unix()))*time.Second > sign.Tolerance {
+		return nil, false
+	}
+	digest := sign.Digest(connection, r.Header.Get("webhook-id"), stamp, body)
+	sigs, _ := sign.ParseHeader(r.Header.Get("webhook-signature"))
+	for _, sig := range sigs {
+		for _, k := range keys {
+			if len(k) == ed25519.PublicKeySize && ed25519.Verify(k, digest[:], sig) {
+				var b bytes.Buffer
+				if json.Compact(&b, body) != nil {
+					return nil, false
+				}
+				return b.Bytes(), true
+			}
+		}
+	}
+	return nil, false
 }

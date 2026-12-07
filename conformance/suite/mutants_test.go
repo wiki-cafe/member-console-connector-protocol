@@ -11,8 +11,11 @@ import (
 	"membcons.dev/connector/conformance/fixture"
 )
 
-// longRetryAfterCase waits five minutes, so a run of every mutant leaves it out.
-const longRetryAfterCase = "protocol-transports/long-retry-after-counts-as-five-minutes"
+// longCases wait five minutes each, so a run of every mutant leaves them out.
+var longCases = map[string]bool{
+	"protocol-transports/long-retry-after-counts-as-five-minutes":                true,
+	"protocol-transports/announcement-refused-413-sent-again-after-five-minutes": true,
+}
 
 // The cases of a request refused with 401: the announcement and a page of the full read
 // under either transport, and the feed's poll and answer under pull alone.
@@ -47,8 +50,8 @@ func (r mutantRow) failedBy(transport string) []string {
 // keep returns the filter of the row's run under a transport.
 func (r mutantRow) keep(transport string) func(id string) bool {
 	if !r.groups {
-		// The case of the five minutes is run by the tests that name it.
-		return func(id string) bool { return id != longRetryAfterCase }
+		// The cases of five minutes are run by the tests that name them.
+		return func(id string) bool { return !longCases[id] }
 	}
 	in := map[string]bool{}
 	for _, id := range r.push {
@@ -57,7 +60,7 @@ func (r mutantRow) keep(transport string) func(id string) bool {
 	for _, id := range r.pull {
 		in[strings.SplitN(id, "/", 2)[0]] = true
 	}
-	return func(id string) bool { return in[strings.SplitN(id, "/", 2)[0]] && id != longRetryAfterCase }
+	return func(id string) bool { return in[strings.SplitN(id, "/", 2)[0]] && !longCases[id] }
 }
 
 // Each mutant connector breaks one rule, and the suite fails the cases that rule belongs
@@ -81,6 +84,7 @@ var mutantRows = []mutantRow{
 			"protocol-signatures/bad-signature-refused",
 			"protocol-signatures/body-changed-after-signing-refused",
 			"protocol-signatures/ed25519ph-signature-refused",
+			"protocol-signatures/nine-entries-refused",
 			"protocol-signatures/no-entry-refused",
 			"protocol-signatures/other-connection-signature-refused",
 			"protocol-signatures/signature-over-coded-body-refused",
@@ -92,6 +96,7 @@ var mutantRows = []mutantRow{
 			"protocol-signatures/bad-signature-refused",
 			"protocol-signatures/body-changed-after-signing-refused",
 			"protocol-signatures/ed25519ph-signature-refused",
+			"protocol-signatures/nine-entries-refused",
 			"protocol-signatures/other-connection-signature-refused",
 			"protocol-signatures/signature-over-coded-body-refused",
 			"protocol-signatures/unknown-key-refused",

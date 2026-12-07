@@ -152,9 +152,35 @@ func randomEntry() string {
 	return sign.Entry(sig)
 }
 
+// withEntries makes a header of n entries: the console key's, which verifies, and then
+// entries of random signatures.
+func withEntries(n int) func(m *forgedMsg) {
+	return func(m *forgedMsg) {
+		m.Entries = func(digest []byte, keys []ed25519.PrivateKey) []string {
+			out := []string{sign.Entry(ed25519.Sign(keys[0], digest))}
+			for len(out) < n {
+				out = append(out, randomEntry())
+			}
+			return out
+		}
+	}
+}
+
+// paddedTo makes the body n bytes long with white space after its opening brace.
+func paddedTo(n int) func(m *forgedMsg) {
+	return func(m *forgedMsg) {
+		if len(m.Body) < 2 || m.Body[0] != '{' || n < len(m.Body) {
+			return
+		}
+		m.Body = append([]byte("{"+strings.Repeat(" ", n-len(m.Body))), m.Body[1:]...)
+	}
+}
+
 // refusedForgeries are the messages a receiver refuses, each by the check that
 // refuses it (spec/signatures.md).
 var refusedForgeries = []forgery{
+	{name: "nine-entries-refused", what: "a webhook-signature header of nine entries, the first of which verifies", edit: withEntries(sign.MaxEntries + 1)},
+	{name: "body-past-the-bound-refused", what: "a body of 1,048,577 bytes", edit: paddedTo(sign.MaxBodyBytes + 1)},
 	{name: "bad-signature-refused", what: "a signature that does not verify", edit: func(m *forgedMsg) {
 		m.Tamper = flipSignature
 	}},
@@ -246,6 +272,8 @@ var acceptedForgeries = []forgery{
 	{name: "timestamp-four-minutes-ahead-accepted", what: "a timestamp four minutes ahead", accept: true, edit: func(m *forgedMsg) {
 		m.At = m.At.Add(4 * time.Minute)
 	}},
+	{name: "eight-entries-accepted", what: "a webhook-signature header of eight entries, the first of which verifies", accept: true, edit: withEntries(sign.MaxEntries)},
+	{name: "body-of-1-mib-accepted", what: "a body of exactly 1,048,576 bytes", accept: true, edit: paddedTo(sign.MaxBodyBytes)},
 }
 
 // ---------------------------------------------------------------- the vectors

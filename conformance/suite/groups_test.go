@@ -12,8 +12,8 @@ import (
 // reason other than a case that is about the other transport.
 func runGroup(t *testing.T, transport, group string) {
 	t.Helper()
-	// The case of the five minutes is run by TestTheProgramExitsZeroAgainstTheReferenceConnector.
-	rep := runReference(t, transport, func(id string) bool { return strings.HasPrefix(id, group+"/") && id != longRetryAfterCase })
+	// The cases of five minutes are run by TestTheProgramExitsZeroAgainstTheReferenceConnector.
+	rep := runReference(t, transport, func(id string) bool { return strings.HasPrefix(id, group+"/") && !longCases[id] })
 	if len(rep.Results) == 0 {
 		t.Fatalf("no case of the group %s is registered", group)
 	}

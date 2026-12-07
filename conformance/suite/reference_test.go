@@ -133,8 +133,10 @@ const (
 	fullRead   = "protocol-transports/full-read-unknown-cursor-reads-again"
 	ownBackoff = "protocol-transports/short-retry-after-under-longer-backoff"
 	longWait   = "protocol-transports/long-retry-after-counts-as-five-minutes"
-	gzipped    = "protocol-signatures/gzipped-answer-verifies"
-	closedList = "protocol-versions/closed-list-values-read-as-unknown"
+	// refused413Case waits five minutes for a correct connector.
+	refused413Case = "protocol-transports/announcement-refused-413-sent-again-after-five-minutes"
+	gzipped        = "protocol-signatures/gzipped-answer-verifies"
+	closedList     = "protocol-versions/closed-list-values-read-as-unknown"
 )
 
 // breakRows are the faults that each fail the one case they name, under the transport they
@@ -175,6 +177,12 @@ var breakRows = []struct {
 		"connector-manifest/manifest-after-a-restart-unchanged", fixture.Faults{ChangesItsManifestOnRestart: true}},
 	{"pins the console on a wrong answer_proof", Pull,
 		"connector-pairing/wrong-answer-proof-pins-nothing", fixture.Faults{PinsWithoutAnswerProof: true}},
+	{"accepts a header of nine entries", Push, "protocol-signatures/nine-entries-refused", fixture.Faults{AcceptsMoreThanEightEntries: true}},
+	{"accepts a header of nine entries", Pull, "protocol-signatures/nine-entries-refused", fixture.Faults{AcceptsMoreThanEightEntries: true}},
+	{"takes a body past the bound", Push, "protocol-signatures/body-past-the-bound-refused", fixture.Faults{TakesABodyPastTheBound: true}},
+	{"takes a body past the bound", Pull, "protocol-signatures/body-past-the-bound-refused", fixture.Faults{TakesABodyPastTheBound: true}},
+	{"meets a 413 with its own backoff", Push, refused413Case, fixture.Faults{MeetsA413WithItsBackoff: true}},
+	{"meets a 413 with its own backoff", Pull, refused413Case, fixture.Faults{MeetsA413WithItsBackoff: true}},
 	{"names itself in 256 characters", Push,
 		"connector-manifest/announced-manifest-complete", fixture.Faults{DisplayNamePastItsLength: true}},
 	{"labels a key in 256 characters", Pull,
@@ -219,8 +227,8 @@ func TestACaseFailsAConnectorThatBreaksItsRule(t *testing.T) {
 			if len(rep.Results) != 1 || rep.Results[0].Outcome != Failed {
 				t.Fatalf("results = %+v, want the one case failed", rep.Results)
 			}
-			if tc.id == longWait {
-				// Five minutes a run: a correct connector passes it in TestTheTransportCasesPassTheReferenceConnector.
+			if longCases[tc.id] {
+				// Five minutes a run: a correct connector passes it in TestTheProgramExitsZeroAgainstTheReferenceConnector.
 				return
 			}
 			clean := runReference(t, tc.transport, only(tc.id))

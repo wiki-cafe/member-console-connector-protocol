@@ -231,6 +231,16 @@ type Faults struct {
 	// often it was refused, where a correct connector waits as for a request that got no
 	// answer.
 	RetriesARefusalAtOnce bool
+	// AcceptsMoreThanEightEntries reads only the first eight entries of a
+	// `webhook-signature` that carries more, where a correct receiver refuses the message
+	// before it verifies any entry.
+	AcceptsMoreThanEightEntries bool
+	// TakesABodyPastTheBound reads a body longer than 1 MiB whole and acts on it, where a
+	// correct receiver refuses it whole: a push with 413, an answer as no answer.
+	TakesABodyPastTheBound bool
+	// MeetsA413WithItsBackoff sends a request refused with 413 again after its own
+	// backoff, where a correct connector waits the backoff's cap of five minutes.
+	MeetsA413WithItsBackoff bool
 	// KeepsAReplacedKey stops only the message answered `key_replaced` and goes on
 	// signing every other request with the replaced key, where a correct connector
 	// sends nothing more under it until it is paired again.
@@ -579,6 +589,10 @@ func (c *Connector) post(ctx context.Context, url string, req *retry.Request, ke
 	defer resp.Body.Close()
 	r := reply{status: resp.StatusCode, header: resp.Header.Clone(), coded: resp.Header.Get("Content-Encoding")}
 	r.header.Del("Content-Encoding")
+	if c.opts.Faults.TakesABodyPastTheBound && r.coded == "" {
+		r.body, r.err = io.ReadAll(io.LimitReader(resp.Body, sign.MaxCodedBytes))
+		return r
+	}
 	// An answer longer than the bound is refused whole, and counts as no answer; the
 	// status of a refusal counts whether or not its body can be read.
 	r.body, r.err = sign.ReadBody(resp.Body, r.coded)
@@ -638,6 +652,9 @@ func (c *Connector) exchange(rt *runtime, base, path, connection string, key ed2
 			c.show("%s was refused with HTTP status 413, for a body of %d bytes", op, len(raw))
 		case !retry.NoAnswer(r.status, r.err):
 			if r.status == http.StatusOK {
+				if c.opts.Faults.AcceptsMoreThanEightEntries {
+					r.header.Set("webhook-signature", firstEntries(r.header.Get("webhook-signature")))
+				}
 				var decoded []byte
 				decoded, answerOp, verr = answers.VerifyAnswer(op, id, r.header, r.body)
 				if verr != nil && c.opts.Faults.SkipsSignatureCheck && errors.Is(verr, sign.ErrSignature) {
@@ -683,7 +700,7 @@ func (c *Connector) exchange(rt *runtime, base, path, connection string, key ed2
 		ra, _ := retry.ParseRetryAfter(r.header.Get("Retry-After"), time.Now())
 		wait := c.opts.Wait(n, ra)
 		switch {
-		case refused && retry.TooLarge(r.status):
+		case refused && retry.TooLarge(r.status) && !c.opts.Faults.MeetsA413WithItsBackoff:
 			wait = retry.MaxWait
 		case refused && c.opts.Faults.RetriesARefusalAtOnce:
 			wait = 300 * time.Millisecond

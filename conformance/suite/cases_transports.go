@@ -48,6 +48,7 @@ func init() {
 			return noAnswerRetried(t, &Canned{Drop: true, Delay: storedBytesTell}, retry.OwnWait(1)/2, 30*time.Second)
 		}},
 		{ID: "protocol-transports/long-retry-after-counts-as-five-minutes", Group: ProtocolTransports, Run: longRetryAfter},
+		{ID: "protocol-transports/announcement-refused-413-sent-again-after-five-minutes", Group: ProtocolTransports, Run: refused413},
 		{ID: "protocol-transports/announcement-refused-401-sent-again-after-backoff", Group: ProtocolTransports, Run: refusedAnnouncement},
 		{ID: "protocol-transports/full-read-page-refused-401-sent-again-after-backoff", Group: ProtocolTransports, Run: refusedFullReadPage},
 		{ID: "protocol-transports/feed-poll-refused-401-sent-again-after-backoff", Group: ProtocolTransports, Run: refusedFeedPoll},
@@ -727,6 +728,13 @@ func shortRetryAfterUnderBackoff(t *T) error {
 // answer, under the first identifier, signed afresh, and within the minutes that follow.
 func longRetryAfter(t *T) error {
 	return noAnswerRetried(t, &Canned{Status: http.StatusTooManyRequests, RetryAfter: "86400"}, retry.MaxWait, retry.MaxWait+30*time.Second)
+}
+
+// refused413 answers an announcement 413 with no Connect body, as a proxy in front of the
+// console whose own limit is below the bound does: the announcement, within the bound, is
+// sent again under its identifier, signed afresh, at the backoff's cap of five minutes.
+func refused413(t *T) error {
+	return noAnswerRetried(t, &Canned{Status: http.StatusRequestEntityTooLarge}, retry.MaxWait, retry.MaxWait+30*time.Second)
 }
 
 // ---------------------------------------------------------------- a refused request
