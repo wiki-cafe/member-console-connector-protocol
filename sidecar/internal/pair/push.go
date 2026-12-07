@@ -76,6 +76,9 @@ type Push struct {
 	mu       sync.Mutex
 	verifier *pairing.Verifier
 	vkey     ed25519.PrivateKey
+	// vcode names the code the verifier's key was made for, empty for a key made before
+	// any code; the store binds the key to it.
+	vcode string
 	// mayMake is true while the sidecar may make a code: it is unpaired, or was started
 	// with --repair and no proof has verified since.
 	mayMake bool
@@ -121,7 +124,7 @@ func (p *Push) Start(repair bool) error {
 	if err != nil {
 		return err
 	}
-	p.verifier, p.vkey, p.mayMake = v, key, !paired || repair
+	p.verifier, p.vkey, p.vcode, p.mayMake = v, key, "", !paired || repair
 	return nil
 }
 
@@ -137,6 +140,15 @@ func (p *Push) Verifier() *pairing.Verifier {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.verifier
+}
+
+// Verifying returns the verifier that handles a call and the key it answers with, read
+// together, so that a code made since, which gives the Push another verifier and key,
+// does not give the call the key of a verifier it was not handled by.
+func (p *Push) Verifying() (*pairing.Verifier, ed25519.PrivateKey) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.verifier, p.vkey
 }
 
 // SigningKey returns the key that signs an answer: for `pair`, the key the answer
@@ -234,7 +246,12 @@ func (p *Push) Pair(_ context.Context, req *connect.Request[v0_1.Pair]) (*connec
 		// refused as a malformed call is, spending no attempt and pinning nothing.
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("the console base is not an https URL"))
 	}
-	v := p.Verifier()
+	// The verifier, the key it answers with and the code the key was made for are read
+	// together: a code made while this call is handled replaces all three, and the key
+	// this call proved is kept, not the new code's.
+	p.mu.Lock()
+	v, vkey, vcode := p.verifier, p.vkey, p.vcode
+	p.mu.Unlock()
 	r := v.Handle(p.now(), m.ConnectionId, m.CallerKey, m.Proof, m.ConsoleBase)
 	p.Log.Event(m.ConnectionId, "pair", string(r.Outcome), 0)
 	out := &v0_1.PairResult{Outcome: string(r.Outcome)}
@@ -247,7 +264,7 @@ func (p *Push) Pair(_ context.Context, req *connect.Request[v0_1.Pair]) (*connec
 	switch {
 	case r.Pin != nil:
 		kept := v.Pairing()
-		if err := p.Store.Promote(r.ConnectionID, flags.Push, r.ConsoleBase, kept.Pinned); err != nil {
+		if err := p.Store.Promote(r.ConnectionID, vcode, vkey.Public().(ed25519.PublicKey), flags.Push, r.ConsoleBase, kept.Pinned); err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.New("the pairing cannot be kept"))
 		}
 		p.mu.Lock()
@@ -281,7 +298,8 @@ func (p *Push) newCodeKeyLocked() error {
 	if _, err := rand.Read(b[:]); err != nil {
 		return err
 	}
-	key, err := p.Store.PendingKeyFor("push:" + hex.EncodeToString(b[:]))
+	code := "push:" + hex.EncodeToString(b[:])
+	key, err := p.Store.PendingKeyFor(code)
 	if err != nil {
 		return err
 	}
@@ -289,7 +307,7 @@ func (p *Push) newCodeKeyLocked() error {
 	if err != nil {
 		return err
 	}
-	p.verifier, p.vkey = v, key
+	p.verifier, p.vkey, p.vcode = v, key, code
 	return nil
 }
 
@@ -307,7 +325,7 @@ func (p *Push) unpaired(kept pairing.Pairing) error {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.verifier, p.vkey, p.mayMake, p.made, p.shown, p.endedBy = v, key, true, false, "", string(pairing.EndSecondKey)
+	p.verifier, p.vkey, p.vcode, p.mayMake, p.made, p.shown, p.endedBy = v, key, "", true, false, "", string(pairing.EndSecondKey)
 	return nil
 }
 

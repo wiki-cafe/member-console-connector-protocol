@@ -56,7 +56,8 @@ func (p *Pull) Run(ctx context.Context, code pairing.PullCode) error {
 	// A new code is proved under a new key, kept across every retry and every process of
 	// that code's pairing.
 	digest := sha256.Sum256([]byte(code.ConnectionID + "\x00" + code.Secret))
-	key, err := p.Store.PendingKeyFor("pull:" + hex.EncodeToString(digest[:]))
+	name := "pull:" + hex.EncodeToString(digest[:])
+	key, err := p.Store.PendingKeyFor(name)
 	if err != nil {
 		return err
 	}
@@ -101,7 +102,7 @@ func (p *Pull) Run(ctx context.Context, code pairing.PullCode) error {
 		}
 		switch {
 		case reading.Paired:
-			err := p.pin(code, reading.PinKey)
+			err := p.pin(code, name, key, reading.PinKey)
 			if err == nil {
 				p.Log.Event(code.ConnectionID, "pair", "paired", 0)
 			}
@@ -164,9 +165,10 @@ func (p *Pull) read(puller *pairing.Puller, r console.Reply) pairing.Reading {
 	}, time.Now())
 }
 
-// pin keeps the console's key and base and makes the pending key the connection's own.
-func (p *Pull) pin(code pairing.PullCode, consoleKey ed25519.PublicKey) error {
-	return p.Store.Promote(code.ConnectionID, flags.Pull, code.Base, [][]byte{consoleKey})
+// pin keeps the console's key and base and makes the key the code was proved under, named
+// to the store, the connection's own.
+func (p *Pull) pin(code pairing.PullCode, name string, key ed25519.PrivateKey, consoleKey ed25519.PublicKey) error {
+	return p.Store.Promote(code.ConnectionID, name, key.Public().(ed25519.PublicKey), flags.Pull, code.Base, [][]byte{consoleKey})
 }
 
 // dropConsoleKeys ends a connection's console keys after a second key proved the code:

@@ -17,6 +17,7 @@
 package store
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
@@ -26,7 +27,9 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
+	"membcons.dev/connector/pairing"
 	"membcons.dev/connector/protocol/v0_1/applyloop"
 	"membcons.dev/connector/protocol/v0_1/decode"
 )
@@ -77,17 +80,30 @@ type file struct {
 	Version int `json:"version"`
 	// Active is the identifier of the connection the sidecar serves.
 	Active string `json:"active,omitempty"`
-	// PendingKey is the private key a pairing in progress uses. It is made before the
-	// first proof and kept across every process that runs the pairing, so that a call
-	// repeated after a lost answer carries the same key; it becomes a connection's
-	// OwnKey when the pairing succeeds and is then cleared. PendingCode names the code it
-	// was made for, by a digest: a new code is proved under a new key.
-	PendingKey  []byte                 `json:"pending_key,omitempty"`
-	PendingCode string                 `json:"pending_code,omitempty"`
+	// PendingKey is the private key of the latest pairing in progress, or a key made
+	// before any code. It is made before the first proof and kept across every process
+	// that runs the pairing; the first code takes it, and a pairing that succeeds clears
+	// it when it is the pairing's key.
+	PendingKey []byte `json:"pending_key,omitempty"`
+	// CodeKeys bind each code to the key it is proved under, oldest first: a retry of a
+	// code, in this process or the next, carries its key, and a pairing promotes the key of
+	// the code it proved, whichever code was made since.
+	CodeKeys    []codeKey              `json:"code_keys,omitempty"`
 	Connections map[string]*Connection `json:"connections,omitempty"`
 	// Ledgers are the generations of each connection, by connection identifier.
 	Ledgers map[string]*ledger `json:"ledgers,omitempty"`
 }
+
+// codeKey is the key one code is proved under, and when the code was first given to the
+// store, which a code's lifetime counts from.
+type codeKey struct {
+	Code string `json:"code"`
+	Key  []byte `json:"key"`
+	Made int64  `json:"made"`
+}
+
+// maxCodeKeys is the most code-to-key bindings the file keeps, the oldest dropped first.
+const maxCodeKeys = 16
 
 // Store is an open store file.
 type Store struct {
@@ -98,6 +114,23 @@ type Store struct {
 	readOnly bool
 	// held are the recipients locked by a Lock of a ledger, by connection and key.
 	held map[heldKey]chan struct{}
+	// now is the clock a code's lifetime is counted by; it is time.Now unless SetClock
+	// changed it.
+	now func() time.Time
+}
+
+// SetClock sets the clock a code's lifetime is counted by.
+func (s *Store) SetClock(now func() time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.now = now
+}
+
+func (s *Store) clock() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
 }
 
 type heldKey struct {
@@ -259,44 +292,80 @@ func (s *Store) PendingKey() (ed25519.PrivateKey, error) {
 	return append(ed25519.PrivateKey(nil), key...), nil
 }
 
+// ErrPendingKey is the refusal to promote a key that is not the one the code was proved
+// under: no code of that name is held, or it is held under another key.
+var ErrPendingKey = errors.New("store: the key is not the one the code was proved under")
+
 // PendingKeyFor returns the key the pairing with a code uses: the same for every retry
-// of that code, in this process and the next, and a new one, made and saved, for another
-// code. A pending key made before any code, by PendingKey, is taken by the first code.
-// code names the code, such as a digest of it.
+// of that code while it lasts, in this process and the next, even after another code was
+// made or the code's pairing succeeded, and a new one, made and saved, for another code
+// or for one whose lifetime has passed. A pending key made before any code, by
+// PendingKey, is taken by the first code. code names the code, such as a digest of it.
 func (s *Store) PendingKeyFor(code string) (ed25519.PrivateKey, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.f.PendingKey) == ed25519.PrivateKeySize && (s.f.PendingCode == code || s.f.PendingCode == "") {
-		if s.f.PendingCode == "" {
-			s.f.PendingCode = code
-			if err := s.saveLocked(); err != nil {
-				s.f.PendingCode = ""
-				return nil, err
+	now := s.clock()
+	prevKeys, prevPending := s.f.CodeKeys, s.f.PendingKey
+	var kept []codeKey
+	for _, e := range s.f.CodeKeys {
+		if e.Code == code {
+			if now.Before(time.Unix(e.Made, 0).Add(pairing.CodeLifetime)) {
+				return append(ed25519.PrivateKey(nil), e.Key...), nil
 			}
+			continue
 		}
-		return append(ed25519.PrivateKey(nil), s.f.PendingKey...), nil
+		kept = append(kept, e)
 	}
-	_, key, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		return nil, err
+	var key ed25519.PrivateKey
+	if len(s.f.PendingKey) == ed25519.PrivateKeySize && !s.boundLocked(s.f.PendingKey) {
+		key = append(ed25519.PrivateKey(nil), s.f.PendingKey...)
+	} else {
+		_, k, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			return nil, err
+		}
+		key = k
 	}
-	prevKey, prevCode := s.f.PendingKey, s.f.PendingCode
-	s.f.PendingKey, s.f.PendingCode = key, code
+	kept = append(kept, codeKey{Code: code, Key: append([]byte(nil), key...), Made: now.Unix()})
+	if len(kept) > maxCodeKeys {
+		kept = kept[len(kept)-maxCodeKeys:]
+	}
+	s.f.CodeKeys, s.f.PendingKey = kept, append([]byte(nil), key...)
 	if err := s.saveLocked(); err != nil {
-		s.f.PendingKey, s.f.PendingCode = prevKey, prevCode
+		s.f.CodeKeys, s.f.PendingKey = prevKeys, prevPending
 		return nil, err
 	}
-	return append(ed25519.PrivateKey(nil), key...), nil
+	return key, nil
 }
 
-// Promote ends a pairing: the pending key becomes the own key of connection id, the
-// console keys and base are set, the dropped keys, the refusal and the end of the old key are cleared, the
-// connection becomes the active one and the pending key is cleared, all in one save.
-func (s *Store) Promote(id, transport, consoleBase string, consoleKeys [][]byte) error {
+// boundLocked says whether a code already holds key.
+func (s *Store) boundLocked(key []byte) bool {
+	for _, e := range s.f.CodeKeys {
+		if bytes.Equal(e.Key, key) {
+			return true
+		}
+	}
+	return false
+}
+
+// Promote ends a pairing: the key the code code was proved under becomes the own key of
+// connection id, the console keys and base are set, the dropped keys, the refusal and the
+// end of the old key are cleared and the connection becomes the active one, all in one
+// save. key is the public key the proof was made under; it must be the key the store
+// holds for code, whatever code was made since, or nothing changes and the error is
+// ErrPendingKey. The code keeps its key, so a restart with the same code while it lasts
+// proves it under the same key.
+func (s *Store) Promote(id, code string, key ed25519.PublicKey, transport, consoleBase string, consoleKeys [][]byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.f.PendingKey) != ed25519.PrivateKeySize {
-		return errors.New("store: there is no pairing in progress")
+	var own []byte
+	for _, e := range s.f.CodeKeys {
+		if e.Code == code && len(e.Key) == ed25519.PrivateKeySize && ed25519.PrivateKey(e.Key).Public().(ed25519.PublicKey).Equal(key) {
+			own = append([]byte(nil), e.Key...)
+		}
+	}
+	if own == nil {
+		return ErrPendingKey
 	}
 	prevF := s.f
 	prevConns := make(map[string]*Connection, len(s.f.Connections))
@@ -308,11 +377,14 @@ func (s *Store) Promote(id, transport, consoleBase string, consoleKeys [][]byte)
 		c = clone(*old)
 	}
 	c.Transport, c.ConsoleBase = transport, consoleBase
-	c.OwnKey = append([]byte(nil), s.f.PendingKey...)
+	c.OwnKey = own
 	c.ConsoleKeys = cloneKeys(consoleKeys)
 	c.DroppedKeys, c.Refused, c.Read, c.KeyEnded = nil, nil, false, false
 	s.f.Connections[id] = &c
-	s.f.Active, s.f.PendingKey, s.f.PendingCode = id, nil, ""
+	s.f.Active = id
+	if bytes.Equal(s.f.PendingKey, own) {
+		s.f.PendingKey = nil
+	}
 	if err := s.saveLocked(); err != nil {
 		s.f, s.f.Connections = prevF, prevConns
 		return err

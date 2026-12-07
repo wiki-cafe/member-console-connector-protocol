@@ -41,7 +41,7 @@ func Handler(push *pair.Push, svc connectapi.Service) http.Handler {
 		}
 		r2 := r.Clone(r.Context())
 		r2.URL.Path, r2.URL.RawPath = path, ""
-		v := push.Verifier()
+		v, vkey := push.Verifying()
 		forPair := path == "/connectors/pair"
 		if !forPair && push.KeyEnded() {
 			// The connection's key was ended by `key_replaced` and signs no answer, so the
@@ -54,7 +54,14 @@ func Handler(push *pair.Push, svc connectapi.Service) http.Handler {
 			ConnectionID: v.Pairing().ConnectionID,
 			Keys:         func() sign.Keys { return v.PinnedKeys() },
 			Gate:         v.Classify,
-			SigningKeys:  func() []ed25519.PrivateKey { return []ed25519.PrivateKey{push.SigningKey(forPair)} },
+			SigningKeys: func() []ed25519.PrivateKey {
+				if forPair {
+					// The answer to `pair` is signed by the key of the verifier that handled it,
+					// not by the key of a code made since.
+					return []ed25519.PrivateKey{vkey}
+				}
+				return []ed25519.PrivateKey{push.SigningKey(false)}
+			},
 		}, svc)
 		mux.ServeHTTP(w, r2)
 	})

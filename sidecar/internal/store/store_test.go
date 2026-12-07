@@ -4,6 +4,7 @@ package store_test
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"membcons.dev/connector/pairing"
 	"membcons.dev/connector/protocol/v0_1/applyloop"
 	"membcons.dev/connector/sidecar/internal/store"
 )
@@ -35,7 +37,10 @@ func TestARestartKeepsKeysAndBase(t *testing.T) {
 	if string(again) != string(pending) {
 		t.Error("the pending key changed between two reads")
 	}
-	if err := s.Promote(a, "push", "https://console.example.org", [][]byte{{1, 2, 3}}); err != nil {
+	if taken, _ := s.PendingKeyFor("push:one"); string(taken) != string(pending) {
+		t.Error("the first code did not take the key made before any code")
+	}
+	if err := s.Promote(a, "push:one", pending.Public().(ed25519.PublicKey), "push", "https://console.example.org", [][]byte{{1, 2, 3}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {
@@ -237,7 +242,8 @@ func TestOneRecipientIsLockedAtATime(t *testing.T) {
 
 // A pairing with a code keeps one key across every retry of the code, in this process
 // and the next, and a new code is proved under a new key; a pairing that succeeds ends
-// the pending key.
+// the pending key but keeps the code's own, which a restart with the same code reuses
+// while the code lasts.
 func TestEachCodeIsProvedUnderAKeyOfItsOwn(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "store.json")
 	s, err := store.Open(path)
@@ -263,13 +269,80 @@ func TestEachCodeIsProvedUnderAKeyOfItsOwn(t *testing.T) {
 	if string(second) == string(first) {
 		t.Error("a new code was given the key of the code before it")
 	}
-	if err := s.Promote(a, "pull", "https://console.example.org", [][]byte{{1}}); err != nil {
+	if err := s.Promote(a, "pull:two", second.Public().(ed25519.PublicKey), "pull", "https://console.example.org", [][]byte{{1}}); err != nil {
 		t.Fatal(err)
 	}
-	if after, _ := s.PendingKeyFor("pull:two"); string(after) == string(second) {
-		t.Error("the key of a code that paired is given again")
+	if next, _ := s.PendingKey(); string(next) == string(second) {
+		t.Error("the pending key outlived the pairing")
 	}
 	_ = s.Close()
+	s, err = store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if after, _ := s.PendingKeyFor("pull:two"); string(after) != string(second) {
+		t.Error("a restart with the code that paired, while it lasts, was given another key")
+	}
+	if c, _ := s.Connection(a); string(c.OwnKey) != string(second) {
+		t.Error("the connection's key is not the key of the code that paired")
+	}
+}
+
+// Two codes are made, A and then B, and A's proof arrives after B was made: the pairing
+// keeps the key A was proved under, and a key that is not A's is refused, as is a code
+// the store never held.
+func TestAPairingKeepsTheKeyOfTheCodeItProvedWhateverCodeWasMadeSince(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "store.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ka, _ := s.PendingKeyFor("push:A")
+	kb, _ := s.PendingKeyFor("push:B")
+	if string(ka) == string(kb) {
+		t.Fatal("two codes share a key")
+	}
+	pub := func(k ed25519.PrivateKey) ed25519.PublicKey { return k.Public().(ed25519.PublicKey) }
+	if err := s.Promote(a, "push:A", pub(kb), "push", "https://console.example.org", [][]byte{{1}}); !errors.Is(err, store.ErrPendingKey) {
+		t.Fatalf("A promoted under B's key: %v", err)
+	}
+	if err := s.Promote(a, "push:C", pub(ka), "push", "https://console.example.org", [][]byte{{1}}); !errors.Is(err, store.ErrPendingKey) {
+		t.Fatalf("a code the store never held: %v", err)
+	}
+	if _, ok := s.Active(); ok {
+		t.Fatal("a refused promotion paired the connection")
+	}
+	if err := s.Promote(a, "push:A", pub(ka), "push", "https://console.example.org", [][]byte{{1}}); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := s.Connection(a); string(c.OwnKey) != string(ka) {
+		t.Fatal("the connection took B's key, not the key A was proved under")
+	}
+	if cur, _ := s.PendingKey(); string(cur) != string(kb) {
+		t.Error("the promotion cleared the pending key of the code made since")
+	}
+}
+
+// A code's key is kept for the code's lifetime and no longer: the same code, given again
+// after an hour, is proved under a new key.
+func TestACodeAfterItsLifetimeIsProvedUnderANewKey(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "store.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	now := time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)
+	s.SetClock(func() time.Time { return now })
+	first, _ := s.PendingKeyFor("pull:one")
+	now = now.Add(pairing.CodeLifetime - time.Second)
+	if again, _ := s.PendingKeyFor("pull:one"); string(again) != string(first) {
+		t.Error("the code was given another key within its lifetime")
+	}
+	now = now.Add(time.Second)
+	if later, _ := s.PendingKeyFor("pull:one"); string(later) == string(first) {
+		t.Error("the code was given its key after its lifetime")
+	}
 }
 
 // A key that key_replaced ended stays ended across a restart, and a pairing, which makes
@@ -280,10 +353,11 @@ func TestAnEndedKeyStaysEndedAcrossARestartUntilAPairing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.PendingKey(); err != nil {
+	own, err := s.PendingKeyFor("push:one")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Promote(a, "push", "https://console.example.org", [][]byte{{1}}); err != nil {
+	if err := s.Promote(a, "push:one", own.Public().(ed25519.PublicKey), "push", "https://console.example.org", [][]byte{{1}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Update(a, func(c *store.Connection) error { c.KeyEnded = true; return nil }); err != nil {
@@ -298,10 +372,11 @@ func TestAnEndedKeyStaysEndedAcrossARestartUntilAPairing(t *testing.T) {
 	if c, _ := r.Connection(a); !c.KeyEnded {
 		t.Fatal("the end of the key was lost with a restart")
 	}
-	if _, err := r.PendingKey(); err != nil {
+	again, err := r.PendingKeyFor("push:two")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.Promote(a, "push", "https://console.example.org", [][]byte{{1}}); err != nil {
+	if err := r.Promote(a, "push:two", again.Public().(ed25519.PublicKey), "push", "https://console.example.org", [][]byte{{1}}); err != nil {
 		t.Fatal(err)
 	}
 	if c, _ := r.Connection(a); c.KeyEnded {

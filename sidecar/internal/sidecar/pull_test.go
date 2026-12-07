@@ -272,3 +272,26 @@ func TestANewCodeIsProvedUnderANewKey(t *testing.T) {
 		}
 	}
 }
+
+// A restart with the code that already paired, while it lasts, proves it under the key it
+// paired with and not another: the connection keeps its key.
+func TestARestartWithTheSameCodeProvesItUnderTheSameKey(t *testing.T) {
+	r := newRig(t)
+	r.console.SetConnectorKey(r.sidecarKey())
+	_, code := r.pullStart()
+	eventually(t, "the pairing", func() bool { _, ok := r.storeOpen().Active(); return ok })
+	before, _ := r.storeOpen().Connection(connID)
+	r.sc.Close()
+
+	r.start(append(r.args(flags.Pull, "--repair"), code)...)
+	eventually(t, "the second proof of the code", func() bool { return len(r.console.Pairs()) == 2 })
+	pairs := r.console.Pairs()
+	if pairs[0].CallerKey != pairs[1].CallerKey {
+		t.Errorf("the code was proved under two keys: %s and %s", pairs[0].CallerKey, pairs[1].CallerKey)
+	}
+	time.Sleep(100 * time.Millisecond)
+	after, _ := r.storeOpen().Connection(connID)
+	if string(after.OwnKey) != string(before.OwnKey) {
+		t.Error("the connection's key changed with a restart under the same code")
+	}
+}
