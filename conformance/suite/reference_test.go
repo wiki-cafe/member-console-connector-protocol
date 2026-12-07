@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -224,21 +225,62 @@ func TestNamesAtTheirLengthsPassTheCasesOfTheManifestsNames(t *testing.T) {
 	}
 }
 
+// A sender on a five-minute schedule sends a request at 0 seconds, is refused with 413 at
+// 1 second, is eligible to send again at 301 seconds and sends it at its next run, 600
+// seconds: the cases that wait for a request sent again wait for that, from the refusal,
+// and wait for the request they refuse to arrive apart from it.
+func checkPatienceOutlastsAFiveMinuteSchedule(t *testing.T) {
+	t.Helper()
+	const sent, refused, schedule = 0, time.Second, 5 * time.Minute
+	eligible := refused + retry.MaxWait
+	nextRun := sent + (eligible/schedule+1)*schedule
+	if p := (&T{}).patienceForRetry(); refused+p < nextRun {
+		t.Fatalf("a case waits %v from the refusal at %v for a request sent again, and a five-minute schedule sends it at %v", p, refused, nextRun)
+	}
+	if a := (&T{}).patienceForArrival(); a < schedule {
+		t.Fatalf("a case waits %v for the request it refuses, and a five-minute schedule may send it %v after the restart", a, schedule)
+	}
+	if 5*time.Minute+30*time.Second >= retryPatience {
+		t.Fatal("the patience for a retry is still the five and a half minutes that counted the first arrival too")
+	}
+}
+
 // A connector that sends a refused announcement again 20 seconds after each refusal, as
 // one on a schedule of its own may, and signs by a clock a minute behind the console's,
 // passes the case of a refused announcement: the case waits past a scheduled sender's
 // five minutes, and holds each attempt's timestamp to the tolerance and to the time
 // since the attempt before it, not to the suite's clock.
 func TestARefusalCasePassesASlowSenderWithAClockBehind(t *testing.T) {
-	if p := (&T{}).patienceForRetry(); p <= retry.MaxWait {
-		t.Fatalf("a case waits %v for a refused request, not past the five minutes of a sender's schedule", p)
-	}
+	checkPatienceOutlastsAFiveMinuteSchedule(t)
 	for _, tr := range []string{Push, Pull} {
 		t.Run(tr, func(t *testing.T) {
 			t.Parallel()
 			rep := runWith(t, tr, func(id string) bool { return id == refusedAnnouncementCase }, fixture.Faults{}, func(o *fixture.Options) {
 				o.Skew = -time.Minute
 				o.Wait = func(int, time.Duration) time.Duration { return 20 * time.Second }
+			})
+			if len(rep.Results) != 1 || rep.Results[0].Outcome != Passed {
+				t.Fatalf("results = %+v, want the case passed", rep.Results)
+			}
+		})
+	}
+}
+
+// A connector whose clock is a minute behind on one attempt and set right on the next,
+// which signs every attempt afresh within the tolerance, passes the case of a refused
+// announcement: the timestamps of two attempts need not move as the time between them did.
+func TestARefusalCasePassesAConnectorWhoseClockIsSetRightBetweenAttempts(t *testing.T) {
+	for _, tr := range []string{Push, Pull} {
+		t.Run(tr, func(t *testing.T) {
+			t.Parallel()
+			var signed atomic.Int64
+			rep := runWith(t, tr, func(id string) bool { return id == refusedAnnouncementCase }, fixture.Faults{}, func(o *fixture.Options) {
+				o.SignClock = func() time.Time {
+					if signed.Add(1)%2 == 1 {
+						return time.Now().Add(-time.Minute)
+					}
+					return time.Now()
+				}
 			})
 			if len(rep.Results) != 1 || rep.Results[0].Outcome != Passed {
 				t.Fatalf("results = %+v, want the case passed", rep.Results)

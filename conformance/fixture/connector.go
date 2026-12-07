@@ -75,6 +75,10 @@ type Options struct {
 	// Skew moves the clock the connector signs its requests by: a connector whose clock
 	// is behind or ahead of the console's, within the tolerance.
 	Skew time.Duration
+	// SignClock, when set, is the clock the connector signs its requests by, in place of
+	// the host's clock moved by Skew: a connector whose clock is corrected between two
+	// attempts of one request.
+	SignClock func() time.Time
 	// Faults make the connector break a rule, so that a test sees the conformance suite
 	// fail it. A correct connector has none.
 	Faults Faults
@@ -550,11 +554,19 @@ func (c *Connector) client() *http.Client {
 	}
 }
 
+// signTime is the time an attempt is signed at by the connector's clock.
+func (c *Connector) signTime() time.Time {
+	if c.opts.SignClock != nil {
+		return c.opts.SignClock()
+	}
+	return time.Now().Add(c.opts.Skew)
+}
+
 // headersFor signs an attempt of a request. A connector that retries with stored bytes
 // signs the first attempt and sends its headers again.
 func (c *Connector) headersFor(req *retry.Request, key ed25519.PrivateKey) (sign.Headers, error) {
 	if !c.opts.Faults.RetriesWithStoredBytes {
-		return req.Sign([]ed25519.PrivateKey{key}, time.Now().Add(c.opts.Skew))
+		return req.Sign([]ed25519.PrivateKey{key}, c.signTime())
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -565,7 +577,7 @@ func (c *Connector) headersFor(req *retry.Request, key ed25519.PrivateKey) (sign
 		req.Attempts++
 		return h, nil
 	}
-	h, err := req.Sign([]ed25519.PrivateKey{key}, time.Now().Add(c.opts.Skew))
+	h, err := req.Sign([]ed25519.PrivateKey{key}, c.signTime())
 	if err == nil {
 		c.stored[req.WebhookID] = h
 	}

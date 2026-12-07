@@ -667,24 +667,20 @@ func retriedAfter(t *T, what string, first Event, again *Event, delay, floor, wa
 			Sent:    again.Body,
 		}
 	}
-	return freshlySigned(t, first, *again)
+	return freshlySigned(t, *again)
 }
 
-// freshlySigned checks an attempt is signed under the connector's key with a timestamp
-// that moved on from the attempt before it as the time between them did, so that stored
-// signed bytes were not sent again, and that lies within the tolerance of the console's
-// clock. The connector's clock need not agree with the suite's beyond the tolerance.
-func freshlySigned(t *T, before, e Event) error {
+// freshlySigned checks an attempt is signed under the connector's key at a time within the
+// tolerance of the time it was sent at. The connector's clock need not agree with the
+// suite's beyond the tolerance, and it need not agree with itself from one attempt to the
+// next: a clock set right between two attempts moves the timestamps by more than the time
+// between them, and each attempt is signed afresh all the same. Stored bytes sent again
+// are caught by retriedAfter, which looks for the first attempt's timestamp.
+func freshlySigned(t *T, e Event) error {
 	ts, err := strconv.ParseInt(e.Timestamp, 10, 64)
 	tol := int64(sign.Tolerance / time.Second)
 	if err != nil || e.At.Unix()-ts > tol || ts-e.At.Unix() > tol {
 		return &Failure{Message: fmt.Sprintf("the connector's attempt carries the timestamp %q, more than five minutes from the time it was sent at", e.Timestamp), Sent: e.Body}
-	}
-	if prev, err := strconv.ParseInt(before.Timestamp, 10, 64); err == nil {
-		moved, elapsed := ts-prev, int64(e.At.Sub(before.At).Round(time.Second)/time.Second)
-		if moved-elapsed > 2 || elapsed-moved > 2 {
-			return &Failure{Message: fmt.Sprintf("the connector's attempt carries the timestamp %q, %d seconds after the attempt before it, which was sent %d seconds earlier: it was not signed when it was sent", e.Timestamp, moved, elapsed), Sent: e.Body}
-		}
 	}
 	if err := (sign.Keys{t.Console.ConnectorKey()}).Verify(sign.Message{
 		ConnectionID: t.Console.ConnectionID(), WebhookID: e.ID, Timestamp: e.Timestamp, Signature: e.Signature, Body: e.Body,
@@ -725,16 +721,18 @@ func shortRetryAfterUnderBackoff(t *T) error {
 
 // longRetryAfter answers an announcement 429 with a Retry-After of a day, which counts
 // as five minutes: the connector sends it again no sooner than five minutes after the
-// answer, under the first identifier, signed afresh, and within the minutes that follow.
+// answer, under the first identifier, signed afresh, and by the first run of a five-minute
+// schedule after that.
 func longRetryAfter(t *T) error {
-	return noAnswerRetried(t, &Canned{Status: http.StatusTooManyRequests, RetryAfter: "86400"}, retry.MaxWait, retry.MaxWait+30*time.Second)
+	return noAnswerRetried(t, &Canned{Status: http.StatusTooManyRequests, RetryAfter: "86400"}, retry.MaxWait, retryPatience)
 }
 
 // refused413 answers an announcement 413 with no Connect body, as a proxy in front of the
 // console whose own limit is below the bound does: the announcement, within the bound, is
-// sent again under its identifier, signed afresh, at the backoff's cap of five minutes.
+// sent again under its identifier, signed afresh, no sooner than the backoff's cap of five
+// minutes and by the first run of a five-minute schedule after that.
 func refused413(t *T) error {
-	return noAnswerRetried(t, &Canned{Status: http.StatusRequestEntityTooLarge}, retry.MaxWait, retry.MaxWait+30*time.Second)
+	return noAnswerRetried(t, &Canned{Status: http.StatusRequestEntityTooLarge}, retry.MaxWait, retryPatience)
 }
 
 // ---------------------------------------------------------------- a refused request
@@ -799,9 +797,13 @@ func attemptsOf(t *T, n int, path string, target func() string) []Event {
 // times with 401: each sent again under the first attempt's identifier and with its body,
 // signed afresh, no sooner after the refusal before it than the backoff of a request
 // that got no answer allows, and within the patience the case has for a sender whose own
-// wait or schedule comes to five minutes.
+// wait comes to five minutes and whose schedule to five more. The request the case
+// refuses is waited for first, apart from its retries.
 func sentAgainAfterRefusals(t *T, what string, attempts func() []Event) error {
 	patience := t.patienceForRetry()
+	if !t.Console.Await(t.Ctx, t.patienceForArrival(), func([]Event) bool { return len(attempts()) > 0 }) {
+		return fmt.Errorf("the connector sent no %s for the console to refuse", what)
+	}
 	for i := 1; i <= refusals; i++ {
 		if !t.Console.Await(t.Ctx, patience, func([]Event) bool { return len(attempts()) > i }) {
 			got := attempts()

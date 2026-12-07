@@ -19,6 +19,7 @@ import (
 
 	"membcons.dev/connector/pairing"
 	"membcons.dev/connector/protocol/v0_1"
+	"membcons.dev/connector/retry"
 )
 
 // Failure is the error a case returns to report a failure with its exchange.
@@ -56,12 +57,22 @@ type T struct {
 	retryPatience time.Duration
 }
 
-// patienceForRetry is how long the case waits for a request it refused to come again.
+// patienceForRetry is how long the case waits for a request it refused to come again,
+// from the time the connector's wait before it began.
 func (t *T) patienceForRetry() time.Duration {
 	if t.retryPatience > 0 {
 		return t.retryPatience
 	}
 	return retryPatience
+}
+
+// patienceForArrival is how long the case waits for the request it means to refuse to
+// reach the console at all, which a connector on a schedule sends at its next run.
+func (t *T) patienceForArrival() time.Duration {
+	if t.retryPatience > 0 {
+		return t.retryPatience
+	}
+	return arrivalPatience
 }
 
 // Record notes the exchange a failure of this case reports.
@@ -98,10 +109,21 @@ type Options struct {
 	retryPatience time.Duration
 }
 
-// retryPatience is how long a case waits for a refused request to come again by default:
-// five minutes, the cap of a sender's own wait and the schedule of a connector that runs
-// every five minutes, and 30 seconds.
-const retryPatience = 5*time.Minute + 30*time.Second
+// scheduleRun is the longest the cases allow between the runs of a connector that sends
+// on a schedule of its own.
+const scheduleRun = 5 * time.Minute
+
+// retryPatience is how long a case waits for a refused request to come again by default,
+// counted from the refusal: the five minutes a sender waits at most before it may send
+// again, the first run of a five-minute schedule after that, and 30 seconds. A connector
+// that sends a refused request at 301 seconds is eligible then and sends it at its next
+// run, 600 seconds.
+const retryPatience = retry.MaxWait + scheduleRun + 30*time.Second
+
+// arrivalPatience is how long a case waits for the request it means to refuse to arrive:
+// one run of a five-minute schedule and 30 seconds. It is waited for apart from the
+// request's retries.
+const arrivalPatience = scheduleRun + 30*time.Second
 
 // pairing is what the run found out about pairing before any case.
 type pairingState struct {
