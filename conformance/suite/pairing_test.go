@@ -4,6 +4,7 @@ package suite
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -688,5 +689,75 @@ func TestPullConsoleTakesABodyOf1MiBAndAnswersOneByteMore413(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized || resp.Header.Get("WWW-Authenticate") != "Webhook-Signature" {
 		t.Fatalf("a body one byte longer with no headers: HTTP status %d", resp.StatusCode)
+	}
+}
+
+// untouched is a request body that fails the test when it is read.
+type untouched struct{ t *testing.T }
+
+func (u untouched) Read([]byte) (int, error) {
+	u.t.Error("the body of a request whose headers fail was read")
+	return 0, io.EOF
+}
+
+// The console the suite plays checks a request's headers before it reads its body, as a
+// console does: a request with no headers, or with a stale timestamp, is answered 401
+// with its body never read. A coded body is bounded by its decoded bytes: a body of
+// exactly 1 MiB in gzip with no compression, longer than 1 MiB as sent, is taken.
+func TestPullConsoleChecksTheHeadersBeforeItReadsTheBody(t *testing.T) {
+	p := newPullPeer(t)
+	h := p.c.observe(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("a request whose headers fail reached the handler")
+	}))
+	for name, set := range map[string]func(*http.Request){
+		"no headers": func(*http.Request) {},
+		"a stale timestamp": func(r *http.Request) {
+			r.Header.Set("webhook-id", "msg_1")
+			r.Header.Set("webhook-timestamp", sign.Timestamp(time.Now().Add(-6*time.Minute)))
+			r.Header.Set("webhook-signature", "v2a,AAAA")
+		},
+	} {
+		r := httptest.NewRequest(http.MethodPost, v0_1.PathRecords, untouched{t})
+		set(r)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusUnauthorized || w.Header().Get("WWW-Authenticate") != "Webhook-Signature" {
+			t.Errorf("%s: HTTP status %d", name, w.Code)
+		}
+	}
+
+	key := p.key()
+	if out, _ := p.pair(key, p.c.PullSecret(), true, nil); out != decode.PairPaired {
+		t.Fatalf("outcome %q", out)
+	}
+	read, err := decode.Marshal(&v0_1.FullRead{ProtocolVersion: v0_1.Version, ConnectionId: p.c.ID, Op: decode.OpFullRead})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := append([]byte("{"+strings.Repeat(" ", sign.MaxBodyBytes-len(read))), read[1:]...)
+	var coded bytes.Buffer
+	zw, _ := gzip.NewWriterLevel(&coded, gzip.NoCompression)
+	_, _ = zw.Write(body)
+	_ = zw.Close()
+	if coded.Len() <= sign.MaxBodyBytes {
+		t.Fatalf("the coded body is %d bytes", coded.Len())
+	}
+	hd, err := sign.SignMessage([]ed25519.PrivateKey{key}, p.c.ID, "msg_coded", time.Now(), body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, _ := http.NewRequest(http.MethodPost, p.c.Base+v0_1.PathRecords, bytes.NewReader(coded.Bytes()))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Encoding", "gzip")
+	req.Header.Set("webhook-id", hd.ID)
+	req.Header.Set("webhook-timestamp", hd.Timestamp)
+	req.Header.Set("webhook-signature", hd.Signature)
+	resp, err := p.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("a coded body of exactly 1 MiB: HTTP status %d", resp.StatusCode)
 	}
 }

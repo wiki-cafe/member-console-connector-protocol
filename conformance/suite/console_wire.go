@@ -196,40 +196,50 @@ func (c *Console) observe(next http.Handler) http.Handler {
 		// A request is met by the script that stood when it arrived, and not by a later
 		// one that a case set while the request was being handled.
 		intercept := c.interceptFunc()
-		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, sign.MaxBodyBytes))
-		var tooLong *http.MaxBytesError
-		switch {
-		case errors.As(err, &tooLong):
-			// A body above the bound is answered as a console answers it: for its headers
-			// when they fail, since they are checked first, and otherwise for its size.
-			if sign.CheckHeaders(r.Header.Get("webhook-id"), r.Header.Get("webhook-timestamp"), r.Header.Get("webhook-signature"), time.Now()) != nil {
-				envelope.Refuse(w, http.StatusUnauthorized, "unauthenticated", "the signature is refused")
-				return
-			}
-			envelope.Refuse(w, http.StatusRequestEntityTooLarge, "resource_exhausted", envelope.TooLarge)
-			return
-		case err != nil:
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		r.Body = io.NopCloser(bytes.NewReader(raw))
-		if body, err := sign.DecodeBody(r.Header.Get("Content-Encoding"), raw); err == nil {
+		// The headers are checked before the body is read, as a console checks them: a
+		// request whose headers fail is recorded without its body and refused, and its body
+		// is never read.
+		if sign.CheckHeaders(r.Header.Get("webhook-id"), r.Header.Get("webhook-timestamp"), r.Header.Get("webhook-signature"), time.Now()) != nil {
 			c.mu.Lock()
 			c.events = append(c.events, Event{
-				At: time.Now(), Path: r.URL.Path, ID: r.Header.Get("webhook-id"), Body: body,
+				At: time.Now(), Path: r.URL.Path, ID: r.Header.Get("webhook-id"),
 				Timestamp: r.Header.Get("webhook-timestamp"), Signature: r.Header.Get("webhook-signature"),
 			})
 			c.poke()
-			if c.transport == Pull && strings.Contains(r.URL.Path, v0_1.PathPair) {
-				c.pairMark = len(c.events) - 1
-			}
 			c.mu.Unlock()
-			if member, _ := rawManifest(body); member != nil {
-				m, err := decode.Manifest(member)
-				r = r.WithContext(context.WithValue(r.Context(), manifestKey{}, manifestReading{m: m, raw: member, err: err}))
-			}
-			r = r.WithContext(context.WithValue(r.Context(), bodyKey{}, body))
+			envelope.Refuse(w, http.StatusUnauthorized, "unauthenticated", "the signature is refused")
+			return
 		}
+		// The body is read with its content coding removed, to the bound of its decoded
+		// bytes, as a console reads it.
+		body, err := sign.ReadBody(http.MaxBytesReader(w, r.Body, sign.MaxCodedBytes), r.Header.Get("Content-Encoding"))
+		var tooLong *http.MaxBytesError
+		switch {
+		case errors.Is(err, sign.ErrTooLarge), errors.As(err, &tooLong):
+			envelope.Refuse(w, http.StatusRequestEntityTooLarge, "resource_exhausted", envelope.TooLarge)
+			return
+		case err != nil:
+			envelope.Refuse(w, http.StatusBadRequest, "invalid_argument", "the body cannot be read")
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		r.ContentLength = int64(len(body))
+		r.Header.Del("Content-Encoding")
+		c.mu.Lock()
+		c.events = append(c.events, Event{
+			At: time.Now(), Path: r.URL.Path, ID: r.Header.Get("webhook-id"), Body: body,
+			Timestamp: r.Header.Get("webhook-timestamp"), Signature: r.Header.Get("webhook-signature"),
+		})
+		c.poke()
+		if c.transport == Pull && strings.Contains(r.URL.Path, v0_1.PathPair) {
+			c.pairMark = len(c.events) - 1
+		}
+		c.mu.Unlock()
+		if member, _ := rawManifest(body); member != nil {
+			m, err := decode.Manifest(member)
+			r = r.WithContext(context.WithValue(r.Context(), manifestKey{}, manifestReading{m: m, raw: member, err: err}))
+		}
+		r = r.WithContext(context.WithValue(r.Context(), bodyKey{}, body))
 		var canned *Canned
 		if intercept != nil {
 			canned = intercept(r.URL.Path, r.Header.Get("webhook-id"))
