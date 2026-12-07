@@ -524,9 +524,14 @@ func (c *Connector) headersFor(req *retry.Request, key ed25519.PrivateKey) (sign
 	return h, err
 }
 
+// reply is one attempt's answer: its status and headers, and its body with its content
+// coding removed. header holds no Content-Encoding, and coded names the coding the body
+// came in. err is set when no answer came or its body could not be read; the status of
+// an answer whose body could not be read is kept.
 type reply struct {
 	status int
 	header http.Header
+	coded  string
 	body   []byte
 	err    error
 }
@@ -558,12 +563,12 @@ func (c *Connector) post(ctx context.Context, url string, req *retry.Request, ke
 		return reply{err: err}
 	}
 	defer resp.Body.Close()
-	// An answer longer than the bound is refused whole, and counts as no answer.
-	got, err := sign.ReadBody(resp.Body)
-	if err != nil {
-		return reply{err: err}
-	}
-	return reply{status: resp.StatusCode, header: resp.Header, body: got}
+	r := reply{status: resp.StatusCode, header: resp.Header.Clone(), coded: resp.Header.Get("Content-Encoding")}
+	r.header.Del("Content-Encoding")
+	// An answer longer than the bound is refused whole, and counts as no answer; the
+	// status of a refusal counts whether or not its body can be read.
+	r.body, r.err = sign.ReadBody(resp.Body, r.coded)
+	return r
 }
 
 // exchange sends a request until it is answered with a message that verifies, which
@@ -594,12 +599,12 @@ func (c *Connector) exchange(rt *runtime, base, path, connection string, key ed2
 		if rt.ctx.Err() != nil {
 			return nil, "", false
 		}
-		if c.opts.Faults.RefusesGzippedAnswers && r.header.Get("Content-Encoding") == "gzip" {
+		if c.opts.Faults.RefusesGzippedAnswers && r.coded == "gzip" {
 			c.show("%s was answered gzipped, which is refused", op)
 			return nil, "", false
 		}
 		var verr error
-		refused := r.err == nil && (retry.Refused(r.status) || retry.TooLarge(r.status))
+		refused := retry.Refused(r.status) || retry.TooLarge(r.status)
 		switch {
 		case refused && retry.Refused(r.status):
 			c.show("%s was refused with HTTP status 401: %s", op, refusalMessage(r.body))
@@ -614,7 +619,7 @@ func (c *Connector) exchange(rt *runtime, base, path, connection string, key ed2
 				var decoded []byte
 				decoded, answerOp, verr = answers.VerifyAnswer(op, id, r.header, r.body)
 				if verr != nil && c.opts.Faults.SkipsSignatureCheck && errors.Is(verr, sign.ErrSignature) {
-					if d, err := sign.DecodeBody(r.header.Get("Content-Encoding"), r.body); err == nil {
+					if d := r.body; d != nil {
 						decoded, answerOp, verr = d, op, nil
 						if got := opOf(d); got != "" {
 							answerOp = got

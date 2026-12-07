@@ -126,7 +126,10 @@ type request struct {
 	key         ed25519.PrivateKey
 	at          time.Time
 	gzipBody    bool
-	unsigned    bool
+	// stored writes the gzip body with no compression, so that it is longer coded than
+	// decoded.
+	stored   bool
+	unsigned bool
 }
 
 func (r request) do(t *testing.T, srv *httptest.Server) *http.Response {
@@ -146,7 +149,11 @@ func (r request) do(t *testing.T, srv *httptest.Server) *http.Response {
 	wire := []byte(r.body)
 	if r.gzipBody {
 		var b bytes.Buffer
-		zw := gzip.NewWriter(&b)
+		level := gzip.DefaultCompression
+		if r.stored {
+			level = gzip.NoCompression
+		}
+		zw, _ := gzip.NewWriterLevel(&b, level)
 		_, _ = zw.Write(wire)
 		_ = zw.Close()
 		wire = b.Bytes()
@@ -455,6 +462,28 @@ func TestARequestThatDecodesPastTheBoundIsAnswered413BeforeItIsVerified(t *testi
 	}
 	if n := res.Request.ContentLength; n > 16<<10 {
 		t.Fatalf("the coded body sent is %d bytes, not a few KiB", n)
+	}
+}
+
+// The bound counts the decoded bytes, whatever the coded size: a body of exactly 1 MiB
+// written in gzip with no compression, longer than 1 MiB as sent, is taken, and one byte
+// more is answered 413.
+func TestTheBoundCountsTheDecodedBytesOfACodedRequest(t *testing.T) {
+	srv, svc := server(t)
+	r := request{path: v0_1.PathApply, body: paddedApply(t, sign.MaxBodyBytes), gzipBody: true, stored: true}
+	res := r.do(t, srv)
+	body := readAll(t, res)
+	if res.StatusCode != 200 || svc.applies.Load() != 1 {
+		t.Fatalf("a coded body of exactly 1 MiB: status %d: %.300s", res.StatusCode, body)
+	}
+	if n := res.Request.ContentLength; n <= sign.MaxBodyBytes {
+		t.Fatalf("the coded body sent is %d bytes, not longer than the bound", n)
+	}
+	r.body = paddedApply(t, sign.MaxBodyBytes+1)
+	res = r.do(t, srv)
+	body = readAll(t, res)
+	if !tooLarge(res, body) || svc.applies.Load() != 1 {
+		t.Fatalf("a coded body one byte longer: status %d: %.300s", res.StatusCode, body)
 	}
 }
 

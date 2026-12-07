@@ -169,16 +169,20 @@ func (r *Request) Sign(keys []ed25519.PrivateKey, now time.Time) (sign.Headers, 
 // lower refuses such a body, and never when the body is above the bound. Any other
 // answer is not sent again.
 func (r *Request) Next(now time.Time, status int, err error, retryAfter string, jitter float64, schedule NextRun) (time.Time, bool) {
+	// A refusal's status counts whether or not its body could be read.
 	switch {
-	case NoAnswer(status, err) || Refused(status):
-		ra, _ := ParseRetryAfter(retryAfter, now)
-		return At(now, max(r.Attempts, 1), ra, jitter, schedule), true
-	case TooLarge(status) && len(r.Body) <= sign.MaxBodyBytes:
+	case TooLarge(status):
+		if len(r.Body) > sign.MaxBodyBytes {
+			return time.Time{}, false
+		}
 		at := now.Add(MaxWait)
 		if schedule != nil {
 			at = schedule(at)
 		}
 		return at, true
+	case NoAnswer(status, err) || Refused(status):
+		ra, _ := ParseRetryAfter(retryAfter, now)
+		return At(now, max(r.Attempts, 1), ra, jitter, schedule), true
 	}
 	return time.Time{}, false
 }

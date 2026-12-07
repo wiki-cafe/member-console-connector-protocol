@@ -67,7 +67,7 @@ func (c *Client) Post(ctx context.Context, path string, in, out proto.Message) e
 		return fmt.Errorf("the connector's code at %s did not answer", path)
 	}
 	defer resp.Body.Close()
-	raw, err := sign.ReadBody(resp.Body)
+	raw, err := sign.ReadBody(resp.Body, resp.Header.Get("Content-Encoding"))
 	switch {
 	case errors.Is(err, sign.ErrTooLarge):
 		return fmt.Errorf("the connector's code at %s answered a body larger than 1 MiB", path)

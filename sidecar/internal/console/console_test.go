@@ -100,3 +100,30 @@ func TestAnAnswerLongerThan1MiBIsRefusedWholeAndNotCutShort(t *testing.T) {
 		t.Fatalf("an answer one byte longer: %d bytes, %v", len(r.Body), r.Err)
 	}
 }
+
+// A refusal's status is kept when its own body cannot be read: a proxy's 413 whose error
+// page passes the bound is a 413, and so is one whose coding does not decode.
+func TestARefusalsStatusIsKeptWhenItsBodyCannotBeRead(t *testing.T) {
+	var coded atomic.Bool
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if coded.Load() {
+			w.Header().Set("Content-Encoding", "gzip")
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+			_, _ = w.Write([]byte("not gzip"))
+			return
+		}
+		w.WriteHeader(http.StatusRequestEntityTooLarge)
+		_, _ = w.Write(make([]byte, sign.MaxBodyBytes+1))
+	}))
+	defer srv.Close()
+	c := &Client{HTTP: srv.Client()}
+	_, key, _ := ed25519.GenerateKey(rand.Reader)
+	req := &retry.Request{ConnectionID: "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12", WebhookID: "msg_1", Body: []byte("{}")}
+	if r := c.Post(context.Background(), srv.URL, req, key); r.Status != http.StatusRequestEntityTooLarge || !errors.Is(r.Err, sign.ErrTooLarge) {
+		t.Fatalf("a 413 with a page past the bound: status %d, %v", r.Status, r.Err)
+	}
+	coded.Store(true)
+	if r := c.Post(context.Background(), srv.URL, req, key); r.Status != http.StatusRequestEntityTooLarge || r.Err == nil {
+		t.Fatalf("a 413 whose coding does not decode: status %d, %v", r.Status, r.Err)
+	}
+}

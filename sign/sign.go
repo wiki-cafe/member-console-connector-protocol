@@ -3,6 +3,7 @@
 package sign
 
 import (
+	"bufio"
 	"bytes"
 	"compress/flate"
 	"compress/gzip"
@@ -242,56 +243,85 @@ func parseTimestamp(s string) (int64, bool) {
 	return n, true
 }
 
+// MaxCodedBytes is the most bytes of a coded body a reader takes as it came: twice
+// MaxBodyBytes. A coding that needs more to carry a body within the bound carries
+// nothing a sender writes, such as a stream of empty gzip blocks, and the body is
+// refused with ErrTooLarge.
+const MaxCodedBytes = 2 * MaxBodyBytes
+
 // DecodeBody removes a content coding: none, `identity`, `gzip`, `deflate` or
 // their `x-` spellings. Any other coding and a stacked one fail with ErrCoding, and a
 // body that is longer than MaxBodyBytes once decoded fails with ErrTooLarge: the
 // decoder stops reading one byte past the bound.
 func DecodeBody(contentEncoding string, body []byte) ([]byte, error) {
-	var r io.Reader
-	switch strings.ToLower(strings.TrimSpace(contentEncoding)) {
-	case "", "identity":
-		if len(body) > MaxBodyBytes {
+	return ReadBody(bytes.NewReader(body), contentEncoding)
+}
+
+// ReadBody reads a body as it came and removes its content coding as DecodeBody does,
+// and returns the decoded bytes. It stops reading once the decoded bytes pass
+// MaxBodyBytes and refuses the body whole with ErrTooLarge, never returning one cut
+// short, so a body of exactly the bound is read whatever its coded size, and a small
+// coded body cannot make it hold more. Of a coded body it reads at most MaxCodedBytes
+// as it came.
+func ReadBody(r io.Reader, contentEncoding string) ([]byte, error) {
+	c := coding(contentEncoding)
+	if c == "" {
+		b, err := io.ReadAll(io.LimitReader(r, MaxBodyBytes+1))
+		if err != nil {
+			return nil, err
+		}
+		if len(b) > MaxBodyBytes {
 			return nil, ErrTooLarge
 		}
-		return body, nil
-	case "gzip", "x-gzip":
-		zr, err := gzip.NewReader(bytes.NewReader(body))
-		if err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrCoding, err)
-		}
-		r = zr
-	case "deflate":
-		// RFC 9110 section 8.4.1.2 means zlib; some senders write raw deflate.
-		if zr, err := zlib.NewReader(bytes.NewReader(body)); err == nil {
-			r = zr
-		} else {
-			r = flate.NewReader(bytes.NewReader(body))
-		}
-	default:
+		return b, nil
+	}
+	if c == "?" {
 		return nil, ErrCoding
 	}
-	out, err := io.ReadAll(io.LimitReader(r, MaxBodyBytes+1))
+	coded := &io.LimitedReader{R: r, N: MaxCodedBytes + 1}
+	dec, err := decoder(c, coded)
 	if err != nil {
+		if coded.N <= 0 {
+			return nil, ErrTooLarge
+		}
 		return nil, fmt.Errorf("%w: %v", ErrCoding, err)
 	}
-	if len(out) > MaxBodyBytes {
+	out, err := io.ReadAll(io.LimitReader(dec, MaxBodyBytes+1))
+	switch {
+	case len(out) > MaxBodyBytes, coded.N <= 0:
 		return nil, ErrTooLarge
+	case err != nil:
+		return nil, fmt.Errorf("%w: %v", ErrCoding, err)
 	}
 	return out, nil
 }
 
-// ReadBody reads a body as it came, up to MaxBodyBytes, and refuses one that is longer
-// whole with ErrTooLarge: it reads one byte past the bound to tell, and never returns a
-// body cut short. A coded body is bounded again by DecodeBody once its coding is removed.
-func ReadBody(r io.Reader) ([]byte, error) {
-	b, err := io.ReadAll(io.LimitReader(r, MaxBodyBytes+1))
-	if err != nil {
-		return nil, err
+// coding names a body's content coding: "" for none, "gzip" or "deflate", or "?" for
+// any other and for a stacked one.
+func coding(contentEncoding string) string {
+	switch strings.ToLower(strings.TrimSpace(contentEncoding)) {
+	case "", "identity":
+		return ""
+	case "gzip", "x-gzip":
+		return "gzip"
+	case "deflate", "x-deflate":
+		return "deflate"
 	}
-	if len(b) > MaxBodyBytes {
-		return nil, ErrTooLarge
+	return "?"
+}
+
+// decoder reads r through the decoder of a coding. RFC 9110, section 8.4.1.2, means
+// zlib by `deflate`, and some senders write raw deflate: a body whose first two bytes
+// are no zlib header is read as raw deflate.
+func decoder(c string, r io.Reader) (io.Reader, error) {
+	if c == "gzip" {
+		return gzip.NewReader(r)
 	}
-	return b, nil
+	br := bufio.NewReader(r)
+	if h, err := br.Peek(2); err == nil && h[0]&0x0f == 8 && (uint16(h[0])<<8|uint16(h[1]))%31 == 0 {
+		return zlib.NewReader(br)
+	}
+	return flate.NewReader(br), nil
 }
 
 // EncodeKey writes a public key as the pull code's `k` does: unpadded base64url

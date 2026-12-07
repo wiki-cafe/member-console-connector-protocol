@@ -51,7 +51,10 @@ func (e *RefusedError) Error() string {
 // every call to the console is made over HTTPS, and no request is sent.
 var ErrNotHTTPS = errors.New("the console's address is not an https URL")
 
-// Reply is one attempt's answer as it came.
+// Reply is one attempt's answer: its status and headers, and its body with its content
+// coding removed, so Header holds no Content-Encoding. Err is set when no answer came or
+// its body could not be read; the status of an answer whose body could not be read is
+// kept, so a refusal counts whatever its body.
 type Reply struct {
 	Status int
 	Header http.Header
@@ -186,11 +189,10 @@ func (c *Client) Post(ctx context.Context, address string, req *retry.Request, k
 	defer resp.Body.Close()
 	// An answer longer than the bound is refused whole, never read cut short: it counts
 	// as no answer and is sent again.
-	got, err := sign.ReadBody(resp.Body)
-	if err != nil {
-		return Reply{Err: err}
-	}
-	return Reply{Status: resp.StatusCode, Header: resp.Header, Body: got}
+	r := Reply{Status: resp.StatusCode, Header: resp.Header.Clone()}
+	r.Header.Del("Content-Encoding")
+	r.Body, r.Err = sign.ReadBody(resp.Body, resp.Header.Get("Content-Encoding"))
+	return r
 }
 
 // RetryAfter reads the Retry-After of a reply, capped at five minutes.

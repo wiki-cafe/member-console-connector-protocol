@@ -346,25 +346,19 @@ func (c Config) guard(ep endpoint, next http.Handler) http.Handler {
 			Refuse(w, http.StatusUnauthorized, "unauthenticated", "the signature is refused")
 			return
 		}
-		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, sign.MaxBodyBytes))
+		// A receiver removes any content coding as it reads, before it verifies, and stops
+		// once the decoded bytes pass the bound, whatever the body's coded size.
+		body, err := sign.ReadBody(http.MaxBytesReader(w, r.Body, sign.MaxCodedBytes), r.Header.Get("Content-Encoding"))
 		var tooLong *http.MaxBytesError
 		switch {
-		case errors.As(err, &tooLong):
+		case errors.Is(err, sign.ErrTooLarge), errors.As(err, &tooLong):
 			Refuse(w, http.StatusRequestEntityTooLarge, "resource_exhausted", TooLarge)
+			return
+		case errors.Is(err, sign.ErrCoding):
+			Refuse(w, http.StatusBadRequest, "invalid_argument", "the body's content coding is refused")
 			return
 		case err != nil:
 			Refuse(w, http.StatusBadRequest, "invalid_argument", "the body cannot be read")
-			return
-		}
-		// A receiver removes any content coding before it verifies, and refuses a body
-		// that passes the bound once decoded as it refuses one that passes it as sent.
-		body, err := sign.DecodeBody(r.Header.Get("Content-Encoding"), raw)
-		switch {
-		case errors.Is(err, sign.ErrTooLarge):
-			Refuse(w, http.StatusRequestEntityTooLarge, "resource_exhausted", TooLarge)
-			return
-		case err != nil:
-			Refuse(w, http.StatusBadRequest, "invalid_argument", "the body's content coding is refused")
 			return
 		}
 		fields, err := parseEnvelope(body)

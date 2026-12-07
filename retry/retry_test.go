@@ -191,6 +191,10 @@ func TestABodyRefused413IsSentAgainAtTheCapOnlyWithinTheBound(t *testing.T) {
 	if at, again := within.Next(t0, http.StatusRequestEntityTooLarge, nil, "", 0, sched); !again || at.Sub(t0) != 7*time.Minute {
 		t.Errorf("a scheduled connector: again %v after %v", again, at.Sub(t0))
 	}
+	// A 413 whose own body could not be read is still a 413.
+	if at, again := within.Next(t0, http.StatusRequestEntityTooLarge, errors.New("the body is larger than 1 MiB"), "", 0, nil); !again || at.Sub(t0) != retry.MaxWait {
+		t.Errorf("a 413 whose body could not be read: again %v after %v", again, at.Sub(t0))
+	}
 	above := &retry.Request{ConnectionID: "c", WebhookID: "msg_1", Body: make([]byte, sign.MaxBodyBytes+1), Attempts: 1}
 	if _, again := above.Next(t0, http.StatusRequestEntityTooLarge, nil, "", 0, nil); again {
 		t.Error("a body above the bound is sent again")

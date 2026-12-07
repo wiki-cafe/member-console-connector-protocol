@@ -128,13 +128,16 @@ func (p *Pusher) Post(ctx context.Context, path string, h sign.Headers, contentE
 		return Response{Exchange: Exchange{Sent: sent}, RequestID: reqID}, err
 	}
 	defer resp.Body.Close()
-	// An answer longer than the bound is refused whole, as a console refuses it.
-	got, err := sign.ReadBody(resp.Body)
+	// An answer longer than the bound is refused whole, as a console refuses it. The body
+	// is read with its content coding removed, and the header no longer names it.
+	got, err := sign.ReadBody(resp.Body, resp.Header.Get("Content-Encoding"))
 	if err != nil {
 		return Response{Exchange: Exchange{Sent: sent}, RequestID: reqID}, err
 	}
+	header := resp.Header.Clone()
+	header.Del("Content-Encoding")
 	return Response{
-		Status: resp.StatusCode, Header: resp.Header, Body: got, RequestID: reqID,
+		Status: resp.StatusCode, Header: header, Body: got, RequestID: reqID,
 		Exchange: Exchange{Sent: sent, Received: got},
 	}, nil
 }

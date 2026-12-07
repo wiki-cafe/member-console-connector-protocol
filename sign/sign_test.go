@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"strings"
 	"testing"
@@ -341,11 +342,11 @@ func TestReadBodyRefusesALongerBodyWhole(t *testing.T) {
 	if sign.MaxBodyBytes != 1048576 {
 		t.Fatalf("MaxBodyBytes is %d, not 1 MiB", sign.MaxBodyBytes)
 	}
-	got, err := sign.ReadBody(bytes.NewReader(make([]byte, sign.MaxBodyBytes)))
+	got, err := sign.ReadBody(bytes.NewReader(make([]byte, sign.MaxBodyBytes)), "")
 	if err != nil || len(got) != sign.MaxBodyBytes {
 		t.Fatalf("a body of exactly 1 MiB: %d bytes, %v", len(got), err)
 	}
-	got, err = sign.ReadBody(bytes.NewReader(make([]byte, sign.MaxBodyBytes+1)))
+	got, err = sign.ReadBody(bytes.NewReader(make([]byte, sign.MaxBodyBytes+1)), "")
 	if !errors.Is(err, sign.ErrTooLarge) || got != nil {
 		t.Fatalf("a body one byte longer: %d bytes, %v", len(got), err)
 	}
@@ -445,4 +446,52 @@ func TestTheHeadersAreCheckedBeforeTheBody(t *testing.T) {
 	if err := sign.CheckHeaders(h.ID, h.Timestamp, h.Signature, t0); err != nil {
 		t.Errorf("CheckHeaders of headers that pass: %v", err)
 	}
+}
+
+// The bound counts a coded body's decoded bytes: a body of exactly 1 MiB written in gzip
+// with no compression, longer than 1 MiB as it came, is read whole, and one byte more is
+// refused. A stream of empty gzip blocks, which carries nothing, is read no further than
+// MaxCodedBytes and refused.
+func TestReadBodyBoundsTheDecodedBytesOfACodedBody(t *testing.T) {
+	stored := func(n int) []byte {
+		var buf bytes.Buffer
+		zw, _ := gzip.NewWriterLevel(&buf, gzip.NoCompression)
+		zw.Write(make([]byte, n))
+		zw.Close()
+		return buf.Bytes()
+	}
+	at := stored(sign.MaxBodyBytes)
+	if len(at) <= sign.MaxBodyBytes {
+		t.Fatalf("the coded body is %d bytes, not longer than the bound", len(at))
+	}
+	if got, err := sign.ReadBody(bytes.NewReader(at), "gzip"); err != nil || len(got) != sign.MaxBodyBytes {
+		t.Fatalf("a coded body of exactly 1 MiB: %d bytes, %v", len(got), err)
+	}
+	if got, err := sign.DecodeBody("gzip", at); err != nil || len(got) != sign.MaxBodyBytes {
+		t.Fatalf("DecodeBody of a coded body of exactly 1 MiB: %d bytes, %v", len(got), err)
+	}
+	if _, err := sign.ReadBody(bytes.NewReader(stored(sign.MaxBodyBytes+1)), "gzip"); !errors.Is(err, sign.ErrTooLarge) {
+		t.Fatalf("a coded body one byte longer: %v", err)
+	}
+	// The gzip header, then empty stored blocks that are not the last, forever.
+	head := []byte{0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff}
+	empty := bytes.Repeat([]byte{0, 0, 0, 0xff, 0xff}, sign.MaxCodedBytes/5+2)
+	if _, err := sign.ReadBody(io.MultiReader(bytes.NewReader(head), bytes.NewReader(empty), endless{}), "gzip"); !errors.Is(err, sign.ErrTooLarge) {
+		t.Fatalf("a stream of empty blocks: %v", err)
+	}
+	if _, err := sign.ReadBody(bytes.NewReader([]byte("{}")), "br"); !errors.Is(err, sign.ErrCoding) {
+		t.Fatalf("a coding this reader does not remove: %v", err)
+	}
+}
+
+// endless is a reader that never ends, of empty stored deflate blocks.
+type endless struct{}
+
+func (endless) Read(p []byte) (int, error) {
+	block := []byte{0, 0, 0, 0xff, 0xff}
+	n := 0
+	for n+len(block) <= len(p) {
+		n += copy(p[n:], block)
+	}
+	return n, nil
 }
