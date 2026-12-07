@@ -154,9 +154,11 @@ word and no steps, and an on/off key that goes off ends its use at once.
   use, or `application`, when the application enforces the limit it receives in the
   record and reports absolute usage.
 - `order` is the order in which the connector restricts things when a record requires
-  it. `everything` means everything the holder has: under a step that does `restrict`,
-  nothing is in use while the holder holds more than its limit, and everything it
-  holds that is not locked is in use while it holds no more. No record names a thing.
+  it. `least_recently_used`, `newest` and `oldest` restrict things one by one.
+  `everything` means everything the holder has: a step that does `restrict` restricts
+  the holder's things together, so nothing is in use while the holder holds more than
+  its limit, and room opens for them only when the whole holding fits within the
+  limit. No record names a thing.
 - `through` names a key of kind `switch` declared in the same manifest, and a limit's
   steps are judged with that access on. A `through` that names a limit, or a key the
   manifest does not declare, is refused.

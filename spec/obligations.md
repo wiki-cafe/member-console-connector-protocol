@@ -111,10 +111,14 @@ string, with explicit presence.
 
 ## Restricting only the number a step requires
 
-Under a step that does `restrict`, a connector keeps in use the smaller of the limit
-and what is held, restricts the excess in the order its key declared (`order`), and
-brings things back in that order as room opens. It moves as few things as the record
-requires and changes nothing else.
+Under a step that does `restrict`, a connector whose key restricts things one by one,
+in the order `least_recently_used`, `newest` or `oldest`, keeps in use the smaller of
+the limit and what is held, restricts the excess in that order, and brings things back
+in that order as room opens. Under the order `everything` the step restricts the
+holder's things together: nothing is in use while the holder holds more than its limit,
+and room opens only when the whole holding fits within the limit, when everything comes
+back together (`manifest.md`). Under any order the connector moves as few things as the
+record requires and changes nothing else.
 
 - A repeat of a record, a new generation with the same entry, and a member's own choice
   of what is in use are never undone. When a member changes which thing is in use, the
@@ -122,14 +126,13 @@ requires and changes nothing else.
 - A connector does not add up a holder's siblings: a workspace's limit is that
   workspace's own number.
 - A `restrict` step leaves each thing readable and deletable by its holder.
-- Under the order `everything` a holder's things are restricted and brought back
-  together: under a step that does `restrict`, nothing is in use while the holder holds
-  more than its limit, and everything comes back once it holds no more (`manifest.md`).
-- A holder with 8 things in use that receives a limit of 3 under a restricting step
-  has 3 in use and 5 restricted, and all 8 held. The same record pushed twice after
-  `applied` reports `moved` 0 the second time. A thing added in the application
-  between two pushes of a record, when the limit is already reached, is restricted by
-  the second push, which reports `moved` 1.
+- Under an order that restricts things one by one, a holder with 8 things in use that
+  receives a limit of 3 under a restricting step has 3 in use and 5 restricted, and all
+  8 held. Under the order `everything` the same holder has none in use and 8
+  restricted, and all 8 held. The same record pushed twice after `applied` reports
+  `moved` 0 the second time. A thing added in the application between two pushes of a
+  record, when the limit is already reached, is restricted by the second push, which
+  reports `moved` 1.
 
 ## Under `keep`, nothing in use is restricted
 
@@ -150,12 +153,13 @@ its limit or more, and a thing that comes by a path it cannot gate stays in use
 (`manifest.md`).
 
 Under any instruction, while fewer things are in use or locked than the limit, the
-connector brings restricted things back, up to the limit. A raise to a number between
-those in use and held brings back exactly the difference. Under the order `everything`
-the connector brings things back only all together, once the holder holds no more than
-its limit, so a raise to a number below what is held brings nothing back. It does not
-bring a thing out of the `before_delete` state on its own, so a raised limit leaves the
-thing in it and `before_delete` stays as it was.
+connector brings restricted things back as room opens, up to the limit. Under an order
+that restricts things one by one, a raise to a number between those in use and held
+brings back exactly the difference. Under the order `everything` room opens only when
+the whole holding fits within the limit, so a raise to a number below what is held
+brings nothing back and a raise to what is held or more brings everything back. It does
+not bring a thing out of the `before_delete` state on its own, so a raised limit leaves
+the thing in it and `before_delete` stays as it was.
 
 Under `keep` the connector also brings back everything it restricted under a record
 whose limit was 0, and it keeps, beside each restricted thing, whether a limit of 0
