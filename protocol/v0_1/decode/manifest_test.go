@@ -204,3 +204,53 @@ func TestAStringThatHoldsUPlus0000IsRefusedAtItsPointer(t *testing.T) {
 		t.Fatalf("only %d vectors checked", checked)
 	}
 }
+
+// A key's `steps` written as null is refused as `invalid_value` at its pointer, as the
+// vectors refuse it, and the same manifest with `steps` left out or empty is read whole.
+func TestStepsWrittenAsNullIsRefusedAtItsPointer(t *testing.T) {
+	var v struct {
+		Refused []struct {
+			Name     string          `json:"name"`
+			Manifest json.RawMessage `json:"manifest"`
+			Problem  string          `json:"problem"`
+			Field    string          `json:"field"`
+		} `json:"refused"`
+	}
+	load(t, "manifest/refused.json", &v)
+	found := false
+	for _, r := range v.Refused {
+		if r.Name != "a limit whose steps is null" {
+			continue
+		}
+		found = true
+		_, err := decode.Manifest(r.Manifest)
+		var me *decode.ManifestError
+		if !errors.As(err, &me) || me.Problem != decode.ProblemInvalidValue || me.Field != r.Field {
+			t.Fatalf("read as %v, vector says %s at %q", err, r.Problem, r.Field)
+		}
+		for _, leftOut := range []bool{false, true} {
+			var m map[string]any
+			if err := json.Unmarshal(r.Manifest, &m); err != nil {
+				t.Fatal(err)
+			}
+			k := m["keys"].([]any)[1].(map[string]any)
+			if v, ok := k["steps"]; !ok || v != nil {
+				t.Fatalf("the vector's second key carries steps %v", v)
+			}
+			k["steps"] = []any{}
+			if leftOut {
+				delete(k, "steps")
+			}
+			body, err := json.Marshal(m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := decode.Manifest(body); err != nil {
+				t.Errorf("with steps left out (%v) or empty the manifest is refused: %v", leftOut, err)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("no refused vector of a limit whose steps is null")
+	}
+}

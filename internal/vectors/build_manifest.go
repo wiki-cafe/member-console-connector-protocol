@@ -294,6 +294,7 @@ func buildRefusedManifests() *refusedManifestsFile {
 	add("a limit without a unit", Missing, "/keys/1/unit", func(m obj) { delete(key(m, 1), "unit") })
 	add("a limit without enforced_by", Missing, "/keys/1/enforced_by", func(m obj) { delete(key(m, 1), "enforced_by") })
 	add("a limit without order", Missing, "/keys/1/order", func(m obj) { delete(key(m, 1), "order") })
+	add("a limit whose steps is null", InvalidValue, "/keys/1/steps", func(m obj) { key(m, 1)["steps"] = nil })
 	add("a later step without after", Missing, "/keys/1/steps/1/after", func(m obj) { delete(step(m, 1, 1), "after") })
 	add("a reclaim without delete_after", Missing, "/keys/1/steps/1/delete_after", func(m obj) { delete(step(m, 1, 1), "delete_after") })
 	add("a step without a sentence", Missing, "/keys/1/steps/0/sentence", func(m obj) { delete(step(m, 1, 0), "sentence") })

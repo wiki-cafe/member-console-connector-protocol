@@ -59,9 +59,10 @@ func (e *ManifestError) Error() string {
 // Manifest reads a manifest strictly from the raw body, where Connect's reader
 // discards unknown fields: a field the version does not define at any depth, a
 // lowerCamelCase spelling of one included (a manifest is read under the snake_case
-// names only), a value outside the closed list of its field, and a string that holds
-// U+0000 refuse the manifest. An unknown field names the object that holds it, and a
-// string that holds U+0000 is `invalid_value` at its own pointer. The reading does not
+// names only), a value outside the closed list of its field, a string that holds
+// U+0000, and a key's `steps` written as null refuse the manifest. An unknown field
+// names the object that holds it, and a string that holds U+0000 or a null `steps` is
+// `invalid_value` at its own pointer. The reading does not
 // make the console's other checks (a missing field, a duplicate, a rule between
 // declarations); the console makes those.
 func Manifest(raw []byte) (*v0_1.Manifest, error) {
@@ -83,6 +84,9 @@ func Manifest(raw []byte) (*v0_1.Manifest, error) {
 		return nil, e
 	}
 	if at, ok := nulIn(obj, ""); ok {
+		return nil, &ManifestError{Problem: ProblemInvalidValue, Field: at}
+	}
+	if at, ok := nullSteps(obj); ok {
 		return nil, &ManifestError{Problem: ProblemInvalidValue, Field: at}
 	}
 	m := &v0_1.Manifest{}
@@ -193,6 +197,21 @@ func nulIn(v any, at string) (string, bool) {
 		for i, e := range x {
 			if p, ok := nulIn(e, pointer(at, i)); ok {
 				return p, true
+			}
+		}
+	}
+	return "", false
+}
+
+// nullSteps returns the pointer of the first key whose `steps` is present and null. A
+// limit with no steps leaves `steps` out or writes an empty list (spec/manifest.md,
+// "The steps"); the Protobuf reading would take a null for an empty list.
+func nullSteps(m map[string]any) (string, bool) {
+	keys, _ := m["keys"].([]any)
+	for i, k := range keys {
+		if ko, ok := k.(map[string]any); ok {
+			if v, present := ko["steps"]; present && v == nil {
+				return pointer(pointer(pointer("", "keys"), strconv.Itoa(i)), "steps"), true
 			}
 		}
 	}

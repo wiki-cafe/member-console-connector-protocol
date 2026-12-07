@@ -172,7 +172,9 @@ holder comes to hold by a path the connector cannot gate stays in use. A key who
 lever is its number declares no step, not a step with the order `everything`.
 
 A limit with no steps leaves `steps` out or writes it as an empty list, and the two mean
-the same. Every limit entry of such a key carries `keep`, and no clock counts for it.
+the same. A `steps` written as `null` is neither, and is refused with the problem
+`invalid_value` at its pointer, such as `/keys/1/steps`. Every limit entry of a key
+with no steps carries `keep`, and no clock counts for it.
 
 Each step carries `id`, `does` and `sentence`.
 

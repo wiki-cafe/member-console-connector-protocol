@@ -525,6 +525,11 @@ func (c *checker) keys(provider string, keys []any, classes []string) *Fault {
 // byKind checks what a key carries by its kind and holder.
 func (c *checker) byKind(ko obj, kind, recipient string, path func(...any) []any, lookup func(string) (string, string, bool)) *Fault {
 	has := func(name string) bool { x, ok := ko[name]; return ok && x != nil }
+	// `steps` is left out or a list: a present null is neither (spec/manifest.md, "The
+	// steps").
+	if x, ok := ko["steps"]; ok && x == nil {
+		return fault(InvalidValue, path("steps")...)
+	}
 	if kind == "switch" {
 		if _, ok, wrong := str(ko, "while_off"); wrong {
 			return fault(InvalidValue, path("while_off")...)
@@ -592,7 +597,8 @@ func (c *checker) byKind(ko obj, kind, recipient string, path func(...any) []any
 }
 
 // steps checks a limit's steps. A limit may declare none, with `steps` left out or
-// written as an empty list, which mean the same (spec/manifest.md, "The steps").
+// written as an empty list, which mean the same (spec/manifest.md, "The steps"); byKind
+// has refused a present null.
 func steps(ko obj, path func(...any) []any) *Fault {
 	l, _, wrong := list(ko, "steps")
 	if wrong {
