@@ -7,10 +7,17 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/types/descriptorpb"
+
+	"membcons.dev/connector/protocol/options"
+	"membcons.dev/connector/protocol/v0_1"
 	"membcons.dev/connector/protocol/v0_1/decode"
 )
 
@@ -57,18 +64,19 @@ func manifestComplete(t *T) error {
 		}
 	}
 	for _, v := range refused {
-		// The strict reading refuses a field the version does not define; the rules
-		// between declarations are the console's own checks.
+		// The strict reading refuses a field the version does not define and a value
+		// outside a closed list, each at the vector's pointer. The console refuses a
+		// version it does not speak, and the faults between declarations, such as a
+		// `through` that names no key, by its own checks; those are not this reading's.
 		_, err := decode.Manifest(v.Manifest)
 		var me *decode.ManifestError
+		strict := v.Problem == decode.ProblemUnknownField ||
+			(v.Problem == decode.ProblemUnknownValue && closedListAt(v.Field))
 		switch {
-		case v.Problem != decode.ProblemUnknownField && v.Problem != decode.ProblemUnknownValue:
-			// The console refuses a version it does not speak, and the faults between
-			// declarations, before it reads a field; those are not this reading's.
-		case errors.As(err, &me) && me.Problem != v.Problem:
+		case strict && !(errors.As(err, &me) && me.Problem == v.Problem && me.Field == v.Field):
+			return fmt.Errorf("the suite's reading answers the manifest vector %q with %v, and the vectors say %s at %q", v.Name, err, v.Problem, v.Field)
+		case v.Problem == decode.ProblemUnknownValue && errors.As(err, &me) && me.Problem != v.Problem:
 			return fmt.Errorf("the suite's reading refuses the manifest vector %q with the problem %s, and the vectors say %s", v.Name, me.Problem, v.Problem)
-		case err == nil && v.Problem == decode.ProblemUnknownField:
-			return fmt.Errorf("the suite's reading does not refuse the manifest vector %q with the problem %s", v.Name, v.Problem)
 		}
 	}
 	top, raw, err := manifestRawMembers(t)
@@ -138,12 +146,78 @@ func keysDeclare(t *T) error {
 			return fail("is a switch with no while_off")
 		case k.Kind == decode.KindLimit && k.WhileOff != "":
 			return fail("is a limit and carries a while_off")
-		case k.Kind == decode.KindSwitch && (k.Unit != "" || len(k.Steps) > 0 || k.EnforcedBy != "" || k.Order != ""):
-			return fail("is a switch and declares the words of a limit")
 		}
 		seen[k.Key] = true
 	}
+	if key, member, found := switchCarriesLimitMember(raw); found {
+		return &Failure{Message: fmt.Sprintf("the key %q is a switch and carries `%s`, which only a limit carries", key, member), Sent: raw}
+	}
 	return nil
+}
+
+// limitMembers are the members a key of kind `limit` may carry and a switch carries
+// none of (spec/manifest.md, "The keys" and "A limited key's declarations").
+var limitMembers = []string{"unit", "enforced_by", "order", "through", "steps", "names", "rename"}
+
+// switchCarriesLimitMember returns the first switch of the raw manifest that carries a
+// member of limitMembers, and the member. It reads the bytes as written, so that an
+// empty list or an empty string counts as carried; a member written as null is not
+// set (spec/json-spelling.md).
+func switchCarriesLimitMember(raw []byte) (key, member string, found bool) {
+	var m struct {
+		Keys []map[string]json.RawMessage `json:"keys"`
+	}
+	if json.Unmarshal(raw, &m) != nil {
+		return "", "", false
+	}
+	for _, k := range m.Keys {
+		var kind, name string
+		_ = json.Unmarshal(k["kind"], &kind)
+		if kind != decode.KindSwitch {
+			continue
+		}
+		_ = json.Unmarshal(k["key"], &name)
+		for _, n := range limitMembers {
+			if v, ok := k[n]; ok && strings.TrimSpace(string(v)) != "null" {
+				return name, n, true
+			}
+		}
+	}
+	return "", "", false
+}
+
+// closedListAt reports whether a JSON Pointer into a manifest names a string, or an
+// element of a list of strings, whose values come from a closed list of the
+// definitions: a value outside it is the strict reading's own fault, named at that
+// pointer.
+func closedListAt(pointer string) bool {
+	md := (&v0_1.Manifest{}).ProtoReflect().Descriptor()
+	parts := strings.Split(strings.TrimPrefix(pointer, "/"), "/")
+	for i := 0; i < len(parts); i++ {
+		fd := md.Fields().ByName(protoreflect.Name(parts[i]))
+		if fd == nil {
+			return false
+		}
+		if fd.IsList() {
+			if i+1 >= len(parts) {
+				return false
+			}
+			if _, err := strconv.Atoi(parts[i+1]); err != nil {
+				return false
+			}
+			i++
+		}
+		if fd.Message() != nil {
+			md = fd.Message()
+			continue
+		}
+		if i != len(parts)-1 {
+			return false
+		}
+		o, ok := fd.Options().(*descriptorpb.FieldOptions)
+		return ok && o != nil && proto.HasExtension(o, options.E_ClosedList)
+	}
+	return false
 }
 
 func classesCarryMembers(t *T) error {
