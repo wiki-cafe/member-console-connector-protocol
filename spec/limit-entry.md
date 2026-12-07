@@ -81,7 +81,8 @@ While its holder's clock counts or is paused, a limit entry carries
 `coming_steps`: one element for each step still to come, in the order of the key's
 declared steps, each with `id`, the step's id, and `starts_at`, the moment the step
 is due. While the clock is paused each element carries its `id` and no
-`starts_at`. An entry with no step to come carries no `coming_steps`.
+`starts_at`. An entry with no step to come carries no `coming_steps`. No change brings
+forward a date the console has shown.
 
 ```json
 {"id": "archived", "starts_at": "2027-03-01T00:00:00Z"}
