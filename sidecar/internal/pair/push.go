@@ -154,6 +154,19 @@ func (p *Push) SigningKey(forPair bool) ed25519.PrivateKey {
 	return p.vkey
 }
 
+// KeyEnded says whether `key_replaced` ended the key the connection answers with: it
+// signs no answer, and a restart keeps it so.
+func (p *Push) KeyEnded() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	active, ok := p.Store.Active()
+	if !ok {
+		return false
+	}
+	c, _ := p.Store.Connection(active)
+	return c.KeyEnded
+}
+
 // View shows the code now.
 func (p *Push) View() View {
 	p.mu.Lock()

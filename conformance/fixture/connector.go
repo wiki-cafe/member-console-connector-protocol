@@ -264,6 +264,9 @@ type persisted struct {
 	pairing pairing.Pairing   // push
 	pull    *pairing.PullCode // pull: the code that paired, secret cleared
 	stores  map[string]*applyloop.MemoryStore
+	// ended is the key a `key_replaced` answer ended: nothing more is signed by it, on any
+	// endpoint or answer, until a pairing succeeds. It is kept with the key.
+	ended ed25519.PublicKey
 }
 
 // runtime is what one run of the connector's process holds.
@@ -298,9 +301,6 @@ type Connector struct {
 	callerKeys     []ed25519.PublicKey             // PinsKeyOfWrongProof: the key of every caller of `pair`
 	lost           bool                            // MakesAgainAfterLostStore: the connector lost its store at least once
 	forgotten      map[string][]*v0_1.ReadBackItem // ListsForgottenInReadBack: what each connection's read-back held of the recipients forgotten
-	// ended is the key a `key_replaced` answer ended: nothing more is sent under it until
-	// a pairing succeeds.
-	ended ed25519.PublicKey
 
 	// push
 	code  string
@@ -592,8 +592,15 @@ func newMessageID(prefix string) string {
 	return prefix + base64.RawURLEncoding.EncodeToString(b[:])
 }
 
+// errKeyEnded is the refusal to sign with a key that `key_replaced` ended.
+var errKeyEnded = errors.New("the key was ended by key_replaced")
+
 // post sends one attempt of a request, signed afresh.
 func (c *Connector) post(ctx context.Context, url string, req *retry.Request, key ed25519.PrivateKey) reply {
+	if c.keyEnded(key) {
+		// A key that `key_replaced` ended signs nothing more, whoever asks.
+		return reply{err: errKeyEnded}
+	}
 	h, err := c.headersFor(req, key)
 	if err != nil {
 		return reply{err: err}
@@ -775,14 +782,14 @@ func (c *Connector) pairedElsewhere(connection string) bool {
 func (c *Connector) endKey(key ed25519.PrivateKey) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.ended = key.Public().(ed25519.PublicKey)
+	c.st.ended = key.Public().(ed25519.PublicKey)
 }
 
 // keyEnded says whether `key_replaced` ended key.
 func (c *Connector) keyEnded(key ed25519.PrivateKey) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.ended != nil && c.ended.Equal(key.Public())
+	return c.st.ended != nil && c.st.ended.Equal(key.Public())
 }
 
 // refusalMessage is the `message` of a Connect error answer, for whoever runs the
@@ -1040,11 +1047,18 @@ func (c *Connector) pushHandler(w http.ResponseWriter, r *http.Request) {
 	v := c.verifier(rt)
 	c.mu.Lock()
 	key := c.st.key
-	if strings.Contains(r.URL.Path, v0_1.PathPair) && c.codeKey != nil {
+	forPair := strings.Contains(r.URL.Path, v0_1.PathPair)
+	if forPair && c.codeKey != nil {
 		// An answer to `pair` is signed under the key the code is proved under.
 		key = c.codeKey
 	}
 	c.mu.Unlock()
+	if !forPair && c.keyEnded(key) {
+		// The connection's key was ended: it signs no answer, so the request reaches no
+		// handler and is met as a connector that cannot answer is.
+		envelope.Refuse(w, http.StatusServiceUnavailable, "unavailable", "the connector's key was replaced and it is not paired again")
+		return
+	}
 	mux := http.NewServeMux()
 	envelope.Mount(mux, envelope.Config{
 		ConnectionID: v.Pairing().ConnectionID,
@@ -1084,7 +1098,7 @@ func (s pushService) Pair(_ context.Context, req *connect.Request[v0_1.Pair]) (*
 	}
 	if r.Pin != nil {
 		s.c.mu.Lock()
-		s.c.ended = nil
+		s.c.st.ended = nil
 		if s.c.codeKey != nil {
 			s.c.st.key = s.c.codeKey
 		}

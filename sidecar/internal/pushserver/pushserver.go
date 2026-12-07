@@ -43,6 +43,12 @@ func Handler(push *pair.Push, svc connectapi.Service) http.Handler {
 		r2.URL.Path, r2.URL.RawPath = path, ""
 		v := push.Verifier()
 		forPair := path == "/connectors/pair"
+		if !forPair && push.KeyEnded() {
+			// The connection's key was ended by `key_replaced` and signs no answer, so the
+			// call reaches no handler and is met as a connector that cannot answer is.
+			envelope.Refuse(w, http.StatusServiceUnavailable, "unavailable", "the key was replaced and the sidecar is not paired again")
+			return
+		}
 		mux := http.NewServeMux()
 		envelope.Mount(mux, envelope.Config{
 			ConnectionID: v.Pairing().ConnectionID,

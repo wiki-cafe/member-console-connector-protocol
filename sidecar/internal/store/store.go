@@ -54,6 +54,10 @@ type Connection struct {
 	// DroppedKeys are the console keys a second key's proof dropped; a message one
 	// signed is answered `code_proved_twice` until the sidecar is paired again.
 	DroppedKeys [][]byte `json:"dropped_keys,omitempty"`
+	// KeyEnded is true once the console answered `key_replaced` to a message signed by
+	// OwnKey: that key signs nothing more, on any endpoint or answer, in this process or
+	// the next, until a pairing makes the connection another key.
+	KeyEnded bool `json:"key_ended,omitempty"`
 	// ConsoleBase is the console's base: from the pull code, or under push the
 	// `console_base` the pairing call carried.
 	ConsoleBase string `json:"console_base,omitempty"`
@@ -286,7 +290,7 @@ func (s *Store) PendingKeyFor(code string) (ed25519.PrivateKey, error) {
 }
 
 // Promote ends a pairing: the pending key becomes the own key of connection id, the
-// console keys and base are set, the dropped keys and the refusal are cleared, the
+// console keys and base are set, the dropped keys, the refusal and the end of the old key are cleared, the
 // connection becomes the active one and the pending key is cleared, all in one save.
 func (s *Store) Promote(id, transport, consoleBase string, consoleKeys [][]byte) error {
 	s.mu.Lock()
@@ -306,7 +310,7 @@ func (s *Store) Promote(id, transport, consoleBase string, consoleKeys [][]byte)
 	c.Transport, c.ConsoleBase = transport, consoleBase
 	c.OwnKey = append([]byte(nil), s.f.PendingKey...)
 	c.ConsoleKeys = cloneKeys(consoleKeys)
-	c.DroppedKeys, c.Refused, c.Read = nil, nil, false
+	c.DroppedKeys, c.Refused, c.Read, c.KeyEnded = nil, nil, false, false
 	s.f.Connections[id] = &c
 	s.f.Active, s.f.PendingKey, s.f.PendingCode = id, nil, ""
 	if err := s.saveLocked(); err != nil {

@@ -271,3 +271,40 @@ func TestEachCodeIsProvedUnderAKeyOfItsOwn(t *testing.T) {
 	}
 	_ = s.Close()
 }
+
+// A key that key_replaced ended stays ended across a restart, and a pairing, which makes
+// the connection another key, ends the end.
+func TestAnEndedKeyStaysEndedAcrossARestartUntilAPairing(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "store.json")
+	s, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.PendingKey(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Promote(a, "push", "https://console.example.org", [][]byte{{1}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Update(a, func(c *store.Connection) error { c.KeyEnded = true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	r, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if c, _ := r.Connection(a); !c.KeyEnded {
+		t.Fatal("the end of the key was lost with a restart")
+	}
+	if _, err := r.PendingKey(); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Promote(a, "push", "https://console.example.org", [][]byte{{1}}); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := r.Connection(a); c.KeyEnded {
+		t.Fatal("a pairing left the connection's new key ended")
+	}
+}

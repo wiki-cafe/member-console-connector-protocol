@@ -3,6 +3,7 @@
 package fixture
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -116,5 +117,48 @@ func TestAnEndedKeySignsNothing(t *testing.T) {
 	}
 	if got := n.Load(); got != 0 {
 		t.Fatalf("%d requests were sent under an ended key", got)
+	}
+}
+
+// Once `key_replaced` ended the connection's key, a push connector signs no answer: the
+// call reaches no handler and is answered 503 with no signature, and it is so after a
+// restart, which keeps the ended key with the connection's key. A `pair` is still
+// answered, under the key of its code.
+func TestAnEndedKeyAnswersNoPushAndStaysEndedAcrossARestart(t *testing.T) {
+	c, err := New(Options{Transport: Push})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	status := func(path string) int {
+		t.Helper()
+		got, body, err := postPair(t, c, path, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got == http.StatusServiceUnavailable && len(body) > 0 && !bytes.Contains(body, []byte(`"code":"unavailable"`)) {
+			t.Fatalf("%s: 503 with %s", path, body)
+		}
+		return got
+	}
+	if got := status(v0_1.PathApply); got != http.StatusUnauthorized {
+		t.Fatalf("a call before the key ended: status %d, want 401", got)
+	}
+	c.mu.Lock()
+	key := c.st.key
+	c.mu.Unlock()
+	c.endKey(key)
+	for _, step := range []string{"after the key ended", "after a restart"} {
+		for _, path := range []string{v0_1.PathApply, v0_1.PathReadBack, v0_1.PathForget} {
+			if got := status(path); got != http.StatusServiceUnavailable {
+				t.Fatalf("%s, %s: status %d, want 503", path, step, got)
+			}
+		}
+		if got := status(v0_1.PathPair); got == http.StatusServiceUnavailable {
+			t.Fatalf("a pair %s was met as a call to an ended key", step)
+		}
+		if err := c.Restart(context.Background()); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

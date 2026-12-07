@@ -261,6 +261,11 @@ type Peer struct {
 	Key ed25519.PrivateKey
 	// Keys returns the console keys an answer is verified under.
 	Keys func() sign.Keys
+	// Ended, when set, says whether the connection's key was ended by `key_replaced` in
+	// this process or an earlier one, and End records that it was, durably. A request is
+	// signed by no key that is ended.
+	Ended func() bool
+	End   func()
 }
 
 // Exchange sends a message of operation op to path and returns the answer's body, with
@@ -295,7 +300,7 @@ func (c *Client) Exchange(ctx context.Context, p Peer, path, op string, msg prot
 	req := &retry.Request{ConnectionID: p.ConnectionID, WebhookID: id, Body: raw}
 	answers := envelope.Answers{ConnectionID: p.ConnectionID, Keys: p.Keys, Now: c.now}
 	for attempt := 1; ; attempt++ {
-		if c.KeyEnded(p.Key) {
+		if c.KeyEnded(p.Key) || (p.Ended != nil && p.Ended()) {
 			return nil, "", ErrKeyReplaced
 		}
 		r := c.Post(ctx, p.Base+path, req, p.Key)
@@ -318,6 +323,9 @@ func (c *Client) Exchange(ctx context.Context, p Peer, path, op string, msg prot
 			if verr == nil {
 				if outcomeOf(decoded) == decode.OutcomeKeyReplaced {
 					c.endKey(p.Key)
+					if p.End != nil {
+						p.End()
+					}
 					return nil, "", ErrKeyReplaced
 				}
 				return decoded, got, nil

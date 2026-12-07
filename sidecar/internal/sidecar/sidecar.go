@@ -13,6 +13,7 @@
 package sidecar
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/tls"
@@ -318,6 +319,16 @@ func (s *Sidecar) peer(id string) (console.Peer, error) {
 	}
 	return console.Peer{
 		Base: c.ConsoleBase, ConnectionID: id, Key: ed25519.PrivateKey(c.OwnKey),
+		Ended: func() bool { cur, _ := s.store.Connection(id); return cur.KeyEnded },
+		End: func() {
+			_ = s.store.Update(id, func(cur *store.Connection) error {
+				// Only the key that was answered is ended: a pairing since made another.
+				if bytes.Equal(cur.OwnKey, c.OwnKey) {
+					cur.KeyEnded = true
+				}
+				return nil
+			})
+		},
 		Keys: func() sign.Keys {
 			cur, _ := s.store.Connection(id)
 			var keys sign.Keys
