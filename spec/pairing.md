@@ -63,15 +63,15 @@ TLS-terminating proxy to the program behind it is not such a call.
 
 - A connection's address MUST NOT resolve to a loopback, link-local or private
   address unless its origin matches an entry of a second deployment-only list, the
-  private origins (`connector-private-origins`).
+  private origins.
 - An entry of that list is a pattern written as in the list of origins, which
   matches only origins an entry of the list of origins also matches. It MAY name a
   file of certificate authorities, which the console then trusts for the origins the
   pattern matches and for no other.
 - A third deployment-only list holds the address ranges of the proxies whose
-  forwarding header a console reads for the address a pairing proof came from
-  (`connector-trusted-proxies`). It is empty by default, and no path but the pairing
-  confirmation reads a forwarding header.
+  forwarding header a console reads for the address a pairing proof came from. It is
+  empty by default, and no path but the pairing confirmation reads a forwarding
+  header.
 - A connector that takes a first call pairs with nothing whose certificate it cannot
   verify, and a console does the same. A connector that cannot verify the console's
   certificate sends no proof and pins nothing.
@@ -126,8 +126,8 @@ Under pull, a console shows the code as one address:
 <base>/connectors/pair/<connection identifier>#k=<key>&s=<secret>
 ```
 
-- `<base>` is the console's `base-url` without a trailing slash. An operator never
-  types it.
+- `<base>` is the console's HTTPS base URL without a trailing slash. An operator
+  never types it.
 - `<connection identifier>` is the connection's identifier, a lowercase UUID in the
   8-4-4-4-12 form.
 - `<key>` is the console's 32-byte Ed25519 public key for the connection in
@@ -187,7 +187,7 @@ The side that makes the first call sends `pair` with the members of the envelope
 | `caller_key` | the caller's public key, unpadded base64url of its 32 bytes |
 | `proof` | the caller's proof of the code over its own key and the connection identifier, unpadded base64url of 32 bytes |
 | `manifest` | under pull, the connector's manifest |
-| `console_base` | under push, the console's `base-url` without a trailing slash: an `https` URL with a host, a path if any, and no user information, query, fragment or trailing slash, and a port, if any, from 1 to 65535 |
+| `console_base` | under push, the console's HTTPS base URL without a trailing slash: an `https` URL with a host, a path if any, and no user information, query, fragment or trailing slash, and a port, if any, from 1 to 65535 |
 
 A connector makes a new key for each new code it proves: under pull the `caller_key`
 of its call, and under push the `answer_key` of its answer. A pairing again therefore

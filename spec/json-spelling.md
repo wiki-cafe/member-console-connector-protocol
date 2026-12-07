@@ -19,11 +19,13 @@ refuses a message that uses any other spelling of these (see "A receiver refuses
 other spelling" and "Times and durations").
 
 No part of the spelling relies on a Protobuf runtime's default. The definitions
-in `proto/` say what a field is; this page says how it travels. The helpers, the
-sidecar and the console write with `protojson.MarshalOptions{UseProtoNames: true}`
-or its equivalent, because connect-go's JSON codec writes the lowerCamelCase names
-by default (`protojson.MarshalOptions{}` in connect-go v1.21.1). A sender in
-another language writes the names this page gives, whatever its runtime does.
+in `proto/` say what a field is; this page says how it travels. Every sender writes
+the snake_case names this page gives, whatever its runtime writes by default.
+
+An informative note for authors in Go, which adds no rule: connect-go's JSON codec
+writes the lowerCamelCase names by default (`protojson.MarshalOptions{}` in connect-go
+v1.21.1), and the helpers and the sidecar write with
+`protojson.MarshalOptions{UseProtoNames: true}`.
 
 ## Names
 
@@ -222,10 +224,10 @@ names the whole manifest. The Go helpers write all of these.
   message. The Go helpers discard them. The lowerCamelCase spelling of a field it does
   know is not an unknown field: it is refused (see "A receiver refuses any other
   spelling").
-- The console decodes a manifest strictly, from the raw body where its HTTP stack
-  discards unknown fields: a field it does not know at any depth refuses the
-  manifest. A manifest is read under the snake_case names only, so a lowerCamelCase
-  name such as `displayName` is a field it does not know.
+- A console checks a manifest strictly, against the body as it was received, whatever
+  its decoder discards: a field it does not know at any depth refuses the manifest. A
+  manifest is read under the snake_case names only, so a lowerCamelCase name such as
+  `displayName` is a field it does not know.
 
 ## Errors
 

@@ -24,11 +24,11 @@ push and under pull, and only the way it arrives differs.
 
 The required binding is JSON over HTTPS. A message is an HTTP `POST` whose body is
 JSON, and which carries the headers of `signatures.md`. A request whose content type
-begins with `application/grpc` is answered with HTTP status 415 and reaches no
-handler, because a Connect handler also serves gRPC and gRPC-Web, which this version
-does not. A connector needs HTTPS, JSON and its keys, and no software or credential
-of the console's: the console's own processes that relay, retry and read back run
-inside the console and are invisible on the wire.
+begins with `application/grpc` is answered with HTTP status 415, and no operation is
+carried out for it: this version serves no gRPC and no gRPC-Web. A connector needs
+HTTPS, JSON and its keys, and no software or credential of the console's: the
+console's own processes that relay, retry and read back run inside the console and
+are invisible on the wire.
 
 ## The size of a body
 
