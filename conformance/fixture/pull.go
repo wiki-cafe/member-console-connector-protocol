@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"membcons.dev/connector/pairing"
 	"membcons.dev/connector/protocol/v0_1"
 	"membcons.dev/connector/protocol/v0_1/decode"
@@ -294,7 +296,11 @@ func (c *Connector) answerItem(rt *runtime, pc pairing.PullCode, keys func() sig
 		ans.AppliedGeneration, ans.BegunGeneration, ans.AppliedContentHash = a.AppliedGeneration, a.BegunGeneration, a.AppliedContentHash
 		ans.Entitlements = a.Entries
 	case decode.OpReadBack:
-		items, next, err := c.readBack(rt.ctx, pc.ConnectionID, loop, item.Cursor, int(item.Limit))
+		items, next, err := c.readBack(rt.ctx, pc.ConnectionID, loop, item.Cursor, int(item.Limit), func(items []*v0_1.ReadBackItem, next string) proto.Message {
+			page := proto.Clone(ans).(*v0_1.FeedAnswer)
+			page.Items, page.NextCursor = items, next
+			return page
+		})
 		if err != nil {
 			c.show("the read-back item %s is refused", item.Id)
 			return

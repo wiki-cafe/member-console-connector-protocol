@@ -416,36 +416,36 @@ func (l *Loop) Forget(ctx context.Context, r *v0_1.Recipient) error {
 	return l.cfg.App.Forget(ctx, r)
 }
 
-// pageRest is the most a body that carries a read-back page takes besides its items:
-// a `read_back_result` under push or a `feed_answer` under pull, whichever is longer,
-// with an `in_reply_to` of 256 characters, a `next_cursor` of 4,096 and every member
-// written on each, and the brackets of a list of items.
-var pageRest = func() int {
+// PageAnswer builds the answer a read-back page travels in, from its items and its next
+// cursor: a `read_back_result` under push or a `feed_answer` under pull. ReadBackIn sizes
+// a page by it.
+type PageAnswer func(items []*v0_1.ReadBackItem, next string) proto.Message
+
+// anyAnswer is the longest answer a page can travel in when the caller does not say
+// which: a `feed_answer`, whose `op` is the longer, with an `in_reply_to` of 256
+// characters.
+func anyAnswer(items []*v0_1.ReadBackItem, next string) proto.Message {
 	long := func(n int) string { return strings.Repeat("a", n) }
+	return &v0_1.FeedAnswer{
+		ProtocolVersion: Version, ConnectionId: long(36), Op: decode.OpFeedAnswer,
+		InReplyTo: long(256), NextCursor: next, Items: items,
+	}
+}
+
+// pageRest is what the answer takes besides its items, with a next cursor next: its
+// members, and the brackets of the list of items.
+func pageRest(answer PageAnswer, next string) (int, error) {
 	one := []*v0_1.ReadBackItem{{}}
-	most := 0
-	for _, m := range []proto.Message{
-		&v0_1.ReadBackResult{
-			ProtocolVersion: Version, ConnectionId: long(36), Op: decode.OpReadBackResult,
-			InReplyTo: long(256), NextCursor: long(decode.MaxReadBackCursor), Items: one,
-		},
-		&v0_1.FeedAnswer{
-			ProtocolVersion: Version, ConnectionId: long(36), Op: decode.OpFeedAnswer,
-			InReplyTo: long(256), NextCursor: long(decode.MaxReadBackCursor), Items: one,
-		},
-	} {
-		b, err := decode.Marshal(m)
-		if err != nil {
-			panic("applyloop: " + err.Error())
-		}
-		most = max(most, len(b))
+	b, err := decode.Marshal(answer(one, next))
+	if err != nil {
+		return 0, err
 	}
 	empty, err := decode.Marshal(one[0])
 	if err != nil {
-		panic("applyloop: " + err.Error())
+		return 0, err
 	}
-	return most - len(empty)
-}()
+	return len(b) - len(empty), nil
+}
 
 // ErrItemTooLarge is the failure of a read-back page whose first item alone would make
 // a body longer than sign.MaxBodyBytes, which no page can carry.
@@ -459,8 +459,15 @@ var ErrItemTooLarge = errors.New("applyloop: one read-back item would make a bod
 //
 // A page holds at most limit items, and fewer when the body that carries it would pass
 // sign.MaxBodyBytes (spec/transports.md): the page then ends with the last item that
-// fits, and its next cursor names the recipient after it.
+// fits, and its next cursor names the recipient after it. ReadBack sizes the body as the
+// longest answer a page travels in, with the page's own next cursor; ReadBackIn sizes it
+// as the answer the caller sends.
 func (l *Loop) ReadBack(ctx context.Context, cursor string, limit int) (items []*v0_1.ReadBackItem, next string, err error) {
+	return l.ReadBackIn(ctx, cursor, limit, anyAnswer)
+}
+
+// ReadBackIn is ReadBack for a page that travels in the answer answer builds.
+func (l *Loop) ReadBackIn(ctx context.Context, cursor string, limit int, answer PageAnswer) (items []*v0_1.ReadBackItem, next string, err error) {
 	if r := decode.CheckToken("cursor", cursor, decode.MaxReadBackCursor); r != nil {
 		return nil, "", r
 	}
@@ -482,9 +489,29 @@ func (l *Loop) ReadBack(ctx context.Context, cursor string, limit int) (items []
 		}
 		return nil, "", err
 	}
-	// size is what the body would take with the items so far; held counts the keys of
-	// the store whose items fit.
-	size, held := pageRest, len(keys)
+	// nextAfter is the next cursor of a page that ends with the i-th key of the store.
+	nextAfter := func(i int) (string, error) {
+		p := pos
+		if i < len(keys)-1 {
+			if _, p, err = l.cfg.Store.List(ctx, after, i+1); err != nil {
+				return "", err
+			}
+		}
+		if p == "" {
+			return "", nil
+		}
+		return base64.RawURLEncoding.EncodeToString([]byte(p)), nil
+	}
+	// most is what the answer takes besides its items with the longest next cursor: a
+	// page whose items fit with it fits with its own. Past that, a page is sized with the
+	// next cursor it would carry.
+	most, err := pageRest(answer, strings.Repeat("a", decode.MaxReadBackCursor))
+	if err != nil {
+		return nil, "", err
+	}
+	// size is what the items so far take; held counts the keys of the store whose items
+	// fit.
+	size, held := 0, len(keys)
 	for i, k := range keys {
 		st, err := l.cfg.Store.Load(ctx, k)
 		if err != nil {
@@ -515,27 +542,33 @@ func (l *Loop) ReadBack(ctx context.Context, cursor string, limit int) (items []
 		if err != nil {
 			return nil, "", err
 		}
+		with := size + len(b)
 		if len(items) > 0 {
-			size++ // the comma before it
+			with++ // the comma before it
 		}
-		if size += len(b); size > sign.MaxBodyBytes {
-			if len(items) == 0 {
-				return nil, "", ErrItemTooLarge
+		if with+most > sign.MaxBodyBytes {
+			n, err := nextAfter(i)
+			if err != nil {
+				return nil, "", err
 			}
-			held = i
-			break
+			rest, err := pageRest(answer, n)
+			if err != nil {
+				return nil, "", err
+			}
+			if with+rest > sign.MaxBodyBytes {
+				if len(items) == 0 {
+					return nil, "", ErrItemTooLarge
+				}
+				held = i
+				break
+			}
 		}
+		size = with
 		items = append(items, item)
 	}
-	if held < len(keys) {
-		// The page ends before the item that does not fit, and the next one begins at
-		// it: the store gives the position after the keys the page holds.
-		if _, pos, err = l.cfg.Store.List(ctx, after, held); err != nil {
-			return nil, "", err
-		}
-	}
-	if pos != "" {
-		next = base64.RawURLEncoding.EncodeToString([]byte(pos))
+	// The page ends with the last key it holds, and the next one begins after it.
+	if next, err = nextAfter(held - 1); err != nil {
+		return nil, "", err
 	}
 	return items, next, nil
 }

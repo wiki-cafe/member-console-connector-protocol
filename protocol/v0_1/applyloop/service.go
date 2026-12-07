@@ -5,8 +5,10 @@ package applyloop
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	v0_1 "membcons.dev/connector/protocol/v0_1"
 	"membcons.dev/connector/protocol/v0_1/connectapi"
@@ -50,7 +52,15 @@ func (s service) Apply(ctx context.Context, req *connect.Request[v0_1.Apply]) (*
 }
 
 func (s service) ReadBack(ctx context.Context, req *connect.Request[v0_1.ReadBack]) (*connect.Response[v0_1.ReadBackResult], error) {
-	items, next, err := s.l.ReadBack(ctx, req.Msg.GetCursor(), int(req.Msg.GetLimit()))
+	// The page is sized as the answer the envelope sends: its `in_reply_to` is the
+	// request's identifier, and a connection identifier is 36 characters.
+	inReplyTo := req.Header().Get("webhook-id")
+	items, next, err := s.l.ReadBackIn(ctx, req.Msg.GetCursor(), int(req.Msg.GetLimit()), func(items []*v0_1.ReadBackItem, next string) proto.Message {
+		return &v0_1.ReadBackResult{
+			ProtocolVersion: Version, ConnectionId: strings.Repeat("0", 36), Op: decode.OpReadBackResult,
+			InReplyTo: inReplyTo, NextCursor: next, Items: items,
+		}
+	})
 	if err != nil {
 		return nil, toError(err)
 	}

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	v0_1 "membcons.dev/connector/protocol/v0_1"
 	"membcons.dev/connector/protocol/v0_1/applyloop"
@@ -820,11 +821,12 @@ func TestAReadBackPageThatWouldPassTheBoundHoldsFewerItemsWithANextCursor(t *tes
 		t.Fatalf("a page of %d items and the next cursor %q, for 200 items that pass 1 MiB", len(items), next)
 	}
 	// The longest body that carries a page: a feed answer with an identifier of 256
-	// characters and a cursor of 4,096.
+	// characters, with the page's own next cursor. Every cursor here is as long as the
+	// first page's, since every identifier is.
 	longest := func(items []*v0_1.ReadBackItem) int {
 		body, err := decode.Marshal(&v0_1.FeedAnswer{
 			ProtocolVersion: v0_1.Version, ConnectionId: "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12", Op: decode.OpFeedAnswer,
-			InReplyTo: strings.Repeat("i", 256), Items: items, NextCursor: strings.Repeat("c", decode.MaxReadBackCursor),
+			InReplyTo: strings.Repeat("i", 256), Items: items, NextCursor: next,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -865,6 +867,62 @@ func TestAReadBackPageThatWouldPassTheBoundHoldsFewerItemsWithANextCursor(t *tes
 	// A page whose items fit holds as many as it was asked for.
 	if items, _, err := l.ReadBack(context.Background(), "", 10); err != nil || len(items) != 10 {
 		t.Fatalf("a page of 10 that fits: %d items, %v", len(items), err)
+	}
+}
+
+// A page is sized with the answer it travels in and its own next cursor, and not with
+// the longest: an item that leaves the body under 1 MiB in an answer whose `in_reply_to`
+// is five characters, on the last page, is read back, though it would pass the bound with
+// an `in_reply_to` of 256 characters and a cursor of 4,096.
+func TestAReadBackPageIsSizedByItsOwnAnswerAndCursor(t *testing.T) {
+	conn := "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12"
+	answer := func(inReplyTo string) applyloop.PageAnswer {
+		return func(items []*v0_1.ReadBackItem, next string) proto.Message {
+			return &v0_1.FeedAnswer{
+				ProtocolVersion: v0_1.Version, ConnectionId: conn, Op: decode.OpFeedAnswer,
+				InReplyTo: inReplyTo, NextCursor: next, Items: items,
+			}
+		}
+	}
+	size := func(m proto.Message) int {
+		b, err := decode.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(b)
+	}
+	// An item of n keys takes base + n*each bytes.
+	itemOf := func(n int) *v0_1.ReadBackItem {
+		l := applyloop.New(applyloop.Config{Store: applyloop.NewMemoryStore(), App: newApp(), Declared: declared, MaxPage: 200})
+		mustApply(t, l, manyKeys(person("p1"), n))
+		items, _, err := l.ReadBack(context.Background(), "", 1)
+		if err != nil || len(items) != 1 {
+			t.Fatalf("%d keys: %d items, %v", n, len(items), err)
+		}
+		return items[0]
+	}
+	one, two := size(itemOf(1)), size(itemOf(2))
+	each, base := two-one, 2*one-two
+	empty := size(&v0_1.ReadBackItem{})
+	short := size(answer("msg_1")([]*v0_1.ReadBackItem{{}}, "")) - empty
+	long := size(answer(strings.Repeat("i", 256))([]*v0_1.ReadBackItem{{}}, strings.Repeat("c", decode.MaxReadBackCursor))) - empty
+	n := (sign.MaxBodyBytes - short - base) / each
+	item := base + n*each
+	if item+short > sign.MaxBodyBytes || item+long <= sign.MaxBodyBytes || item+size(answer(strings.Repeat("i", 256))([]*v0_1.ReadBackItem{{}}, ""))-empty <= sign.MaxBodyBytes {
+		t.Fatalf("an item of %d bytes does not fall between the answers", item)
+	}
+	l := applyloop.New(applyloop.Config{Store: applyloop.NewMemoryStore(), App: newApp(), Declared: declared, MaxPage: 200})
+	mustApply(t, l, manyKeys(person("p1"), n))
+	items, next, err := l.ReadBackIn(context.Background(), "", 200, answer("msg_1"))
+	if err != nil || len(items) != 1 || next != "" {
+		t.Fatalf("the last page of one item of %d bytes: %d items, next %q, %v", item, len(items), next, err)
+	}
+	if got := size(answer("msg_1")(items, next)); got > sign.MaxBodyBytes {
+		t.Fatalf("the page's body is %d bytes", got)
+	}
+	// In the longest answer, an `in_reply_to` of 256 characters, the same item passes.
+	if _, _, err := l.ReadBack(context.Background(), "", 200); !errors.Is(err, applyloop.ErrItemTooLarge) {
+		t.Fatalf("the same item in the longest answer: %v", err)
 	}
 }
 

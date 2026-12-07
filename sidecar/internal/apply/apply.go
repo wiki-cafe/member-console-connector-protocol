@@ -120,9 +120,19 @@ func (a *Applier) Apply(ctx context.Context, rec *v0_1.Record) (applyloop.Answer
 	return ans, err
 }
 
-// ReadBack answers one page of the read-back and logs it.
-func (a *Applier) ReadBack(ctx context.Context, cursor string, limit int) ([]*v0_1.ReadBackItem, string, error) {
-	items, next, err := a.loop.ReadBack(ctx, cursor, limit)
+// ReadBack answers one page of the read-back and logs it. The page is sized as the
+// answer it travels in, which answer builds; a nil answer sizes it as the longest.
+func (a *Applier) ReadBack(ctx context.Context, cursor string, limit int, answer applyloop.PageAnswer) ([]*v0_1.ReadBackItem, string, error) {
+	var (
+		items []*v0_1.ReadBackItem
+		next  string
+		err   error
+	)
+	if answer == nil {
+		items, next, err = a.loop.ReadBack(ctx, cursor, limit)
+	} else {
+		items, next, err = a.loop.ReadBackIn(ctx, cursor, limit, answer)
+	}
 	a.cfg.Log.Event(a.cfg.ConnectionID, decode.OpReadBack, outcomeOf("answered", err), 0)
 	return items, next, err
 }

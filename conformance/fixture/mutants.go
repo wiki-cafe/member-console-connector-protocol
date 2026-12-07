@@ -630,8 +630,8 @@ func readBackItemOf(ctx context.Context, loop *applyloop.Loop, r *v0_1.Recipient
 
 // readBack lists a page of the read-back. A connector that keeps what it forgot lists it
 // after the last page.
-func (c *Connector) readBack(ctx context.Context, connection string, loop *applyloop.Loop, cursor string, limit int) ([]*v0_1.ReadBackItem, string, error) {
-	items, next, err := loop.ReadBack(ctx, cursor, limit)
+func (c *Connector) readBack(ctx context.Context, connection string, loop *applyloop.Loop, cursor string, limit int, answer applyloop.PageAnswer) ([]*v0_1.ReadBackItem, string, error) {
+	items, next, err := loop.ReadBackIn(ctx, cursor, limit, answer)
 	if err != nil || next != "" || !c.opts.Faults.ListsForgottenInReadBack {
 		return items, next, err
 	}

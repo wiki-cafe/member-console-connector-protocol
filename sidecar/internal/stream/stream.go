@@ -293,7 +293,11 @@ func (r *Runner) answerItem(ctx context.Context, item *v0_1.FeedItem) {
 		ans.AppliedGeneration, ans.BegunGeneration, ans.AppliedContentHash = got.AppliedGeneration, got.BegunGeneration, got.AppliedContentHash
 		ans.Entitlements = got.Entries
 	case decode.OpReadBack:
-		items, next, err := a.ReadBack(ctx, item.Cursor, int(item.Limit))
+		items, next, err := a.ReadBack(ctx, item.Cursor, int(item.Limit), func(items []*v0_1.ReadBackItem, next string) proto.Message {
+			page := proto.Clone(ans).(*v0_1.FeedAnswer)
+			page.Items, page.NextCursor = items, next
+			return page
+		})
 		if err != nil {
 			r.itemFailed(ctx, item, err)
 			return

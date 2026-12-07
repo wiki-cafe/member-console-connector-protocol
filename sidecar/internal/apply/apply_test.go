@@ -556,7 +556,7 @@ func TestAReadBackPageThatWouldPassTheBoundIsSentInFewerItems(t *testing.T) {
 		}
 		r.apply(a, person(fmt.Sprintf("p%03d", i), 1, entries...))
 	}
-	items, next, err := a.ReadBack(context.Background(), "", 200)
+	items, next, err := a.ReadBack(context.Background(), "", 200, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -572,7 +572,7 @@ func TestAReadBackPageThatWouldPassTheBoundIsSentInFewerItems(t *testing.T) {
 	}
 	seen := len(items)
 	for pages := 1; next != "" && pages < 10; pages++ {
-		if items, next, err = a.ReadBack(context.Background(), next, 200); err != nil {
+		if items, next, err = a.ReadBack(context.Background(), next, 200, nil); err != nil {
 			t.Fatal(err)
 		}
 		seen += len(items)

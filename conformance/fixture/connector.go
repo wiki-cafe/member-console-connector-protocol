@@ -999,7 +999,13 @@ func (s pushService) ReadBack(ctx context.Context, req *connect.Request[v0_1.Rea
 		return s.loop().Service().ReadBack(ctx, req)
 	}
 	connection := s.c.verifier(s.rt).Pairing().ConnectionID
-	items, next, err := s.c.readBack(ctx, connection, s.loop(), req.Msg.GetCursor(), int(req.Msg.GetLimit()))
+	inReplyTo := req.Header().Get("webhook-id")
+	items, next, err := s.c.readBack(ctx, connection, s.loop(), req.Msg.GetCursor(), int(req.Msg.GetLimit()), func(items []*v0_1.ReadBackItem, next string) proto.Message {
+		return &v0_1.ReadBackResult{
+			ProtocolVersion: v0_1.Version, ConnectionId: connection, Op: decode.OpReadBackResult,
+			InReplyTo: inReplyTo, NextCursor: next, Items: items,
+		}
+	})
 	if err != nil {
 		return nil, applyError(err)
 	}
