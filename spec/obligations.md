@@ -141,16 +141,19 @@ nothing that is in use. A holder with 8 things in use that receives a lowered li
 3 with `over_limit` `keep` keeps all 8 in use.
 
 A thing its holder comes to hold, while the holder holds as many things as its limit or
-more, is put in the key's first step that does `restrict`, unless the key's order is
-`everything`. A holder comes to hold a thing when the thing is made, given, restored
-from a backup, moved in from another holder, or brought out of the state the manifest
-names as `before_delete`. A connector that cannot gate the path puts the new thing in
-that step.
+more, is put in the key's first step that does `restrict`, where the key has such a
+step, unless the key's order is `everything`. A holder comes to hold a thing when the
+thing is made, given, restored from a backup, moved in from another holder, or brought
+out of the state the manifest names as `before_delete`. A connector that cannot gate
+the path puts the new thing in that step, where the key has one.
 
-A key that declares no steps has no such step. Its connector refuses, on every path it
-gates, a thing its holder would come to hold while the holder holds as many things as
-its limit or more, and a thing that comes by a path it cannot gate stays in use
-(`manifest.md`).
+A key that declares no steps has no such step (`manifest.md`). On a path it gates, its
+connector refuses new use that would take what the holder holds above the limit,
+counted in the limit's unit, or that would increase it while the holder already holds
+more than the limit: with 4 GB held under a limit of 5 GB, an upload of 2 GB is
+refused. A thing that comes by a path the connector cannot gate is not restricted by
+the key and stays in use, though a switch can still end access to it ("A switch
+entry").
 
 Under any instruction, while fewer things are in use or locked than the limit, the
 connector brings restricted things back as room opens, up to the limit. Under an order
