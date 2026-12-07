@@ -1362,3 +1362,36 @@ func TestTheAuthorityIsSyncedBeforeItsNameAndTheDirectoryAfter(t *testing.T) {
 		}
 	}
 }
+
+// A public file that the group or others can write is made 0644 before the suite reads
+// or truncates it, whether it holds the right data or not, for the authority file and the
+// trust file.
+func TestAPublicFileOthersCanWriteIsMade0644(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("permission bits mean nothing on Windows")
+	}
+	sysFile, _ := systemRootsFile(t)
+	for _, name := range []string{AuthorityFile, TrustFile} {
+		for _, holdsRightData := range []bool{true, false} {
+			dir := filepath.Join(t.TempDir(), "ca")
+			if _, err := OpenKit(dir, sysFile, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, name)
+			if !holdsRightData {
+				if err := os.WriteFile(path, []byte("stale"), 0o666); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Chmod(path, 0o666); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := OpenKit(dir, sysFile, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o644 {
+				t.Errorf("%s, right data %v: mode %04o, want 0644", name, holdsRightData, fi.Mode().Perm())
+			}
+		}
+	}
+}

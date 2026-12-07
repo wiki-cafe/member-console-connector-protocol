@@ -207,7 +207,9 @@ func refuseLink(path string) error {
 // or the one it holds has expired. The authority is IntermediateFile alone; AuthorityFile
 // is written from the root inside it, and a file that is missing or differs is
 // rewritten, so a run that stopped after it published the one and before it wrote the
-// other leaves a directory the next run uses.
+// other leaves a directory the next run uses. Two runs that renew an expired authority at
+// the same moment can leave the derived files, AuthorityFile and TrustFile, written from
+// the run whose intermediate was replaced, until the next run rewrites them.
 func openAuthority(dir string, now time.Time) (a *Authority, state AuthorityState, expired time.Time, err error) {
 	if err := checkDirectory(dir); err != nil {
 		return nil, 0, time.Time{}, err
@@ -347,6 +349,14 @@ func writeTemp(dir string, data []byte, mode os.FileMode) (string, error) {
 func writeInPlace(path string, data []byte) error {
 	if err := refuseLink(path); err != nil {
 		return err
+	}
+	// A file that others can write is made 0644 before it is read or truncated, even
+	// when it holds the right data: another user could replace the certificate a
+	// connector then imports. The mode is only a creation default for OpenFile.
+	if fi, err := os.Lstat(path); err == nil && runtime.GOOS != "windows" && fi.Mode().Perm()&0o022 != 0 {
+		if err := os.Chmod(path, 0o644); err != nil {
+			return fmt.Errorf("%s can be written by others (mode %04o) and the suite cannot make it 0644: %w", path, fi.Mode().Perm(), err)
+		}
 	}
 	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, data) {
 		return nil

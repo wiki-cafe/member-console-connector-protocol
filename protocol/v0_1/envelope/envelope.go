@@ -18,6 +18,10 @@
 //     missing, unknown or not the operation of the endpoint it arrived at, or whose
 //     `protocol_version` names another major than this version's.
 //
+// A console that receives a pull connector's `pair` at `/connectors/pair/<identifier>`
+// must set Config.PullConsole. That call carries no `console_base`, and a receiver
+// that leaves the field unset is a connector and refuses it as malformed.
+//
 // It does not refuse a request whose `webhook-id` it has seen: a repeated request is
 // answered again. It signs each answer as it sends it, with a fresh `webhook-id` and
 // timestamp, and stores no signed bytes. The caller that sent a request checks the
@@ -112,7 +116,9 @@ type Config struct {
 	// `/connectors/pair/<connection identifier>`, a call that carries no `console_base`.
 	// A receiver that leaves it unset is a connector: a `pair` it receives at either
 	// route is checked for a `console_base` (pairing.CheckConsoleBase) and refused
-	// with HTTP status 400 and no body when the base is malformed.
+	// with HTTP status 400 and no body when the base is malformed. A console under pull
+	// must set it: one that does not refuses the pull connector's `pair` at its first
+	// pairing.
 	PullConsole bool
 }
 

@@ -164,7 +164,9 @@ says so; `--system-roots FILE` names a PEM file that holds them, as it must on W
 The root and the intermediate are valid for ten years. When the intermediate in the
 directory has expired, the suite makes a new root and a new intermediate, says so, and
 rewrites `trust.pem` in place; a connector that holds a copy of the old root needs the
-new one.
+new one. Two runs that renew an expired authority at the same moment can leave
+`authority.pem` and `trust.pem` written from the run whose intermediate was replaced,
+until the next run rewrites them from the one in `intermediate.pem`.
 
 A push connector needs a certificate of its own. `membcons-conformance cert` issues one
 from the same authority, for `localhost` or each name given with `--name`, and always
