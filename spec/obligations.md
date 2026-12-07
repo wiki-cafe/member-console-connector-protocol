@@ -122,6 +122,9 @@ requires and changes nothing else.
 - A connector does not add up a holder's siblings: a workspace's limit is that
   workspace's own number.
 - A `restrict` step leaves each thing readable and deletable by its holder.
+- Under the order `everything` a holder's things are restricted and brought back
+  together: under a step that does `restrict`, nothing is in use while the holder holds
+  more than its limit, and everything comes back once it holds no more (`manifest.md`).
 - A holder with 8 things in use that receives a limit of 3 under a restricting step
   has 3 in use and 5 restricted, and all 8 held. The same record pushed twice after
   `applied` reports `moved` 0 the second time. A thing added in the application
@@ -148,9 +151,11 @@ its limit or more, and a thing that comes by a path it cannot gate stays in use
 
 Under any instruction, while fewer things are in use or locked than the limit, the
 connector brings restricted things back, up to the limit. A raise to a number between
-those in use and held brings back exactly the difference. It does not bring a thing
-out of the `before_delete` state on its own, so a raised limit leaves the thing in it
-and `before_delete` stays as it was.
+those in use and held brings back exactly the difference. Under the order `everything`
+the connector brings things back only all together, once the holder holds no more than
+its limit, so a raise to a number below what is held brings nothing back. It does not
+bring a thing out of the `before_delete` state on its own, so a raised limit leaves the
+thing in it and `before_delete` stays as it was.
 
 Under `keep` the connector also brings back everything it restricted under a record
 whose limit was 0, and it keeps, beside each restricted thing, whether a limit of 0
