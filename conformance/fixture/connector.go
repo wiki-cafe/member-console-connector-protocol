@@ -72,6 +72,9 @@ type Options struct {
 	// of attempts and the Retry-After the answer gave. It defaults to the
 	// specification's floor, retry.Floor.
 	Wait func(attempt int, retryAfter time.Duration) time.Duration
+	// Skew moves the clock the connector signs its requests by: a connector whose clock
+	// is behind or ahead of the console's, within the tolerance.
+	Skew time.Duration
 	// Faults make the connector break a rule, so that a test sees the conformance suite
 	// fail it. A correct connector has none.
 	Faults Faults
@@ -547,7 +550,7 @@ func (c *Connector) client() *http.Client {
 // signs the first attempt and sends its headers again.
 func (c *Connector) headersFor(req *retry.Request, key ed25519.PrivateKey) (sign.Headers, error) {
 	if !c.opts.Faults.RetriesWithStoredBytes {
-		return req.Sign([]ed25519.PrivateKey{key}, time.Now())
+		return req.Sign([]ed25519.PrivateKey{key}, time.Now().Add(c.opts.Skew))
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -558,7 +561,7 @@ func (c *Connector) headersFor(req *retry.Request, key ed25519.PrivateKey) (sign
 		req.Attempts++
 		return h, nil
 	}
-	h, err := req.Sign([]ed25519.PrivateKey{key}, time.Now())
+	h, err := req.Sign([]ed25519.PrivateKey{key}, time.Now().Add(c.opts.Skew))
 	if err == nil {
 		c.stored[req.WebhookID] = h
 	}

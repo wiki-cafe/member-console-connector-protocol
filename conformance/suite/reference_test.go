@@ -52,9 +52,9 @@ func runReference(t *testing.T, transport string, keep func(id string) bool) Rep
 	return runWith(t, transport, keep, fixture.Faults{})
 }
 
-func runWith(t *testing.T, transport string, keep func(id string) bool, faults fixture.Faults) Report {
+func runWith(t *testing.T, transport string, keep func(id string) bool, faults fixture.Faults, edits ...func(*fixture.Options)) Report {
 	t.Helper()
-	cfg, o, _ := startReference(t, transport, keep, faults)
+	cfg, o, _ := startReference(t, transport, keep, faults, edits...)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	rep, err := Run(ctx, cfg, o)
@@ -68,7 +68,7 @@ func runWith(t *testing.T, transport string, keep func(id string) bool, faults f
 // configuration and the options of a run against it that gives the suite what it asks
 // of the connector's author: the code a push connector shows, and the code a pull
 // connector is given.
-func startReference(t *testing.T, transport string, keep func(id string) bool, faults fixture.Faults) (Config, Options, *fixture.Connector) {
+func startReference(t *testing.T, transport string, keep func(id string) bool, faults fixture.Faults, edits ...func(*fixture.Options)) (Config, Options, *fixture.Connector) {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -92,12 +92,16 @@ func startReference(t *testing.T, transport string, keep func(id string) bool, f
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn, err := fixture.New(fixture.Options{
+	fo := fixture.Options{
 		Transport: transport, Certificate: &cert, Prefix: "/hooks", ConsolePool: pool, Faults: faults,
 		// The earliest delay the specification allows, so that a retry is as quick as a
 		// correct connector's can be and no quicker.
 		Wait: retry.Floor,
-	})
+	}
+	for _, edit := range edits {
+		edit(&fo)
+	}
+	conn, err := fixture.New(fo)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,6 +217,29 @@ func TestNamesAtTheirLengthsPassTheCasesOfTheManifestsNames(t *testing.T) {
 				if r.Outcome != Passed {
 					t.Errorf("%s: %s %s", r.ID, r.Outcome, r.Message)
 				}
+			}
+		})
+	}
+}
+
+// A connector that sends a refused announcement again 20 seconds after each refusal, as
+// one on a schedule of its own may, and signs by a clock a minute behind the console's,
+// passes the case of a refused announcement: the case waits past a scheduled sender's
+// five minutes, and holds each attempt's timestamp to the tolerance and to the time
+// since the attempt before it, not to the suite's clock.
+func TestARefusalCasePassesASlowSenderWithAClockBehind(t *testing.T) {
+	if p := (&T{}).patienceForRetry(); p <= retry.MaxWait {
+		t.Fatalf("a case waits %v for a refused request, not past the five minutes of a sender's schedule", p)
+	}
+	for _, tr := range []string{Push, Pull} {
+		t.Run(tr, func(t *testing.T) {
+			t.Parallel()
+			rep := runWith(t, tr, func(id string) bool { return id == refusedAnnouncementCase }, fixture.Faults{}, func(o *fixture.Options) {
+				o.Skew = -time.Minute
+				o.Wait = func(int, time.Duration) time.Duration { return 20 * time.Second }
+			})
+			if len(rep.Results) != 1 || rep.Results[0].Outcome != Passed {
+				t.Fatalf("results = %+v, want the case passed", rep.Results)
 			}
 		})
 	}
