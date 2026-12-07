@@ -112,7 +112,9 @@ func startReference(t *testing.T, transport string, keep func(id string) bool, f
 		}
 	}
 	cfg := Config{Transport: transport, PublicURL: public, CAOut: caFile, PairTimeout: 20 * time.Second}
-	o := Options{Registry: reg, Listener: ln, Driver: conn, Stderr: io.Discard}
+	// The reference connector and its faults send a refused request again within
+	// seconds, or never: a case waits 30 seconds for it, not five minutes and a half.
+	o := Options{Registry: reg, Listener: ln, Driver: conn, Stderr: io.Discard, retryPatience: 30 * time.Second}
 	if transport == Push {
 		cfg.Address, cfg.Code = conn.Address(), conn.Code()
 		o.Stdin = conn.CodeReader()
@@ -174,9 +176,36 @@ var breakRows = []struct {
 	{"pins the console on a wrong answer_proof", Pull,
 		"connector-pairing/wrong-answer-proof-pins-nothing", fixture.Faults{PinsWithoutAnswerProof: true}},
 	{"names itself in 256 characters", Push,
-		"connector-manifest/announced-manifest-complete", fixture.Faults{NamesPastTheirLengths: true}},
-	{"labels a key in 256 characters and a limit in a unit of 51", Pull,
-		"connector-manifest/keys-declare-prefix-holder-and-kind", fixture.Faults{NamesPastTheirLengths: true}},
+		"connector-manifest/announced-manifest-complete", fixture.Faults{DisplayNamePastItsLength: true}},
+	{"labels a key in 256 characters", Pull,
+		"connector-manifest/keys-declare-prefix-holder-and-kind", fixture.Faults{KeyDisplayNamePastItsLength: true}},
+	{"measures a limit in a unit of 51 characters", Push,
+		"connector-manifest/keys-declare-prefix-holder-and-kind", fixture.Faults{UnitPastItsLength: true}},
+	{"declares a key of 101 characters", Pull,
+		"connector-manifest/keys-declare-prefix-holder-and-kind", fixture.Faults{KeyPastItsLength: true}},
+	{"declares a key with a character outside its set", Push,
+		"connector-manifest/keys-declare-prefix-holder-and-kind", fixture.Faults{KeyCharacterOutsideItsSet: true}},
+}
+
+// A manifest whose names are each at its length, written in characters of two bytes, is
+// taken by both cases of the manifest's names under either transport: the valid
+// counterpart of each fault of a name's length.
+func TestNamesAtTheirLengthsPassTheCasesOfTheManifestsNames(t *testing.T) {
+	cases := map[string]bool{"connector-manifest/announced-manifest-complete": true, "connector-manifest/keys-declare-prefix-holder-and-kind": true}
+	for _, tr := range []string{Push, Pull} {
+		t.Run(tr, func(t *testing.T) {
+			t.Parallel()
+			rep := runWith(t, tr, func(id string) bool { return cases[id] }, fixture.Faults{NamesAtTheirLengths: true})
+			if len(rep.Results) != len(cases) {
+				t.Fatalf("results = %+v", rep.Results)
+			}
+			for _, r := range rep.Results {
+				if r.Outcome != Passed {
+					t.Errorf("%s: %s %s", r.ID, r.Outcome, r.Message)
+				}
+			}
+		})
+	}
 }
 
 // A connector that breaks a rule fails the case that checks it, and only that case.

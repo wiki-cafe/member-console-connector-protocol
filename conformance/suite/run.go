@@ -52,6 +52,16 @@ type T struct {
 	// probe is set when the case runs as the console's probe: the messages go through
 	// the probe's wire, to the reserved recipients.
 	probe *probeRun
+	// retryPatience is Options.retryPatience.
+	retryPatience time.Duration
+}
+
+// patienceForRetry is how long the case waits for a request it refused to come again.
+func (t *T) patienceForRetry() time.Duration {
+	if t.retryPatience > 0 {
+		return t.retryPatience
+	}
+	return retryPatience
 }
 
 // Record notes the exchange a failure of this case reports.
@@ -82,7 +92,16 @@ type Options struct {
 	// Listener serves the console in place of the --listen address.
 	Listener net.Listener
 	Now      func() time.Time
+
+	// retryPatience is how long a case waits for a request it refused to be sent again;
+	// a test of the suite shortens it. It defaults to retryPatience.
+	retryPatience time.Duration
 }
+
+// retryPatience is how long a case waits for a refused request to come again by default:
+// five minutes, the cap of a sender's own wait and the schedule of a connector that runs
+// every five minutes, and 30 seconds.
+const retryPatience = 5*time.Minute + 30*time.Second
 
 // pairing is what the run found out about pairing before any case.
 type pairingState struct {
@@ -135,7 +154,7 @@ func Run(ctx context.Context, cfg Config, o Options) (Report, error) {
 	if o.Stdin != nil {
 		in = bufio.NewReader(o.Stdin)
 	}
-	t := &T{Ctx: ctx, Config: cfg, Console: console, Driver: o.Driver}
+	t := &T{Ctx: ctx, Config: cfg, Console: console, Driver: o.Driver, retryPatience: o.retryPatience}
 	t.drive = stdinDriver{in: in, out: o.Stderr}
 	var secrets func() []string
 	var ps pairingState

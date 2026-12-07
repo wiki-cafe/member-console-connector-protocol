@@ -666,15 +666,24 @@ func retriedAfter(t *T, what string, first Event, again *Event, delay, floor, wa
 			Sent:    again.Body,
 		}
 	}
-	return freshlySigned(t, *again)
+	return freshlySigned(t, first, *again)
 }
 
-// freshlySigned checks a request is signed under the connector's key with a timestamp
-// of the time it was sent, so that stored signed bytes were not sent again.
-func freshlySigned(t *T, e Event) error {
+// freshlySigned checks an attempt is signed under the connector's key with a timestamp
+// that moved on from the attempt before it as the time between them did, so that stored
+// signed bytes were not sent again, and that lies within the tolerance of the console's
+// clock. The connector's clock need not agree with the suite's beyond the tolerance.
+func freshlySigned(t *T, before, e Event) error {
 	ts, err := strconv.ParseInt(e.Timestamp, 10, 64)
-	if err != nil || e.At.Unix()-ts > 2 || ts-e.At.Unix() > 2 {
-		return &Failure{Message: fmt.Sprintf("the connector's second attempt carries the timestamp %q, not a time near the one it was sent at", e.Timestamp), Sent: e.Body}
+	tol := int64(sign.Tolerance / time.Second)
+	if err != nil || e.At.Unix()-ts > tol || ts-e.At.Unix() > tol {
+		return &Failure{Message: fmt.Sprintf("the connector's attempt carries the timestamp %q, more than five minutes from the time it was sent at", e.Timestamp), Sent: e.Body}
+	}
+	if prev, err := strconv.ParseInt(before.Timestamp, 10, 64); err == nil {
+		moved, elapsed := ts-prev, int64(e.At.Sub(before.At).Round(time.Second)/time.Second)
+		if moved-elapsed > 2 || elapsed-moved > 2 {
+			return &Failure{Message: fmt.Sprintf("the connector's attempt carries the timestamp %q, %d seconds after the attempt before it, which was sent %d seconds earlier: it was not signed when it was sent", e.Timestamp, moved, elapsed), Sent: e.Body}
+		}
 	}
 	if err := (sign.Keys{t.Console.ConnectorKey()}).Verify(sign.Message{
 		ConnectionID: t.Console.ConnectionID(), WebhookID: e.ID, Timestamp: e.Timestamp, Signature: e.Signature, Body: e.Body,
@@ -723,14 +732,9 @@ func longRetryAfter(t *T) error {
 // ---------------------------------------------------------------- a refused request
 
 // refusals is how many attempts of a request a case of refusals answers 401 before it
-// lets the request through: enough that a wait that does not grow is caught, since the
-// wait the backoff allows before the fourth attempt after a refusal is four seconds.
-const refusals = 4
-
-// refusedWait is how long a case of refusals waits for the attempts it refuses and the
-// one it lets through: the backoff's waits after four refusals, spread, come to at most
-// 15 seconds.
-const refusedWait = 60 * time.Second
+// lets the request through: two, so that the wait before the second attempt and the one
+// before the third are each checked against the backoff's floor.
+const refusals = 2
 
 // unauthenticated is a console's answer to a message it did not accept (spec/signatures.md).
 func unauthenticated() *Canned {
@@ -785,27 +789,28 @@ func attemptsOf(t *T, n int, path string, target func() string) []Event {
 
 // sentAgainAfterRefusals checks the attempts of a request the console refused refusals
 // times with 401: each sent again under the first attempt's identifier and with its body,
-// signed afresh under the key the connector was paired with, and no sooner after the
-// refusal before it than the backoff of a request that got no answer allows; and the
-// attempt after the last refusal sent within the wait.
+// signed afresh, no sooner after the refusal before it than the backoff of a request
+// that got no answer allows, and within the patience the case has for a sender whose own
+// wait or schedule comes to five minutes.
 func sentAgainAfterRefusals(t *T, what string, attempts func() []Event) error {
-	done := t.Console.Await(t.Ctx, refusedWait, func([]Event) bool { return len(attempts()) > refusals })
-	got := attempts()
-	if len(got) == 0 {
-		return fmt.Errorf("the connector sent no %s for the console to refuse", what)
-	}
-	for i := 1; i < len(got) && i <= refusals; i++ {
+	patience := t.patienceForRetry()
+	for i := 1; i <= refusals; i++ {
+		if !t.Console.Await(t.Ctx, patience, func([]Event) bool { return len(attempts()) > i }) {
+			got := attempts()
+			if len(got) == 0 {
+				return fmt.Errorf("the connector sent no %s for the console to refuse", what)
+			}
+			return &Failure{
+				Message: fmt.Sprintf("the connector sent its %s %d times under its identifier while the console refused it with HTTP status 401, and not again within %v: a refusal ends no key, and a refused request is sent again", what, len(got), patience),
+				Sent:    got[len(got)-1].Body,
+			}
+		}
+		got := attempts()
 		if !bytes.Equal(got[i].Body, got[0].Body) {
 			return &Failure{Message: fmt.Sprintf("the connector sent another body under the identifier of its %s refused with HTTP status 401", what), Sent: got[i].Body}
 		}
-		if err := retriedAfter(t, what, got[i-1], &got[i], 0, retry.Floor(i, 0), refusedWait); err != nil {
+		if err := retriedAfter(t, what, got[i-1], &got[i], 0, retry.Floor(i, 0), patience); err != nil {
 			return err
-		}
-	}
-	if !done {
-		return &Failure{
-			Message: fmt.Sprintf("the connector sent its %s %d times under its identifier within %v while the console refused it with HTTP status 401, and then not again: a refusal ends no key, and a refused request is sent again", what, len(got), refusedWait),
-			Sent:    got[len(got)-1].Body,
 		}
 	}
 	return nil

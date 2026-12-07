@@ -93,17 +93,48 @@ func (c *Connector) dropKey() {
 	}
 }
 
-// pastTheirLengths is a manifest with its display_name, its first key's display_name
-// and its first limit's unit each one character past its length.
-func pastTheirLengths(m *v0_1.Manifest) *v0_1.Manifest {
+// names is the manifest with the names the faults of a name's length or characters
+// give, and with every name at its length for NamesAtTheirLengths. A name past its
+// length is one character past it.
+func (f Faults) names(m *v0_1.Manifest) *v0_1.Manifest {
+	if !f.DisplayNamePastItsLength && !f.KeyDisplayNamePastItsLength && !f.UnitPastItsLength &&
+		!f.KeyPastItsLength && !f.KeyCharacterOutsideItsSet && !f.NamesAtTheirLengths {
+		return m
+	}
 	m = proto.Clone(m).(*v0_1.Manifest)
-	m.DisplayName = strings.Repeat("\u00e9", decode.MaxDisplayName+1)
-	m.Keys[0].DisplayName = strings.Repeat("e", decode.MaxDisplayName+1)
+	var limit *v0_1.ManifestKey
 	for _, k := range m.Keys {
 		if k.Kind == decode.KindLimit {
-			k.Unit = strings.Repeat("u", decode.MaxUnit+1)
+			limit = k
 			break
 		}
+	}
+	// A key of n characters: the provider's prefix and then letters.
+	key := func(n int) string {
+		p := m.Provider + "_"
+		return p + strings.Repeat("k", n-len(p))
+	}
+	if f.NamesAtTheirLengths {
+		// A character of two bytes, so that a count of bytes refuses them.
+		m.DisplayName = strings.Repeat("\u00e9", decode.MaxDisplayName)
+		m.Keys[0].DisplayName = strings.Repeat("\u00e9", decode.MaxDisplayName)
+		limit.Unit = strings.Repeat("\u00e9", decode.MaxUnit)
+		m.Keys[0].Key = key(decode.MaxKey)
+	}
+	if f.DisplayNamePastItsLength {
+		m.DisplayName = strings.Repeat("\u00e9", decode.MaxDisplayName+1)
+	}
+	if f.KeyDisplayNamePastItsLength {
+		m.Keys[0].DisplayName = strings.Repeat("e", decode.MaxDisplayName+1)
+	}
+	if f.UnitPastItsLength {
+		limit.Unit = strings.Repeat("u", decode.MaxUnit+1)
+	}
+	if f.KeyPastItsLength {
+		m.Keys[0].Key = key(decode.MaxKey + 1)
+	}
+	if f.KeyCharacterOutsideItsSet {
+		m.Keys[0].Key += "-old"
 	}
 	return m
 }

@@ -127,9 +127,18 @@ type Faults struct {
 	// ChangesItsManifestOnRestart announces a manifest after a restart that is not the
 	// one it announced before.
 	ChangesItsManifestOnRestart bool
-	// NamesPastTheirLengths declares a manifest whose display_name is 256 characters, a
-	// key whose display_name is 256 and a unit of 51, one past each length.
-	NamesPastTheirLengths bool
+	// The faults of a name's length or characters, one each: a manifest whose
+	// display_name is 256 characters, a key whose display_name is 256, a unit of 51, a key
+	// of 101, and a key with a character outside its set.
+	DisplayNamePastItsLength    bool
+	KeyDisplayNamePastItsLength bool
+	UnitPastItsLength           bool
+	KeyPastItsLength            bool
+	KeyCharacterOutsideItsSet   bool
+	// NamesAtTheirLengths is no fault: the manifest's display_name, a key's display_name,
+	// a unit and a key each at its length, counted in Unicode code points, which every
+	// case takes.
+	NamesAtTheirLengths bool
 
 	// The mutants: each breaks one rule of one family of cases, so that a test sees the
 	// conformance suite fail the cases that rule belongs to and no other.
@@ -289,9 +298,7 @@ func New(o Options) (*Connector, error) {
 	if o.Manifest == nil {
 		o.Manifest = Manifest()
 	}
-	if o.Faults.NamesPastTheirLengths {
-		o.Manifest = pastTheirLengths(o.Manifest)
-	}
+	o.Manifest = o.Faults.names(o.Manifest)
 	if o.Application == nil {
 		o.Application = NewApplication()
 	}
