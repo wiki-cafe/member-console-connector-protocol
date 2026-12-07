@@ -266,10 +266,10 @@ func certPEM(der []byte) []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 }
 
-// keyPEM is the signing key in PKCS #8, and for a lasting authority the intermediate
-// certificate that belongs to it, in one file so that the two are made and replaced
-// together.
-func (a *Authority) keyPEM() ([]byte, error) {
+// intermediatePEM is the signing key in PKCS #8 and, for a lasting authority, the
+// intermediate certificate that belongs to it and the root that signed that, in one
+// file so that the three are made and replaced together.
+func (a *Authority) intermediatePEM() ([]byte, error) {
 	der, err := x509.MarshalPKCS8PrivateKey(a.key)
 	if err != nil {
 		return nil, err
@@ -277,6 +277,7 @@ func (a *Authority) keyPEM() ([]byte, error) {
 	out := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
 	if a.root != nil {
 		out = append(out, certPEM(a.cert.Raw)...)
+		out = append(out, certPEM(a.root.Raw)...)
 	}
 	return out, nil
 }

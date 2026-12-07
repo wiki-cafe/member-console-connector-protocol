@@ -13,11 +13,13 @@ import (
 	"crypto/x509/pkix"
 	"encoding/asn1"
 	"encoding/pem"
+	"errors"
 	"io/fs"
 	"math/big"
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"sync"
@@ -528,20 +530,27 @@ func TestExpiredAuthorityIsReplacedAndSaysSo(t *testing.T) {
 
 func TestOpenKitRefusesAnAuthorityItDidNotMake(t *testing.T) {
 	sysFile, _ := systemRootsFile(t)
-	t.Run("one file alone", func(t *testing.T) {
-		old := lonePatience
-		lonePatience = 2
-		t.Cleanup(func() { lonePatience = old })
+	t.Run("a file that holds no authority", func(t *testing.T) {
 		dir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dir, IntermediateFile), []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		_, err := OpenKit(dir, sysFile, time.Now())
-		if err == nil || !strings.Contains(err.Error(), AuthorityFile+" is missing") {
+		if err == nil || !strings.Contains(err.Error(), "delete "+IntermediateFile) {
 			t.Errorf("err = %v", err)
 		}
 		if b, _ := os.ReadFile(filepath.Join(dir, IntermediateFile)); string(b) != "x" {
-			t.Error("the lone file was overwritten")
+			t.Error("the file was overwritten")
+		}
+	})
+	t.Run("a file emptied by a power loss", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, IntermediateFile), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := OpenKit(dir, sysFile, time.Now())
+		if err == nil || !strings.Contains(err.Error(), "no PKCS #8 private key") || !strings.Contains(err.Error(), "delete "+IntermediateFile) {
+			t.Errorf("err = %v", err)
 		}
 	})
 	t.Run("an intermediate with no name constraints", func(t *testing.T) {
@@ -562,12 +571,9 @@ func TestOpenKitRefusesAnAuthorityItDidNotMake(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		kp, _ := wide.keyPEM()
-		kp = append(kp, certPEM(wide.cert.Raw)...)
+		kp, _ := wide.intermediatePEM()
+		kp = append(append(kp, certPEM(wide.cert.Raw)...), certPEM(wide.cert.Raw)...)
 		if err := os.WriteFile(filepath.Join(dir, IntermediateFile), kp, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, AuthorityFile), wide.PEM, 0o644); err != nil {
 			t.Fatal(err)
 		}
 		if _, err = OpenKit(dir, sysFile, time.Now()); err == nil {
@@ -578,11 +584,10 @@ func TestOpenKitRefusesAnAuthorityItDidNotMake(t *testing.T) {
 		dir := t.TempDir()
 		a, _ := newLastingAuthority(time.Now())
 		b, _ := newLastingAuthority(time.Now())
-		kp, _ := a.keyPEM()
-		if err := os.WriteFile(filepath.Join(dir, IntermediateFile), kp, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, AuthorityFile), b.PEM, 0o644); err != nil {
+		data, _ := a.intermediatePEM()
+		data = append(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: pemBody(t, data)}), certPEM(a.cert.Raw)...)
+		data = append(data, certPEM(b.root.Raw)...)
+		if err := os.WriteFile(filepath.Join(dir, IntermediateFile), data, 0o600); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := OpenKit(dir, sysFile, time.Now()); err == nil || !strings.Contains(err.Error(), "not signed by its root") {
@@ -595,26 +600,49 @@ func TestOpenKitRefusesAnAuthorityItDidNotMake(t *testing.T) {
 		b, _ := newLastingAuthority(time.Now())
 		der, _ := x509.MarshalPKCS8PrivateKey(b.key)
 		kp := append(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), certPEM(a.cert.Raw)...)
+		kp = append(kp, certPEM(a.root.Raw)...)
 		if err := os.WriteFile(filepath.Join(dir, IntermediateFile), kp, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, AuthorityFile), a.PEM, 0o644); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := OpenKit(dir, sysFile, time.Now()); err == nil || !strings.Contains(err.Error(), "do not belong together") {
 			t.Errorf("err = %v", err)
 		}
 	})
+	t.Run("the layout of an earlier build, the root in its own file and none in the other", func(t *testing.T) {
+		dir := t.TempDir()
+		a, _ := newLastingAuthority(time.Now())
+		der, _ := x509.MarshalPKCS8PrivateKey(a.key)
+		old := append(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), certPEM(a.cert.Raw)...)
+		if err := os.WriteFile(filepath.Join(dir, IntermediateFile), old, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, AuthorityFile), a.PEM, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := OpenKit(dir, sysFile, time.Now()); err == nil || !strings.Contains(err.Error(), "delete "+IntermediateFile) {
+			t.Errorf("err = %v", err)
+		}
+	})
 }
 
-// writeAuthority writes an authority's two files into dir as the suite does.
+// pemBody returns the DER of the first PEM block of data.
+func pemBody(t *testing.T, data []byte) []byte {
+	t.Helper()
+	b, _ := pem.Decode(data)
+	if b == nil {
+		t.Fatal("no PEM block")
+	}
+	return b.Bytes
+}
+
+// writeAuthority writes an authority's files into dir as the suite does.
 func writeAuthority(t *testing.T, dir string, a *Authority) {
 	t.Helper()
-	kp, err := a.keyPEM()
+	data, err := a.intermediatePEM()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, IntermediateFile), kp, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, IntermediateFile), data, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, AuthorityFile), a.PEM, 0o644); err != nil {
@@ -973,5 +1001,201 @@ func TestNoDefaultAuthorityDirNamesTheFlag(t *testing.T) {
 	}
 	if _, err := DefaultAuthorityDir(); err == nil || !strings.Contains(err.Error(), "--ca-dir") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// The authority is one file, so a run that stops after it published the authority and
+// before it wrote the root file leaves a directory the next run uses, and writes the
+// root file from the root inside the authority.
+func TestARunThatStoppedBetweenTheTwoWritesLeavesADirectoryTheNextRunUses(t *testing.T) {
+	sysFile, _ := systemRootsFile(t)
+	now := time.Now()
+
+	t.Run("the first run", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "ca")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		a, err := newLastingAuthority(now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := publishIntermediate(dir, a, false); err != nil { // the run stops here
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, AuthorityFile)); err == nil {
+			t.Fatal("the root file is there")
+		}
+		k, err := OpenKit(dir, sysFile, now)
+		if err != nil || k.State != AuthorityReused || !bytes.Equal(k.Authority.cert.Raw, a.cert.Raw) {
+			t.Fatalf("the next run: %v, state %v", err, k.State)
+		}
+		if got, _ := os.ReadFile(filepath.Join(dir, AuthorityFile)); !bytes.Equal(got, a.PEM) {
+			t.Error("the root file is not the root inside the authority")
+		}
+		if trust, _ := os.ReadFile(k.Trust); !bytes.Contains(trust, a.PEM) {
+			t.Error("the trust file does not hold the root")
+		}
+	})
+
+	t.Run("a replacement", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "ca")
+		first, err := OpenKit(dir, sysFile, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		later := now.Add(lastingAuthorityLife + 48*time.Hour)
+		fresh, err := newLastingAuthority(later)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := publishIntermediate(dir, fresh, true); err != nil { // the run stops here
+			t.Fatal(err)
+		}
+		if got, _ := os.ReadFile(filepath.Join(dir, AuthorityFile)); !bytes.Equal(got, first.Authority.PEM) {
+			t.Fatal("the root file was written before the stop")
+		}
+		k, err := OpenKit(dir, sysFile, later)
+		if err != nil || k.State != AuthorityReused || !bytes.Equal(k.Authority.cert.Raw, fresh.cert.Raw) {
+			t.Fatalf("the next run: %v, state %v", err, k.State)
+		}
+		if got, _ := os.ReadFile(filepath.Join(dir, AuthorityFile)); !bytes.Equal(got, fresh.PEM) {
+			t.Error("the root file is still the replaced authority's")
+		}
+	})
+
+	t.Run("a root file that differs", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "ca")
+		first, err := OpenKit(dir, sysFile, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		other, _ := newLastingAuthority(now)
+		for _, content := range [][]byte{other.PEM, nil, []byte("not a certificate")} {
+			if err := os.WriteFile(filepath.Join(dir, AuthorityFile), content, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := OpenKit(dir, sysFile, now); err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := os.ReadFile(filepath.Join(dir, AuthorityFile)); !bytes.Equal(got, first.Authority.PEM) {
+				t.Errorf("the root file %q was not rewritten from the authority", content)
+			}
+		}
+	})
+
+	t.Run("a root file with no authority", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "ca")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		stale, _ := newLastingAuthority(now)
+		if err := os.WriteFile(filepath.Join(dir, AuthorityFile), stale.PEM, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		k, err := OpenKit(dir, sysFile, now)
+		if err != nil || k.State != AuthorityCreated {
+			t.Fatalf("%v, state %v", err, k.State)
+		}
+		if got, _ := os.ReadFile(filepath.Join(dir, AuthorityFile)); !bytes.Equal(got, k.Authority.PEM) {
+			t.Error("the root file is not the new authority's root")
+		}
+	})
+}
+
+// Runs that replace an expired authority together leave a directory every later run
+// uses: the authority is one file, so none of them can leave one run's intermediate
+// beside another run's root.
+func TestRunsReplacingAnExpiredAuthorityTogetherLeaveADirectoryTheNextRunUses(t *testing.T) {
+	sysFile, _ := systemRootsFile(t)
+	now := time.Now()
+	later := now.Add(lastingAuthorityLife + 48*time.Hour)
+	rounds := 25
+	if testing.Short() {
+		rounds = 5
+	}
+	for round := 0; round < rounds; round++ {
+		dir := filepath.Join(t.TempDir(), "ca")
+		if _, err := OpenKit(dir, sysFile, now); err != nil {
+			t.Fatal(err)
+		}
+		const n = 6
+		errs := make([]error, n)
+		var wg sync.WaitGroup
+		for i := 0; i < n; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				_, errs[i] = OpenKit(dir, sysFile, later)
+			}()
+		}
+		wg.Wait()
+		for i, err := range errs {
+			if err != nil {
+				t.Fatalf("round %d, run %d: %v", round, i, err)
+			}
+		}
+		k, err := OpenKit(dir, sysFile, later.Add(time.Hour))
+		if err != nil || k.State != AuthorityReused {
+			t.Fatalf("round %d, a later run: %v, state %v", round, err, k.State)
+		}
+		if got, _ := os.ReadFile(filepath.Join(dir, AuthorityFile)); !bytes.Equal(got, k.Authority.PEM) {
+			t.Fatalf("round %d: the root file is not the root inside the authority", round)
+		}
+	}
+}
+
+// The authority's file is on disk before it has its name, and the directory is on disk
+// after: the two calls that make a power loss leave the old file or the whole new one.
+func TestTheAuthorityIsSyncedBeforeItsNameAndTheDirectoryAfter(t *testing.T) {
+	sysFile, _ := systemRootsFile(t)
+	oldFile, oldDir := syncFile, syncDirectory
+	t.Cleanup(func() { syncFile, syncDirectory = oldFile, oldDir })
+	for _, replace := range []bool{false, true} {
+		dir := filepath.Join(t.TempDir(), "ca")
+		inter := filepath.Join(dir, IntermediateFile)
+		now := time.Now()
+		var before []byte
+		if replace {
+			if _, err := OpenKit(dir, sysFile, now); err != nil {
+				t.Fatal(err)
+			}
+			before, _ = os.ReadFile(inter)
+			now = now.Add(lastingAuthorityLife + 48*time.Hour)
+		}
+		// held says what the authority's name holds: nothing, the old file or the new one.
+		held := func() string {
+			cur, err := os.ReadFile(inter)
+			switch {
+			case errors.Is(err, fs.ErrNotExist):
+				return "nothing"
+			case bytes.Equal(cur, before):
+				return "the old file"
+			}
+			return "the new file"
+		}
+		var events []string
+		syncFile = func(f *os.File) error {
+			if strings.Contains(f.Name(), ".authority-") {
+				events = append(events, "file synced while the name holds "+held())
+			}
+			return oldFile(f)
+		}
+		syncDirectory = func(d string) error {
+			events = append(events, "directory synced while the name holds "+held())
+			return oldDir(d)
+		}
+		if _, err := OpenKit(dir, sysFile, now); err != nil {
+			t.Fatal(err)
+		}
+		syncFile, syncDirectory = oldFile, oldDir
+		wantHeld := "nothing"
+		if replace {
+			wantHeld = "the old file"
+		}
+		want := []string{"file synced while the name holds " + wantHeld, "directory synced while the name holds the new file"}
+		if !reflect.DeepEqual(events, want) {
+			t.Errorf("replace %v: %q, want %q", replace, events, want)
+		}
 	}
 }

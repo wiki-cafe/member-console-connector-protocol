@@ -121,8 +121,10 @@ the root's key at once: the key was never written to disk and is nowhere. The
 intermediate carries name constraints (RFC 5280, section 4.2.1.10) that permit
 `localhost`, names under `.localhost`, `127.0.0.1`, `::1` and `host.docker.internal`,
 and a path length of zero, and its key is the only one that signs. The directory holds
-`authority.pem`, the root, `intermediate.pem`, the intermediate's key and certificate,
-which only you can read, and `trust.pem`. A copy of the intermediate's key that leaks
+`intermediate.pem`, the intermediate's key and certificate and the root's certificate,
+which only you can read, `authority.pem`, the root alone, which the suite writes from
+the root in `intermediate.pem` and writes again when it is missing or differs, and
+`trust.pem`. A copy of the intermediate's key that leaks
 signs nothing outside the permitted names, for every verifier that applies name
 constraints to an intermediate, as Go, OpenSSL, Node and Java do. `--public-url` names
 its host from those names. The suite refuses a directory that its group or others can

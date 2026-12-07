@@ -19,18 +19,23 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 )
 
 // The files the suite keeps in the author's directory.
 const (
 	// AuthorityFile is the authority's root certificate, which a client that adds to
-	// its trust may be given alone. The root's key was destroyed when the root signed
-	// the intermediate, and is nowhere.
+	// its trust may be given alone. It is written from the root that IntermediateFile
+	// holds, as the trust file is. The root's key was never written to disk and was
+	// dropped when the root had signed the intermediate.
 	AuthorityFile = "authority.pem"
-	// IntermediateFile holds the intermediate's private key and its certificate, and
-	// is readable by its owner alone. The intermediate carries the name constraints
-	// and is the only key that signs.
+	// IntermediateFile holds the intermediate's private key, the intermediate's
+	// certificate and the root's certificate, in that order, and is readable by its
+	// owner alone. The authority is this one file: it is published with one link or one
+	// rename, so that a run that stops or races in the middle of replacing the
+	// authority leaves the old one or the new one whole. The intermediate carries the
+	// name constraints and is the only key that signs.
 	IntermediateFile = "intermediate.pem"
 	// TrustFile holds the system's authorities and the test authority: the one file
 	// every runtime's variable names, because SSL_CERT_FILE and REQUESTS_CA_BUNDLE
@@ -167,9 +172,6 @@ func keyIsPrivate(fi fs.FileInfo) bool {
 	return runtime.GOOS == "windows" || fi.Mode().Perm()&0o077 == 0
 }
 
-// lonePatience is how many tenths of a second a lone file is waited on.
-var lonePatience = 30
-
 // checkDirectory makes the directory when it is not there and refuses one that its
 // group or others can write, because whoever can write it can swap the trust file the
 // author's connectors then trust, and a file of the suite that is a symbolic link,
@@ -203,105 +205,120 @@ func refuseLink(path string) error {
 	return nil
 }
 
+// openAuthority reads the authority in dir, or makes it when the directory holds none
+// or the one it holds has expired. The authority is IntermediateFile alone; AuthorityFile
+// is written from the root inside it, and a file that is missing or differs is
+// rewritten, so a run that stopped after it published the one and before it wrote the
+// other leaves a directory the next run uses.
 func openAuthority(dir string, now time.Time) (a *Authority, state AuthorityState, expired time.Time, err error) {
 	if err := checkDirectory(dir); err != nil {
 		return nil, 0, time.Time{}, err
 	}
-	certPath, keyPath := filepath.Join(dir, AuthorityFile), filepath.Join(dir, IntermediateFile)
-	var lone error
-	// A run that is making the pair publishes the intermediate first and the root
-	// next, so a lone file is waited on for a moment before it is an error.
-	for try := 0; try < lonePatience; try++ {
-		certData, cerr := os.ReadFile(certPath)
-		keyData, kerr := os.ReadFile(keyPath)
-		switch {
-		case errors.Is(cerr, fs.ErrNotExist) && errors.Is(kerr, fs.ErrNotExist):
-			a, err := newLastingAuthority(now)
+	interPath := filepath.Join(dir, IntermediateFile)
+	state = AuthorityReused
+	// Each pass reads the file as it is now, so that a run that lost a race for it
+	// holds the authority the winner published.
+	for try := 0; try < 10; try++ {
+		data, err := os.ReadFile(interPath)
+		if errors.Is(err, fs.ErrNotExist) {
+			fresh, err := newLastingAuthority(now)
 			if err != nil {
 				return nil, 0, time.Time{}, err
 			}
-			err = publish(dir, a, false)
+			err = publishIntermediate(dir, fresh, false)
 			if errors.Is(err, fs.ErrExist) {
 				continue // another run made it first; read that one
 			}
 			if err != nil {
 				return nil, 0, time.Time{}, err
 			}
-			return a, AuthorityCreated, time.Time{}, nil
-		case cerr != nil && !errors.Is(cerr, fs.ErrNotExist):
-			return nil, 0, time.Time{}, cerr
-		case kerr != nil && !errors.Is(kerr, fs.ErrNotExist):
-			return nil, 0, time.Time{}, kerr
-		case cerr != nil || kerr != nil:
-			missing := certPath
-			if kerr != nil {
-				missing = keyPath
-			}
-			lone = fmt.Errorf("the authority's directory %s holds one of its two files and not the other (%s is missing); delete the one that is there to make a new authority", dir, missing)
-			time.Sleep(100 * time.Millisecond)
+			state = AuthorityCreated
 			continue
 		}
-		fi, err := os.Stat(keyPath)
+		if err != nil {
+			return nil, 0, time.Time{}, err
+		}
+		fi, err := os.Stat(interPath)
 		if err != nil {
 			return nil, 0, time.Time{}, err
 		}
 		if !keyIsPrivate(fi) {
-			return nil, 0, time.Time{}, fmt.Errorf("the intermediate's key %s can be read by others (mode %04o); keep it to its owner with: chmod 600 %s", keyPath, fi.Mode().Perm(), shellQuote(keyPath))
+			return nil, 0, time.Time{}, fmt.Errorf("the intermediate's key %s can be read by others (mode %04o); keep it to its owner with: chmod 600 %s", interPath, fi.Mode().Perm(), shellQuote(interPath))
 		}
-		a, err := parseAuthority(certData, keyData)
+		a, err := parseAuthority(data)
 		if err != nil {
-			return nil, 0, time.Time{}, fmt.Errorf("the authority in %s: %w", dir, err)
+			return nil, 0, time.Time{}, fmt.Errorf("the authority in %s: %w; delete %s to make a new authority", dir, err, IntermediateFile)
 		}
-		if now.After(a.cert.NotAfter) || now.After(a.root.NotAfter) {
-			old := a.cert.NotAfter
-			if a.root.NotAfter.Before(old) {
-				old = a.root.NotAfter
+		if state != AuthorityRenewed && (now.After(a.cert.NotAfter) || now.After(a.root.NotAfter)) {
+			expired = a.cert.NotAfter
+			if a.root.NotAfter.Before(expired) {
+				expired = a.root.NotAfter
 			}
 			fresh, err := newLastingAuthority(now)
 			if err != nil {
 				return nil, 0, time.Time{}, err
 			}
-			if err := publish(dir, fresh, true); err != nil {
+			if err := publishIntermediate(dir, fresh, true); err != nil {
 				return nil, 0, time.Time{}, err
 			}
-			return fresh, AuthorityRenewed, old, nil
+			state = AuthorityRenewed
+			continue
 		}
-		return a, AuthorityReused, time.Time{}, nil
+		if err := writeInPlace(filepath.Join(dir, AuthorityFile), a.PEM); err != nil {
+			return nil, 0, time.Time{}, err
+		}
+		return a, state, expired, nil
 	}
-	if lone == nil {
-		lone = fmt.Errorf("the authority in %s could not be made: another run keeps replacing it", dir)
-	}
-	return nil, 0, time.Time{}, lone
+	return nil, 0, time.Time{}, fmt.Errorf("the authority in %s could not be made: another run keeps replacing it", dir)
 }
 
-// publish writes the authority into dir. A new pair is linked into place, so that a
-// run that finds the files already there leaves them be; a replacement is renamed
-// over the old pair. The intermediate's key is written with its owner as its only
-// reader before it has its name.
-func publish(dir string, a *Authority, replace bool) error {
-	keyPEM, err := a.keyPEM()
+// publishIntermediate writes the authority into dir as IntermediateFile, with one link
+// for a new authority, so that a run that finds the file already there leaves it be,
+// and one rename for a replacement. The file is written under a temporary name with its
+// owner as its only reader, and is on disk before it has its name; the directory is on
+// disk after.
+func publishIntermediate(dir string, a *Authority, replace bool) error {
+	data, err := a.intermediatePEM()
 	if err != nil {
 		return err
 	}
-	keyTmp, err := writeTemp(dir, keyPEM, 0o600)
+	tmp, err := writeTemp(dir, data, 0o600)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(keyTmp)
-	certTmp, err := writeTemp(dir, a.PEM, 0o644)
-	if err != nil {
-		return err
-	}
-	defer os.Remove(certTmp)
+	defer os.Remove(tmp)
 	put := os.Link
 	if replace {
 		put = os.Rename
 	}
-	if err := put(keyTmp, filepath.Join(dir, IntermediateFile)); err != nil {
+	if err := put(tmp, filepath.Join(dir, IntermediateFile)); err != nil {
 		return err
 	}
-	return put(certTmp, filepath.Join(dir, AuthorityFile))
+	return syncDirectory(dir)
 }
+
+// syncFile and syncDirectory put a file's data and a directory's entries on disk. They
+// are variables so that a test can see when they are called.
+var (
+	syncFile      = func(f *os.File) error { return f.Sync() }
+	syncDirectory = func(dir string) error {
+		if runtime.GOOS == "windows" {
+			return nil // a directory cannot be opened for writing there, and its entries are kept as the file system keeps them
+		}
+		d, err := os.Open(dir)
+		if err != nil {
+			return err
+		}
+		err = d.Sync()
+		if cerr := d.Close(); err == nil {
+			err = cerr
+		}
+		if errors.Is(err, errors.ErrUnsupported) || errors.Is(err, syscall.EINVAL) {
+			return nil // a file system that cannot sync a directory keeps it as it keeps the rest
+		}
+		return err
+	}
+)
 
 func writeTemp(dir string, data []byte, mode os.FileMode) (string, error) {
 	f, err := os.CreateTemp(dir, ".authority-*")
@@ -316,6 +333,9 @@ func writeTemp(dir string, data []byte, mode os.FileMode) (string, error) {
 	if _, err := f.Write(data); err != nil {
 		return fail(err)
 	}
+	if err := syncFile(f); err != nil {
+		return fail(err)
+	}
 	if err := f.Close(); err != nil {
 		os.Remove(name)
 		return "", err
@@ -323,22 +343,40 @@ func writeTemp(dir string, data []byte, mode os.FileMode) (string, error) {
 	return name, nil
 }
 
-// parseAuthority reads the root from AuthorityFile's data and the intermediate's key
-// and certificate from IntermediateFile's, and checks that they make the authority the
-// suite makes: a root that signed an intermediate, the key that belongs to the
-// intermediate, and the permitted names as the intermediate's only names.
-func parseAuthority(rootData, interData []byte) (*Authority, error) {
-	rb, _ := pem.Decode(rootData)
-	if rb == nil || rb.Type != "CERTIFICATE" {
-		return nil, errors.New(AuthorityFile + " holds no certificate")
+// writeInPlace writes a file that others read, such as AuthorityFile and TrustFile. A
+// file that already holds exactly the data is left alone, and one that differs is
+// rewritten in place, so that a container that has the file mounted keeps reading it.
+func writeInPlace(path string, data []byte) error {
+	if err := refuseLink(path); err != nil {
+		return err
 	}
-	root, err := x509.ParseCertificate(rb.Bytes)
+	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, data) {
+		return nil
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", AuthorityFile, err)
+		return err
 	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	if err := syncFile(f); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+// parseAuthority reads IntermediateFile's data: the intermediate's key, its
+// certificate and the root's certificate, in that order. It checks that they make the
+// authority the suite makes: a root that signed it, the key
+// that belongs to the intermediate, and the permitted names as the intermediate's only
+// names.
+func parseAuthority(data []byte) (*Authority, error) {
 	var key *ecdsa.PrivateKey
-	var inter *x509.Certificate
-	for rest := interData; ; {
+	var certs []*x509.Certificate
+	for rest := data; ; {
 		var b *pem.Block
 		b, rest = pem.Decode(rest)
 		if b == nil {
@@ -356,25 +394,28 @@ func parseAuthority(rootData, interData []byte) (*Authority, error) {
 			}
 			key = ek
 		case "CERTIFICATE":
-			if inter, err = x509.ParseCertificate(b.Bytes); err != nil {
+			c, err := x509.ParseCertificate(b.Bytes)
+			if err != nil {
 				return nil, fmt.Errorf("%s: %w", IntermediateFile, err)
 			}
+			certs = append(certs, c)
 		}
 	}
 	if key == nil {
 		return nil, errors.New(IntermediateFile + " holds no PKCS #8 private key")
 	}
-	if inter == nil {
-		return nil, errors.New(IntermediateFile + " holds no certificate")
+	if len(certs) != 2 {
+		return nil, fmt.Errorf("%s holds %d certificates, not the intermediate's and the root's", IntermediateFile, len(certs))
 	}
+	inter, root := certs[0], certs[1]
 	if pub, ok := inter.PublicKey.(*ecdsa.PublicKey); !ok || !pub.Equal(&key.PublicKey) {
 		return nil, errors.New("its key and its certificate do not belong together")
 	}
 	if !root.IsCA || root.CheckSignatureFrom(root) != nil || inter.CheckSignatureFrom(root) != nil {
-		return nil, errors.New("its intermediate was not signed by its root; delete both files to make a new authority")
+		return nil, errors.New("its intermediate was not signed by its root")
 	}
 	if !limitedToPermittedNames(inter) {
-		return nil, errors.New("its intermediate does not carry the name constraints this suite gives its authority; delete both files to make a new one")
+		return nil, errors.New("its intermediate does not carry the name constraints this suite gives its authority")
 	}
 	return &Authority{cert: inter, key: key, root: root, Pool: poolOf(root), PEM: certPEM(root.Raw)}, nil
 }
@@ -515,21 +556,14 @@ func dedupe(ders [][]byte) [][]byte {
 	return out
 }
 
-// writeTrustFile writes the system's authorities and then the test authority. A file
-// that already holds exactly that is left alone, and one that differs is rewritten in
-// place, so that a container that has the file mounted keeps reading it.
+// writeTrustFile writes the system's authorities and then the test authority, as
+// writeInPlace writes a file.
 func writeTrustFile(path string, system [][]byte, a *Authority) error {
 	var buf bytes.Buffer
 	for _, d := range dedupe(append(append([][]byte(nil), system...), a.anchor().Raw)) {
 		buf.Write(certPEM(d))
 	}
-	if err := refuseLink(path); err != nil {
-		return err
-	}
-	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, buf.Bytes()) {
-		return nil
-	}
-	return os.WriteFile(path, buf.Bytes(), 0o644)
+	return writeInPlace(path, buf.Bytes())
 }
 
 // Announce says where the authority is and prints the trust line of each runtime.
