@@ -164,7 +164,13 @@ var mutantRows = []mutantRow{
 	},
 	{
 		name: "pairs to a console base that is not https", faults: fixture.Faults{PairsToAnyConsoleBase: true}, groups: true,
-		push: []string{"connector-pairing/console-base-not-https-answered-400-and-code-stays-live"},
+		// Pinned on the call it refuses, the connector takes the key it proved the code
+		// under, which the console never pinned, so the restart that follows answers under
+		// a key the console does not hold.
+		push: []string{
+			"connector-pairing/console-base-not-https-answered-400-and-code-stays-live",
+			"connector-pairing/restart-keeps-its-key",
+		},
 		// The case is about the code a push connector shows, and is skipped under pull.
 		pull: []string{},
 	},

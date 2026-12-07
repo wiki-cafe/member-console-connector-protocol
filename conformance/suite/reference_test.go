@@ -283,7 +283,8 @@ func TestTheProgramExitsZeroAgainstTheReferenceConnector(t *testing.T) {
 			}
 			var stdout bytes.Buffer
 			o.Stdout = &stdout
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+			// Two cases wait five minutes each, a Retry-After of a day and a 413.
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 			defer cancel()
 			status := runMain(ctx, args, o)
 			if status != 0 {

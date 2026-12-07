@@ -627,7 +627,9 @@ func (c *Connector) post(ctx context.Context, url string, req *retry.Request, ke
 // with the connector's key and store kept: a refusal never ends a key. One refused with
 // 413 is shown with its size and sent again at the backoff's cap of five minutes, since
 // its body is within the bound and only something in front of the console refuses it.
-func (c *Connector) exchange(rt *runtime, base, path, connection string, key ed25519.PrivateKey, keys func() sign.Keys, op string, msg proto.Message, id string, attempts int) (body []byte, answerOp string, ok bool) {
+// key gives the key of each attempt, read when the attempt is signed. The request ends
+// once the connector is paired to another connection.
+func (c *Connector) exchange(rt *runtime, base, path, connection string, key func() ed25519.PrivateKey, keys func() sign.Keys, op string, msg proto.Message, id string, attempts int) (body []byte, answerOp string, ok bool) {
 	raw, err := decode.Marshal(msg)
 	if err != nil {
 		return nil, "", false
@@ -647,11 +649,19 @@ func (c *Connector) exchange(rt *runtime, base, path, connection string, key ed2
 	// stays pending across the outages between refusals.
 	unanswered := 0
 	for n := 1; ; n++ {
-		if c.keyEnded(key) {
+		// Each attempt is signed by the key the connector has when it sends it, so that
+		// after a pairing again a request still pending goes under the new key.
+		k := key()
+		if c.keyEnded(k) {
 			// A key that `key_replaced` ended signs nothing more, on any endpoint.
 			return nil, "", false
 		}
-		r := c.post(rt.ctx, base+path, req, key)
+		if c.pairedElsewhere(connection) {
+			// Paired to another connection since, the connector sends nothing more of
+			// this one: it applies nothing from the first connection either.
+			return nil, "", false
+		}
+		r := c.post(rt.ctx, base+path, req, k)
 		if rt.ctx.Err() != nil {
 			return nil, "", false
 		}
@@ -699,7 +709,7 @@ func (c *Connector) exchange(rt *runtime, base, path, connection string, key ed2
 						// the connector is paired again.
 						c.show("%s was answered key_replaced: the connection was paired again with another key, and nothing more is sent under this one", op)
 						if !c.opts.Faults.KeepsAReplacedKey {
-							c.endKey(key)
+							c.endKey(k)
 						}
 						return nil, "", false
 					}
@@ -733,6 +743,21 @@ func (c *Connector) exchange(rt *runtime, base, path, connection string, key ed2
 			return nil, "", false
 		}
 	}
+}
+
+// pairedElsewhere says whether the connector is paired now to a connection other than
+// connection.
+func (c *Connector) pairedElsewhere(connection string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := c.st.pairing.ConnectionID
+	if c.opts.Transport == Pull {
+		now = ""
+		if c.st.pull != nil {
+			now = c.st.pull.ConnectionID
+		}
+	}
+	return now != "" && now != connection
 }
 
 // endKey ends the key a `key_replaced` answer named: no request is signed by it again.
@@ -786,7 +811,7 @@ func outcomeOf(body []byte) string {
 // this connector speaks; any other refusal it shows and leaves, until its manifest
 // changes.
 func (c *Connector) announce(rt *runtime, base, connection string, keys func() sign.Keys) {
-	key := func() ed25519.PrivateKey { c.mu.Lock(); defer c.mu.Unlock(); return c.st.key }()
+	key := c.keyNow
 	manifest := c.opts.Manifest
 	if c.opts.Faults.ChangesItsManifestOnRestart {
 		c.mu.Lock()
@@ -837,7 +862,7 @@ func (c *Connector) announce(rt *runtime, base, connection string, keys func() s
 // an account because no record covers it. It returns the feed position the first page
 // gave.
 func (c *Connector) fullRead(rt *runtime, base, connection string, keys func() sign.Keys, onFirst func(feedPosition string)) (feedPosition string, ok bool) {
-	key := func() ed25519.PrivateKey { c.mu.Lock(); defer c.mu.Unlock(); return c.st.key }()
+	key := c.keyNow
 	loop := c.loopFor(connection)
 	c.mu.Lock()
 	lost := c.lost

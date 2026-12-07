@@ -579,7 +579,8 @@ func TestTheLinuxProgramRunsTheCoreCasesInAContainerWithNoGoToolchain(t *testing
 	}
 	t.Cleanup(func() { _ = conn.Close() })
 
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
+	// Two cases wait five minutes each, a Retry-After of a day and a 413.
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "-i", "--network", "host", "--memory", "2g",
 		"--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()),

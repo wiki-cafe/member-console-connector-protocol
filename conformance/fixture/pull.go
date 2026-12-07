@@ -248,7 +248,6 @@ func (c *Connector) pullRun(rt *runtime, pc pairing.PullCode, first bool) {
 	} else {
 		c.announce(rt, pc.Base, pc.ConnectionID, keys)
 	}
-	key := c.keyNow()
 	idle := 0
 	for rt.ctx.Err() == nil {
 		if c.opts.Faults.SlowPolls {
@@ -258,7 +257,7 @@ func (c *Connector) pullRun(rt *runtime, pc pairing.PullCode, first bool) {
 				return
 			}
 		}
-		body, op, ok := c.exchange(rt, pc.Base, v0_1.PathFeed, pc.ConnectionID, key, keys, decode.OpFeed,
+		body, op, ok := c.exchange(rt, pc.Base, v0_1.PathFeed, pc.ConnectionID, c.keyNow, keys, decode.OpFeed,
 			&v0_1.Feed{ProtocolVersion: v0_1.Version, ConnectionId: pc.ConnectionID, Op: decode.OpFeed, Position: position}, "", 1)
 		if !ok {
 			idle++
@@ -349,5 +348,5 @@ func (c *Connector) answerItem(rt *runtime, pc pairing.PullCode, keys func() sig
 		c.show("the item %s names an operation this version does not define", item.Id)
 		return
 	}
-	c.exchange(rt, pc.Base, v0_1.PathFeedAnswers, pc.ConnectionID, c.keyNow(), keys, decode.OpFeedAnswer, ans, newMessageID("ans_"), 6)
+	c.exchange(rt, pc.Base, v0_1.PathFeedAnswers, pc.ConnectionID, c.keyNow, keys, decode.OpFeedAnswer, ans, newMessageID("ans_"), 6)
 }

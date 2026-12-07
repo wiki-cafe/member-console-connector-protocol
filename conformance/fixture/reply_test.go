@@ -73,7 +73,7 @@ func TestARefusedRequestStaysPendingAcrossAnOutage(t *testing.T) {
 	_, key, _ := ed25519.GenerateKey(rand.Reader)
 	conn := "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12"
 	msg := &v0_1.Announce{ProtocolVersion: v0_1.Version, ConnectionId: conn, Op: decode.OpAnnounce, Manifest: Manifest()}
-	c.exchange(&runtime{ctx: ctx}, srv.URL, v0_1.PathManifest, conn, key, nil, decode.OpAnnounce, msg, "", 6)
+	c.exchange(&runtime{ctx: ctx}, srv.URL, v0_1.PathManifest, conn, func() ed25519.PrivateKey { return key }, nil, decode.OpAnnounce, msg, "", 6)
 	if got := n.Load(); got < 9 {
 		t.Fatalf("the request was sent %d times: it ended at the outage after its refusals", got)
 	}
@@ -110,7 +110,7 @@ func TestAnEndedKeySignsNothing(t *testing.T) {
 		{v0_1.PathRecords, decode.OpFullRead, &v0_1.FullRead{ProtocolVersion: v0_1.Version, ConnectionId: conn, Op: decode.OpFullRead}},
 	} {
 		path := r.path
-		if _, _, ok := c.exchange(&runtime{ctx: context.Background()}, srv.URL, r.path, conn, key, nil, r.op, r.msg, "", 1); ok {
+		if _, _, ok := c.exchange(&runtime{ctx: context.Background()}, srv.URL, r.path, conn, func() ed25519.PrivateKey { return key }, nil, r.op, r.msg, "", 1); ok {
 			t.Errorf("%s: answered", path)
 		}
 	}
