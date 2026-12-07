@@ -108,6 +108,12 @@ type Config struct {
 	SigningKeys func() []ed25519.PrivateKey
 	// Now is the receiver's clock. It defaults to time.Now.
 	Now func() time.Time
+	// PullConsole is set by a console that receives a pull connector's `pair` at
+	// `/connectors/pair/<connection identifier>`, a call that carries no `console_base`.
+	// A receiver that leaves it unset is a connector: a `pair` it receives at either
+	// route is checked for a `console_base` (pairing.CheckConsoleBase) and refused
+	// with HTTP status 400 and no body when the base is malformed.
+	PullConsole bool
 }
 
 func (c Config) now() time.Time {
@@ -328,10 +334,11 @@ func (c Config) guard(ep endpoint, next http.Handler) http.Handler {
 				return
 			}
 			pathID, onPullRoute := pairPathID(r.URL.Path)
-			if !onPullRoute {
+			if !(onPullRoute && c.PullConsole) {
 				// A push connector's `pair` carries the console's base, and one that
-				// does not have the scheme https is malformed as the other members are.
-				// The pull route's call comes from a connector and carries none.
+				// is not an https URL of the form the console's base has is malformed as
+				// the other members are, at whichever route the connector was sent it.
+				// Only a console under pull receives a call that carries none.
 				base, _ := stringField(fields, "console_base")
 				if pairing.CheckConsoleBase(base) != nil {
 					w.WriteHeader(pairing.MalformedStatus)

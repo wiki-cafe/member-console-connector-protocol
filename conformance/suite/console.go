@@ -185,6 +185,7 @@ func (c *Console) serve(w http.ResponseWriter, r *http.Request) {
 		ConnectionID: id,
 		Keys:         c.connectorKeys,
 		SigningKeys:  c.signers,
+		PullConsole:  true,
 	}, consoleService{c: c})
 	var h http.Handler = c.observe(c.rewriteFeed(mux))
 	if c.prefix != "" {

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -166,8 +167,14 @@ func (c *Connector) pairsToAnyConsoleBase(w http.ResponseWriter, r *http.Request
 	if rt == nil {
 		return false
 	}
-	// The base is read as https, which is what the connector would use under it.
-	m.ConsoleBase = "https://" + m.ConsoleBase[strings.Index(m.ConsoleBase, "://")+len("://"):]
+	// The base is read as https, which is what the connector would use under it. A base
+	// with no host has none to read, and the envelope refuses it as it refuses any.
+	u, err := url.Parse(m.ConsoleBase)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	u.Scheme = "https"
+	m.ConsoleBase = u.String()
 	res, err := pushService{c: c, rt: rt}.Pair(r.Context(), connect.NewRequest(&m))
 	if err != nil {
 		return false

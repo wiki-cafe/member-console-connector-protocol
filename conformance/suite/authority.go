@@ -22,15 +22,16 @@ import (
 // lives for a day (NewAuthority), a single self-signed certificate, or opens the lasting
 // one the author keeps (OpenKit), whose names are limited to those the author's own
 // machine has. The lasting one is a root and an intermediate: the root signed the
-// intermediate once and its key was destroyed at once, so the root is what a verifier
-// trusts and the intermediate, which carries the name constraints, is what signs.
+// intermediate once, and its key, which was never written to disk, was dropped at
+// once, so the root is what a verifier trusts and the intermediate, which carries the
+// name constraints, is what signs.
 type Authority struct {
 	// cert and key are what signs a certificate: the intermediate of a lasting
 	// authority, the authority itself for a per-run one.
 	cert *x509.Certificate
 	key  *ecdsa.PrivateKey
-	// root is the root of a lasting authority, which holds no key; nil for a per-run
-	// authority.
+	// root is the root of a lasting authority, whose key this value does not hold; nil
+	// for a per-run authority.
 	root *x509.Certificate
 	// Pool holds what a client trusts: the root of a lasting authority, the authority
 	// itself for a per-run one. A certificate it issued verifies against it with the
@@ -78,6 +79,13 @@ const (
 var (
 	permittedDNS = []string{"localhost", ".localhost", "host.docker.internal"}
 	permittedIPs = []string{"127.0.0.1/32", "::1/128"}
+	// permittedOther is the one URI host and the one e-mail domain the constraints
+	// permit: a name under `.invalid`, which RFC 6761 reserves and no one can register, so
+	// that they permit no URI and no address of any real host. A name constraint only
+	// limits the name forms it lists, so a leaf with the DNS name `localhost` and a URI or an
+	// e-mail address of another host would otherwise verify and be read as that host by a
+	// verifier that reads those names.
+	permittedOther = "membcons.invalid"
 )
 
 // ContainerHost is the name a container reaches the host's own address by.
@@ -135,10 +143,13 @@ func NewAuthority(name string, now time.Time) (*Authority, error) {
 // newLastingAuthority makes the authority an author keeps: a root that signs one
 // intermediate, ten years each. The intermediate carries the name constraints and a
 // path length of zero, and is the only certificate that signs. The root's key is made
-// in memory, used once and destroyed before this returns: it is never written, and
-// nothing keeps it. A verifier that trusts the root therefore trusts a key that signs
-// the permitted names alone, whether or not it applies the constraints of a trust
-// anchor, which Java does not.
+// in memory, used for the two signatures and dropped before this returns: it is never
+// written to disk and nothing here keeps it. It is not scrubbed from memory the way a
+// word is wiped from a page: the crypto/ecdsa package keeps its own copy of a key's
+// scalar until the key is collected (destroyKey zeroes only the copy this program
+// holds). A verifier that trusts the root therefore trusts a key that no file holds and
+// that signs the permitted names alone, whether or not the verifier applies the
+// constraints of a trust anchor, which Java does not.
 func newLastingAuthority(now time.Time) (*Authority, error) {
 	return newChain(now, lastingAuthorityLife, true)
 }
@@ -206,9 +217,11 @@ func newChain(now time.Time, life time.Duration, constrained bool) (*Authority, 
 	return &Authority{cert: inter, key: interKey, root: root, Pool: poolOf(root), PEM: certPEM(rootDER)}, nil
 }
 
-// destroyKey overwrites a private key's secret. The key is already out of reach when
-// this runs, and this keeps its value out of memory that is later reused, as far as
-// Go lets a program: the words of the big integer that holds it are zeroed.
+// destroyKey overwrites the copy of a private key's secret that this program holds: the
+// words of the big integer are zeroed. It is a courtesy and no guarantee: crypto/ecdsa
+// keeps a copy of the scalar of its own, and a marshalled form is another, and none of
+// these is reachable from here. What holds is that the key is never written to disk and
+// is out of reach once newChain returns.
 func destroyKey(k *ecdsa.PrivateKey) {
 	words := k.D.Bits()
 	for i := range words {
@@ -221,6 +234,8 @@ func destroyKey(k *ecdsa.PrivateKey) {
 func constrain(tmpl *x509.Certificate) {
 	tmpl.PermittedDNSDomainsCritical = true
 	tmpl.PermittedDNSDomains = permittedDNS
+	tmpl.PermittedURIDomains = []string{permittedOther}
+	tmpl.PermittedEmailAddresses = []string{permittedOther}
 	for _, c := range permittedIPs {
 		_, n, _ := net.ParseCIDR(c)
 		tmpl.PermittedIPRanges = append(tmpl.PermittedIPRanges, n)

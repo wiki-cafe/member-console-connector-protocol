@@ -215,6 +215,35 @@ func TestAMalformedPairIsAnswered400WithNoBodyAndSpendsNoAttempt(t *testing.T) {
 	}
 }
 
+// A `pair` whose console_base is not an https URL of the form a console's base has is
+// answered 400 with no body, as every other malformed call is, and spends no attempt and
+// pins nothing: the right proof after it pairs. It runs under -short, where the gate does
+// not.
+func TestAPairWhoseConsoleBaseIsNotHTTPSIsAnswered400WithNoBodyAndSpendsNoAttempt(t *testing.T) {
+	r := newRig(t)
+	sc := r.start(r.args(flags.Push)...)
+	getJSON(t, http.MethodPost, localURL(sc, "/pairing"))
+	k := newPairKey(t)
+	for _, base := range []string{
+		"http://console.example.org", "", "console.example.org", "https://console.example.org/", "https://console.example.org/forum/",
+		"https://console.example.org?x=1", "https://console.example.org#f", "https://user:secret@console.example.org",
+	} {
+		status, res := r.callPair(sc, k, k.proof(t, r.secret), base)
+		if status != http.StatusBadRequest || res != nil {
+			t.Errorf("console_base %q: status %d, answer %+v", base, status, res)
+		}
+	}
+	// Four wrong proofs spend four of five attempts; the refusals above spent none.
+	for i := 0; i < 4; i++ {
+		r.callPair(sc, k, k.proof(t, "0000000000"), r.console.Base())
+	}
+	r.console.SetConnectorKey(r.sidecarKey())
+	status, res := r.callPair(sc, k, k.proof(t, r.secret), r.console.Base())
+	if status != http.StatusOK || res == nil || res.Outcome != decode.PairPaired {
+		t.Errorf("the right proof after the refusals: status %d, %+v", status, res)
+	}
+}
+
 func TestAVerifiedProofPairsWithTheVectorsAnswerAndKeepsTheConsoleBase(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "vectors", "0.1", "pairing.json"))
 	if err != nil {

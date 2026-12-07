@@ -14,10 +14,13 @@ import (
 	"encoding/asn1"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io/fs"
 	"math/big"
 	"net"
+	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -153,6 +156,117 @@ func TestIntermediateNameConstraintsRefuseOtherNamesUnderGo(t *testing.T) {
 		} else if !asInvalid(err, &invalid) || invalid.Reason != x509.CANotAuthorizedForThisName {
 			t.Errorf("a certificate for %s was refused for another reason: %v", name, err)
 		}
+	}
+}
+
+// The intermediate permits no URI and no e-mail address of a real host: a leaf whose
+// only names are of those forms does not verify for a host, and a leaf that has a
+// permitted DNS name beside one of them does not verify at all, under Go and, where it
+// is installed, OpenSSL. A leaf with only the permitted DNS and IP names verifies under
+// both.
+func TestIntermediateNameConstraintsRefuseURIAndEmailNames(t *testing.T) {
+	now := time.Now()
+	a, err := newLastingAuthority(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustURL := func(s string) *url.URL {
+		u, err := url.Parse(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	type leaf struct {
+		name, host string
+		tmpl       x509.Certificate
+		ok         bool
+	}
+	leaves := []leaf{
+		{"dns", "localhost", x509.Certificate{DNSNames: []string{"localhost"}}, true},
+		{"dns and addresses", "localhost", x509.Certificate{DNSNames: []string{"localhost", "app.localhost"}, IPAddresses: []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")}}, true},
+		{"a URI only", "evil.example.com", x509.Certificate{URIs: []*url.URL{mustURL("https://evil.example.com/")}}, false},
+		{"an e-mail address only", "evil.example.com", x509.Certificate{EmailAddresses: []string{"a@evil.example.com"}}, false},
+		{"localhost and a URI of another host", "localhost", x509.Certificate{DNSNames: []string{"localhost"}, URIs: []*url.URL{mustURL("https://evil.example.com/")}}, false},
+		{"localhost and an e-mail address of another host", "localhost", x509.Certificate{DNSNames: []string{"localhost"}, EmailAddresses: []string{"a@evil.example.com"}}, false},
+		{"localhost and a URI of localhost", "localhost", x509.Certificate{DNSNames: []string{"localhost"}, URIs: []*url.URL{mustURL("https://localhost/")}}, false},
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "root.pem"), a.PEM, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "inter.pem"), certPEM(a.cert.Raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, noOpenSSL := exec.LookPath("openssl")
+	for i, l := range leaves {
+		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tmpl := l.tmpl
+		tmpl.SerialNumber = big.NewInt(int64(100 + i))
+		tmpl.NotBefore, tmpl.NotAfter = now.Add(-time.Hour), now.Add(time.Hour)
+		tmpl.KeyUsage = x509.KeyUsageDigitalSignature
+		tmpl.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}
+		der, err := x509.CreateCertificate(rand.Reader, &tmpl, a.cert, &key.PublicKey, a.key) // signed: the verifier refuses it
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := tls.Certificate{Certificate: [][]byte{der, a.cert.Raw}}
+		parsed := leafOf(t, c)
+		if err := verifies(c, a.Pool, l.host, now); (err == nil) != l.ok {
+			t.Errorf("go, %s: verifies %v, want %v (%v)", l.name, err == nil, l.ok, err)
+		}
+		if noOpenSSL != nil {
+			continue
+		}
+		file := filepath.Join(dir, fmt.Sprintf("leaf%d.pem", i))
+		if err := os.WriteFile(file, certPEM(parsed.Raw), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, err := exec.Command("openssl", "verify", "-CAfile", filepath.Join(dir, "root.pem"), "-untrusted", filepath.Join(dir, "inter.pem"),
+			"-purpose", "sslserver", "-verify_hostname", l.host, file).CombinedOutput()
+		if (err == nil) != l.ok {
+			t.Errorf("openssl, %s: verifies %v, want %v: %s", l.name, err == nil, l.ok, out)
+		}
+	}
+	for _, ip := range []string{"127.0.0.1", "::1"} {
+		c, err := a.Issue(ip, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := verifies(c, a.Pool, "", now); err != nil {
+			t.Errorf("a certificate for %s does not verify: %v", ip, err)
+		}
+		if noOpenSSL != nil {
+			continue
+		}
+		file := filepath.Join(dir, "ip.pem")
+		if err := os.WriteFile(file, certPEM(c.Certificate[0]), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command("openssl", "verify", "-CAfile", filepath.Join(dir, "root.pem"), "-untrusted", filepath.Join(dir, "inter.pem"),
+			"-purpose", "sslserver", "-verify_ip", ip, file).CombinedOutput(); err != nil {
+			t.Errorf("openssl, %s: %v: %s", ip, err, out)
+		}
+	}
+}
+
+// An authority whose intermediate has the older constraints, with no URI and no e-mail
+// subtree, is not the authority this suite makes.
+func TestAnIntermediateWithoutTheURIAndEmailConstraintsIsRefused(t *testing.T) {
+	a, err := newLastingAuthority(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !limitedToPermittedNames(a.cert) {
+		t.Fatal("the authority the suite makes is refused")
+	}
+	older := *a.cert
+	older.PermittedURIDomains, older.PermittedEmailAddresses = nil, nil
+	if limitedToPermittedNames(&older) {
+		t.Error("an intermediate with no URI and e-mail constraints is accepted")
 	}
 }
 
@@ -580,6 +694,51 @@ func TestOpenKitRefusesAnAuthorityItDidNotMake(t *testing.T) {
 			t.Error("an authority that holds no intermediate was accepted")
 		}
 	})
+	t.Run("one constrained self-signed certificate as both the root and the intermediate", func(t *testing.T) {
+		// Java ignores the constraints of a trust anchor, so the root's key, which this
+		// directory would then hold, would sign any name for a Java that trusts it.
+		dir := t.TempDir()
+		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tmpl := &x509.Certificate{
+			SerialNumber: big.NewInt(9), Subject: pkix.Name{CommonName: "self"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(lastingAuthorityLife),
+			KeyUsage: x509.KeyUsageCertSign, BasicConstraintsValid: true, IsCA: true, MaxPathLen: 0, MaxPathLenZero: true,
+		}
+		constrain(tmpl)
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cert, _ := x509.ParseCertificate(der)
+		if !limitedToPermittedNames(cert) || cert.CheckSignatureFrom(cert) != nil {
+			t.Fatal("the certificate the test makes is not the one it means")
+		}
+		kder, _ := x509.MarshalPKCS8PrivateKey(key)
+		data := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: kder})
+		data = append(append(data, certPEM(der)...), certPEM(der)...)
+		if err := os.WriteFile(filepath.Join(dir, IntermediateFile), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := OpenKit(dir, sysFile, time.Now()); err == nil || !strings.Contains(err.Error(), "one certificate") {
+			t.Errorf("err = %v", err)
+		}
+		// The same key under two certificates is the same refusal.
+		tmpl2 := *tmpl
+		tmpl2.SerialNumber = big.NewInt(10)
+		der2, err := x509.CreateCertificate(rand.Reader, &tmpl2, &tmpl2, &key.PublicKey, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data = append(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: kder}), append(certPEM(der), certPEM(der2)...)...)
+		if err := os.WriteFile(filepath.Join(dir, IntermediateFile), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := OpenKit(dir, sysFile, time.Now()); err == nil || !strings.Contains(err.Error(), "one certificate") {
+			t.Errorf("one key, two certificates: err = %v", err)
+		}
+	})
 	t.Run("an intermediate its root did not sign", func(t *testing.T) {
 		dir := t.TempDir()
 		a, _ := newLastingAuthority(time.Now())
@@ -956,6 +1115,10 @@ func TestDefaultAuthorityDirIsTheDataDirectoryOfEachSystem(t *testing.T) {
 		{"linux, a trailing slash", "linux", env("XDG_DATA_HOME", "/data/author/", "HOME", "/home/a"), "/data/author/membcons-conformance"},
 		{"linux, HOME only", "linux", env("HOME", "/home/a"), "/home/a/.local/share/membcons-conformance"},
 		{"linux, XDG_DATA_HOME empty", "linux", env("XDG_DATA_HOME", "", "HOME", "/home/a"), "/home/a/.local/share/membcons-conformance"},
+		// The XDG Base Directory Specification: a relative path is invalid and is ignored.
+		{"linux, XDG_DATA_HOME relative", "linux", env("XDG_DATA_HOME", "data", "HOME", "/home/a"), "/home/a/.local/share/membcons-conformance"},
+		{"linux, XDG_DATA_HOME a dot", "linux", env("XDG_DATA_HOME", ".", "HOME", "/home/a"), "/home/a/.local/share/membcons-conformance"},
+		{"openbsd, XDG_DATA_HOME relative", "openbsd", env("XDG_DATA_HOME", "../d", "HOME", "/home/a"), "/home/a/.local/share/membcons-conformance"},
 		{"linux, XDG_CONFIG_HOME is not read", "linux", env("XDG_CONFIG_HOME", "/cfg", "HOME", "/home/a"), "/home/a/.local/share/membcons-conformance"},
 		{"freebsd", "freebsd", env("HOME", "/home/a"), "/home/a/.local/share/membcons-conformance"},
 		{"openbsd, XDG_DATA_HOME", "openbsd", env("XDG_DATA_HOME", "/d", "HOME", "/home/a"), "/d/membcons-conformance"},
@@ -976,7 +1139,7 @@ func TestDefaultAuthorityDirIsTheDataDirectoryOfEachSystem(t *testing.T) {
 		env        func(string) string
 	}{
 		{"linux, nothing defined", "linux", env()},
-		{"linux, XDG_DATA_HOME relative", "linux", env("XDG_DATA_HOME", "data", "HOME", "/home/a")},
+		{"linux, a relative XDG_DATA_HOME and no HOME", "linux", env("XDG_DATA_HOME", "data")},
 		{"macOS, no HOME", "darwin", env()},
 		{"windows, no LocalAppData", "windows", env("AppData", `C:\Roaming`, "HOME", "/h")},
 		{"plan9", "plan9", env("HOME", "/h")},

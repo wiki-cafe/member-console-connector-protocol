@@ -67,8 +67,9 @@ func DefaultAuthorityDir() (string, error) {
 // system's branch is tested on any host. Go has no os.UserDataDir; this is the data
 // directory the platforms name:
 //
-//   - Linux and the BSDs: $XDG_DATA_HOME, which must be an absolute path as the XDG Base
-//     Directory Specification says, or $HOME/.local/share;
+//   - Linux and the BSDs: $XDG_DATA_HOME, or $HOME/.local/share when it is empty or
+//     relative: the XDG Base Directory Specification says a relative path in these
+//     variables is invalid and is ignored;
 //   - macOS: $HOME/Library/Application Support;
 //   - Windows: %LocalAppData%, the profile's local folder, which a roaming profile does not
 //     copy.
@@ -91,10 +92,7 @@ func authorityDirIn(goos string, getenv func(string) string) (string, error) {
 		}
 		return path.Join(home, "Library", "Application Support", authorityDirName), nil
 	default:
-		if dir := getenv("XDG_DATA_HOME"); dir != "" {
-			if !strings.HasPrefix(dir, "/") {
-				return "", errors.New("path in $XDG_DATA_HOME is relative")
-			}
+		if dir := getenv("XDG_DATA_HOME"); strings.HasPrefix(dir, "/") {
 			return path.Join(dir, authorityDirName), nil
 		}
 		home := getenv("HOME")
@@ -370,7 +368,7 @@ func writeInPlace(path string, data []byte) error {
 
 // parseAuthority reads IntermediateFile's data: the intermediate's key, its
 // certificate and the root's certificate, in that order. It checks that they make the
-// authority the suite makes: a root that signed it, the key
+// authority the suite makes: a root that is not the intermediate and signed it, the key
 // that belongs to the intermediate, and the permitted names as the intermediate's only
 // names.
 func parseAuthority(data []byte) (*Authority, error) {
@@ -411,6 +409,9 @@ func parseAuthority(data []byte) (*Authority, error) {
 	if pub, ok := inter.PublicKey.(*ecdsa.PublicKey); !ok || !pub.Equal(&key.PublicKey) {
 		return nil, errors.New("its key and its certificate do not belong together")
 	}
+	if bytes.Equal(root.Raw, inter.Raw) || publicKeysEqual(root, inter) {
+		return nil, errors.New("its root and its intermediate are one certificate, or have one key, so the key that signs is the root's")
+	}
 	if !root.IsCA || root.CheckSignatureFrom(root) != nil || inter.CheckSignatureFrom(root) != nil {
 		return nil, errors.New("its intermediate was not signed by its root")
 	}
@@ -418,6 +419,16 @@ func parseAuthority(data []byte) (*Authority, error) {
 		return nil, errors.New("its intermediate does not carry the name constraints this suite gives its authority")
 	}
 	return &Authority{cert: inter, key: key, root: root, Pool: poolOf(root), PEM: certPEM(root.Raw)}, nil
+}
+
+// publicKeysEqual reports that two certificates carry one public key.
+func publicKeysEqual(a, b *x509.Certificate) bool {
+	ak, ok1 := a.PublicKey.(*ecdsa.PublicKey)
+	bk, ok2 := b.PublicKey.(*ecdsa.PublicKey)
+	if ok1 && ok2 {
+		return ak.Equal(bk)
+	}
+	return false
 }
 
 // limitedToPermittedNames reports that the certificate is an authority that signs no
@@ -431,7 +442,9 @@ func limitedToPermittedNames(c *x509.Certificate) bool {
 	for _, n := range c.PermittedIPRanges {
 		ips = append(ips, n.String())
 	}
-	return sameSet(c.PermittedDNSDomains, permittedDNS) && sameSet(ips, permittedIPs)
+	return sameSet(c.PermittedDNSDomains, permittedDNS) && sameSet(ips, permittedIPs) &&
+		sameSet(c.PermittedURIDomains, []string{permittedOther}) && sameSet(c.PermittedEmailAddresses, []string{permittedOther}) &&
+		len(c.ExcludedDNSDomains)+len(c.ExcludedIPRanges)+len(c.ExcludedURIDomains)+len(c.ExcludedEmailAddresses) == 0
 }
 
 func sameSet(a, b []string) bool {

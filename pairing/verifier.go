@@ -98,10 +98,11 @@ const (
 	GateCodeProvedTwice
 )
 
-// Verifier is the verifying side of a push connector that shows its own code. It is
-// safe for concurrent use by the goroutines of one process. It holds the code's
-// secret, its failed-proof count and the key that proved it in the memory of that
-// process, and reads the pinned keys once, in NewVerifier. A connector that runs
+// Verifier is the verifying side of a pairing that shows a code: a push connector that
+// shows its own code (Handle) and a console that made the code of a pull connector
+// (HandlePull). It is safe for concurrent use by the goroutines of one process. It
+// holds the code's secret, its failed-proof count and the key that proved it in the
+// memory of that process, and reads the pinned keys once, in NewVerifier. A connector that runs
 // several processes under push therefore shows its code and answers `pair` in one
 // of them, and gives the others the keys that process pins (PinnedKeys), so that
 // every process knows which key proved the code (`spec/obligations.md`).

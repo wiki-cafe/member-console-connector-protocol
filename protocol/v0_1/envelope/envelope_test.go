@@ -424,8 +424,16 @@ func TestThePairCallIsVerifiedUnderTheKeyItCarries(t *testing.T) {
 	}
 }
 
+// pullConsoleConfig is the configuration of a console that receives a pull connector's
+// `pair`, which carries no console_base.
+func pullConsoleConfig() envelope.Config {
+	cfg := config()
+	cfg.PullConsole = true
+	return cfg
+}
+
 func TestAPairOnThePullRouteNamingAnotherConnectionThanThePathIsAnsweredNoCode(t *testing.T) {
-	srv, svc := server(t)
+	srv, svc := serverWith(t, pullConsoleConfig())
 	fresh := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{9}, 32))
 	key := sign.EncodeKey(fresh.Public().(ed25519.PublicKey))
 	const other = "1c9d8b25-6e4f-4071-8b2c-3d5e7f901b23"
@@ -748,8 +756,9 @@ func TestFeedAnswersAreAnsweredWithTheirOperation(t *testing.T) {
 
 // A `pair` that a push connector receives, whose console_base does not have the scheme
 // https, is malformed as the other members are: HTTP status 400 and no body, and the
-// handler is not reached. The pull route's call comes from a connector, carries no
-// console_base, and reaches the handler without one.
+// handler is not reached. The same holds at the pull route of a connector. A console
+// under pull receives a connector's call there, which carries no console_base, and
+// reaches the handler without one.
 func TestAPushPairWhoseConsoleBaseIsNotHTTPSIsRefused400WithNoBody(t *testing.T) {
 	srv, svc := server(t)
 	fresh := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{9}, 32))
@@ -780,10 +789,29 @@ func TestAPushPairWhoseConsoleBaseIsNotHTTPSIsRefused400WithNoBody(t *testing.T)
 	if res.StatusCode != 200 || svc.pairs.Load() != 1 {
 		t.Fatalf("an https base: status %d, handler calls %d", res.StatusCode, svc.pairs.Load())
 	}
-	// The pull route carries no base and is not refused for it.
-	res = request{path: v0_1.PairPath(connection), body: withBase(``), key: fresh}.do(t, srv)
+	// A connector's pair at the pull route is a push connector's pair at the wrong
+	// route: it is checked as the push route's is and refused with the same bare 400.
+	for name, body := range map[string]string{
+		"no base":          withBase(``),
+		"http":             withBase(`,"console_base":"http://console.example.org"`),
+		"a trailing slash": withBase(`,"console_base":"https://console.example.org/"`),
+	} {
+		res := request{path: v0_1.PairPath(connection), body: body, key: fresh}.do(t, srv)
+		if got := readAll(t, res); res.StatusCode != 400 || len(got) != 0 || svc.pairs.Load() != 1 {
+			t.Errorf("the pull route, %s: status %d, body %q, handler calls %d", name, res.StatusCode, got, svc.pairs.Load())
+		}
+	}
+	res = request{path: v0_1.PairPath(connection), body: withBase(`,"console_base":"https://console.example.org"`), key: fresh}.do(t, srv)
 	readAll(t, res)
 	if res.StatusCode != 200 || svc.pairs.Load() != 2 {
-		t.Fatalf("a pair on the pull route with no console_base: status %d, handler calls %d", res.StatusCode, svc.pairs.Load())
+		t.Fatalf("an https base at the pull route: status %d, handler calls %d", res.StatusCode, svc.pairs.Load())
+	}
+	// A console under pull receives the call at that route with no base, and is not
+	// refused for it.
+	pullSrv, pullSvc := serverWith(t, pullConsoleConfig())
+	res = request{path: v0_1.PairPath(connection), body: withBase(``), key: fresh}.do(t, pullSrv)
+	readAll(t, res)
+	if res.StatusCode != 200 || pullSvc.pairs.Load() != 1 {
+		t.Fatalf("a pair at the pull route of a console with no console_base: status %d, handler calls %d", res.StatusCode, pullSvc.pairs.Load())
 	}
 }

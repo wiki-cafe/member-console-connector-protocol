@@ -113,14 +113,14 @@ serve it itself.
 The suite plays the console, and a connection is HTTPS with a verified certificate on
 your machine as in production. The suite keeps one test authority across runs, in the
 directory `--ca-dir` names, so that a connector trusts it once. By default that is
-`membcons-conformance` in your user data directory, which is `$XDG_DATA_HOME` or
-`~/.local/share` on Linux and the BSDs, `~/Library/Application Support` on macOS and
+`membcons-conformance` in your user data directory, which is `$XDG_DATA_HOME`, when it
+is an absolute path, or else `~/.local/share` on Linux and the BSDs, `~/Library/Application Support` on macOS and
 `%LocalAppData%` on Windows. The authority is a root and
-one intermediate. The suite made the root, signed the intermediate with it and destroyed
-the root's key at once: the key was never written to disk and is nowhere. The
-intermediate carries name constraints (RFC 5280, section 4.2.1.10) that permit
+one intermediate. The suite made the root, signed the intermediate with it and dropped
+the root's key at once: the key was never written to disk, and the suite keeps no copy
+of it after the signing. The intermediate carries name constraints (RFC 5280, section 4.2.1.10) that permit
 `localhost`, names under `.localhost`, `127.0.0.1`, `::1` and `host.docker.internal`,
-and a path length of zero, and its key is the only one that signs. The directory holds
+and no URI or e-mail address of a real host, and a path length of zero, and its key is the only one that signs. The directory holds
 `intermediate.pem`, the intermediate's key and certificate and the root's certificate,
 which only you can read, `authority.pem`, the root alone, which the suite writes from
 the root in `intermediate.pem` and writes again when it is missing or differs, and
