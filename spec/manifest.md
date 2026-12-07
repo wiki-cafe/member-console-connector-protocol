@@ -134,7 +134,8 @@ Each entry of `keys` carries `key`, `display_name`, `recipient` and `kind`.
   `switch` carries none.
 - A `switch` carries `while_off`, one sentence saying what the recipient made public or
   shared stays reachable while the switch is off, or that nothing does. A `limit`
-  carries none. The console shows a switch's `while_off` at approval and on each
+  carries none. The console shows a switch's `while_off` at approval, to a member
+  before they buy, cancel or downgrade a plan that funds the switch, and on each
   cut-off confirmation.
 - A manifest carries no unlimited value and no default value for a key.
 - A key of recipient `person` that is a `limit` declares `enforced_by` `application`,
