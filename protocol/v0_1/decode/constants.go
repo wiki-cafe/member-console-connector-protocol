@@ -102,7 +102,6 @@ const (
 	ClassSignOn      = "sign_on"
 	ClassObserveOnly = "observe_only"
 	ClassAdoption    = "adoption"
-	ClassExport      = "export"
 
 	IdentityEmail       = "email"
 	IdentityOidcSubject = "oidc_subject"
@@ -157,7 +156,7 @@ var Lists = map[string][]string{
 	"next_action": {NextActionSignIn},
 	"classes": {
 		ClassReports, ClassLifecycle, ClassUsage, ClassNames, ClassRegions, ClassSignOn,
-		ClassObserveOnly, ClassAdoption, ClassExport,
+		ClassObserveOnly, ClassAdoption,
 	},
 	"identity":    {IdentityEmail, IdentityOidcSubject},
 	"operations":  {OperationCreate, OperationSetStatus, OperationDelete},

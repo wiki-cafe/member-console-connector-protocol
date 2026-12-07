@@ -148,7 +148,7 @@ message Manifest {
   //
   // The console refuses a manifest whose list holds a value outside the list,
   // or one twice.
-  repeated string classes = 4 [(membcons.connector.closed_list) = {values: ["reports", "lifecycle", "usage", "names", "regions", "sign_on", "observe_only", "adoption", "export"]}];
+  repeated string classes = 4 [(membcons.connector.closed_list) = {values: ["reports", "lifecycle", "usage", "names", "regions", "sign_on", "observe_only", "adoption"]}];
 
   // max_read_back_page is the largest read-back page the connector serves, a
   // whole number of 1 or more, written as a JSON number.

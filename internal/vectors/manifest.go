@@ -44,7 +44,7 @@ func (f *Fault) String() string { return f.Problem + " at " + strconv.Quote(f.Fi
 // that the check of a vector does not read them from the definitions it checks;
 // a test compares them with the definitions.
 var (
-	classList     = []string{"reports", "lifecycle", "usage", "names", "regions", "sign_on", "observe_only", "adoption", "export"}
+	classList     = []string{"reports", "lifecycle", "usage", "names", "regions", "sign_on", "observe_only", "adoption"}
 	identityList  = []string{"email", "oidc_subject"}
 	operationList = []string{"create", "set_status", "delete"}
 	recipientList = []string{"person", "workspace"}

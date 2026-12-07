@@ -124,7 +124,7 @@ func TestClosedListsAreTheDefinitions(t *testing.T) {
 		{&v0_1.ManifestStep{}, "does", []string{"restrict", "reclaim"}},
 		{&v0_1.ManifestOnForget{}, "value", []string{"delete", "detach", "unlink"}},
 		{&v0_1.ManifestName{}, "kind", []string{"host", "domain"}},
-		{&v0_1.Manifest{}, "classes", []string{"reports", "lifecycle", "usage", "names", "regions", "sign_on", "observe_only", "adoption", "export"}},
+		{&v0_1.Manifest{}, "classes", []string{"reports", "lifecycle", "usage", "names", "regions", "sign_on", "observe_only", "adoption"}},
 		{&v0_1.Manifest{}, "identity", []string{"email", "oidc_subject"}},
 		{&v0_1.Manifest{}, "operations", []string{"create", "set_status", "delete"}},
 	} {
@@ -1298,7 +1298,7 @@ func TestManifestVectors(t *testing.T) {
 		t.Errorf("the definitions list the problems %v", got)
 	}
 	for _, want := range []string{
-		"unknown field in a key", "forget among the classes", "a class twice", "operations without the class lifecycle", "list among the operations",
+		"unknown field in a key", "forget among the classes", "export among the classes", "a class twice", "operations without the class lifecycle", "list among the operations",
 		"describe among the operations", "set_status without a state", "before_delete naming an undeclared state", "before_delete without delete among the operations",
 		"a person's limit the console counts", "names on a person's key", "rename on a person's key", "a person's limit through a workspace's key",
 		"a key outside the provider's prefix", "a limit without a unit", "a switch without while_off", "a limit with while_off", "order outside the list",

@@ -25,9 +25,9 @@ Every connector does six things:
 
 A connector that does these six things and declares `"classes": []` is a complete
 connector. Everything else is an optional class that the manifest declares: `reports`,
-`lifecycle`, `usage`, `names`, `regions`, `sign_on`, `observe_only`, `adoption` and
-`export`. A connector is never asked for a class it did not declare, so a connector
-that does not list `usage` is sent no acquire case and no commit. Protocol 0.1 defines
+`lifecycle`, `usage`, `names`, `regions`, `sign_on`, `observe_only` and `adoption`. A
+connector is never asked for a class it did not declare, so a connector that does not
+list `usage` is sent no acquire case and no commit. Protocol 0.1 defines
 no usage message and no region data: they are published by the versions that first
 send them (see "A connector that declares usage" below).
 

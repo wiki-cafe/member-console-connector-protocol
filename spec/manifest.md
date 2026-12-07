@@ -76,7 +76,7 @@ it is refused with the problem `invalid_value` at the string's pointer, such as
 
 | Where | Values |
 | --- | --- |
-| `classes` | `reports`, `lifecycle`, `usage`, `names`, `regions`, `sign_on`, `observe_only`, `adoption`, `export` |
+| `classes` | `reports`, `lifecycle`, `usage`, `names`, `regions`, `sign_on`, `observe_only`, `adoption` |
 | `identity` | `email`, `oidc_subject` |
 | a key's `recipient` | `person`, `workspace` |
 | a key's `kind` | `switch`, `limit` |

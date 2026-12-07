@@ -218,6 +218,7 @@ func buildRefusedManifests() *refusedManifestsFile {
 	// A value outside a list.
 	add("class outside the list", UnknownValue, "/classes/0", func(m obj) { m["classes"] = []any{"targets"} })
 	add("forget among the classes", UnknownValue, "/classes/0", func(m obj) { m["classes"] = []any{"forget"} })
+	add("export among the classes", UnknownValue, "/classes/1", func(m obj) { m["classes"] = []any{"reports", "export"} })
 	add("identity item outside the list", UnknownValue, "/identity/0", func(m obj) { m["identity"] = []any{"phone"} })
 	add("operation outside the list", UnknownValue, "/operations/1", func(m obj) {
 		withLifecycle(m, []any{"create", "rename"}, []any{})

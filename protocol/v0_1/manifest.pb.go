@@ -605,12 +605,12 @@ const file_membcons_connector_v0_1_manifest_proto_rawDesc = "" +
 	"\x06delete\n" +
 	"\x06detach\n" +
 	"\x06unlinkR\x05value\x12\x1a\n" +
-	"\bsentence\x18\x02 \x01(\tR\bsentence\"\xcd\x04\n" +
+	"\bsentence\x18\x02 \x01(\tR\bsentence\"\xc5\x04\n" +
 	"\bManifest\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\tR\x0fprotocolVersion\x12\x1a\n" +
 	"\bprovider\x18\x02 \x01(\tR\bprovider\x12!\n" +
-	"\fdisplay_name\x18\x03 \x01(\tR\vdisplayName\x12r\n" +
-	"\aclasses\x18\x04 \x03(\tBX\xba\xeb\x18T\n" +
+	"\fdisplay_name\x18\x03 \x01(\tR\vdisplayName\x12j\n" +
+	"\aclasses\x18\x04 \x03(\tBP\xba\xeb\x18L\n" +
 	"\areports\n" +
 	"\tlifecycle\n" +
 	"\x05usage\n" +
@@ -618,8 +618,7 @@ const file_membcons_connector_v0_1_manifest_proto_rawDesc = "" +
 	"\aregions\n" +
 	"\asign_on\n" +
 	"\fobserve_only\n" +
-	"\badoption\n" +
-	"\x06exportR\aclasses\x12+\n" +
+	"\badoptionR\aclasses\x12+\n" +
 	"\x12max_read_back_page\x18\x05 \x01(\x05R\x0fmaxReadBackPage\x125\n" +
 	"\bidentity\x18\x06 \x03(\tB\x19\xba\xeb\x18\x15\n" +
 	"\x05email\n" +

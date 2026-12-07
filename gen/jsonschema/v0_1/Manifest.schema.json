@@ -30,8 +30,7 @@
         "regions",
         "sign_on",
         "observe_only",
-        "adoption",
-        "export"
+        "adoption"
       ]
     },
     "max_read_back_page": {
