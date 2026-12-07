@@ -83,6 +83,9 @@ func (p *Pull) Run(ctx context.Context, code pairing.PullCode) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		if errors.Is(r.Err, console.ErrTooLarge) {
+			return fmt.Errorf("the pairing call is %d bytes with the manifest, larger than 1 MiB, and is not sent", len(body))
+		}
 		p.Client.NoteFailure(r)
 		var reading pairing.Reading
 		switch {

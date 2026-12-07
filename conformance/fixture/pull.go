@@ -85,6 +85,11 @@ func (c *Connector) pullPair(rt *runtime, pc pairing.PullCode) {
 		if err != nil {
 			return
 		}
+		if len(body) > sign.MaxBodyBytes {
+			// A body above the bound is never sent.
+			c.show("the pairing call is %d bytes, larger than 1 MiB, and is not sent", len(body))
+			return
+		}
 		req := &retry.Request{ConnectionID: pc.ConnectionID, WebhookID: call.WebhookID, Body: body}
 		r := c.post(rt.ctx, pc.Base+v0_1.PairPath(pc.ConnectionID), req, key)
 		attempt++

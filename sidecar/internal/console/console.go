@@ -196,10 +196,14 @@ func NewMessageID(prefix string) string {
 	return prefix + base64.RawURLEncoding.EncodeToString(b[:])
 }
 
-// Post sends one attempt of req to address, signed afresh with key.
+// Post sends one attempt of req to address, signed afresh with key. A body longer than
+// 1 MiB is never sent: the reply's Err is ErrTooLarge.
 func (c *Client) Post(ctx context.Context, address string, req *retry.Request, key ed25519.PrivateKey) Reply {
 	if u, err := url.Parse(address); err != nil || u.Scheme != "https" || u.Host == "" {
 		return Reply{Err: ErrNotHTTPS}
+	}
+	if len(req.Body) > sign.MaxBodyBytes {
+		return Reply{Err: ErrTooLarge}
 	}
 	h, err := req.Sign([]ed25519.PrivateKey{key}, c.now())
 	if err != nil {

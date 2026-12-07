@@ -127,3 +127,24 @@ func TestARefusalsStatusIsKeptWhenItsBodyCannotBeRead(t *testing.T) {
 		t.Fatalf("a 413 whose coding does not decode: status %d, %v", r.Status, r.Err)
 	}
 }
+
+// A body longer than 1 MiB is never sent, by any path that sends: the console hears
+// nothing, and a body of exactly 1 MiB is sent.
+func TestABodyLongerThan1MiBIsNeverSent(t *testing.T) {
+	var hits atomic.Int64
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	c := &Client{HTTP: srv.Client()}
+	_, key, _ := ed25519.GenerateKey(rand.Reader)
+	req := &retry.Request{ConnectionID: "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12", WebhookID: "msg_1", Body: make([]byte, sign.MaxBodyBytes+1)}
+	if r := c.Post(context.Background(), srv.URL, req, key); !errors.Is(r.Err, ErrTooLarge) || hits.Load() != 0 {
+		t.Fatalf("a body one byte past 1 MiB: %v, %d requests heard", r.Err, hits.Load())
+	}
+	req.Body = req.Body[:sign.MaxBodyBytes]
+	if r := c.Post(context.Background(), srv.URL, req, key); r.Status != http.StatusServiceUnavailable || hits.Load() != 1 {
+		t.Fatalf("a body of exactly 1 MiB: status %d, %v, %d requests heard", r.Status, r.Err, hits.Load())
+	}
+}
