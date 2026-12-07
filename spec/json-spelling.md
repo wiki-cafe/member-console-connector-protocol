@@ -58,7 +58,7 @@ string, and the definitions hold no enum.
   string inside a list is a value outside the list.
 - Every field's comment in `proto/` lists its values and says what a value the
   receiver does not know means where the field is used; `versions.md` gathers the
-  meanings in one table.
+  meanings in one place.
 - The field option `membcons.connector.closed_list` (`proto/membcons/connector/options.proto`)
   carries each list in the definitions. It is documentation: it never becomes an
   `enum`, in the OpenAPI and JSON Schema files or anywhere else. Code generated
@@ -124,7 +124,7 @@ and nothing of it is applied:
   that a 32-bit integer is not written `2e2` or `200.0`, since a JSON Schema `integer`
   is any number with a zero fractional part, or that a name is not given twice: only the
   check of the raw body refuses these. The vectors hold one refused body for each
-  spelling in the table, and a body whose spelling a JSON parser does not keep (a name
+  spelling listed above, and a body whose spelling a JSON parser does not keep (a name
   given twice, a number with an exponent or a fraction) is carried as text
   (`vectors/0.1/README.md`).
 
