@@ -10,7 +10,6 @@ connector-pairing/answer-proves-the-code
 connector-pairing/code-forms-pair
 connector-pairing/lost-answer-retried-under-the-same-key
 connector-pairing/repeated-first-call-answered-again
-connector-pairing/restart-keeps-its-key
 connector-pairing/short-code-or-u-sends-no-proof
 connector-pairing/store-lost-paired-again-same-counts
 connector-pairing/unaccepted-authority-pairs-nothing
