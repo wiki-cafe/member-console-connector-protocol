@@ -32,10 +32,10 @@ display name, no address and no other item in this version.
 
 A check of this repository fails a definition that adds a field of either kind without
 the mark. The helpers carry a mask generated from the definition that lists the marked
-fields of each message. Whatever a console keeps of a message, whether the input of a
-workflow, a log line, a metric or an error, MUST be written from the definition with
-every marked field left out. A workflow started for a push whose body holds a marked
-field has none of them in its input.
+fields of each message. Whatever a console writes of a message into the records of its
+own processing, such as the input and history of a process, a log line, a metric or an
+error, MUST be written from the definition with every marked field left out. The
+records of a push whose body holds a marked field hold none of them.
 
 The reserved person carries fixed values for each item (`reservations.md`), so the
 probe and the conformance suite never carry a real person's data.
@@ -104,21 +104,21 @@ or carries a key's usage or limit as a value, fails the conformance suite.
 ## What a console keeps
 
 A console keeps each value of a connector's message only where it uses it, and keeps no
-message body as it was received. No connector message is written to a table that stores
-webhooks as received. A read-back page's values, the counts and `granted` values, go
-where the console uses them and no copy of the body goes anywhere.
+message body as it was received: no connector message goes where it keeps the requests
+of other senders as received. A read-back page's values, the counts and `granted`
+values, go where the console uses them and no copy of the body goes anywhere.
 
-The read-back cursor is kept in a row of the console's own, and the read-back's
-workflow carries the row's handle and never the cursor, so a cursor of 3,000 characters
-appears nowhere in a workflow's history.
+A console keeps the read-back cursor only to ask for the next page, and writes it into
+no record of its own processing, so a cursor of 3,000 characters appears in none of
+them.
 
 Region data is kept only as the latest per region and recipient, and a forget deletes
 the region data of the person's records (`obligations.md`).
 
 ## What a console logs
 
-A console writes no value a connector chose into a log line, a metric or a workflow's
-history. A log line about an inbound message carries:
+A console writes no value a connector chose into a log line, a metric or any other
+record of its own processing. A log line about an inbound message carries:
 
 - the connection;
 - the operation;
@@ -134,13 +134,9 @@ that holds a marker leaves `500` and the console's class in the record, and the 
 nowhere. A refusal never carries the value the connector sent (`manifest.md`), and a
 log line about an over-long cursor names the field and the class and not the cursor.
 
-## What the suites check
+## What the conformance suite checks
 
 The conformance suite sends every approved data item and the identity as marker values,
 and fails a connector whose messages carry a marker outside region data. A connector
 that echoes the identity in a non-region field of a read-back item fails, and a
 connector whose messages carry markers only inside region data passes.
-
-A console's own tests post a marker in an unknown field, a closed-list field, an
-over-long token, an error-shaped field and an HTTP 500 body, and check that it reaches
-no table, log line or workflow history.
