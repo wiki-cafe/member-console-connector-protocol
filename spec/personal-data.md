@@ -32,10 +32,12 @@ display name, no address and no other item in this version.
 
 A check of this repository fails a definition that adds a field of either kind without
 the mark. The helpers carry a mask generated from the definition that lists the marked
-fields of each message. Whatever a console writes of a message into the records of its
-own processing, such as the input and history of a process, a log line, a metric or an
-error, MUST be written from the definition with every marked field left out. The
-records of a push whose body holds a marked field hold none of them.
+fields of each message. Whatever a console retains from a protocol message MUST be
+written from the definition with every marked field left out. This includes the inputs
+and results of its own processing, its log lines, its metrics and its errors, so that
+what a console retains of a push whose body holds a marked field holds none of them.
+The rule binds what is kept from a message, and not the data about a person from which
+the console builds the messages it sends.
 
 The reserved person carries fixed values for each item (`reservations.md`), so the
 probe and the conformance suite never carry a real person's data.
