@@ -77,8 +77,10 @@ type Console struct {
 	WrongAnswerProof bool
 	// SignWith signs the answers of pull `pair` in place of Key.
 	SignWith ed25519.PrivateKey
-	// RefuseFirst answers 429 with a Retry-After of 0 to this many requests first.
-	RefuseFirst int
+	// RefuseFirst answers RefuseStatus, 429 with a Retry-After of 0 when it is 0, to this
+	// many requests first.
+	RefuseFirst  int
+	RefuseStatus int
 
 	// Stream is the feed and the full read the console serves.
 	Stream Stream
@@ -161,13 +163,17 @@ func (c *Console) serve(w http.ResponseWriter, r *http.Request) {
 	c.mu.Lock()
 	c.hits++
 	refuse := c.RefuseFirst > 0
+	status := c.RefuseStatus
 	if refuse {
 		c.RefuseFirst--
 	}
 	c.mu.Unlock()
 	if refuse {
-		w.Header().Set("Retry-After", "0")
-		w.WriteHeader(http.StatusTooManyRequests)
+		if status == 0 {
+			w.Header().Set("Retry-After", "0")
+			status = http.StatusTooManyRequests
+		}
+		w.WriteHeader(status)
 		return
 	}
 	body, _ := io.ReadAll(r.Body)

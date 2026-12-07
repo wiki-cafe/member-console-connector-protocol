@@ -23,6 +23,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"sync"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -35,12 +36,15 @@ import (
 )
 
 // ErrKeyReplaced is the console's answer `key_replaced`: the key the request was signed
-// under was replaced by pairing again. The operator is shown it and the request is not
-// sent again.
-var ErrKeyReplaced = errors.New("the console answered key_replaced: the key this message was signed by was replaced")
+// under was replaced by pairing again. It ends the key for the whole connection: the
+// request is not sent again, and the client sends nothing more under that key.
+var ErrKeyReplaced = errors.New("the console answered key_replaced: the connection was paired again with another key, and nothing more is sent under this one")
 
-// RefusedError is an answer that is no message of the protocol, such as HTTP status
-// 401. A refusal is not sent again.
+// ErrTooLarge is the refusal to send a body longer than 1 MiB: it is never sent.
+var ErrTooLarge = errors.New("the message is larger than 1 MiB and is not sent")
+
+// RefusedError is an answer that is no message of the protocol and no refusal the
+// request is sent again after, such as HTTP status 400. It is not sent again.
 type RefusedError struct{ Status int }
 
 func (e *RefusedError) Error() string {
@@ -73,8 +77,35 @@ type Client struct {
 	// Now is the clock requests are signed with. It defaults to time.Now.
 	Now func() time.Time
 	// Show shows the operator why requests get no answer when the cause is the
-	// console's certificate or its address, which no wait mends; it may be nil.
+	// console's certificate or its address, which no wait mends, and each refusal with
+	// 401 or 413; it may be nil.
 	Show operator.Show
+
+	mu sync.Mutex
+	// ended holds the keys a `key_replaced` answer ended, which sign nothing more.
+	ended map[string]bool
+}
+
+func (c *Client) show(format string, args ...any) {
+	if c.Show != nil {
+		c.Show(format, args...)
+	}
+}
+
+func (c *Client) endKey(key ed25519.PrivateKey) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.ended == nil {
+		c.ended = map[string]bool{}
+	}
+	c.ended[string(key.Public().(ed25519.PublicKey))] = true
+}
+
+// KeyEnded reports whether a `key_replaced` answer ended key.
+func (c *Client) KeyEnded(key ed25519.PrivateKey) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.ended[string(key.Public().(ed25519.PublicKey))]
 }
 
 // CertificateFailure reports whether err is a console certificate that does not verify.
@@ -229,15 +260,30 @@ type Peer struct {
 }
 
 // Exchange sends a message of operation op to path and returns the answer's body, with
-// its content coding removed, and the `op` it names. A request that gets no answer (429,
-// 503, no reply, or an answer that fails a check every answer passes) is sent again
-// under its first identifier, signed afresh, until ctx ends. An answer that is no
-// message is a *RefusedError, and `key_replaced` is ErrKeyReplaced; neither is sent
-// again. id is the identifier of the request, made when empty.
+// its content coding removed, and the `op` it names. Every attempt carries the first
+// attempt's identifier and is signed afresh, and the request's state is kept between
+// them (spec/transports.md, "A refused request, and what a sender does"):
+//
+//   - a request that gets no answer (429, 503, no reply, or an answer that fails a check
+//     every answer passes) is sent again after the backoff, until ctx ends;
+//   - one refused with 401 is shown, with the console's `message`, and sent again the
+//     same way, since a refusal never ends a key;
+//   - one refused with 413 is shown with the body's size and sent again at the backoff's
+//     cap of five minutes, since only something in front of the console refuses a body
+//     within the bound.
+//
+// A refusal's status counts whether or not its body could be read. A body longer than
+// 1 MiB is never sent (ErrTooLarge). Any other answer that is no message is a
+// *RefusedError, and `key_replaced` is ErrKeyReplaced, which ends the key: no request is
+// sent under it again. id is the identifier of the request, made when empty.
 func (c *Client) Exchange(ctx context.Context, p Peer, path, op string, msg proto.Message, id string) (body []byte, answerOp string, err error) {
 	raw, err := decode.Marshal(msg)
 	if err != nil {
 		return nil, "", err
+	}
+	if len(raw) > sign.MaxBodyBytes {
+		c.show("%s is %d bytes, larger than 1 MiB, and is not sent", op, len(raw))
+		return nil, "", ErrTooLarge
 	}
 	if id == "" {
 		id = NewMessageID("msg_")
@@ -245,28 +291,51 @@ func (c *Client) Exchange(ctx context.Context, p Peer, path, op string, msg prot
 	req := &retry.Request{ConnectionID: p.ConnectionID, WebhookID: id, Body: raw}
 	answers := envelope.Answers{ConnectionID: p.ConnectionID, Keys: p.Keys, Now: c.now}
 	for attempt := 1; ; attempt++ {
+		if c.KeyEnded(p.Key) {
+			return nil, "", ErrKeyReplaced
+		}
 		r := c.Post(ctx, p.Base+path, req, p.Key)
 		if ctx.Err() != nil {
 			return nil, "", ctx.Err()
 		}
 		c.NoteFailure(r)
-		if !retry.NoAnswer(r.Status, r.Err) {
+		retryAfter := RetryAfter(r)
+		switch {
+		case retry.Refused(r.Status):
+			c.show("%s was refused with HTTP status 401: %s; it is sent again", op, refusalMessage(r.Body))
+		case retry.TooLarge(r.Status):
+			c.show("%s was refused with HTTP status 413, for a body of %d bytes; it is sent again in five minutes", op, len(raw))
+			retryAfter = retry.MaxWait
+		case !retry.NoAnswer(r.Status, r.Err):
 			if r.Status != http.StatusOK {
 				return nil, "", &RefusedError{Status: r.Status}
 			}
 			decoded, got, verr := answers.VerifyAnswer(op, id, r.Header, r.Body)
 			if verr == nil {
 				if outcomeOf(decoded) == decode.OutcomeKeyReplaced {
+					c.endKey(p.Key)
 					return nil, "", ErrKeyReplaced
 				}
 				return decoded, got, nil
 			}
 			// An answer that fails a check counts as not done and is sent again.
 		}
-		if !Sleep(ctx, c.wait(attempt, RetryAfter(r))) {
+		if !Sleep(ctx, c.wait(attempt, retryAfter)) {
 			return nil, "", ctx.Err()
 		}
 	}
+}
+
+// refusalMessage is the `message` of a Connect error answer, for the operator to read;
+// nothing acts on it.
+func refusalMessage(body []byte) string {
+	var e struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(body, &e) != nil || e.Message == "" {
+		return "no message"
+	}
+	return e.Message
 }
 
 func outcomeOf(body []byte) string {

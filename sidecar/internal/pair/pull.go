@@ -5,6 +5,7 @@ package pair
 import (
 	"context"
 	"crypto/ed25519"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -79,6 +80,9 @@ func (p *Pull) Run(ctx context.Context, code pairing.PullCode) error {
 		p.Client.NoteFailure(r)
 		var reading pairing.Reading
 		switch {
+		case retry.Refused(r.Status) || retry.TooLarge(r.Status):
+			// A refusal's status counts whether or not its body could be read.
+			reading = puller.ReceiveStatus(r.Status, r.Err)
 		case retry.NoAnswer(r.Status, r.Err):
 			reading = pairing.Reading{Retry: true}
 		case r.Status != http.StatusOK:
@@ -94,7 +98,17 @@ func (p *Pull) Run(ctx context.Context, code pairing.PullCode) error {
 			}
 			return err
 		case reading.Retry || reading.Rejected:
-			if !console.Sleep(ctx, p.Client.WaitFor(attempt, console.RetryAfter(r))) {
+			// The same call is sent again, under its identifier, key and proof, signed
+			// afresh: a 401 as a call that got no answer is, a 413 at the backoff's cap.
+			retryAfter := console.RetryAfter(r)
+			switch {
+			case reading.Refused:
+				p.Show("the pairing call was refused with HTTP status 401: %s; it is sent again", refusalMessage(r.Body))
+			case reading.TooLarge:
+				p.Show("the pairing call was refused with HTTP status 413, for a body of %d bytes; it is sent again in five minutes", len(body))
+				retryAfter = retry.MaxWait
+			}
+			if !console.Sleep(ctx, p.Client.WaitFor(attempt, retryAfter)) {
 				return ctx.Err()
 			}
 		case reading.AfterManifestChange:
@@ -173,4 +187,16 @@ func describeReading(r pairing.Reading) string {
 		}
 		return s
 	}
+}
+
+// refusalMessage is the `message` of a Connect error answer, for the operator to read;
+// nothing acts on it.
+func refusalMessage(body []byte) string {
+	var e struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(body, &e) != nil || e.Message == "" {
+		return "no message"
+	}
+	return e.Message
 }

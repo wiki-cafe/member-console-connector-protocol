@@ -245,6 +245,10 @@ func (r *Runner) feed(ctx context.Context, position string) {
 		}, "")
 		if err != nil {
 			r.fail(ctx, "the feed", err)
+			if errors.Is(err, console.ErrKeyReplaced) {
+				// The key is ended: nothing more is sent under it until a pairing again.
+				return
+			}
 			failures++
 			console.Sleep(ctx, r.Client.WaitFor(min(failures, 3), 0))
 			continue

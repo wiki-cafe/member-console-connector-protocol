@@ -101,6 +101,15 @@ type rig struct {
 	now      time.Time
 	secret   string
 	sc       *sidecar.Sidecar
+	// wait, when set, is the client's wait before a request is sent again.
+	wait func(attempt int, retryAfter time.Duration) time.Duration
+}
+
+func (r *rig) waitFunc() func(int, time.Duration) time.Duration {
+	if r.wait != nil {
+		return r.wait
+	}
+	return func(int, time.Duration) time.Duration { return 10 * time.Millisecond }
 }
 
 func newRig(t *testing.T) *rig {
@@ -151,7 +160,7 @@ func (r *rig) options(args []string) sidecar.Options {
 		Config: cfg, Show: r.shown.show, Log: eventlog.New(r.logged),
 		Console: &console.Client{
 			HTTP: r.console.HTTP,
-			Wait: func(int, time.Duration) time.Duration { return 10 * time.Millisecond },
+			Wait: r.waitFunc(),
 		},
 		Now:          func() time.Time { return r.now },
 		Secret:       func() (string, error) { return r.secret, nil },

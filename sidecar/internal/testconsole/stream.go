@@ -75,7 +75,7 @@ func (c *Console) LoseFeedPosition() { c.Stream.mu.Lock(); c.Stream.lostFeed++; 
 func (c *Console) LoseCursor() { c.Stream.mu.Lock(); c.Stream.lostRecords++; c.Stream.mu.Unlock() }
 
 // RefuseWith makes the console answer the next requests to the stream's endpoints with
-// these statuses, one each, before it serves them.
+// these statuses, one each, before it serves them; a status of 0 serves its request.
 func (c *Console) RefuseWith(retryAfter string, statuses ...int) {
 	c.Stream.mu.Lock()
 	defer c.Stream.mu.Unlock()
@@ -121,9 +121,12 @@ func (c *Console) stream(w http.ResponseWriter, r *http.Request, body []byte) {
 		return
 	}
 	st.ids = append(st.ids, r.URL.Path+" "+id)
+	status := 0
 	if len(st.statuses) > 0 {
-		status := st.statuses[0]
+		status = st.statuses[0]
 		st.statuses = st.statuses[1:]
+	}
+	if status != 0 {
 		ra := st.retryAfter
 		st.events = append(st.events, "refused:"+strconv.Itoa(status)+":"+r.URL.Path+":"+id)
 		st.mu.Unlock()

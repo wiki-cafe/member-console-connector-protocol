@@ -413,18 +413,13 @@ func runGate(t *testing.T, transport, sidecarBin, suiteBin string) {
 	<-done
 
 	report := readReport(filepath.Join(work, "report.json"))
-	awaited := report.takeAwaited(awaitingRefusals[transport])
 	var exitErr *exec.ExitError
 	if waitErr != nil {
 		code := -1
 		if errors.As(waitErr, &exitErr) {
 			code = exitErr.ExitCode()
 		}
-		// The suite exits 1 when a case failed; the failures of the awaited cases alone
-		// are taken.
-		if code != 1 || len(awaited) == 0 || report.failures() != "" {
-			t.Fatalf("the suite exited %d, not 0: %v\n%s\n%s", code, waitErr, report.failures(), tail(log.String(), 3000))
-		}
+		t.Fatalf("the suite exited %d, not 0: %v\n%s\n%s", code, waitErr, report.failures(), tail(log.String(), 3000))
 	}
 	if report.passed < 20 {
 		t.Errorf("only %d cases passed", report.passed)
@@ -432,57 +427,12 @@ func runGate(t *testing.T, transport, sidecarBin, suiteBin string) {
 	if f := report.failures(); f != "" {
 		t.Errorf("%s", f)
 	}
-	for _, id := range awaitingRefusals[transport] {
-		if !awaited[id] {
-			t.Errorf("%s did not fail: take it out of awaitingRefusals", id)
-		}
-	}
-}
-
-// awaitingRefusals lists, under each transport, the cases the sidecar fails because it
-// does not yet send a request refused with HTTP status 401 again under the same
-// identifier with the backoff (spec/transports.md, "A refused request, and what a sender
-// does"). The gate takes their failures and no other, and fails once one of them does
-// not fail, so that the list goes when the sidecar sends a refused request again.
-var awaitingRefusals = map[string][]string{
-	"push": {
-		"protocol-transports/announcement-refused-401-sent-again-after-backoff",
-		"protocol-transports/full-read-page-refused-401-sent-again-after-backoff",
-	},
-	"pull": {
-		"protocol-transports/announcement-refused-401-sent-again-after-backoff",
-		"protocol-transports/full-read-page-refused-401-sent-again-after-backoff",
-		"protocol-transports/feed-poll-refused-401-sent-again-after-backoff",
-		"protocol-transports/feed-answer-refused-401-sent-again-after-backoff",
-	},
 }
 
 type reportSummary struct {
-	passed int
-	// failed holds each failed case's identifier and message, and failedIDs its
-	// identifier alone.
-	failed    []string
-	failedIDs []string
-	pairing   string
-}
-
-// takeAwaited removes from the failures the cases of ids that failed, and returns them.
-func (r *reportSummary) takeAwaited(ids []string) map[string]bool {
-	listed := map[string]bool{}
-	for _, id := range ids {
-		listed[id] = true
-	}
-	taken := map[string]bool{}
-	var failed, failedIDs []string
-	for i, id := range r.failedIDs {
-		if listed[id] {
-			taken[id] = true
-			continue
-		}
-		failed, failedIDs = append(failed, r.failed[i]), append(failedIDs, id)
-	}
-	r.failed, r.failedIDs = failed, failedIDs
-	return taken
+	passed  int
+	failed  []string
+	pairing string
 }
 
 func (r reportSummary) failures() string {
@@ -520,7 +470,6 @@ func readReport(path string) reportSummary {
 			out.passed++
 		case "failed":
 			out.failed = append(out.failed, r.ID+": "+r.Message)
-			out.failedIDs = append(out.failedIDs, r.ID)
 		}
 	}
 	return out
