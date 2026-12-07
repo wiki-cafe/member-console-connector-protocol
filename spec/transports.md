@@ -143,11 +143,12 @@ operation `feed`, with a body that holds a `position` or none.
   its message identifier as `id`, so a connector can receive one generation more than
   once.
 - The position is a token of at most 256 characters from `A-Z`, `a-z`, `0-9`, `-` and
-  `_`. A console assigns positions that rise within a connection in the order the rows
-  commit, so a connector that reads after the position it was last given skips no
-  item that commits later.
-- A row of the feed holds identifiers only: for a record its identifier and
-  generation, and never the entitlement content.
+  `_`. Positions rise within a connection in the order items become ready to serve,
+  so a connector that reads after the position it was last given skips no item that
+  becomes ready later.
+- A console keeps for a feed item identifiers only: for a record its identifier and
+  generation, and never the entitlement content, which it reads from the record when
+  it serves the item.
 
 ### The answer to a feed item
 
