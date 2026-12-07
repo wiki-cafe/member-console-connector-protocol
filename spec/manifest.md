@@ -144,10 +144,10 @@ Each entry of `keys` carries `key`, `display_name`, `recipient` and `kind`.
 
 ### A limited key's declarations
 
-A key of kind `limit` carries `enforced_by`, `order`, `steps` and, where its things are
-reached only through a switch of the same manifest, `through`. A key of kind `switch`
-carries none of them: it declares no word and no steps, and an on/off key that goes off
-ends its use at once.
+A key of kind `limit` carries `enforced_by` and `order`, `steps` unless it declares no
+step (see "The steps"), and, where its things are reached only through a switch of the
+same manifest, `through`. A key of kind `switch` carries none of them: it declares no
+word and no steps, and an on/off key that goes off ends its use at once.
 
 - `enforced_by` is `console`, when the connector asks the console to lease each unit of
   use, or `application`, when the application enforces the limit it receives in the
@@ -160,8 +160,16 @@ ends its use at once.
 
 ### The steps
 
-`steps` is a list, in the order the steps apply, of at least one step. Each step
-carries `id`, `does` and `sentence`.
+`steps` is a list, in the order the steps apply. A limit with no steps restricts
+nothing that exists: its connector refuses new use on every path it gates, reports what
+is held, and carries out switches, deletions and forgets as for any key. A thing its
+holder comes to hold by a path the connector cannot gate stays in use. A key whose only
+lever is its number declares no step, not a step with the order `everything`.
+
+A limit with no steps leaves `steps` out or writes it as an empty list, and the two mean
+the same. Every limit entry of such a key carries `keep`, and no clock counts for it.
+
+Each step carries `id`, `does` and `sentence`.
 
 - `does` is `restrict` or `reclaim`. Any number of steps that do `restrict` come first,
   and at most one step that does `reclaim`, always the last.

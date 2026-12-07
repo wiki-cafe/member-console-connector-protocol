@@ -211,8 +211,9 @@ type ManifestKey struct {
 	//
 	// The console refuses a manifest whose value is outside the list.
 	Order string `protobuf:"bytes,8,opt,name=order,proto3" json:"order,omitempty"`
-	// steps, on a limit only, lists the key's steps in the order they apply, at
-	// least one.
+	// steps, on a limit only, lists the key's steps in the order they apply. A
+	// limit may declare none, left out or as an empty list, and then restricts
+	// nothing that exists.
 	Steps []*ManifestStep `protobuf:"bytes,9,rep,name=steps,proto3" json:"steps,omitempty"`
 	// through, on a limit only and where its things are reached only through a
 	// switch of the same manifest, names that switch.

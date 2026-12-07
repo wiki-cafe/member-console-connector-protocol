@@ -224,6 +224,81 @@
       }
     },
     {
+      "name": "a limit with no steps",
+      "note": "steps left out: the limit restricts nothing that exists, and its connector refuses new use on every path it gates",
+      "manifest": {
+        "classes": [],
+        "display_name": "Wiki farm",
+        "identity": [
+          "email"
+        ],
+        "keys": [
+          {
+            "display_name": "Editing",
+            "key": "wikifarm_editing",
+            "kind": "switch",
+            "recipient": "person",
+            "while_off": "The person's sites stay online and read-only."
+          },
+          {
+            "display_name": "Sites",
+            "enforced_by": "application",
+            "key": "wikifarm_sites",
+            "kind": "limit",
+            "order": "least_recently_used",
+            "recipient": "workspace",
+            "through": "wikifarm_editing",
+            "unit": "sites"
+          }
+        ],
+        "max_read_back_page": 500,
+        "on_forget": {
+          "sentence": "The account stays without the person's name and email address.",
+          "value": "detach"
+        },
+        "protocol_version": "0.1",
+        "provider": "wikifarm"
+      }
+    },
+    {
+      "name": "a limit with an empty steps list",
+      "note": "an empty list means the same as steps left out",
+      "manifest": {
+        "classes": [],
+        "display_name": "Wiki farm",
+        "identity": [
+          "email"
+        ],
+        "keys": [
+          {
+            "display_name": "Editing",
+            "key": "wikifarm_editing",
+            "kind": "switch",
+            "recipient": "person",
+            "while_off": "The person's sites stay online and read-only."
+          },
+          {
+            "display_name": "Sites",
+            "enforced_by": "application",
+            "key": "wikifarm_sites",
+            "kind": "limit",
+            "order": "least_recently_used",
+            "recipient": "workspace",
+            "steps": [],
+            "through": "wikifarm_editing",
+            "unit": "sites"
+          }
+        ],
+        "max_read_back_page": 500,
+        "on_forget": {
+          "sentence": "The account stays without the person's name and email address.",
+          "value": "detach"
+        },
+        "protocol_version": "0.1",
+        "provider": "wikifarm"
+      }
+    },
+    {
       "name": "a person's limit the application enforces",
       "note": "read and staged; the console refuses its approval in this version, which is not a refusal of the manifest",
       "manifest": {

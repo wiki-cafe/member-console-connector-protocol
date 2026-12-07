@@ -591,13 +591,12 @@ func (c *checker) byKind(ko obj, kind, recipient string, path func(...any) []any
 	return steps(ko, path)
 }
 
+// steps checks a limit's steps. A limit may declare none, with `steps` left out or
+// written as an empty list, which mean the same (spec/manifest.md, "The steps").
 func steps(ko obj, path func(...any) []any) *Fault {
-	l, present, wrong := list(ko, "steps")
-	switch {
-	case wrong:
+	l, _, wrong := list(ko, "steps")
+	if wrong {
 		return fault(InvalidValue, path("steps")...)
-	case !present || len(l) == 0:
-		return fault(Missing, path("steps")...)
 	}
 	ids := map[string]bool{}
 	reclaims := 0

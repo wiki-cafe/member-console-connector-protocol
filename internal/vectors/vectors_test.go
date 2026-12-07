@@ -1220,7 +1220,7 @@ func TestManifestVectors(t *testing.T) {
 			t.Errorf("%s: %v", m.Name, err)
 		}
 	}
-	for _, want := range []string{"sample manifest", "minimal", "limited key with its steps", "lifecycle with before_delete", "a key with names and rename", "a person's limit the application enforces", "every name at its length"} {
+	for _, want := range []string{"sample manifest", "minimal", "limited key with its steps", "a limit with no steps", "a limit with an empty steps list", "lifecycle with before_delete", "a key with names and rename", "a person's limit the application enforces", "every name at its length"} {
 		if !have[want] {
 			t.Errorf("no manifest %q", want)
 		}
@@ -1309,8 +1309,8 @@ func TestManifestVectors(t *testing.T) {
 		"the class names with no key that carries names", "names with the class lifecycle only", "names with the class names only", "a lowerCamelCase name at the top", "a member given twice", "max_read_back_page with an exponent", "max_read_back_page with a fraction", "a switch with names", "an empty names", "names kind outside the list", "a kind of names twice",
 		"a names entry without required", "rename true without names", "max_read_back_page of 0", "protocol_version above the console's",
 		"protocol_version above the console's with another fault", "a step id declared twice in one key", "a key declared twice",
-		"states without the class lifecycle", "before_delete without the class lifecycle", "a limit with empty steps", "a limit without enforced_by",
-		"a limit without order", "a limit without steps", "a switch with unit", "a switch with enforced_by", "a switch with order", "a switch with through",
+		"states without the class lifecycle", "before_delete without the class lifecycle", "a limit without enforced_by",
+		"a limit without order", "a switch with unit", "a switch with enforced_by", "a switch with order", "a switch with through",
 		"through naming a key the manifest does not declare", "a switch with an empty while_off", "a names entry whose required is null",
 		"a display_name of 256 characters", "a key of 101 characters", "a key's display_name of 256 characters", "a unit of 51 characters",
 		"a key with a character outside its set", "a display_name holding U+0000", "a step's sentence holding U+0000",
@@ -1335,16 +1335,70 @@ func TestReferenceManifestCheck(t *testing.T) {
 	if f := vectors.CheckManifest([]byte(ok), []string{"0.1"}); f != nil {
 		t.Fatal(f)
 	}
+	const limit = `{"key":"wikifarm_b","display_name":"B","recipient":"workspace","kind":"limit","unit":"u","enforced_by":"application","order":"newest",`
 	for _, c := range []struct{ body, want string }{
 		{strings.Replace(ok, `"identity":[]`, `"identity":["email","email"]`, 1), `duplicate at "/identity/1"`},
 		{strings.Replace(ok, `"kind":"switch"`, `"kind":"switch","colour":"x"`, 1), `unknown_field at "/keys/0"`},
 		{strings.Replace(ok, `"0.1"`, `"0.2"`, 1), `unsupported_version at "/protocol_version"`},
 		{strings.Replace(ok, `"max_read_back_page":1`, `"max_read_back_page":0`, 1), `invalid_value at "/max_read_back_page"`},
 		{strings.Replace(ok, `,"while_off":"x"`, ``, 1), `missing at "/keys/0/while_off"`},
+		{strings.Replace(ok, `}],`, `},`+limit+`"steps":"none"}],`, 1), `invalid_value at "/keys/1/steps"`},
 	} {
 		if f := vectors.CheckManifest([]byte(c.body), []string{"0.1"}); f == nil || f.String() != c.want {
 			t.Errorf("got %v, want %s", f, c.want)
 		}
+	}
+	// A limit may declare no steps, with `steps` left out or written as an empty list.
+	for _, steps := range []string{``, `"steps":[]`, `"steps":null`} {
+		body := strings.Replace(ok, `}],`, `},`+strings.TrimSuffix(limit+steps, ",")+`}],`, 1)
+		if f := vectors.CheckManifest([]byte(body), []string{"0.1"}); f != nil {
+			t.Errorf("a limit with %q is refused as %s", steps, f)
+		}
+	}
+}
+
+// A reading that still refused a limit with no steps would refuse a valid vector of each
+// form, steps left out and an empty list: the valid vectors are not vacuous about it.
+func TestAReadingThatRefusesALimitWithNoStepsFailsTheValidVectors(t *testing.T) {
+	var valid validFile
+	load(t, "vectors/0.1/manifest/valid.json", &valid)
+	// The mutant is the reference reading with the rule of at least one step put back.
+	mutant := func(raw []byte) *vectors.Fault {
+		if f := vectors.CheckManifest(raw, valid.ConsoleVersions); f != nil {
+			return f
+		}
+		var m struct {
+			Keys []struct {
+				Kind  string            `json:"kind"`
+				Steps []json.RawMessage `json:"steps"`
+			} `json:"keys"`
+		}
+		if err := json.Unmarshal(raw, &m); err != nil {
+			return &vectors.Fault{Problem: vectors.InvalidValue}
+		}
+		for i, k := range m.Keys {
+			if k.Kind == "limit" && len(k.Steps) == 0 {
+				return &vectors.Fault{Problem: vectors.Missing, Field: fmt.Sprintf("/keys/%d/steps", i)}
+			}
+		}
+		return nil
+	}
+	refused := map[string]bool{}
+	for _, m := range valid.Manifests {
+		if vectors.CheckManifest(m.Manifest, valid.ConsoleVersions) != nil {
+			t.Fatalf("%s: the reference reading refuses it", m.Name)
+		}
+		if mutant(m.Manifest) != nil {
+			refused[m.Name] = true
+		}
+	}
+	for _, name := range []string{"a limit with no steps", "a limit with an empty steps list"} {
+		if !refused[name] {
+			t.Errorf("a reading that refuses a limit with no steps reads the valid vector %q", name)
+		}
+	}
+	if len(refused) != 2 {
+		t.Errorf("the mutant refuses %v, and only the two vectors without steps differ", refused)
 	}
 }
 

@@ -372,7 +372,7 @@
             ]
           },
           "steps": {
-            "description": "steps, on a limit only, lists the key's steps in the order they apply, at\nleast one.",
+            "description": "steps, on a limit only, lists the key's steps in the order they apply. A\nlimit may declare none, left out or as an empty list, and then restricts\nnothing that exists.",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ManifestStep"

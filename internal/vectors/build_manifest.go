@@ -150,6 +150,14 @@ func buildValidManifests(sample []byte) *validManifestsFile {
 	key(nm, 1)["rename"] = true
 	add("a key with names and rename", "a required host, an optional domain with required false present, and rename", nm)
 
+	ns := manifestOf(switchKey(), sitesKey())
+	delete(key(ns, 1), "steps")
+	add("a limit with no steps", "steps left out: the limit restricts nothing that exists, and its connector refuses new use on every path it gates", ns)
+
+	es := manifestOf(switchKey(), sitesKey())
+	key(es, 1)["steps"] = []any{}
+	add("a limit with an empty steps list", "an empty list means the same as steps left out", es)
+
 	pl := manifestOf(switchKey(), seatsKey())
 	add("a person's limit the application enforces", "read and staged; the console refuses its approval in this version, which is not a refusal of the manifest", pl)
 
@@ -286,8 +294,6 @@ func buildRefusedManifests() *refusedManifestsFile {
 	add("a limit without a unit", Missing, "/keys/1/unit", func(m obj) { delete(key(m, 1), "unit") })
 	add("a limit without enforced_by", Missing, "/keys/1/enforced_by", func(m obj) { delete(key(m, 1), "enforced_by") })
 	add("a limit without order", Missing, "/keys/1/order", func(m obj) { delete(key(m, 1), "order") })
-	add("a limit without steps", Missing, "/keys/1/steps", func(m obj) { delete(key(m, 1), "steps") })
-	add("a limit with empty steps", Missing, "/keys/1/steps", func(m obj) { key(m, 1)["steps"] = []any{} })
 	add("a later step without after", Missing, "/keys/1/steps/1/after", func(m obj) { delete(step(m, 1, 1), "after") })
 	add("a reclaim without delete_after", Missing, "/keys/1/steps/1/delete_after", func(m obj) { delete(step(m, 1, 1), "delete_after") })
 	add("a step without a sentence", Missing, "/keys/1/steps/0/sentence", func(m obj) { delete(step(m, 1, 0), "sentence") })

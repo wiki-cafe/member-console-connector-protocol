@@ -141,6 +141,11 @@ from a backup, moved in from another holder, or brought out of the state the man
 names as `before_delete`. A connector that cannot gate the path puts the new thing in
 that step.
 
+A key that declares no steps has no such step. Its connector refuses, on every path it
+gates, a thing its holder would come to hold while the holder holds as many things as
+its limit or more, and a thing that comes by a path it cannot gate stays in use
+(`manifest.md`).
+
 Under any instruction, while fewer things are in use or locked than the limit, the
 connector brings restricted things back, up to the limit. A raise to a number between
 those in use and held brings back exactly the difference. It does not bring a thing

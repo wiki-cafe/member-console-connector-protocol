@@ -225,6 +225,38 @@ func TestNamesAtTheirLengthsPassTheCasesOfTheManifestsNames(t *testing.T) {
 	}
 }
 
+// A connector whose limit declares no steps fails no case under either transport: the
+// suite reads a manifest whose limit leaves `steps` out as every console reads it, and a
+// case that needs a step the manifest does not declare is not failed for it.
+func TestALimitWithNoStepsFailsNoCase(t *testing.T) {
+	for _, tr := range []string{Push, Pull} {
+		t.Run(tr, func(t *testing.T) {
+			t.Parallel()
+			noSteps := func(o *fixture.Options) {
+				o.Manifest = fixture.Manifest()
+				for _, k := range o.Manifest.Keys {
+					if k.Key == fixture.WorkspaceLimit {
+						k.Steps = nil
+					}
+				}
+			}
+			rep := runWith(t, tr, func(id string) bool { return !longCases[id] }, fixture.Faults{}, noSteps)
+			passed := map[string]bool{}
+			for _, r := range rep.Results {
+				if r.Outcome == Failed {
+					t.Errorf("%s failed: %s", r.ID, r.Message)
+				}
+				passed[r.ID] = r.Outcome == Passed
+			}
+			for _, id := range []string{"connector-manifest/announced-manifest-complete", "connector-manifest/keys-declare-prefix-holder-and-kind"} {
+				if !passed[id] {
+					t.Errorf("%s did not pass", id)
+				}
+			}
+		})
+	}
+}
+
 // A sender on a five-minute schedule sends a request at 0 seconds, is refused with 413 at
 // 1 second, is eligible to send again at 301 seconds and sends it at its next run, 600
 // seconds: the cases that wait for a request sent again wait for that, from the refusal,

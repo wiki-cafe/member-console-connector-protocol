@@ -100,8 +100,9 @@ message ManifestKey {
   // The console refuses a manifest whose value is outside the list.
   string order = 8 [(membcons.connector.closed_list) = {values: ["least_recently_used", "newest", "oldest", "everything"]}];
 
-  // steps, on a limit only, lists the key's steps in the order they apply, at
-  // least one.
+  // steps, on a limit only, lists the key's steps in the order they apply. A
+  // limit may declare none, left out or as an empty list, and then restricts
+  // nothing that exists.
   repeated ManifestStep steps = 9;
 
   // through, on a limit only and where its things are reached only through a
