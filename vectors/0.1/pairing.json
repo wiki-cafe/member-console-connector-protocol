@@ -479,6 +479,57 @@
       }
     },
     {
+      "name": "console_base with a port past 65535",
+      "reason": "under push, the console's base names the port 65536, which no connection can reach",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "pair",
+        "caller_key": "ibG_6IMT3P7t9W9PKLHVCpHivt4wUF12VQEgxqTmwmk",
+        "proof": "waGzmOpGIzUFPrO0QlvaYAMZKxIqPWPT7lVHyd4Q9ks",
+        "console_base": "https://console.example.org:65536"
+      },
+      "answer": {
+        "body": null,
+        "http_status": 400,
+        "spends_attempt": false,
+        "stretches_secret": false
+      }
+    },
+    {
+      "name": "console_base with a colon and no port",
+      "reason": "under push, the console's base ends its host in a colon with no port after it",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "pair",
+        "caller_key": "ibG_6IMT3P7t9W9PKLHVCpHivt4wUF12VQEgxqTmwmk",
+        "proof": "waGzmOpGIzUFPrO0QlvaYAMZKxIqPWPT7lVHyd4Q9ks",
+        "console_base": "https://console.example.org:"
+      },
+      "answer": {
+        "body": null,
+        "http_status": 400,
+        "spends_attempt": false,
+        "stretches_secret": false
+      }
+    },
+    {
+      "name": "console_base with a port",
+      "reason": "under push, the console's base may name a port from 1 to 65535: the pair is answered after the proof is checked",
+      "body": {
+        "protocol_version": "0.1",
+        "connection_id": "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12",
+        "op": "pair",
+        "caller_key": "ibG_6IMT3P7t9W9PKLHVCpHivt4wUF12VQEgxqTmwmk",
+        "proof": "waGzmOpGIzUFPrO0QlvaYAMZKxIqPWPT7lVHyd4Q9ks",
+        "console_base": "https://console.example.org:8443"
+      },
+      "answer": {
+        "shape": "accepted"
+      }
+    },
+    {
       "name": "console_base with a path",
       "reason": "under push, the console's base may carry a path, as a console served under one has: the pair is answered after the proof is checked",
       "body": {

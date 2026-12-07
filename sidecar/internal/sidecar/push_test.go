@@ -226,7 +226,7 @@ func TestAPairWhoseConsoleBaseIsNotHTTPSIsAnswered400WithNoBodyAndSpendsNoAttemp
 	k := newPairKey(t)
 	for _, base := range []string{
 		"http://console.example.org", "", "console.example.org", "https://console.example.org/", "https://console.example.org/forum/",
-		"https://console.example.org?x=1", "https://console.example.org#f", "https://user:secret@console.example.org",
+		"https://console.example.org?x=1", "https://console.example.org#f", "https://console.example.org:65536", "https://console.example.org:", "https://user:secret@console.example.org",
 	} {
 		status, res := r.callPair(sc, k, k.proof(t, r.secret), base)
 		if status != http.StatusBadRequest || res != nil {

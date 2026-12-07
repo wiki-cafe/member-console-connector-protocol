@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -135,7 +136,8 @@ func PairShape(id, callerKey, proof string) error {
 
 // ConsoleBaseShape is the check a push connector makes of a `pair`'s `console_base`,
 // in the same place as PairShape: the base is an `https` URL with a host and with no
-// user information, query, fragment or trailing slash, and it may carry a path. A bare
+// user information, query, fragment or trailing slash, a port, if any, from 1 to 65535, and
+// it may carry a path. A bare
 // `?` is a query and a bare `#` a fragment. A pair that fails it is answered with HTTP
 // status 400 and no body.
 func ConsoleBaseShape(base string) error {
@@ -154,6 +156,14 @@ func ConsoleBaseShape(base string) error {
 	}
 	if strings.HasSuffix(base, "/") {
 		return errors.New("console_base has a trailing slash")
+	}
+	if strings.HasSuffix(u.Host, ":") {
+		return errors.New("console_base has a colon and no port")
+	}
+	if p := u.Port(); p != "" {
+		if n, err := strconv.Atoi(p); err != nil || n < 1 || n > 65535 {
+			return errors.New("console_base has a port outside 1 to 65535")
+		}
 	}
 	return nil
 }

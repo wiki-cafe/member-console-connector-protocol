@@ -173,8 +173,8 @@ The push connector takes the console's base from the call's `console_base`, as a
 connector takes it from the code, and sends its later announcements and full reads
 under `<console_base>/connectors/`. The base is an `https` URL with a host, as a pull
 code's is, because every call to the console is over HTTPS, and it may carry a path. It
-has no user information, no query, no fragment and no trailing slash, because the
-connector writes each console path after it: the connector refuses a `pair` whose
+has no user information, no query, no fragment and no trailing slash, and names a port, if
+any, from 1 to 65535, because the connector writes each console path after it and dials it: the connector refuses a `pair` whose
 `console_base` is not of that form as a malformed call (see "A malformed call").
 
 ## The first call and its answer
@@ -187,7 +187,7 @@ The side that makes the first call sends `pair` with the members of the envelope
 | `caller_key` | the caller's public key, unpadded base64url of its 32 bytes |
 | `proof` | the caller's proof of the code over its own key and the connection identifier, unpadded base64url of 32 bytes |
 | `manifest` | under pull, the connector's manifest |
-| `console_base` | under push, the console's `base-url` without a trailing slash: an `https` URL with a host, a path if any, and no user information, query, fragment or trailing slash |
+| `console_base` | under push, the console's `base-url` without a trailing slash: an `https` URL with a host, a path if any, and no user information, query, fragment or trailing slash, and a port, if any, from 1 to 65535 |
 
 The answerer verifies the proof before it pins any key, pins the caller's key only
 on a proof that verifies, and answers `pair_result` with an `outcome`:
@@ -242,7 +242,7 @@ A receiver refuses, without stretching the secret and spending no attempt, a `pa
 
 - whose `connection_id` is not 36 lowercase ASCII characters in the 8-4-4-4-12 form,
 - whose `caller_key` or `proof` does not decode to 32 bytes, or
-- sent to a push connector, whose `console_base` is not an `https` URL with a host and with no user information, query, fragment or trailing slash. A bare `?` is a query and a bare `#` a fragment.
+- sent to a push connector, whose `console_base` is not an `https` URL with a host and with no user information, query, fragment or trailing slash, and with a port, if any, from 1 to 65535. A bare `?` is a query, a bare `#` a fragment and a colon with no port is a refused port.
 
 It answers with HTTP status 400 and no body. The caller reads that answer as not
 paired, pins nothing, and does not send that call again. The forms that do not

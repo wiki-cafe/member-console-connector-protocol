@@ -88,8 +88,8 @@ as `0` and `I` and `L` as `1`, and taking the first ten characters left. A secre
 fewer than ten characters, or holding a `U`, is refused with no proof sent. A `pair`
 whose identifier is not in its form, whose `caller_key` or `proof` does not
 decode to 32 bytes, or, under push, whose `console_base` is not an `https` URL with a
-host and with no user information, query, fragment or trailing slash, is answered with
-HTTP status 400 and no body before the secret is stretched. A base may carry a path,
+host and with no user information, query, fragment or trailing slash, or whose port is
+not from 1 to 65535, is answered with HTTP status 400 and no body before the secret is stretched. A base may carry a path,
 and its scheme is read in any case. A vector of `pairs` whose name begins
 `console_base` has an identifier, a key and a proof in their forms: it is refused, or
 accepted, by its `console_base` alone, which only a push connector receives.

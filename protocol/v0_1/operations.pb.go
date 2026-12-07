@@ -46,8 +46,8 @@ type Pair struct {
 	// manifest is, under pull, the connector's manifest.
 	Manifest *Manifest `protobuf:"bytes,6,opt,name=manifest,proto3" json:"manifest,omitempty"`
 	// console_base is, under push, the console's `base-url` without a trailing
-	// slash: an `https` URL with a host, which may carry a path and carries no user
-	// information, query, fragment or trailing slash.
+	// slash: an `https` URL with a host, which may carry a path and a port from 1 to
+	// 65535, and carries no user information, query, fragment or trailing slash.
 	ConsoleBase   string `protobuf:"bytes,7,opt,name=console_base,json=consoleBase,proto3" json:"console_base,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

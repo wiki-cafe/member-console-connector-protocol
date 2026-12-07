@@ -677,6 +677,8 @@ func TestAConsoleBaseThatIsNotHTTPSIsMalformedAndSpendsNothing(t *testing.T) {
 		"https://console.example.org/", "https://console.example.org/forum/", "https://console.example.org?x=1", "https://console.example.org?",
 		"https://console.example.org/forum?", "https://console.example.org#f", "https://console.example.org#", "https://console.example.org/forum#",
 		"https://user@console.example.org", "https://user:secret@console.example.org", "https://@console.example.org", "https://:@console.example.org",
+		"https://console.example.org:65536", "https://console.example.org:0", "https://console.example.org:", "https://console.example.org:99999999999999999999",
+		"https://[::1]:65536", "https://[::1]:", "https://console.example.org:65536/forum",
 	} {
 		r := v.Handle(t0, id, key, good, bad)
 		if !r.Malformed || r.Outcome != pairing.OutcomeUnknown || r.Pin != nil || r.AnswerKey != "" {
@@ -697,7 +699,7 @@ func TestAConsoleBaseThatIsNotHTTPSIsMalformedAndSpendsNothing(t *testing.T) {
 }
 
 func TestCheckConsoleBase(t *testing.T) {
-	for _, ok := range []string{"https://console.example.org", "https://console.example.org:8443/console", "https://127.0.0.1:9", "https://[::1]:9", "HTTPS://c.example", "https://c.example/a/b", "https://u.example/%2F"} {
+	for _, ok := range []string{"https://console.example.org", "https://console.example.org:8443/console", "https://127.0.0.1:9", "https://[::1]:9", "HTTPS://c.example", "https://c.example/a/b", "https://u.example/%2F", "https://c.example:1", "https://c.example:65535", "https://[::1]:8443/forum"} {
 		if err := pairing.CheckConsoleBase(ok); err != nil {
 			t.Errorf("%q: %v", ok, err)
 		}
@@ -705,7 +707,8 @@ func TestCheckConsoleBase(t *testing.T) {
 	for _, bad := range []string{"", "http://c.example", "c.example", "https://", "https://:1", "mailto:a@b", "https://c.example\x7f",
 		"https://c.example/", "https://c.example/a/", "https://c.example//", "https://c.example?", "https://c.example?x=1", "https://c.example/a?x=1",
 		"https://c.example#", "https://c.example#f", "https://c.example/a#f", "https://c.example?x=1#f", "https://u@c.example", "https://u:p@c.example",
-		"https://@c.example", "https://:@c.example"} {
+		"https://@c.example", "https://:@c.example",
+		"https://c.example:65536", "https://c.example:0", "https://c.example:", "https://c.example:70000/a", "https://[::1]:65536", "https://[::1]:"} {
 		if err := pairing.CheckConsoleBase(bad); err != pairing.ErrMalformed {
 			t.Errorf("%q: %v", bad, err)
 		}

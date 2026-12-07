@@ -777,6 +777,7 @@ func TestAPushPairWhoseConsoleBaseIsNotHTTPSIsRefused400WithNoBody(t *testing.T)
 		"an empty query":    withBase(`,"console_base":"https://console.example.org?"`),
 		"a fragment":        withBase(`,"console_base":"https://console.example.org#f"`),
 		"an empty fragment": withBase(`,"console_base":"https://console.example.org#"`),
+		"a port past 65535": withBase(`,"console_base":"https://console.example.org:65536"`),
 		"user information":  withBase(`,"console_base":"https://user:secret@console.example.org"`),
 	} {
 		res := request{path: v0_1.PathPair, body: body, key: fresh}.do(t, srv)

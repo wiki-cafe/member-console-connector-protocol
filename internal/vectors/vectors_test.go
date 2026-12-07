@@ -1077,7 +1077,7 @@ func TestPairingVectors(t *testing.T) {
 	for _, want := range []string{"caller_key of 31 bytes", "proof of 31 bytes", "upper-case identifier", "console_base with the scheme http",
 		"console_base with a trailing slash", "console_base with a path and a trailing slash", "console_base with a query",
 		"console_base with an empty query", "console_base with a fragment", "console_base with an empty fragment",
-		"console_base with user information", "console_base with a path", "console_base with an upper-case scheme"} {
+		"console_base with user information", "console_base with a port past 65535", "console_base with a colon and no port", "console_base with a port", "console_base with a path", "console_base with an upper-case scheme"} {
 		found := false
 		for _, p := range f.Pairs {
 			found = found || p.Name == want

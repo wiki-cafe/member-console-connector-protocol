@@ -11,6 +11,7 @@ import (
 	"errors"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"membcons.dev/connector/sign"
@@ -142,7 +143,8 @@ func CheckPair(connectionID, callerKey, proof string) (Call, error) {
 // CheckConsoleBase is a push connector's check of the `console_base` of a `pair`,
 // made before it stretches the secret and without spending an attempt. It returns
 // ErrMalformed for a base that is not an `https` URL with a host and with no user
-// information, query, fragment or trailing slash: a connector sends its
+// information, query, fragment or trailing slash, or whose port is not from 1 to 65535
+// or is a colon with none: a connector sends its
 // announcements and full reads under that base, every call to the console is HTTPS,
 // and a path appended to a base with a query or a fragment lands in the query or is
 // never sent. A bare `?` is a query and a bare `#` a fragment. It keeps a path, which
@@ -156,6 +158,16 @@ func CheckConsoleBase(base string) error {
 	if u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" ||
 		strings.ContainsAny(base, "?#") || strings.HasSuffix(base, "/") {
 		return ErrMalformed
+	}
+	// A port is a number from 1 to 65535: the parser lets a colon with no port, and a
+	// number past the range, through, and a connector cannot dial either.
+	if strings.HasSuffix(u.Host, ":") {
+		return ErrMalformed
+	}
+	if p := u.Port(); p != "" {
+		if n, err := strconv.Atoi(p); err != nil || n < 1 || n > 65535 {
+			return ErrMalformed
+		}
 	}
 	return nil
 }
