@@ -33,10 +33,10 @@ nothing else binds a key.
 Everything in this section concerns a push connection, because only under push does
 the console call an address.
 
-A deployment keeps a list of connector origins in a deployment-only setting
-(`connector-origins` in the reference console), never in a database and never
-editable on a page. Each entry is an `https` origin, written as a host with an
-optional port or as `*.` followed by a domain.
+A deployment keeps a list of connector origins in a setting that only whoever deploys
+the console can change: no page edits it and nothing the console stores holds it. Each
+entry is an `https` origin, written as a host with an optional port or as `*.`
+followed by a domain.
 
 - A port that is absent means 443.
 - `*.example.org` matches any host with at least one label before `example.org`, and
@@ -436,7 +436,7 @@ connection was suspended.
 ## The identifiers a connector keeps for good
 
 The identifier the console gives a recipient on a connection never changes. No key
-rotation, no pairing again and no restore of the console's database changes an
+rotation, no pairing again and no restore of the console from a backup changes an
 identifier already given. A connector keeps its store under the connection
 identifier it was paired to and uses it for no other connection, and a connector
 paired to a second connection identifier applies nothing from the first.
