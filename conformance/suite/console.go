@@ -55,8 +55,11 @@ type Console struct {
 	script Script
 	events []Event
 	wake   chan struct{} // closed and replaced when something happens, so a waiter looks again
-	feed   feedState
-	book   map[string]*v0_1.Record
+	// active counts the requests being handled now, by path.
+	active   map[string]int
+	lastBusy map[string]time.Time
+	feed     feedState
+	book     map[string]*v0_1.Record
 	// PageSize is how many records a page of the full read holds; it defaults to 200,
 	// the most the specification allows.
 	PageSize int

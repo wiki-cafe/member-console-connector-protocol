@@ -60,6 +60,10 @@ type Script struct {
 	// headers and body are the ones the envelope signed, and the function writes the
 	// ones that are sent. It is called for every request that was handled.
 	Rewrite func(path string, a *Answer)
+	// Delivered is called, for every request whose answer Rewrite saw, once the answer
+	// was written and flushed to the connection: the connector can have read it from then
+	// on, and not before.
+	Delivered func(path string, a *Answer)
 }
 
 // Canned is an answer the console gives in place of handling a request.
@@ -95,10 +99,12 @@ func (c *Console) SetScript(s Script) {
 // Event is one request the console received, as it came: its path after the base's
 // path, its message identifier and its body with any content coding removed.
 type Event struct {
-	At   time.Time
-	Path string
-	ID   string
-	Body []byte
+	// At is when the request was read whole, and Began when it began: its headers came.
+	At    time.Time
+	Began time.Time
+	Path  string
+	ID    string
+	Body  []byte
 	// Timestamp and Signature are the request's `webhook-timestamp` and
 	// `webhook-signature`.
 	Timestamp, Signature string
@@ -193,6 +199,9 @@ func (c *Console) observe(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		began := time.Now()
+		c.begin(r.URL.Path)
+		defer c.end(r.URL.Path)
 		// A request is met by the script that stood when it arrived, and not by a later
 		// one that a case set while the request was being handled.
 		intercept := c.interceptFunc()
@@ -202,7 +211,7 @@ func (c *Console) observe(next http.Handler) http.Handler {
 		if sign.CheckHeaders(r.Header.Get("webhook-id"), r.Header.Get("webhook-timestamp"), r.Header.Get("webhook-signature"), time.Now()) != nil {
 			c.mu.Lock()
 			c.events = append(c.events, Event{
-				At: time.Now(), Path: r.URL.Path, ID: r.Header.Get("webhook-id"),
+				At: time.Now(), Began: began, Path: r.URL.Path, ID: r.Header.Get("webhook-id"),
 				Timestamp: r.Header.Get("webhook-timestamp"), Signature: r.Header.Get("webhook-signature"),
 			})
 			c.poke()
@@ -227,7 +236,7 @@ func (c *Console) observe(next http.Handler) http.Handler {
 		r.Header.Del("Content-Encoding")
 		c.mu.Lock()
 		c.events = append(c.events, Event{
-			At: time.Now(), Path: r.URL.Path, ID: r.Header.Get("webhook-id"), Body: body,
+			At: time.Now(), Began: began, Path: r.URL.Path, ID: r.Header.Get("webhook-id"), Body: body,
 			Timestamp: r.Header.Get("webhook-timestamp"), Signature: r.Header.Get("webhook-signature"),
 		})
 		c.poke()
@@ -281,8 +290,9 @@ func (c *Console) observe(next http.Handler) http.Handler {
 		rec := newCapture()
 		next.ServeHTTP(rec, r)
 		a := &Answer{RequestID: r.Header.Get("webhook-id"), Status: rec.status, Header: rec.header, Body: rec.body.Bytes()}
-		if rewrite := c.rewriter(); rewrite != nil {
-			rewrite(r.URL.Path, a)
+		script := c.currentScript()
+		if script.Rewrite != nil {
+			script.Rewrite(r.URL.Path, a)
 		}
 		for k, v := range a.Header {
 			w.Header()[k] = v
@@ -290,7 +300,67 @@ func (c *Console) observe(next http.Handler) http.Handler {
 		w.Header().Set("Content-Length", strconv.Itoa(len(a.Body)))
 		w.WriteHeader(a.Status)
 		_, _ = w.Write(a.Body)
+		if script.Delivered != nil {
+			_ = http.NewResponseController(w).Flush()
+			script.Delivered(r.URL.Path, a)
+		}
 	})
+}
+
+func (c *Console) begin(path string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.active == nil {
+		c.active, c.lastBusy = map[string]int{}, map[string]time.Time{}
+	}
+	c.active[path]++
+	c.lastBusy[path] = time.Now()
+	c.poke()
+}
+
+func (c *Console) end(path string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.active[path]--
+	c.lastBusy[path] = time.Now()
+	c.poke()
+}
+
+// AwaitQuiet waits until no request is being handled but those whose path ends in
+// except, and none began or ended for quiet, or ctx ends or within passes, and reports
+// whether it was so. The exchanges that were in flight are then over, so that a request
+// that comes after is not one of them.
+func (c *Console) AwaitQuiet(ctx context.Context, within, quiet time.Duration, except string) bool {
+	deadline := time.NewTimer(within)
+	defer deadline.Stop()
+	for {
+		c.mu.Lock()
+		var last time.Time
+		busy := false
+		for path, n := range c.active {
+			if strings.HasSuffix(path, except) {
+				continue
+			}
+			busy = busy || n > 0
+			if c.lastBusy[path].After(last) {
+				last = c.lastBusy[path]
+			}
+		}
+		c.mu.Unlock()
+		if !busy && time.Since(last) >= quiet {
+			return true
+		}
+		tick := time.NewTimer(50 * time.Millisecond)
+		select {
+		case <-tick.C:
+		case <-deadline.C:
+			tick.Stop()
+			return false
+		case <-ctx.Done():
+			tick.Stop()
+			return false
+		}
+	}
 }
 
 func (c *Console) interceptFunc() func(path, id string) *Canned {
@@ -299,10 +369,10 @@ func (c *Console) interceptFunc() func(path, id string) *Canned {
 	return c.script.Intercept
 }
 
-func (c *Console) rewriter() func(path string, a *Answer) {
+func (c *Console) currentScript() Script {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.script.Rewrite
+	return c.script
 }
 
 func (c *Console) takeDrop() bool {

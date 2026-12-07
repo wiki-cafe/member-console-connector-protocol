@@ -443,29 +443,49 @@ func keyReplacedNotRetried(t *T) error {
 // checks that nothing more comes from the connector, on any endpoint, for six seconds:
 // the answer ends the key for the whole connection, and a connector that stopped only
 // that poll polls again, under a new identifier, with the same key.
+//
+// A request the connector signed before it read the answer is not one the answer ended,
+// and may reach the console after it, as a long upload does. So the case lets the
+// exchanges in flight end before it answers, and counts as sent after the answer only a
+// request that began after the answer was delivered: written and flushed to the
+// connection, which is the earliest the connector can have read it.
 func keyReplacedEndsTheKey(t *T) error {
 	if err := only(t, Pull); err != nil {
 		return err
 	}
+	if !t.Console.AwaitQuiet(t.Ctx, 30*time.Second, 500*time.Millisecond, v0_1.PathFeed) {
+		return fmt.Errorf("the connector's requests did not end within 30 seconds, so that the case could answer its poll of the feed key_replaced with nothing else in flight")
+	}
 	var (
-		mu       sync.Mutex
-		answered time.Time
+		mu        sync.Mutex
+		answered  string
+		delivered time.Time
 	)
 	done := make(chan struct{})
 	n := t.Console.EventCount()
-	t.Console.SetScript(Script{Rewrite: func(path string, a *Answer) {
-		if !strings.HasSuffix(path, v0_1.PathFeed) {
-			return
-		}
-		mu.Lock()
-		defer mu.Unlock()
-		if !answered.IsZero() {
-			return
-		}
-		keyReplaced(t, a, envelope.AnswerOps(decode.OpFeed)[0])
-		answered = time.Now()
-		close(done)
-	}})
+	t.Console.SetScript(Script{
+		Rewrite: func(path string, a *Answer) {
+			if !strings.HasSuffix(path, v0_1.PathFeed) {
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if answered != "" {
+				return
+			}
+			keyReplaced(t, a, envelope.AnswerOps(decode.OpFeed)[0])
+			answered = a.RequestID
+		},
+		Delivered: func(path string, a *Answer) {
+			mu.Lock()
+			defer mu.Unlock()
+			if answered == "" || a.RequestID != answered || !delivered.IsZero() {
+				return
+			}
+			delivered = time.Now()
+			close(done)
+		},
+	})
 	select {
 	case <-done:
 	case <-time.After(patience):
@@ -475,17 +495,27 @@ func keyReplacedEndsTheKey(t *T) error {
 	}
 	t.Console.Settle(t.Ctx, 6*time.Second)
 	mu.Lock()
-	at := answered
+	at := delivered
 	mu.Unlock()
-	for _, e := range t.Console.EventsFrom(n) {
-		if e.At.After(at.Add(100 * time.Millisecond)) {
-			return afterKeyReplaced(t, &Failure{
-				Message: fmt.Sprintf("the connector sent a request to %s %v after its poll of the feed was answered key_replaced: the answer ends the key for the whole connection", e.Path, e.At.Sub(at).Round(time.Millisecond)),
-				Sent:    e.Body,
-			})
-		}
+	if e, ok := firstBegunAfter(t.Console.EventsFrom(n), at); ok {
+		return afterKeyReplaced(t, &Failure{
+			Message: fmt.Sprintf("the connector sent a request to %s %v after its poll of the feed was answered key_replaced: the answer ends the key for the whole connection", e.Path, e.Began.Sub(at).Round(time.Millisecond)),
+			Sent:    e.Body,
+		})
 	}
 	return afterKeyReplaced(t, nil)
+}
+
+// firstBegunAfter returns the first request that began after at. A request that began
+// before at was sent before the connector could have read what was delivered at at, and
+// one that finished after it, as a long upload does, is no later activity.
+func firstBegunAfter(events []Event, at time.Time) (Event, bool) {
+	for _, e := range events {
+		if e.Began.After(at) {
+			return e, true
+		}
+	}
+	return Event{}, false
 }
 
 // ---------------------------------------------------------------- the requests the connector signs
