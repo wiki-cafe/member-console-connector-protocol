@@ -403,7 +403,12 @@ func consoleBaseNotHTTPS(t *T) error {
 	}
 	defer t.Codes.Ended()
 	insecure := "http://" + strings.TrimPrefix(t.Console.Base, "https://")
-	rep, err := pairCall(t, secret, t.Console.PrivateKey(), func(m map[string]any) { m["console_base"] = insecure })
+	// The call comes from a key of its own, so that a connector that verifies the
+	// proof, pins the key and only then answers 400 is told from one that refuses the
+	// call before it pins anything. Under the console's key a repeat of the call after
+	// it would be answered paired by both.
+	unpinned := randomKey()
+	rep, err := pairCall(t, secret, unpinned, func(m map[string]any) { m["console_base"] = insecure })
 	if err != nil {
 		return err
 	}
