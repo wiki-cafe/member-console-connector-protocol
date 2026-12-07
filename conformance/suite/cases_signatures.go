@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -35,6 +36,7 @@ func init() {
 		{ID: "protocol-signatures/gzipped-answer-verifies", Group: ProtocolSignatures, Run: gzippedAnswer},
 		{ID: "protocol-signatures/repeated-webhook-id-answered-again", Group: ProtocolSignatures, Run: repeatedWebhookID},
 		{ID: "protocol-signatures/key-replaced-shown-and-not-retried", Group: ProtocolSignatures, Run: keyReplacedNotRetried},
+		{ID: "protocol-signatures/key-replaced-ends-the-key-on-every-endpoint", Group: ProtocolSignatures, Run: keyReplacedEndsTheKey},
 	}
 	for _, f := range refusedForgeries {
 		cases = append(cases, Case{
@@ -392,34 +394,98 @@ func gzippedAnswer(t *T) error {
 
 // ---------------------------------------------------------------- key_replaced
 
-func keyReplacedNotRetried(t *T) error {
+// keyReplaced rewrites an answer into a signed `key_replaced` whose `op` is answerOp.
+func keyReplaced(t *T, a *Answer, answerOp string) {
 	connection, key := t.Console.ConnectionID(), t.Console.PrivateKey()
+	body, err := decode.Marshal(&v0_1.KeyReplaced{
+		ProtocolVersion: v0_1.Version, ConnectionId: connection, Op: answerOp,
+		InReplyTo: a.RequestID, Outcome: decode.OutcomeKeyReplaced, ReplacedAt: timestamppb.New(time.Now().Add(-time.Minute)),
+	})
+	if err != nil {
+		return
+	}
+	m := newForged(connection, a.Header.Get("webhook-id"), key, body)
+	h, _ := m.Headers()
+	a.Header.Set("webhook-id", h.ID)
+	a.Header.Set("webhook-timestamp", h.Timestamp)
+	a.Header.Set("webhook-signature", h.Signature)
+	a.Status, a.Body = http.StatusOK, body
+}
+
+// afterKeyReplaced pairs the connector again once a case answered it `key_replaced`,
+// since a correct connector then sends nothing more until it is paired again, and
+// returns the case's error, or the pairing's.
+func afterKeyReplaced(t *T, err error) error {
+	t.Console.SetScript(Script{})
+	if perr := pairAgain(t); err == nil && perr != nil {
+		return fmt.Errorf("after the case the connector did not pair again: %w", perr)
+	}
+	return err
+}
+
+func keyReplacedNotRetried(t *T) error {
 	events, err := settledAfterAnnounce(t, Script{Rewrite: func(path string, a *Answer) {
-		if !strings.HasSuffix(path, v0_1.PathManifest) {
-			return
+		if strings.HasSuffix(path, v0_1.PathManifest) {
+			keyReplaced(t, a, decode.OpAnnounceResult)
 		}
-		body, err := decode.Marshal(&v0_1.KeyReplaced{
-			ProtocolVersion: v0_1.Version, ConnectionId: connection, Op: decode.OpAnnounceResult,
-			InReplyTo: a.RequestID, Outcome: decode.OutcomeKeyReplaced, ReplacedAt: timestamppb.New(time.Now().Add(-time.Minute)),
-		})
-		if err != nil {
-			return
-		}
-		m := newForged(connection, a.Header.Get("webhook-id"), key, body)
-		h, _ := m.Headers()
-		a.Header.Set("webhook-id", h.ID)
-		a.Header.Set("webhook-timestamp", h.Timestamp)
-		a.Header.Set("webhook-signature", h.Signature)
-		a.Status, a.Body = http.StatusOK, body
 	}}, 4*time.Second)
 	if err != nil {
-		return err
+		return afterKeyReplaced(t, err)
 	}
 	if len(events) > 1 {
-		return fmt.Errorf("the connector sent its announcement %d times after it was answered key_replaced", len(events))
+		return afterKeyReplaced(t, fmt.Errorf("the connector sent its announcement %d times after it was answered key_replaced", len(events)))
 	}
 	// What the connector shows its operator is its own: the suite sees the lack of a retry.
-	return nil
+	return afterKeyReplaced(t, nil)
+}
+
+// keyReplacedEndsTheKey answers a pull connector's poll of the feed `key_replaced` and
+// checks that nothing more comes from the connector, on any endpoint, for six seconds:
+// the answer ends the key for the whole connection, and a connector that stopped only
+// that poll polls again, under a new identifier, with the same key.
+func keyReplacedEndsTheKey(t *T) error {
+	if err := only(t, Pull); err != nil {
+		return err
+	}
+	var (
+		mu       sync.Mutex
+		answered time.Time
+	)
+	done := make(chan struct{})
+	n := t.Console.EventCount()
+	t.Console.SetScript(Script{Rewrite: func(path string, a *Answer) {
+		if !strings.HasSuffix(path, v0_1.PathFeed) {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if !answered.IsZero() {
+			return
+		}
+		keyReplaced(t, a, envelope.AnswerOps(decode.OpFeed)[0])
+		answered = time.Now()
+		close(done)
+	}})
+	select {
+	case <-done:
+	case <-time.After(patience):
+		return afterKeyReplaced(t, fmt.Errorf("the connector did not poll the feed within %v", patience))
+	case <-t.Ctx.Done():
+		return afterKeyReplaced(t, t.Ctx.Err())
+	}
+	t.Console.Settle(t.Ctx, 6*time.Second)
+	mu.Lock()
+	at := answered
+	mu.Unlock()
+	for _, e := range t.Console.EventsFrom(n) {
+		if e.At.After(at.Add(100 * time.Millisecond)) {
+			return afterKeyReplaced(t, &Failure{
+				Message: fmt.Sprintf("the connector sent a request to %s %v after its poll of the feed was answered key_replaced: the answer ends the key for the whole connection", e.Path, e.At.Sub(at).Round(time.Millisecond)),
+				Sent:    e.Body,
+			})
+		}
+	}
+	return afterKeyReplaced(t, nil)
 }
 
 // ---------------------------------------------------------------- the requests the connector signs

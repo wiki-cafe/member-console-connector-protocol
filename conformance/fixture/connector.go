@@ -222,6 +222,10 @@ type Faults struct {
 	// often it was refused, where a correct connector waits as for a request that got no
 	// answer.
 	RetriesARefusalAtOnce bool
+	// KeepsAReplacedKey stops only the message answered `key_replaced` and goes on
+	// signing every other request with the replaced key, where a correct connector
+	// sends nothing more under it until it is paired again.
+	KeepsAReplacedKey bool
 }
 
 // persisted is what the connector keeps across a restart and loses with its store.
@@ -264,6 +268,9 @@ type Connector struct {
 	callerKeys     []ed25519.PublicKey             // PinsKeyOfWrongProof: the key of every caller of `pair`
 	lost           bool                            // MakesAgainAfterLostStore: the connector lost its store at least once
 	forgotten      map[string][]*v0_1.ReadBackItem // ListsForgottenInReadBack: what each connection's read-back held of the recipients forgotten
+	// ended is the key a `key_replaced` answer ended: nothing more is sent under it until
+	// a pairing succeeds.
+	ended ed25519.PublicKey
 
 	// push
 	code  string
@@ -594,7 +601,15 @@ func (c *Connector) exchange(rt *runtime, base, path, connection string, key ed2
 	}
 	req := &retry.Request{ConnectionID: connection, WebhookID: id, Body: raw}
 	answers := envelope.Answers{ConnectionID: connection, Keys: keys}
+	// unanswered counts the attempts that got no answer, which alone end a request after
+	// attempts of them: a refusal is sent again however often it comes, and the request
+	// stays pending across the outages between refusals.
+	unanswered := 0
 	for n := 1; ; n++ {
+		if c.keyEnded(key) {
+			// A key that `key_replaced` ended signs nothing more, on any endpoint.
+			return nil, "", false
+		}
 		r := c.post(rt.ctx, base+path, req, key)
 		if rt.ctx.Err() != nil {
 			return nil, "", false
@@ -635,9 +650,13 @@ func (c *Connector) exchange(rt *runtime, base, path, connection string, key ed2
 					decoded = c.opts.Faults.read(decoded)
 					if outcomeOf(decoded) == decode.OutcomeKeyReplaced {
 						// The console took the key this message was signed by for one that
-						// pairing again replaced: the operator is shown it, and the message
-						// is not sent again.
-						c.show("%s was answered key_replaced: the key it was signed by was replaced", op)
+						// pairing again replaced: the key is ended for the whole connection,
+						// the operator is shown it, and nothing more is sent under it until
+						// the connector is paired again.
+						c.show("%s was answered key_replaced: the connection was paired again with another key, and nothing more is sent under this one", op)
+						if !c.opts.Faults.KeepsAReplacedKey {
+							c.endKey(key)
+						}
 						return nil, "", false
 					}
 					return decoded, answerOp, true
@@ -648,7 +667,10 @@ func (c *Connector) exchange(rt *runtime, base, path, connection string, key ed2
 				return nil, "", false
 			}
 		}
-		if c.opts.Faults.NeverRetries || (n >= attempts && !refused) {
+		if !refused {
+			unanswered++
+		}
+		if c.opts.Faults.NeverRetries || (unanswered >= attempts && !refused) {
 			return nil, "", false
 		}
 		ra, _ := retry.ParseRetryAfter(r.header.Get("Retry-After"), time.Now())
@@ -667,6 +689,20 @@ func (c *Connector) exchange(rt *runtime, base, path, connection string, key ed2
 			return nil, "", false
 		}
 	}
+}
+
+// endKey ends the key a `key_replaced` answer named: no request is signed by it again.
+func (c *Connector) endKey(key ed25519.PrivateKey) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ended = key.Public().(ed25519.PublicKey)
+}
+
+// keyEnded says whether `key_replaced` ended key.
+func (c *Connector) keyEnded(key ed25519.PrivateKey) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.ended != nil && c.ended.Equal(key.Public())
 }
 
 // refusalMessage is the `message` of a Connect error answer, for whoever runs the
@@ -963,6 +999,9 @@ func (s pushService) Pair(_ context.Context, req *connect.Request[v0_1.Pair]) (*
 		out.AnswerKey, out.AnswerProof, out.Manifest = r.AnswerKey, r.AnswerProof, s.c.opts.Manifest
 	}
 	if r.Pin != nil {
+		s.c.mu.Lock()
+		s.c.ended = nil
+		s.c.mu.Unlock()
 		rt, base, id := s.rt, r.ConsoleBase, r.ConnectionID
 		rt.wg.Add(1)
 		go func() {

@@ -504,6 +504,31 @@ func TestA400IsNotPairedAndNotSentAgain(t *testing.T) {
 	}
 }
 
+// A 401 and a 413 end no pairing: the same call is shown and sent again, under the same
+// message identifier, key and proof, a 401 as one that got no answer is and a 413 at the
+// backoff's cap, whether or not the refusal's body could be read.
+func TestA401AndA413AreShownAndTheSameCallSentAgain(t *testing.T) {
+	r := newPullRig(t)
+	first, err := r.puller.Call()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		s                 int
+		e                 error
+		refused, tooLarge bool
+	}{{401, nil, true, false}, {401, errors.New("the body is larger than 1 MiB"), true, false}, {413, nil, false, true}, {413, errors.New("unreadable"), false, true}} {
+		g := r.puller.ReceiveStatus(c.s, c.e)
+		if !g.Retry || !g.Show || g.Refused != c.refused || g.TooLarge != c.tooLarge || g.NoFurtherCalls || !r.puller.CanCall() {
+			t.Errorf("%d, %v: %+v", c.s, c.e, g)
+		}
+		again, err := r.puller.Call()
+		if err != nil || again != first {
+			t.Errorf("%d: the call sent again is %+v, not %+v: %v", c.s, again, first, err)
+		}
+	}
+}
+
 func TestNewPullerRefusesAWrongKey(t *testing.T) {
 	r := newPullRig(t)
 	if _, err := pairing.NewPuller(r.code, ed25519.PrivateKey("short")); err == nil {

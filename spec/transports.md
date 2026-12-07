@@ -43,8 +43,10 @@ accepted and one of 1,048,577 is not.
 - A receiver stops reading once the decoded bytes pass the bound, so a small coded body
   cannot make it hold more, and refuses the body whole: it never reads a body cut short
   at the bound.
-- A receiver answers a request whose body passes the bound with HTTP status 413 and the
-  Connect error code `resource_exhausted` (`json-spelling.md`). An answer that passes it
+- A receiver answers a request whose headers pass their checks and whose body passes
+  the bound with HTTP status 413 and the Connect error code `resource_exhausted`
+  (`json-spelling.md`); one whose headers fail is answered 401 before its body is read
+  (`signatures.md`, "The answer to a refused request"). An answer that passes the bound
   is refused as any answer that fails a check is (`signatures.md`).
 
 ## The console's base and the connector's address
@@ -78,7 +80,8 @@ such as `targets`, is refused with nothing applied (`signatures.md`).
 
 - `pair` is answered with a `pair_result` whose `outcome` is `paired`, `proof_failed`,
   `no_code`, `code_proved_twice` or, under pull, `refused`. A `pair` malformed as
-  `pairing.md` defines is answered with HTTP status 400 and no body.
+  `pairing.md` defines, whose headers pass their checks and whose body is within the
+  bound, is answered with HTTP status 400 and no body.
 - The connector's manifest rides as `manifest` in the `pair` call under pull, in a
   `pair_result` answer whose outcome is `paired` under push, and in every
   `announce`.

@@ -129,6 +129,12 @@ var mutantRows = []mutantRow{
 		pull: []string{refusedAnnouncementCase, refusedFeedAnswerCase, refusedFeedPollCase, refusedFullReadCase},
 	},
 	{
+		// Under push the connector's only requests are its announcement and its full read.
+		name: "keeps a replaced key", faults: fixture.Faults{KeepsAReplacedKey: true}, groups: true,
+		push: []string{},
+		pull: []string{"protocol-signatures/key-replaced-ends-the-key-on-every-endpoint"},
+	},
+	{
 		name: "sends a refused request again within a second", faults: fixture.Faults{RetriesARefusalAtOnce: true}, groups: true,
 		push: []string{refusedAnnouncementCase, refusedFullReadCase},
 		pull: []string{refusedAnnouncementCase, refusedFeedAnswerCase, refusedFeedPollCase, refusedFullReadCase},

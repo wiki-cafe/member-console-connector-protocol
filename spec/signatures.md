@@ -259,10 +259,17 @@ whether or not the connection is suspended. The answer is signed with the consol
 key for the connection, carries `in_reply_to` for the message, and carries the time
 the key was replaced as `replaced_at`.
 
-A connector that gets `key_replaced` shows it to its operator and does not send that
-message again. A connector that gets `key_replaced` to an acquire refuses its
-holder's create and takes no fallback. The console MAY answer any request a
-connector sends with `key_replaced`.
+A console answers so for at least 30 days after the replacement. After that it MAY
+refuse such a message as one whose signature does not verify, with HTTP status 401
+(see "The answer to a refused request"). A console MAY keep a replaced key for longer.
+
+`key_replaced` ends the key it answers, for the whole connection. A connector that gets
+it stops signing with that key: it sends no further message signed by it, on any
+endpoint, neither the message it answers nor a poll, an answer, an announcement or a
+page of a full read, and shows its operator that the connection was paired again with
+another key. It sends again once it is paired again, under the new key. A connector
+that gets `key_replaced` to an acquire refuses its holder's create and takes no
+fallback. The console MAY answer any request a connector sends with `key_replaced`.
 
 ## An answer that is not an answer
 

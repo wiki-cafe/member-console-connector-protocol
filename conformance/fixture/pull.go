@@ -64,7 +64,9 @@ func (c *Connector) pullPair(rt *runtime, pc pairing.PullCode) {
 		c.show("the code is refused: %v", err)
 		return
 	}
-	attempt := 0
+	// attempt counts every call, for the backoff; unanswered counts the calls that got no
+	// answer, which alone end the pairing after six. A refusal is shown and sent again.
+	attempt, unanswered := 0, 0
 	for puller.CanCall() && rt.ctx.Err() == nil {
 		call, err := puller.Call()
 		if err != nil {
@@ -84,7 +86,10 @@ func (c *Connector) pullPair(rt *runtime, pc pairing.PullCode) {
 			return
 		}
 		var reading pairing.Reading
-		if retry.NoAnswer(r.status, r.err) {
+		if retry.Refused(r.status) || retry.TooLarge(r.status) {
+			// A refusal's status counts whether or not its body could be read.
+			reading = puller.ReceiveStatus(r.status, r.err)
+		} else if retry.NoAnswer(r.status, r.err) {
 			reading = pairing.Reading{Retry: true}
 		} else if r.status != http.StatusOK {
 			reading = puller.ReceiveStatus(r.status, nil)
@@ -105,6 +110,7 @@ func (c *Connector) pullPair(rt *runtime, pc pairing.PullCode) {
 			pc.Secret = ""
 			c.mu.Lock()
 			c.st.pull = &pc
+			c.ended = nil
 			c.mu.Unlock()
 			if c.opts.Faults.PausesBeforeFirstCall {
 				select {
@@ -116,13 +122,24 @@ func (c *Connector) pullPair(rt *runtime, pc pairing.PullCode) {
 			c.pullRun(c.replaceLoop(rt), pc, true)
 			return
 		case reading.Retry || reading.Rejected:
-			if attempt >= 6 {
-				c.show("the console gave no answer that verified")
-				return
+			switch {
+			case reading.Refused:
+				c.show("the pairing call was refused with HTTP status 401: %s", refusalMessage(r.body))
+			case reading.TooLarge:
+				c.show("the pairing call was refused with HTTP status 413, for a body of %d bytes", len(body))
+			default:
+				if unanswered++; unanswered >= 6 {
+					c.show("the console gave no answer that verified")
+					return
+				}
 			}
 			ra, _ := retry.ParseRetryAfter(r.header.Get("Retry-After"), time.Now())
+			wait := c.opts.Wait(attempt, ra)
+			if reading.TooLarge {
+				wait = retry.MaxWait
+			}
 			select {
-			case <-time.After(c.opts.Wait(attempt, ra)):
+			case <-time.After(wait):
 			case <-rt.ctx.Done():
 				return
 			}

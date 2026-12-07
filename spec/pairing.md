@@ -244,7 +244,8 @@ A receiver refuses, without stretching the secret and spending no attempt, a `pa
 - whose `caller_key` or `proof` does not decode to 32 bytes, or
 - sent to a push connector, whose `console_base` is not an `https` URL with a host and with no user information, query, fragment or trailing slash, and with a port, if any, from 1 to 65535. A bare `?` is a query, a bare `#` a fragment and a colon with no port is a refused port.
 
-It answers with HTTP status 400 and no body. The caller reads that answer as not
+It answers with HTTP status 400 and no body, once the call's headers pass their checks
+and its body is within the bound (below). The caller reads that answer as not
 paired, pins nothing, and does not send that call again. The forms that do not
 decode are a padded value, a value in the standard base64 alphabet, a value in the
 `whpk_` form and a value of 31 or 33 bytes. Four wrong proofs after such a call leave
