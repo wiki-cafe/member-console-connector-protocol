@@ -37,6 +37,9 @@ type forgedMsg struct {
 	// SignCoded makes the signature cover the coded bytes.
 	Encoding  string
 	SignCoded bool
+	// Hollow, with the gzip coding, writes empty stored blocks, which carry no byte,
+	// before the body until the coded body is at least this many bytes long.
+	Hollow int
 	// Entries makes the signature entries from the digest, one `v2a` entry for each
 	// key when nil.
 	Entries func(digest []byte, keys []ed25519.PrivateKey) []string
@@ -59,6 +62,12 @@ func (m *forgedMsg) Wire() []byte {
 	}
 	var b bytes.Buffer
 	zw := gzip.NewWriter(&b)
+	if m.Hollow > 0 {
+		zw, _ = gzip.NewWriterLevel(&b, gzip.NoCompression)
+		for b.Len() < m.Hollow {
+			_ = zw.Flush() // a buffer takes every write
+		}
+	}
 	_, _ = zw.Write(m.Body) // a buffer takes every write
 	_ = zw.Close()
 	return b.Bytes()
@@ -265,6 +274,10 @@ var acceptedForgeries = []forgery{
 	}},
 	{name: "gzipped-body-signed-uncoded-accepted", what: "a gzipped body signed over its uncoded bytes", accept: true, edit: func(m *forgedMsg) {
 		m.Encoding = "gzip"
+	}},
+	{name: "gzipped-body-of-1-mib-in-3-mib-accepted", what: "a gzipped body of exactly 1,048,576 bytes decoded, 3 MiB coded in empty blocks", accept: true, edit: func(m *forgedMsg) {
+		paddedTo(sign.MaxBodyBytes)(m)
+		m.Encoding, m.Hollow = "gzip", 3<<20
 	}},
 	{name: "timestamp-four-minutes-old-accepted", what: "a timestamp four minutes old", accept: true, edit: func(m *forgedMsg) {
 		m.At = m.At.Add(-4 * time.Minute)

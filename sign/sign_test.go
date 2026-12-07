@@ -448,10 +448,9 @@ func TestTheHeadersAreCheckedBeforeTheBody(t *testing.T) {
 	}
 }
 
-// The bound counts a coded body's decoded bytes: a body of exactly 1 MiB written in gzip
-// with no compression, longer than 1 MiB as it came, is read whole, and one byte more is
-// refused. A stream of empty gzip blocks, which carries nothing, is read no further than
-// MaxCodedBytes and refused.
+// The bound counts a coded body's decoded bytes and no coded byte: a body of exactly 1 MiB
+// written in gzip with no compression, longer than 1 MiB as it came, is read whole, and
+// one byte more is refused.
 func TestReadBodyBoundsTheDecodedBytesOfACodedBody(t *testing.T) {
 	stored := func(n int) []byte {
 		var buf bytes.Buffer
@@ -473,25 +472,59 @@ func TestReadBodyBoundsTheDecodedBytesOfACodedBody(t *testing.T) {
 	if _, err := sign.ReadBody(bytes.NewReader(stored(sign.MaxBodyBytes+1)), "gzip"); !errors.Is(err, sign.ErrTooLarge) {
 		t.Fatalf("a coded body one byte longer: %v", err)
 	}
-	// The gzip header, then empty stored blocks that are not the last, forever.
-	head := []byte{0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff}
-	empty := bytes.Repeat([]byte{0, 0, 0, 0xff, 0xff}, sign.MaxCodedBytes/5+2)
-	if _, err := sign.ReadBody(io.MultiReader(bytes.NewReader(head), bytes.NewReader(empty), endless{}), "gzip"); !errors.Is(err, sign.ErrTooLarge) {
-		t.Fatalf("a stream of empty blocks: %v", err)
-	}
 	if _, err := sign.ReadBody(bytes.NewReader([]byte("{}")), "br"); !errors.Is(err, sign.ErrCoding) {
 		t.Fatalf("a coding this reader does not remove: %v", err)
 	}
 }
 
-// endless is a reader that never ends, of empty stored deflate blocks.
-type endless struct{}
-
-func (endless) Read(p []byte) (int, error) {
-	block := []byte{0, 0, 0, 0xff, 0xff}
-	n := 0
-	for n+len(block) <= len(p) {
-		n += copy(p[n:], block)
+// emptyBlocks writes a gzip stream of empty stored blocks, as many as make it at least
+// coded bytes long, and then body.
+func emptyBlocks(coded int, body []byte) []byte {
+	var buf bytes.Buffer
+	zw, _ := gzip.NewWriterLevel(&buf, gzip.NoCompression)
+	for buf.Len() < coded {
+		zw.Flush()
 	}
-	return n, nil
+	zw.Write(body)
+	zw.Close()
+	return buf.Bytes()
 }
+
+// A valid gzip stream of about 3 MiB whose decoded body is exactly 1 MiB is read whole:
+// empty stored blocks carry nothing, and no limit on the coded bytes refuses them.
+func TestReadBodyAcceptsAnyCodedLengthOfAnExactBody(t *testing.T) {
+	body := append(bytes.Repeat([]byte{' '}, sign.MaxBodyBytes-2), '{', '}')
+	coded := emptyBlocks(3<<20, body)
+	if len(coded) < 3<<20 {
+		t.Fatalf("the coded body is %d bytes, not 3 MiB", len(coded))
+	}
+	got, err := sign.ReadBody(bytes.NewReader(coded), "gzip")
+	if err != nil || !bytes.Equal(got, body) {
+		t.Fatalf("%d coded bytes of exactly 1 MiB decoded: %d bytes, %v", len(coded), len(got), err)
+	}
+	if got, err := sign.DecodeBody("gzip", coded); err != nil || len(got) != sign.MaxBodyBytes {
+		t.Fatalf("DecodeBody: %d bytes, %v", len(got), err)
+	}
+	over := emptyBlocks(3<<20, append(body, ' '))
+	if _, err := sign.ReadBody(bytes.NewReader(over), "gzip"); !errors.Is(err, sign.ErrTooLarge) {
+		t.Fatalf("the same stream with one byte more: %v", err)
+	}
+}
+
+// A stream that stops with an error of its own, as one does that passes its deadline, is
+// that error and not a body in no coding.
+func TestReadBodyKeepsTheErrorOfAStreamThatCannotBeRead(t *testing.T) {
+	stalled := errors.New("the read deadline passed")
+	head := []byte{0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff}
+	r := io.MultiReader(bytes.NewReader(head), bytes.NewReader(bytes.Repeat([]byte{0, 0, 0, 0xff, 0xff}, 1000)), errReader{stalled})
+	if _, err := sign.ReadBody(r, "gzip"); !errors.Is(err, stalled) || errors.Is(err, sign.ErrCoding) {
+		t.Fatalf("a stream that stalls: %v", err)
+	}
+	if _, err := sign.ReadBody(bytes.NewReader([]byte("not gzip at all")), "gzip"); !errors.Is(err, sign.ErrCoding) {
+		t.Fatalf("a body that is no gzip stream: %v", err)
+	}
+}
+
+type errReader struct{ err error }
+
+func (e errReader) Read([]byte) (int, error) { return 0, e.err }

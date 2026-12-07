@@ -212,10 +212,10 @@ func (c *Console) observe(next http.Handler) http.Handler {
 		}
 		// The body is read with its content coding removed, to the bound of its decoded
 		// bytes, as a console reads it.
-		body, err := sign.ReadBody(http.MaxBytesReader(w, r.Body, sign.MaxCodedBytes), r.Header.Get("Content-Encoding"))
-		var tooLong *http.MaxBytesError
+		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(envelope.ReadDeadline))
+		body, err := sign.ReadBody(r.Body, r.Header.Get("Content-Encoding"))
 		switch {
-		case errors.Is(err, sign.ErrTooLarge), errors.As(err, &tooLong):
+		case errors.Is(err, sign.ErrTooLarge):
 			envelope.Refuse(w, http.StatusRequestEntityTooLarge, "resource_exhausted", envelope.TooLarge)
 			return
 		case err != nil:

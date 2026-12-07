@@ -242,6 +242,10 @@ type Faults struct {
 	// TakesABodyPastTheBound reads a body longer than 1 MiB whole and acts on it, where a
 	// correct receiver refuses it whole: a push with 413, an answer as no answer.
 	TakesABodyPastTheBound bool
+	// CapsACodedBody refuses a body in a content coding of more than 2 MiB as it came,
+	// however few bytes it decodes to, where a correct receiver bounds only the decoded
+	// bytes: a push with 413, an answer as no answer.
+	CapsACodedBody bool
 	// MeetsA413WithItsBackoff sends a request refused with 413 again after its own
 	// backoff, where a correct connector waits the backoff's cap of five minutes.
 	MeetsA413WithItsBackoff bool
@@ -610,7 +614,14 @@ func (c *Connector) post(ctx context.Context, url string, req *retry.Request, ke
 	r := reply{status: resp.StatusCode, header: resp.Header.Clone(), coded: resp.Header.Get("Content-Encoding")}
 	r.header.Del("Content-Encoding")
 	if c.opts.Faults.TakesABodyPastTheBound && r.coded == "" {
-		r.body, r.err = io.ReadAll(io.LimitReader(resp.Body, sign.MaxCodedBytes))
+		r.body, r.err = io.ReadAll(io.LimitReader(resp.Body, readLimit))
+		return r
+	}
+	if c.opts.Faults.CapsACodedBody && r.coded != "" {
+		r.body, r.err = io.ReadAll(io.LimitReader(resp.Body, codedCap+1))
+		if len(r.body) > codedCap {
+			r.body, r.err = nil, sign.ErrTooLarge
+		}
 		return r
 	}
 	// An answer longer than the bound is refused whole, and counts as no answer; the

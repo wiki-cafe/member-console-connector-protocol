@@ -185,6 +185,8 @@ var breakRows = []struct {
 	{"proves a new code under the key it has", Pull, "connector-pairing/each-new-code-proved-under-a-new-key", fixture.Faults{KeepsItsKeyAcrossCodes: true}},
 	{"accepts a header of nine entries", Push, "protocol-signatures/nine-entries-refused", fixture.Faults{AcceptsMoreThanEightEntries: true}},
 	{"accepts a header of nine entries", Pull, "protocol-signatures/nine-entries-refused", fixture.Faults{AcceptsMoreThanEightEntries: true}},
+	{"refuses a coded body of 3 MiB that decodes to exactly 1 MiB", Push, "protocol-signatures/accepted-spellings", fixture.Faults{CapsACodedBody: true}},
+	{"refuses a coded body of 3 MiB that decodes to exactly 1 MiB", Pull, "protocol-signatures/accepted-spellings", fixture.Faults{CapsACodedBody: true}},
 	{"takes a body past the bound", Push, "protocol-signatures/body-past-the-bound-refused", fixture.Faults{TakesABodyPastTheBound: true}},
 	{"takes a body past the bound", Pull, "protocol-signatures/body-past-the-bound-refused", fixture.Faults{TakesABodyPastTheBound: true}},
 	{"meets a 413 with its own backoff", Push, refused413Case, fixture.Faults{MeetsA413WithItsBackoff: true}},

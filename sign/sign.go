@@ -243,12 +243,6 @@ func parseTimestamp(s string) (int64, bool) {
 	return n, true
 }
 
-// MaxCodedBytes is the most bytes of a coded body a reader takes as it came: twice
-// MaxBodyBytes. A coding that needs more to carry a body within the bound carries
-// nothing a sender writes, such as a stream of empty gzip blocks, and the body is
-// refused with ErrTooLarge.
-const MaxCodedBytes = 2 * MaxBodyBytes
-
 // DecodeBody removes a content coding: none, `identity`, `gzip`, `deflate` or
 // their `x-` spellings. Any other coding and a stacked one fail with ErrCoding, and a
 // body that is longer than MaxBodyBytes once decoded fails with ErrTooLarge: the
@@ -261,8 +255,10 @@ func DecodeBody(contentEncoding string, body []byte) ([]byte, error) {
 // and returns the decoded bytes. It stops reading once the decoded bytes pass
 // MaxBodyBytes and refuses the body whole with ErrTooLarge, never returning one cut
 // short, so a body of exactly the bound is read whatever its coded size, and a small
-// coded body cannot make it hold more. Of a coded body it reads at most MaxCodedBytes
-// as it came.
+// coded body cannot make it hold more. Only the decoded bytes are bounded: a coded
+// body may be longer than the bound, and any number of its bytes may carry no decoded
+// byte, as a run of empty gzip blocks does. A reader that is given a stream which does
+// not end bounds it by its deadline, the request's.
 func ReadBody(r io.Reader, contentEncoding string) ([]byte, error) {
 	c := coding(contentEncoding)
 	if c == "" {
@@ -278,22 +274,44 @@ func ReadBody(r io.Reader, contentEncoding string) ([]byte, error) {
 	if c == "?" {
 		return nil, ErrCoding
 	}
-	coded := &io.LimitedReader{R: r, N: MaxCodedBytes + 1}
-	dec, err := decoder(c, coded)
+	src := &failing{r: r}
+	dec, err := decoder(c, src)
 	if err != nil {
-		if coded.N <= 0 {
-			return nil, ErrTooLarge
-		}
-		return nil, fmt.Errorf("%w: %v", ErrCoding, err)
+		return nil, codingErr(src, err)
 	}
 	out, err := io.ReadAll(io.LimitReader(dec, MaxBodyBytes+1))
 	switch {
-	case len(out) > MaxBodyBytes, coded.N <= 0:
+	case len(out) > MaxBodyBytes:
 		return nil, ErrTooLarge
 	case err != nil:
-		return nil, fmt.Errorf("%w: %v", ErrCoding, err)
+		return nil, codingErr(src, err)
 	}
 	return out, nil
+}
+
+// failing remembers the error, other than the end, that the body's own reader gave, so
+// that a body which could not be read is told from a body that is not in its coding.
+type failing struct {
+	r   io.Reader
+	err error
+}
+
+func (f *failing) Read(p []byte) (int, error) {
+	n, err := f.r.Read(p)
+	if err != nil && err != io.EOF && f.err == nil {
+		f.err = err
+	}
+	return n, err
+}
+
+// codingErr is the error of a body the decoder could not read: the reader's own error
+// when the body could not be read, such as one that passed its deadline, and ErrCoding
+// when the bytes read are no stream of the coding.
+func codingErr(src *failing, err error) error {
+	if src.err != nil {
+		return src.err
+	}
+	return fmt.Errorf("%w: %v", ErrCoding, err)
 }
 
 // coding names a body's content coding: "" for none, "gzip" or "deflate", or "?" for

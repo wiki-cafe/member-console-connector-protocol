@@ -151,13 +151,20 @@ func guessed(body []byte) []byte {
 	return body
 }
 
+// codedCap is the most bytes of a coded body that a connector with CapsACodedBody takes,
+// and readLimit the most bytes that a connector with TakesABodyPastTheBound reads.
+const (
+	codedCap  = 2 * sign.MaxBodyBytes
+	readLimit = 2 * sign.MaxBodyBytes
+)
+
 // faultyRequests puts the faults that act on a request before the envelope's checks.
 // It leaves the `pair` call alone, which is verified under the key it carries.
 func (c *Connector) faultyRequests(next http.Handler, connection string, pinned func() sign.Keys) http.Handler {
 	f := c.opts.Faults
 	if !f.SkipsSignatureCheck && !f.RefusesReservedField && !f.ActsOnReservedField && !f.PinsKeyOfWrongProof &&
 		!f.GuessesAKind && !f.GuessesEveryKind && !f.relaxesEnvelope() && !f.PairsToAnyConsoleBase &&
-		!f.AcceptsMoreThanEightEntries && !f.TakesABodyPastTheBound {
+		!f.AcceptsMoreThanEightEntries && !f.TakesABodyPastTheBound && !f.CapsACodedBody {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -176,11 +183,23 @@ func (c *Connector) faultyRequests(next http.Handler, connection string, pinned 
 		}
 		limit := int64(sign.MaxBodyBytes + 1)
 		if f.TakesABodyPastTheBound {
-			limit = sign.MaxCodedBytes
+			limit = readLimit
+		}
+		if r.Header.Get("Content-Encoding") != "" {
+			// A coded body is bounded by its decoded bytes, which DecodeBody counts, and a
+			// coded one may be longer than the bound; only the fault caps what it takes.
+			limit = 16 * sign.MaxBodyBytes
+			if f.CapsACodedBody {
+				limit = codedCap + 1
+			}
 		}
 		raw, err := io.ReadAll(io.LimitReader(r.Body, limit))
 		if err != nil {
 			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if f.CapsACodedBody && r.Header.Get("Content-Encoding") != "" && len(raw) > codedCap {
+			envelope.Refuse(w, http.StatusRequestEntityTooLarge, "resource_exhausted", envelope.TooLarge)
 			return
 		}
 		body, err := sign.DecodeBody(r.Header.Get("Content-Encoding"), raw)

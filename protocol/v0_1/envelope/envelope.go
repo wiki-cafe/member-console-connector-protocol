@@ -319,6 +319,10 @@ const TooLarge = "the body is larger than 1 MiB"
 // A sender reads nothing from it.
 const Challenge = "Webhook-Signature"
 
+// ReadDeadline is how long a receiver gives a request's body, from the moment its
+// headers pass, and so bounds a coded stream that does not end.
+const ReadDeadline = 30 * time.Second
+
 // Refuse writes a Connect error answer: `code` and `message`, no `details` and no
 // outcome. message is for whoever runs the sender, and no program parses it. A 401
 // carries the challenge.
@@ -347,11 +351,13 @@ func (c Config) guard(ep endpoint, next http.Handler) http.Handler {
 			return
 		}
 		// A receiver removes any content coding as it reads, before it verifies, and stops
-		// once the decoded bytes pass the bound, whatever the body's coded size.
-		body, err := sign.ReadBody(http.MaxBytesReader(w, r.Body, sign.MaxCodedBytes), r.Header.Get("Content-Encoding"))
-		var tooLong *http.MaxBytesError
+		// once the decoded bytes pass the bound, whatever the body's coded size. No limit
+		// is set on the coded bytes, so a stream that does not end is bounded by the
+		// request's read deadline.
+		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(ReadDeadline))
+		body, err := sign.ReadBody(r.Body, r.Header.Get("Content-Encoding"))
 		switch {
-		case errors.Is(err, sign.ErrTooLarge), errors.As(err, &tooLong):
+		case errors.Is(err, sign.ErrTooLarge):
 			Refuse(w, http.StatusRequestEntityTooLarge, "resource_exhausted", TooLarge)
 			return
 		case errors.Is(err, sign.ErrCoding):

@@ -128,7 +128,10 @@ type request struct {
 	gzipBody    bool
 	// stored writes the gzip body with no compression, so that it is longer coded than
 	// decoded.
-	stored   bool
+	stored bool
+	// hollow writes empty stored blocks before the body until the coded body is at least
+	// this long.
+	hollow   int
 	unsigned bool
 }
 
@@ -154,6 +157,9 @@ func (r request) do(t *testing.T, srv *httptest.Server) *http.Response {
 			level = gzip.NoCompression
 		}
 		zw, _ := gzip.NewWriterLevel(&b, level)
+		for b.Len() < r.hollow {
+			_ = zw.Flush()
+		}
 		_, _ = zw.Write(wire)
 		_ = zw.Close()
 		wire = b.Bytes()
@@ -484,6 +490,27 @@ func TestTheBoundCountsTheDecodedBytesOfACodedRequest(t *testing.T) {
 	body = readAll(t, res)
 	if !tooLarge(res, body) || svc.applies.Load() != 1 {
 		t.Fatalf("a coded body one byte longer: status %d: %.300s", res.StatusCode, body)
+	}
+}
+
+// A valid gzip body of about 3 MiB, empty stored blocks and then a body of exactly 1 MiB,
+// is taken: no limit on the coded bytes refuses it.
+func TestACodedRequestOfAnyLengthWhoseDecodedBytesAreWithinTheBoundIsTaken(t *testing.T) {
+	srv, svc := server(t)
+	r := request{path: v0_1.PathApply, body: paddedApply(t, sign.MaxBodyBytes), gzipBody: true, stored: true, hollow: 3 << 20}
+	res := r.do(t, srv)
+	body := readAll(t, res)
+	if res.StatusCode != 200 || svc.applies.Load() != 1 {
+		t.Fatalf("status %d: %.300s", res.StatusCode, body)
+	}
+	if n := res.Request.ContentLength; n < 3<<20 {
+		t.Fatalf("the coded body sent is %d bytes, not 3 MiB", n)
+	}
+	r.body = paddedApply(t, sign.MaxBodyBytes+1)
+	res = r.do(t, srv)
+	body = readAll(t, res)
+	if !tooLarge(res, body) || svc.applies.Load() != 1 {
+		t.Fatalf("one byte more: status %d: %.300s", res.StatusCode, body)
 	}
 }
 
