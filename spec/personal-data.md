@@ -55,8 +55,11 @@ one of:
   connection's approved manifest declares.
 
 A manifest's provider key, key names, step identifiers, labels and sentences are chosen
-by the application, read and approved by an operator (`manifest.md`), and kept by the
-console only as the manifest.
+by the application and read and approved by an operator (`manifest.md`). A console
+keeps the manifest, copies its names where it uses them, such as a key's name into
+every record that carries the key, and shows them to operators. It shows members the
+provider's and each key's `display_name`, and a switch's `while_off` where
+`manifest.md` says so.
 
 ### Tokens
 
