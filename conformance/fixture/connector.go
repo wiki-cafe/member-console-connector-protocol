@@ -22,6 +22,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -241,6 +242,9 @@ type Faults struct {
 	// MeetsA413WithItsBackoff sends a request refused with 413 again after its own
 	// backoff, where a correct connector waits the backoff's cap of five minutes.
 	MeetsA413WithItsBackoff bool
+	// KeepsItsKeyAcrossCodes proves a new code under the key it was paired with, where a
+	// correct connector makes a new key for each new code it proves.
+	KeepsItsKeyAcrossCodes bool
 	// KeepsAReplacedKey stops only the message answered `key_replaced` and goes on
 	// signing every other request with the replaced key, where a correct connector
 	// sends nothing more under it until it is paired again.
@@ -294,10 +298,13 @@ type Connector struct {
 	// push
 	code  string
 	codes []string
-	ln    net.Listener
-	srv   *http.Server
-	addr  string
-	ca    []byte
+	// codeKey is the key the code shown now is proved under: the `answer_key` of the
+	// answer to its first call, which becomes the connector's key when the call pins.
+	codeKey ed25519.PrivateKey
+	ln      net.Listener
+	srv     *http.Server
+	addr    string
+	ca      []byte
 }
 
 // New starts a reference connector. Close stops it.
@@ -338,6 +345,16 @@ func New(o Options) (*Connector, error) {
 		}
 	}
 	return c, nil
+}
+
+// keyForACode is the key a new code is proved under: a new one, or for
+// KeepsItsKeyAcrossCodes the key the connector has.
+func (c *Connector) keyForACode() (ed25519.PrivateKey, error) {
+	if c.opts.Faults.KeepsItsKeyAcrossCodes {
+		return c.keyNow(), nil
+	}
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	return key, err
 }
 
 func (c *Connector) newIdentity() error {
@@ -984,6 +1001,10 @@ func (c *Connector) pushHandler(w http.ResponseWriter, r *http.Request) {
 	v := c.verifier(rt)
 	c.mu.Lock()
 	key := c.st.key
+	if strings.Contains(r.URL.Path, v0_1.PathPair) && c.codeKey != nil {
+		// An answer to `pair` is signed under the key the code is proved under.
+		key = c.codeKey
+	}
 	c.mu.Unlock()
 	mux := http.NewServeMux()
 	envelope.Mount(mux, envelope.Config{
@@ -1025,6 +1046,9 @@ func (s pushService) Pair(_ context.Context, req *connect.Request[v0_1.Pair]) (*
 	if r.Pin != nil {
 		s.c.mu.Lock()
 		s.c.ended = nil
+		if s.c.codeKey != nil {
+			s.c.st.key = s.c.codeKey
+		}
 		s.c.mu.Unlock()
 		rt, base, id := s.rt, r.ConsoleBase, r.ConnectionID
 		rt.wg.Add(1)
@@ -1097,8 +1121,13 @@ func (c *Connector) NewCode() (string, error) {
 	if rt == nil {
 		return "", errors.New("fixture: the connector is stopped")
 	}
+	// A new code is proved under a new key, kept across every retry of the code's call.
+	key, err := c.keyForACode()
+	if err != nil {
+		return "", err
+	}
 	c.mu.Lock()
-	v, err := pairing.NewVerifier(c.st.key, c.st.pairing)
+	v, err := pairing.NewVerifier(key, c.st.pairing)
 	c.mu.Unlock()
 	if err != nil {
 		return "", err
@@ -1111,6 +1140,7 @@ func (c *Connector) NewCode() (string, error) {
 	// one, as an operator's new code ends the old.
 	c.mu.Lock()
 	rt.verifier = v
+	c.codeKey = key
 	c.code = shown
 	c.codes = append(c.codes, shown)
 	c.mu.Unlock()

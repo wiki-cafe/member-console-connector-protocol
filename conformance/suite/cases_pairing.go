@@ -44,6 +44,7 @@ func init() {
 		{ID: "connector-pairing/wrong-answer-proof-pins-nothing", Group: ConnectorPairing, Run: wrongAnswerProof},
 		{ID: "connector-pairing/second-key-first-drops-the-console-key", Group: ConnectorPairing, Run: secondKeyFirst},
 		{ID: "connector-pairing/lost-answer-retried-under-the-same-key", Group: ConnectorPairing, Run: lostAnswerRetried},
+		{ID: "connector-pairing/each-new-code-proved-under-a-new-key", Group: ConnectorPairing, Run: newCodeNewKey},
 		{ID: "connector-pairing/unaccepted-authority-pairs-nothing", Group: ConnectorPairing, Run: unacceptedAuthority},
 		{ID: "connector-pairing/second-connection-applies-nothing-from-the-first", Group: ConnectorPairing, Run: secondConnection},
 	} {
@@ -180,6 +181,23 @@ func awaitPairing(t *T, before int) error {
 		}
 		return false
 	})
+	return nil
+}
+
+// newCodeNewKey pairs the connector again with a new code and checks the key the new
+// code was proved under is not the key the connector was paired with: a connector makes
+// a new key for each new code it proves (spec/pairing.md).
+func newCodeNewKey(t *T) error {
+	before := t.Console.ConnectorKey()
+	if before == nil {
+		return fmt.Errorf("the console holds no key of the connector")
+	}
+	if err := pairAgain(t); err != nil {
+		return err
+	}
+	if after := t.Console.ConnectorKey(); after.Equal(before) {
+		return fmt.Errorf("the connector proved a new code under the key it was paired with, %s: a connector makes a new key for each new code it proves", sign.EncodeKey(after))
+	}
 	return nil
 }
 

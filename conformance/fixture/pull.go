@@ -58,7 +58,13 @@ func (c *Connector) keyNow() ed25519.PrivateKey {
 // the code, pinning it only after a `paired` answer signed by it whose answer_proof
 // verifies.
 func (c *Connector) pullPair(rt *runtime, pc pairing.PullCode) {
-	key := c.keyNow()
+	// A new code is proved under a new key, kept across every retry of the call; it
+	// becomes the connector's key once the pairing succeeds.
+	key, err := c.keyForACode()
+	if err != nil {
+		c.show("no key for the code: %v", err)
+		return
+	}
 	puller, err := pairing.NewPuller(pc, key)
 	if err != nil {
 		c.show("the code is refused: %v", err)
@@ -110,6 +116,7 @@ func (c *Connector) pullPair(rt *runtime, pc pairing.PullCode) {
 			pc.Secret = ""
 			c.mu.Lock()
 			c.st.pull = &pc
+			c.st.key = key
 			c.ended = nil
 			c.mu.Unlock()
 			if c.opts.Faults.PausesBeforeFirstCall {

@@ -5,6 +5,8 @@ package pair
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -42,15 +44,19 @@ type Pull struct {
 }
 
 // Run pairs with the console the code names. The call carries the manifest; the
-// sidecar's key is the pending key the store keeps, the same across every retry and
-// every process of one pairing. The console's key comes from the code and is pinned
-// only after a `paired` answer signed by it whose `answer_proof` verifies. A 400, an
-// outcome the sidecar does not know or an absent or `null` one is shown, pins nothing
-// and ends the pairing with no further call. A `refused` answer is shown with its
-// `problem` and `field`, and the call is made again under the same key and proof once
-// the manifest file changes. It returns nil when paired.
+// sidecar's key is the pending key the store keeps for this code, the same across every
+// retry and every process of the code's pairing, and a new one for a new code. The
+// console's key comes from the code and is pinned only after a `paired` answer signed
+// by it whose `answer_proof` verifies. A 400, an outcome the sidecar does not know or an
+// absent or `null` one is shown, pins nothing and ends the pairing with no further call.
+// A `refused` answer is shown with its `problem` and `field`, and the call is made again
+// under the same key and proof once the manifest file changes. It returns nil when
+// paired.
 func (p *Pull) Run(ctx context.Context, code pairing.PullCode) error {
-	key, err := p.Store.PendingKey()
+	// A new code is proved under a new key, kept across every retry and every process of
+	// that code's pairing.
+	digest := sha256.Sum256([]byte(code.ConnectionID + "\x00" + code.Secret))
+	key, err := p.Store.PendingKeyFor("pull:" + hex.EncodeToString(digest[:]))
 	if err != nil {
 		return err
 	}

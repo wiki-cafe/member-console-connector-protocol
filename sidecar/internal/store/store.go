@@ -76,8 +76,10 @@ type file struct {
 	// PendingKey is the private key a pairing in progress uses. It is made before the
 	// first proof and kept across every process that runs the pairing, so that a call
 	// repeated after a lost answer carries the same key; it becomes a connection's
-	// OwnKey when the pairing succeeds and is then cleared.
+	// OwnKey when the pairing succeeds and is then cleared. PendingCode names the code it
+	// was made for, by a digest: a new code is proved under a new key.
 	PendingKey  []byte                 `json:"pending_key,omitempty"`
+	PendingCode string                 `json:"pending_code,omitempty"`
 	Connections map[string]*Connection `json:"connections,omitempty"`
 	// Ledgers are the generations of each connection, by connection identifier.
 	Ledgers map[string]*ledger `json:"ledgers,omitempty"`
@@ -253,6 +255,36 @@ func (s *Store) PendingKey() (ed25519.PrivateKey, error) {
 	return append(ed25519.PrivateKey(nil), key...), nil
 }
 
+// PendingKeyFor returns the key the pairing with a code uses: the same for every retry
+// of that code, in this process and the next, and a new one, made and saved, for another
+// code. A pending key made before any code, by PendingKey, is taken by the first code.
+// code names the code, such as a digest of it.
+func (s *Store) PendingKeyFor(code string) (ed25519.PrivateKey, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.f.PendingKey) == ed25519.PrivateKeySize && (s.f.PendingCode == code || s.f.PendingCode == "") {
+		if s.f.PendingCode == "" {
+			s.f.PendingCode = code
+			if err := s.saveLocked(); err != nil {
+				s.f.PendingCode = ""
+				return nil, err
+			}
+		}
+		return append(ed25519.PrivateKey(nil), s.f.PendingKey...), nil
+	}
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	prevKey, prevCode := s.f.PendingKey, s.f.PendingCode
+	s.f.PendingKey, s.f.PendingCode = key, code
+	if err := s.saveLocked(); err != nil {
+		s.f.PendingKey, s.f.PendingCode = prevKey, prevCode
+		return nil, err
+	}
+	return append(ed25519.PrivateKey(nil), key...), nil
+}
+
 // Promote ends a pairing: the pending key becomes the own key of connection id, the
 // console keys and base are set, the dropped keys and the refusal are cleared, the
 // connection becomes the active one and the pending key is cleared, all in one save.
@@ -276,7 +308,7 @@ func (s *Store) Promote(id, transport, consoleBase string, consoleKeys [][]byte)
 	c.ConsoleKeys = cloneKeys(consoleKeys)
 	c.DroppedKeys, c.Refused, c.Read = nil, nil, false
 	s.f.Connections[id] = &c
-	s.f.Active, s.f.PendingKey = id, nil
+	s.f.Active, s.f.PendingKey, s.f.PendingCode = id, nil, ""
 	if err := s.saveLocked(); err != nil {
 		s.f, s.f.Connections = prevF, prevConns
 		return err

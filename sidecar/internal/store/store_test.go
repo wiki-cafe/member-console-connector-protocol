@@ -234,3 +234,40 @@ func TestOneRecipientIsLockedAtATime(t *testing.T) {
 	}
 	again()
 }
+
+// A pairing with a code keeps one key across every retry of the code, in this process
+// and the next, and a new code is proved under a new key; a pairing that succeeds ends
+// the pending key.
+func TestEachCodeIsProvedUnderAKeyOfItsOwn(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "store.json")
+	s, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.PendingKeyFor("pull:one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := s.PendingKeyFor("pull:one"); string(again) != string(first) {
+		t.Error("a retry of one code was given another key")
+	}
+	_ = s.Close()
+	s, err = store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := s.PendingKeyFor("pull:one"); string(again) != string(first) {
+		t.Error("the next process gave the same code another key")
+	}
+	second, _ := s.PendingKeyFor("pull:two")
+	if string(second) == string(first) {
+		t.Error("a new code was given the key of the code before it")
+	}
+	if err := s.Promote(a, "pull", "https://console.example.org", [][]byte{{1}}); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := s.PendingKeyFor("pull:two"); string(after) == string(second) {
+		t.Error("the key of a code that paired is given again")
+	}
+	_ = s.Close()
+}

@@ -244,3 +244,31 @@ func TestPairingAgainUnderPullKeepsTheConnectionAndSignsWithTheNewKey(t *testing
 	}
 	_ = pairing.CodeLifetime
 }
+
+// A code that ended without a pairing, and then a new code: the new code is proved under
+// a new key, and every retry of one code's call carries that code's key.
+func TestANewCodeIsProvedUnderANewKey(t *testing.T) {
+	r := newRig(t)
+	r.console.PullStatus = 400
+	sc, _ := r.pullStart()
+	_ = sc.Wait()
+	_ = sc.Close()
+	first := r.console.Pairs()
+	if len(first) != 1 {
+		t.Fatalf("%d calls with the first code", len(first))
+	}
+	r.console.PullStatus = 0
+	r.console.RefuseFirst = 2
+	r.secret = "B1CDE2GHJK"
+	r.pullStart()
+	eventually(t, "the pairing", func() bool { _, ok := r.storeOpen().Active(); return ok })
+	pairs := r.console.Pairs()
+	if len(pairs) < 2 || pairs[1].CallerKey == first[0].CallerKey {
+		t.Fatalf("the new code was proved under the key of the code before it: %+v", pairs)
+	}
+	for _, p := range pairs[1:] {
+		if p.CallerKey != pairs[1].CallerKey {
+			t.Errorf("a retry of the new code's call carries another key: %+v", pairs)
+		}
+	}
+}

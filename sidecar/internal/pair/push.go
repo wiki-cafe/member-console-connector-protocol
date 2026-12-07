@@ -13,6 +13,8 @@ package pair
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"sync"
 	"time"
@@ -193,6 +195,11 @@ func (p *Push) MakeCode() (View, error) {
 		}
 		secret = s
 	}
+	// A new code is proved under a new key: the verifier that shows it answers with a key
+	// made for it, which becomes the connection's key when a proof verifies.
+	if err := p.newCodeKeyLocked(); err != nil {
+		return View{}, err
+	}
 	now := p.now()
 	shown, err := p.verifier.NewCode(now, secret)
 	if err != nil {
@@ -250,6 +257,27 @@ func (p *Push) Pair(_ context.Context, req *connect.Request[v0_1.Pair]) (*connec
 		}
 	}
 	return connect.NewResponse(out), nil
+}
+
+// newCodeKeyLocked gives the verifier a new key for the next code: the code's pairing
+// is proved under it, and every retry of the code's call is answered under it. MakeCode
+// calls it only when no code is live and no proof has verified since, so the verifier
+// it replaces holds nothing a new code would keep but the pairing, which it copies.
+func (p *Push) newCodeKeyLocked() error {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return err
+	}
+	key, err := p.Store.PendingKeyFor("push:" + hex.EncodeToString(b[:]))
+	if err != nil {
+		return err
+	}
+	v, err := pairing.NewVerifier(key, p.verifier.Pairing())
+	if err != nil {
+		return err
+	}
+	p.verifier, p.vkey = v, key
+	return nil
 }
 
 // unpaired makes the sidecar what a restart would make it after a second key dropped the

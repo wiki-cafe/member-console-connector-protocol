@@ -177,6 +177,8 @@ var breakRows = []struct {
 		"connector-manifest/manifest-after-a-restart-unchanged", fixture.Faults{ChangesItsManifestOnRestart: true}},
 	{"pins the console on a wrong answer_proof", Pull,
 		"connector-pairing/wrong-answer-proof-pins-nothing", fixture.Faults{PinsWithoutAnswerProof: true}},
+	{"proves a new code under the key it has", Push, "connector-pairing/each-new-code-proved-under-a-new-key", fixture.Faults{KeepsItsKeyAcrossCodes: true}},
+	{"proves a new code under the key it has", Pull, "connector-pairing/each-new-code-proved-under-a-new-key", fixture.Faults{KeepsItsKeyAcrossCodes: true}},
 	{"accepts a header of nine entries", Push, "protocol-signatures/nine-entries-refused", fixture.Faults{AcceptsMoreThanEightEntries: true}},
 	{"accepts a header of nine entries", Pull, "protocol-signatures/nine-entries-refused", fixture.Faults{AcceptsMoreThanEightEntries: true}},
 	{"takes a body past the bound", Push, "protocol-signatures/body-past-the-bound-refused", fixture.Faults{TakesABodyPastTheBound: true}},

@@ -189,6 +189,10 @@ The side that makes the first call sends `pair` with the members of the envelope
 | `manifest` | under pull, the connector's manifest |
 | `console_base` | under push, the console's `base-url` without a trailing slash: an `https` URL with a host, a path if any, and no user information, query, fragment or trailing slash, and a port, if any, from 1 to 65535 |
 
+A connector makes a new key for each new code it proves: under pull the `caller_key`
+of its call, and under push the `answer_key` of its answer. A pairing again therefore
+binds a key the connection never had.
+
 The answerer verifies the proof before it pins any key, pins the caller's key only
 on a proof that verifies, and answers `pair_result` with an `outcome`:
 
@@ -227,7 +231,7 @@ The answer is signed by the answerer's key. Only a `paired` answer carries
   changes (`versions.md`).
 - A first call repeated after a lost answer, with the same key and proof, is answered
   again and spends no attempt. A connector keeps one key across the retries of one
-  pairing, and across every process that runs it (`obligations.md`).
+  code, and across every process that runs it (`obligations.md`).
 
 ### An outcome the receiver does not know
 

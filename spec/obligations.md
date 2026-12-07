@@ -311,7 +311,7 @@ and announces its manifest again.
 
 However many processes run a connector, its connection has one connector:
 
-- one key, made once before the first proof;
+- one key at a time (`pairing.md`, "The first call and its answer");
 - one store; and
 - one recipient's records carried out one at a time across all of the processes, so
   that the rule on the highest generation begun holds across them. A process that
