@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -212,28 +213,50 @@ func (c *Connector) replaceLoop(rt *runtime) *runtime {
 	return &runtime{ctx: ctx, cancel: cancel}
 }
 
-// pullRun is what a paired pull connector does: after a first pairing, or when its
-// store is new, it reads every record; on a restart it announces its manifest; and
-// it reads the feed and answers each item.
-func (c *Connector) pullRun(rt *runtime, pc pairing.PullCode, first bool) {
+// pullRun is what a paired pull connector does: after a pairing, or after a restart
+// that came before its first full read finished, it reads every record; after a
+// restart it announces its manifest; and it reads the feed and answers each item. A
+// restart that came after the first full read finished reads the feed from the position
+// the connector kept.
+func (c *Connector) pullRun(rt *runtime, pc pairing.PullCode, paired bool) {
 	keys := func() sign.Keys { return sign.Keys{pc.ConsoleKey} }
-	position := ""
-	if first {
+	if !paired {
+		c.announce(rt, pc.Base, pc.ConnectionID, keys)
+	}
+	finished, position := c.feedResume(pc.ConnectionID)
+	keep := &feedKeeper{c: c, connection: pc.ConnectionID, owed: map[string]struct{}{}}
+	if paired || !finished {
+		// The position is kept once the read is over: until then a restart reads every
+		// record again, and no position is saved while the read is under way or after it
+		// failed.
+		gen := c.beginFirstRead(pc.ConnectionID)
+		position = ""
 		// The feed is read from the position the first page gives while the pages are
 		// read, so that a record that lowers after its page was served reaches the
 		// connector before the last page is asked for.
 		started := make(chan string, 1)
+		result := make(chan bool, 1)
+		keep.read = result
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
 			// A full read begun again after position_lost gives a first page again; only
-			// the first one is waited for, and the others must not block the read.
-			c.fullRead(rt, pc.Base, pc.ConnectionID, keys, func(p string) {
+			// the first one is waited for, and the others must not block the read. The
+			// feed is polled from the first one, which is the position the feed began from.
+			var began string
+			p, ok := c.fullRead(rt, pc.Base, pc.ConnectionID, keys, func(p string) {
+				if began == "" {
+					began = p
+				}
 				select {
 				case started <- p:
 				default:
 				}
 			})
+			if ok {
+				keep.finishFirstRead(gen, p, began)
+			}
+			result <- ok
 			select {
 			case started <- "":
 			default:
@@ -245,8 +268,6 @@ func (c *Connector) pullRun(rt *runtime, pc pairing.PullCode, first bool) {
 		case <-rt.ctx.Done():
 			return
 		}
-	} else {
-		c.announce(rt, pc.Base, pc.ConnectionID, keys)
 	}
 	idle := 0
 	for rt.ctx.Err() == nil {
@@ -278,10 +299,16 @@ func (c *Connector) pullRun(rt *runtime, pc pairing.PullCode, first bool) {
 			continue
 		}
 		if op == decode.OpPositionLost {
+			// Every record is read again. The position saved stays as it was until the
+			// read succeeds, and a restart before then polls from it.
 			position = ""
-			if p, ok := c.fullRead(rt, pc.Base, pc.ConnectionID, keys, nil); ok {
+			gen := c.supersedeRead(pc.ConnectionID)
+			p, ok := c.fullRead(rt, pc.Base, pc.ConnectionID, keys, nil)
+			if ok && rt.ctx.Err() == nil {
 				position = p
+				c.finishRead(pc.ConnectionID, gen, p)
 			}
+			keep.afterFullRead(rt.ctx, ok)
 			continue
 		}
 		seen := bytes.Contains(body, reservedMember)
@@ -293,10 +320,15 @@ func (c *Connector) pullRun(rt *runtime, pc pairing.PullCode, first bool) {
 			}
 			continue
 		}
+		if c.opts.Faults.SavesFeedPositionBeforeAnswering {
+			c.saveFeedPosition(pc.ConnectionID, items.Position)
+		}
 		for _, item := range items.Items {
-			c.answerItem(rt, pc, keys, item, seen)
+			answered := c.answerItem(rt, pc, keys, item, seen)
+			keep.answered(item, answered || c.opts.Faults.CountsEveryItemAnswered)
 		}
 		position = items.Position
+		keep.afterPage(rt.ctx, position)
 		if len(items.Items) == 0 {
 			select {
 			case <-time.After(c.opts.FeedIdle):
@@ -306,9 +338,107 @@ func (c *Connector) pullRun(rt *runtime, pc pairing.PullCode, first bool) {
 	}
 }
 
+// feedKeeper decides when pullRun saves the feed position it has reached.
+type feedKeeper struct {
+	c          *Connector
+	connection string
+	// read is the result of the full read after a pairing, nil once it ended or when
+	// none was made.
+	read <-chan bool
+	// unread is set when a full read failed or was stopped: no position is saved until
+	// a full read succeeds.
+	unread bool
+	// owed holds the items served and not answered: "apply/<kind>/<id>" for an apply
+	// item, which a later answered item of the same record settles, and
+	// "read_back/<item id>" or "forget/<item id>" for the others, which only their own
+	// answer settles. An item whose op the connector does not know is never owed.
+	owed map[string]struct{}
+	// mu guards owed and the saves that depend on it: the feed loop and the goroutine of
+	// the first full read both make them.
+	mu sync.Mutex
+}
+
+// finishFirstRead keeps that the first full read succeeded, with the position its last
+// first page gave when no item is owed, and with the position the feed began from when
+// one is: the last first page may be past an item that is owed, when the read began again
+// after position_lost.
+func (k *feedKeeper) finishFirstRead(gen int, position, began string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if len(k.owed) > 0 {
+		position = began
+	}
+	k.c.finishRead(k.connection, gen, position)
+}
+
+// answered records the outcome of one item, in the order the items are served.
+func (k *feedKeeper) answered(item *v0_1.FeedItem, ok bool) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	var key string
+	switch item.GetOp() {
+	case decode.OpApply:
+		r := item.GetRecord().GetRecipient()
+		key = "apply/" + r.GetKind() + "/" + r.GetId()
+		if k.c.opts.Faults.SettlesNoRecordByALaterItem {
+			key = "apply/" + item.GetId()
+		}
+	case decode.OpReadBack:
+		key = "read_back/" + item.GetId()
+	case decode.OpForget:
+		key = "forget/" + item.GetId()
+	default:
+		if k.c.opts.Faults.HoldsForUnknownOp {
+			k.owed["unknown/"+item.GetId()] = struct{}{}
+		}
+		return
+	}
+	if ok {
+		delete(k.owed, key)
+	} else {
+		k.owed[key] = struct{}{}
+	}
+}
+
+// afterPage saves the position a page gave when nothing is owed and no full read is
+// pending or failed.
+func (k *feedKeeper) afterPage(ctx context.Context, position string) {
+	if k.read != nil {
+		select {
+		case ok := <-k.read:
+			k.read, k.unread = nil, !ok
+		default:
+		}
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.read == nil && !k.unread && len(k.owed) == 0 && ctx.Err() == nil && !k.c.opts.Faults.NeverAdvancesItsFeedPosition {
+		k.c.saveFeedPosition(k.connection, position)
+	}
+}
+
+// afterFullRead follows position_lost. A read that succeeded settles everything owed,
+// since it carried out every record; its position was saved by the caller. A read that
+// failed or was stopped saves nothing, and no position is saved until a full read
+// succeeds.
+func (k *feedKeeper) afterFullRead(ctx context.Context, ok bool) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.read = nil
+	if !ok || ctx.Err() != nil {
+		k.unread = true
+		return
+	}
+	k.unread = false
+	clear(k.owed)
+}
+
 // answerItem carries out one item of the feed and posts the answer. An item it
-// refuses, or whose operation it does not know, gets no answer and is shown.
-func (c *Connector) answerItem(rt *runtime, pc pairing.PullCode, keys func() sign.Keys, item *v0_1.FeedItem, sawReserved bool) {
+// refuses, or whose operation it does not know, gets no answer and is shown. It
+// returns false when it gave no answer or the answer was not taken: the item was
+// refused or not done, the connector was stopped, or it gave the request up. An item
+// whose operation it does not know returns true, since nothing answers it.
+func (c *Connector) answerItem(rt *runtime, pc pairing.PullCode, keys func() sign.Keys, item *v0_1.FeedItem, sawReserved bool) bool {
 	loop := c.loopFor(pc.ConnectionID)
 	ans := &v0_1.FeedAnswer{
 		ProtocolVersion: v0_1.Version, ConnectionId: pc.ConnectionID, Op: decode.OpFeedAnswer, InReplyTo: item.Id,
@@ -318,7 +448,7 @@ func (c *Connector) answerItem(rt *runtime, pc pairing.PullCode, keys func() sig
 		a, err := c.applyRecord(rt.ctx, pc.ConnectionID, loop, item.Record, sawReserved)
 		if err != nil {
 			c.show("the item %s is refused", item.Id)
-			return
+			return false
 		}
 		ans.Outcome, ans.NextAction, ans.Recipient = a.Outcome, a.NextAction, a.Recipient
 		ans.AppliedGeneration, ans.BegunGeneration, ans.AppliedContentHash = a.AppliedGeneration, a.BegunGeneration, a.AppliedContentHash
@@ -331,7 +461,7 @@ func (c *Connector) answerItem(rt *runtime, pc pairing.PullCode, keys func() sig
 		})
 		if err != nil {
 			c.show("the read-back item %s is refused", item.Id)
-			return
+			return false
 		}
 		ans.Items, ans.NextCursor = items, next
 	case decode.OpForget:
@@ -341,12 +471,79 @@ func (c *Connector) answerItem(rt *runtime, pc pairing.PullCode, keys func() sig
 		}
 		if err := c.forget(rt.ctx, pc.ConnectionID, loop, who); err != nil {
 			c.show("the forget item %s is not done", item.Id)
-			return
+			return false
 		}
 		ans.Outcome = decode.OutcomeForgotten
 	default:
 		c.show("the item %s names an operation this version does not define", item.Id)
-		return
+		return true
 	}
-	c.exchange(rt, pc.Base, v0_1.PathFeedAnswers, pc.ConnectionID, c.keyNow, keys, decode.OpFeedAnswer, ans, newMessageID("ans_"), 6)
+	_, _, ok := c.exchange(rt, pc.Base, v0_1.PathFeedAnswers, pc.ConnectionID, c.keyNow, keys, decode.OpFeedAnswer, ans, newMessageID("ans_"), 6)
+	return ok
+}
+
+// feedResume says whether the first full read of a connection finished and the feed
+// position the connector kept, "" when it saved none or keeps none across a restart.
+func (c *Connector) feedResume(connection string) (finished bool, position string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	st := c.st.feed[connection]
+	if c.opts.Faults.ResumesAnUnfinishedFirstRead {
+		st.read = true
+	}
+	if c.opts.Faults.ForgetsItsFeedPosition {
+		return st.read, ""
+	}
+	return st.read, st.position
+}
+
+// beginFirstRead starts a full read after a pairing, or after a restart that came before
+// the first one finished: nothing is kept of the feed until it succeeds. It returns the
+// generation of the read.
+func (c *Connector) beginFirstRead(connection string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	st := c.st.feed[connection]
+	st = feedState{gen: st.gen + 1}
+	c.putFeedLocked(connection, st)
+	return st.gen
+}
+
+// supersedeRead starts a full read after position_lost. It leaves what was saved as it
+// was, and ends the claim of an older read to save its position.
+func (c *Connector) supersedeRead(connection string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	st := c.st.feed[connection]
+	st.gen++
+	c.putFeedLocked(connection, st)
+	return st.gen
+}
+
+// finishRead keeps that a full read succeeded and the position its first page gave,
+// unless a later read has begun since.
+func (c *Connector) finishRead(connection string, gen int, position string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	st := c.st.feed[connection]
+	if st.gen == gen {
+		st.read, st.position = true, position
+		c.putFeedLocked(connection, st)
+	}
+}
+
+// saveFeedPosition keeps the feed position a connection's connector has reached.
+func (c *Connector) saveFeedPosition(connection, position string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	st := c.st.feed[connection]
+	st.position = position
+	c.putFeedLocked(connection, st)
+}
+
+func (c *Connector) putFeedLocked(connection string, st feedState) {
+	if c.st.feed == nil {
+		c.st.feed = map[string]feedState{}
+	}
+	c.st.feed[connection] = st
 }

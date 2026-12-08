@@ -283,6 +283,24 @@ var mutantRows = []mutantRow{
 		pull: []string{"connector-pairing/proof-under-other-key-pins-nothing"},
 	},
 	{
+		// The case is about the feed's position: a push connector has none.
+		name: "counts an item it refused as answered when it saves its feed position", faults: fixture.Faults{CountsEveryItemAnswered: true}, groups: true,
+		push: []string{},
+		pull: []string{skipsNoRefusedItem},
+	},
+	{
+		// The case is about the feed's position: a push connector has none.
+		name: "holds its feed position back for an item whose op is outside the list", faults: fixture.Faults{HoldsForUnknownOp: true}, groups: true,
+		push: []string{},
+		pull: []string{holdsNothingForUnknownOp},
+	},
+	{
+		// The case is about the feed's position: a push connector has none.
+		name: "settles no item of a record by a later item of the record it answered", faults: fixture.Faults{SettlesNoRecordByALaterItem: true}, groups: true,
+		push: []string{},
+		pull: []string{settlesByALaterItem},
+	},
+	{
 		name: "explains a failure", faults: fixture.Faults{ExplainsFailure: true}, groups: true,
 		push: []string{
 			"protocol-personal-data/failed-carries-no-reason-or-text",

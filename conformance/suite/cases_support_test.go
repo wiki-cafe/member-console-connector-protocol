@@ -101,3 +101,20 @@ func TestTheSuiteVerifiesTheSignatureVectorsAsTheyState(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The case of the restart during the first read ends on a poll of the restarted process,
+// not on a request of the process that was running before it: that process may send its
+// request for records, and poll the feed, until the restarted one announces itself.
+func TestOnlyARequestAfterTheAnnouncementEndsTheReadAgainCase(t *testing.T) {
+	ev := func(path string) Event { return Event{Path: path} }
+	old := []Event{ev(v0_1.PathRecords), ev(v0_1.PathFeed)}
+	if pollsAfterReading(old) {
+		t.Error("a poll of the process that was running before the restart ended the case")
+	}
+	if pollsAfterReading(append(old, ev(v0_1.PathManifest), ev(v0_1.PathRecords))) {
+		t.Error("the restarted process had not polled the feed, and the case ended")
+	}
+	if !pollsAfterReading(append(old, ev(v0_1.PathManifest), ev(v0_1.PathRecords), ev(v0_1.PathFeed))) {
+		t.Error("the restarted process polled the feed after its request for records, and the case did not end")
+	}
+}

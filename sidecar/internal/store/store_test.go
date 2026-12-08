@@ -383,3 +383,40 @@ func TestAnEndedKeyStaysEndedAcrossARestartUntilAPairing(t *testing.T) {
 		t.Fatal("a pairing left the connection's new key ended")
 	}
 }
+
+func TestAFeedPositionStaysAcrossARestartAndAPairingClearsIt(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "store.json")
+	s, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	own, err := s.PendingKeyFor("pull:one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Promote(a, "pull:one", own.Public().(ed25519.PublicKey), "pull", "https://console.example.org", [][]byte{{1}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Update(a, func(c *store.Connection) error { c.Read, c.FeedPosition = true, "p7"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	r, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if c, _ := r.Connection(a); c.FeedPosition != "p7" {
+		t.Fatalf("the feed position after a restart is %q", c.FeedPosition)
+	}
+	again, err := r.PendingKeyFor("pull:two")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Promote(a, "pull:two", again.Public().(ed25519.PublicKey), "pull", "https://console.example.org", [][]byte{{1}}); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := r.Connection(a); c.FeedPosition != "" {
+		t.Fatalf("a pairing left the feed position %q", c.FeedPosition)
+	}
+}

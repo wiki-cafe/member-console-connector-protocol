@@ -25,6 +25,9 @@ type code struct {
 	counts string
 	forget string
 	posted map[string][]string
+	// gate, when set, holds every request to /records until it is closed or the sidecar
+	// gives the request up.
+	gate chan struct{}
 }
 
 func newCode(t *testing.T) *code {
@@ -34,8 +37,14 @@ func newCode(t *testing.T) *code {
 		raw, _ := io.ReadAll(r.Body)
 		c.mu.Lock()
 		c.posted[r.URL.Path] = append(c.posted[r.URL.Path], string(raw))
-		counts, forget := c.counts, c.forget
+		counts, forget, gate := c.counts, c.forget, c.gate
 		c.mu.Unlock()
+		if r.URL.Path == "/records" && gate != nil {
+			select {
+			case <-gate:
+			case <-r.Context().Done():
+			}
+		}
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/counts":
@@ -60,6 +69,23 @@ func (c *code) count(path string) int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return len(c.posted[path])
+}
+
+// hold makes the code hold every request to /records until release.
+func (c *code) hold() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.gate = make(chan struct{})
+}
+
+// release answers the requests held and every one after.
+func (c *code) release() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.gate != nil {
+		close(c.gate)
+		c.gate = nil
+	}
 }
 
 func (c *code) set(counts, forget string) {

@@ -3,6 +3,7 @@
 package sidecar_test
 
 import (
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"membcons.dev/connector/protocol/v0_1/decode"
 	"membcons.dev/connector/sidecar/internal/flags"
 	"membcons.dev/connector/sidecar/internal/sidecar"
+	"membcons.dev/connector/sidecar/internal/store"
 )
 
 // pullWith pairs a pull sidecar with the console and gives it a connector's code.
@@ -179,4 +181,303 @@ func TestAPullSidecarSendsNoRequestToAConsoleWhoseCertificateDoesNotVerify(t *te
 	if got := r.shown.all(); !strings.Contains(got, "certificate does not verify") || !strings.Contains(got, "SSL_CERT_FILE") {
 		t.Errorf("the operator was not told why nothing pairs: %q", got)
 	}
+}
+
+// feedPollsAfter lists the positions of the feed polls the console received after its
+// first n events.
+func feedPollsAfter(events []string, n int) []string {
+	var out []string
+	for _, e := range events[min(n, len(events)):] {
+		if p, ok := strings.CutPrefix(e, "feed:"); ok {
+			out = append(out, "feed:"+p)
+		}
+	}
+	return out
+}
+
+func TestAPullSidecarKeepsItsFeedPositionAcrossARestartAndItsFirstPollNamesIt(t *testing.T) {
+	r := newRig(t)
+	cd := newCode(t)
+	r.console.SetPages("p0", []*v0_1.Record{switchRecord("p1", 1)})
+	r.console.SetFeed(applyItem("R1-1", switchRecord("p2", 1)), applyItem("R2-1", switchRecord("p3", 1)))
+	sc := r.pullWith(cd)
+	// The sidecar polls from the position after the second item once both are answered.
+	eventually(t, "the poll after the answers", func() bool {
+		return r.answered("R2-1") != nil && slices.Contains(r.console.Events(), "feed:p2")
+	})
+	sc.Close()
+
+	n := len(r.console.Events())
+	r.start(r.args(flags.Pull, "--connector", cd.address())...)
+	eventually(t, "a poll after the restart", func() bool { return len(feedPollsAfter(r.console.Events(), n)) > 0 })
+	if got := feedPollsAfter(r.console.Events(), n)[0]; got != "feed:p2" {
+		t.Errorf("the first poll after the restart was %q, not from the position after the answered items", got)
+	}
+	if got := len(r.console.FeedAnswers()); got != 2 {
+		t.Errorf("%d answers: an item answered before the restart was served again", got)
+	}
+}
+
+func TestAPullSidecarSavesNoFeedPositionPastAnItemItHasNotAnswered(t *testing.T) {
+	r := newRig(t)
+	cd := newCode(t)
+	r.console.SetPages("p0")
+	r.console.SetFeed(applyItem("R1-1", switchRecord("p1", 1)))
+	// The first page of the full read and the first poll are served; every answer after
+	// that is met with 503, which the sidecar sends again until it is stopped.
+	refusals := []int{0, 0}
+	for range 300 {
+		refusals = append(refusals, http.StatusServiceUnavailable)
+	}
+	r.console.RefuseWith("", refusals...)
+	sc := r.pullWith(cd)
+	eventually(t, "the refused answer", func() bool {
+		for _, e := range r.console.Events() {
+			if strings.HasPrefix(e, "refused:503:") && strings.Contains(e, v0_1.PathFeedAnswers) {
+				return true
+			}
+		}
+		return false
+	})
+	sc.Close()
+
+	r.console.RefuseWith("")
+	n := len(r.console.Events())
+	r.start(r.args(flags.Pull, "--connector", cd.address())...)
+	eventually(t, "a poll after the restart", func() bool { return len(feedPollsAfter(r.console.Events(), n)) > 0 })
+	if got := feedPollsAfter(r.console.Events(), n)[0]; got != "feed:p0" {
+		t.Errorf("the first poll after the restart was %q, not from the position before the item it had not answered", got)
+	}
+	eventually(t, "the item answered after the restart", func() bool { return r.answered("R1-1") != nil })
+}
+
+// stored is the connection as the sidecar's store holds it.
+func (r *rig) stored() store.Connection {
+	r.t.Helper()
+	c, _ := r.storeOpen().Connection(connID)
+	return c
+}
+
+// readsBegun counts the full-read requests that began a read, from the first page.
+func (r *rig) readsBegun() int {
+	n := 0
+	for _, e := range r.console.Events() {
+		if e == "records:" {
+			n++
+		}
+	}
+	return n
+}
+
+func TestAPullSidecarStoppedDuringItsFirstReadReadsEveryRecordAgainAfterARestart(t *testing.T) {
+	r := newRig(t)
+	cd := newCode(t)
+	r.console.SetPages("p0", []*v0_1.Record{switchRecord("p1", 1)})
+	cd.hold()
+	sc := r.pullWith(cd)
+	eventually(t, "the record held in the code", func() bool { return cd.count("/records") == 1 })
+	sc.Close()
+	cd.release()
+	if c := r.stored(); c.Read || c.FeedPosition != "" {
+		t.Fatalf("a read that was stopped is kept as finished: read %v, feed position %q", c.Read, c.FeedPosition)
+	}
+
+	r.start(r.args(flags.Pull, "--connector", cd.address())...)
+	eventually(t, "the records read again", func() bool { return r.readsBegun() == 2 })
+	eventually(t, "the read kept as finished", func() bool { return r.stored().Read })
+	if got := r.stored().FeedPosition; got != "p0" {
+		t.Errorf("the feed position kept after the read is %q, not the one its first page gave", got)
+	}
+}
+
+func TestAPositionLostThenAStopDuringTheReReadReadsEveryRecordAgainAfterARestart(t *testing.T) {
+	r := newRig(t)
+	cd := newCode(t)
+	r.console.SetPages("p0", []*v0_1.Record{switchRecord("p1", 1)})
+	sc := r.pullWith(cd)
+	eventually(t, "the first read kept", func() bool { return r.stored().Read && r.stored().FeedPosition == "p0" })
+
+	cd.hold()
+	r.console.LoseFeedPosition()
+	eventually(t, "the second read", func() bool { return r.readsBegun() == 2 })
+	eventually(t, "the record of the second read held in the code", func() bool { return cd.count("/records") == 2 })
+	if c := r.stored(); c.Read || c.FeedPosition != "" {
+		t.Fatalf("while the read is under way the store keeps read %v and the feed position %q", c.Read, c.FeedPosition)
+	}
+	sc.Close()
+	cd.release()
+	if c := r.stored(); c.Read || c.FeedPosition != "" {
+		t.Fatalf("a re-read that was stopped is kept as finished: read %v, feed position %q", c.Read, c.FeedPosition)
+	}
+
+	r.start(r.args(flags.Pull, "--connector", cd.address())...)
+	eventually(t, "every record read again", func() bool { return r.readsBegun() == 3 })
+	eventually(t, "the read kept as finished", func() bool { return r.stored().Read })
+}
+
+func TestAReadThatPositionLostEndedWritesNothingToTheStore(t *testing.T) {
+	r := newRig(t)
+	cd := newCode(t)
+	r.console.SetPages("pA", []*v0_1.Record{switchRecord("p1", 1)})
+	cd.hold()
+	r.pullWith(cd)
+	eventually(t, "the first read held in the code", func() bool { return cd.count("/records") == 1 })
+
+	// The feed answers position_lost while the first read is still carrying out its
+	// records: that read is ended and a new one begins, which the code holds as well.
+	r.console.SetPages("pB", []*v0_1.Record{switchRecord("p1", 1)})
+	r.console.LoseFeedPosition()
+	eventually(t, "the second read", func() bool { return r.readsBegun() == 2 })
+	eventually(t, "the second read held in the code", func() bool { return cd.count("/records") == 2 })
+	time.Sleep(200 * time.Millisecond)
+	if c := r.stored(); c.Read || c.FeedPosition != "" {
+		t.Fatalf("the read that was ended wrote to the store: read %v, feed position %q", c.Read, c.FeedPosition)
+	}
+	cd.release()
+	eventually(t, "the second read kept", func() bool { return r.stored().Read })
+}
+
+// firstPollAfterARestart stops the sidecar, starts one on the same store and returns the
+// position its first poll names.
+func (r *rig) firstPollAfterARestart(sc *sidecar.Sidecar, cd *code) string {
+	r.t.Helper()
+	sc.Close()
+	n := len(r.console.Events())
+	r.start(r.args(flags.Pull, "--connector", cd.address())...)
+	eventually(r.t, "a poll after the restart", func() bool { return len(feedPollsAfter(r.console.Events(), n)) > 0 })
+	return feedPollsAfter(r.console.Events(), n)[0]
+}
+
+func TestAnItemTheSidecarDidNotAnswerHoldsItsPositionAcrossLaterPollsItAnsweredEveryItemOf(t *testing.T) {
+	r := newRig(t)
+	cd := newCode(t)
+	cd.set(`{}`, "") // the code answers 500 to a forget: it is not done
+	r.console.SetPages("p0")
+	r.console.SetFeed(&v0_1.FeedItem{Id: "f1", Op: decode.OpForget, Recipient: &v0_1.Recipient{Kind: "person", Id: "p1"}})
+	sc := r.pullWith(cd)
+	eventually(t, "the forget item served", func() bool { return cd.count("/forget") == 1 })
+
+	// Two later polls hold an item of another record, and each is answered.
+	r.console.AddFeed(applyItem("R2-1", switchRecord("p2", 1)))
+	eventually(t, "the item of another record answered", func() bool { return r.answered("R2-1") != nil })
+	r.console.AddFeed(applyItem("R3-1", switchRecord("p3", 1)))
+	eventually(t, "the next item answered", func() bool { return r.answered("R3-1") != nil })
+	eventually(t, "a poll after both", func() bool { return slices.Contains(r.console.Events(), "feed:p3") })
+	if r.answered("f1") != nil {
+		t.Fatal("the forget the code could not do was answered")
+	}
+	if got := r.stored().FeedPosition; got != "p0" {
+		t.Errorf("the position saved is %q, past an item the sidecar did not answer", got)
+	}
+
+	cd.set(`{}`, `{"outcome":"forgotten"}`)
+	if got := r.firstPollAfterARestart(sc, cd); got != "feed:p0" {
+		t.Errorf("the first poll after the restart was %q, not from the position before the item it had not answered", got)
+	}
+	eventually(t, "the forget answered after the restart", func() bool { return r.answered("f1") != nil })
+}
+
+// The feed is polled from the position the first page of the first read gave while the
+// pages are read. A page that answers position_lost begins the read again, and the new
+// first page gives a later position, past an item the feed served in between and the code
+// could not carry out: the end of the read saves the position the feed began from.
+func TestAFullReadBegunAgainAfterPositionLostSavesNoPositionPastAnItemThatIsOwed(t *testing.T) {
+	r := newRig(t)
+	cd := newCode(t)
+	cd.set(`{}`, "") // the code answers 500 to a forget: it is not done
+	r.console.SetPages("p0", []*v0_1.Record{switchRecord("p1", 1)}, []*v0_1.Record{switchRecord("p2", 1)})
+	r.console.SetFeed(&v0_1.FeedItem{Id: "f1", Op: decode.OpForget, Recipient: &v0_1.Recipient{Kind: "person", Id: "p9"}})
+	r.console.DelayRecords(700 * time.Millisecond)
+	sc := r.pullWith(cd)
+	eventually(t, "the first page", func() bool { return slices.Contains(r.console.Events(), "records:") })
+	// The second page answers position_lost, and the read begun again gives p1, which is
+	// after the forget item.
+	r.console.LoseCursor()
+	r.console.SetPages("p1", []*v0_1.Record{switchRecord("p1", 1)}, []*v0_1.Record{switchRecord("p2", 1)})
+	eventually(t, "the forget item served", func() bool { return cd.count("/forget") >= 1 })
+	eventually(t, "the read kept", func() bool { return r.stored().Read })
+	if r.answered("f1") != nil {
+		t.Fatal("the forget the code could not do was answered")
+	}
+	if got := r.stored().FeedPosition; got != "p0" {
+		t.Errorf("the position saved when the read ended is %q, past an item the sidecar did not answer", got)
+	}
+	if got := r.firstPollAfterARestart(sc, cd); got != "feed:p0" {
+		t.Errorf("the first poll after the restart was %q, not from the position before the item it had not answered", got)
+	}
+}
+
+func TestALaterAnsweredApplyOfTheSameRecordSettlesAnApplyItemThatWasNotAnswered(t *testing.T) {
+	r := newRig(t)
+	cd := newCode(t)
+	r.console.SetPages("p0")
+	// A record whose generation is below 1 is refused: the item gets no answer. An item
+	// whose operation is outside the list follows it and is never owed.
+	r.console.SetFeed(applyItem("R1-0", switchRecord("p1", 0)), &v0_1.FeedItem{Id: "odd", Op: "targets"})
+	sc := r.pullWith(cd)
+	eventually(t, "the refusal shown", func() bool { return strings.Contains(r.shown.all(), "R1-0") })
+	eventually(t, "a poll after it", func() bool { return slices.Contains(r.console.Events(), "feed:p2") })
+	if got := r.stored().FeedPosition; got != "p0" {
+		t.Fatalf("the position saved is %q, past an apply item the sidecar refused", got)
+	}
+
+	r.console.AddFeed(applyItem("R1-1", switchRecord("p1", 1)))
+	eventually(t, "the later item of the record answered", func() bool { return r.answered("R1-1") != nil })
+	eventually(t, "the position after it saved", func() bool { return r.stored().FeedPosition == "p3" })
+	if r.answered("R1-0") != nil {
+		t.Error("the refused item was answered")
+	}
+	if got := r.firstPollAfterARestart(sc, cd); got != "feed:p3" {
+		t.Errorf("the first poll after the restart was %q, not from the position after the settled item", got)
+	}
+}
+
+func TestAnAnswerTheConsoleRefusedStaysOwedAndHoldsThePosition(t *testing.T) {
+	r := newRig(t)
+	cd := newCode(t)
+	r.console.SetPages("p0")
+	r.console.SetFeed(applyItem("R1-1", switchRecord("p1", 1)))
+	// The first page of the full read and the first poll are served; the answer to the
+	// item is refused with 400, which the sidecar does not send again.
+	r.console.RefuseWith("", 0, 0, http.StatusBadRequest)
+	sc := r.pullWith(cd)
+	eventually(t, "the refusal", func() bool {
+		for _, e := range r.console.Events() {
+			if strings.HasPrefix(e, "refused:400:") {
+				return true
+			}
+		}
+		return false
+	})
+	r.console.AddFeed(applyItem("R2-1", switchRecord("p2", 1)))
+	eventually(t, "the next item answered", func() bool { return r.answered("R2-1") != nil })
+	eventually(t, "a poll after both", func() bool { return slices.Contains(r.console.Events(), "feed:p2") })
+	if r.answered("R1-1") != nil {
+		t.Fatal("the answer the console refused was taken")
+	}
+	if got := r.stored().FeedPosition; got != "p0" {
+		t.Errorf("the position saved is %q, past an item whose answer the console refused", got)
+	}
+	if got := r.firstPollAfterARestart(sc, cd); got != "feed:p0" {
+		t.Errorf("the first poll after the restart was %q, not from the position before the item", got)
+	}
+	eventually(t, "the item answered after the restart", func() bool { return r.answered("R1-1") != nil })
+}
+
+func TestAFullReadAfterPositionLostSettlesWhatWasOwed(t *testing.T) {
+	r := newRig(t)
+	cd := newCode(t)
+	cd.set(`{}`, "") // the code answers 500 to a forget: it is not done
+	r.console.SetPages("p0")
+	r.console.SetFeed(&v0_1.FeedItem{Id: "f1", Op: decode.OpForget, Recipient: &v0_1.Recipient{Kind: "person", Id: "p1"}})
+	r.pullWith(cd)
+	eventually(t, "the forget item served", func() bool { return cd.count("/forget") == 1 })
+
+	// The console's read covers the item: its first page gives the position after it.
+	r.console.SetPages("p1")
+	r.console.LoseFeedPosition()
+	eventually(t, "the read kept", func() bool { c := r.stored(); return c.Read && c.FeedPosition == "p1" })
+	r.console.AddFeed(applyItem("R2-1", switchRecord("p2", 1)))
+	eventually(t, "the item answered", func() bool { return r.answered("R2-1") != nil })
+	eventually(t, "the position after it saved", func() bool { return r.stored().FeedPosition == "p2" })
 }

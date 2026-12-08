@@ -322,7 +322,8 @@ account by the resolution it uses. It finds each thing it made, and that thing's
 holder, by identifiers the console sent, kept in the application where the application
 allows, and makes nothing twice. A connector paired to a second connection identifier
 applies nothing from the first. A connector that restarts keeps its key and its store
-and announces its manifest again.
+and announces its manifest again before it sends any other request; under pull it also
+keeps its feed position (`transports.md`, "Under pull, the connector reads a feed").
 
 ### One connector per connection
 

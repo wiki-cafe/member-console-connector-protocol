@@ -142,3 +142,135 @@ func TestAPairAtThePullRouteOfAPushConnectorIsCheckedForItsConsoleBase(t *testin
 		}
 	}
 }
+
+// feedKeeperRig is a keeper over a connector that has finished its first full read.
+func feedKeeperRig() (*Connector, *feedKeeper) {
+	c := &Connector{}
+	gen := c.beginFirstRead("conn")
+	c.finishRead("conn", gen, "p0")
+	return c, &feedKeeper{c: c, connection: "conn", owed: map[string]struct{}{}}
+}
+
+func applyItem(id, kind, recipient string) *v0_1.FeedItem {
+	return &v0_1.FeedItem{Id: id, Op: decode.OpApply, Record: &v0_1.Record{Recipient: &v0_1.Recipient{Kind: kind, Id: recipient}}}
+}
+
+func savedPosition(c *Connector) string {
+	_, p := c.feedResume("conn")
+	return p
+}
+
+// An answer given up for one item of a record does not stop every later save: a later
+// answered item of the same record settles it, and an item of another record does not.
+func TestAGivenUpApplyItemIsSettledByALaterAnsweredItemOfItsRecordOnly(t *testing.T) {
+	ctx := t.Context()
+	c, k := feedKeeperRig()
+	k.answered(applyItem("a1", "k", "r1"), false)
+	k.afterPage(ctx, "p1")
+	if got := savedPosition(c); got != "p0" {
+		t.Fatalf("saved %q past an unanswered item", got)
+	}
+	k.answered(applyItem("b1", "k", "r2"), true)
+	k.afterPage(ctx, "p2")
+	if got := savedPosition(c); got != "p0" {
+		t.Fatalf("saved %q after an item of another record was answered", got)
+	}
+	k.answered(applyItem("a2", "k", "r1"), true)
+	k.afterPage(ctx, "p3")
+	if got := savedPosition(c); got != "p3" {
+		t.Fatalf("saved %q after a later item of the same record was answered, want p3", got)
+	}
+}
+
+// A read_back or forget item is settled only by its own answer, and an item whose op the
+// connector does not know is never owed.
+func TestAReadBackOrForgetItemIsSettledOnlyByItsOwnAnswerAndAnUnknownOpIsNeverOwed(t *testing.T) {
+	ctx := t.Context()
+	c, k := feedKeeperRig()
+	k.answered(&v0_1.FeedItem{Id: "r1", Op: decode.OpReadBack}, false)
+	k.answered(&v0_1.FeedItem{Id: "r2", Op: decode.OpReadBack}, true)
+	k.afterPage(ctx, "p1")
+	if got := savedPosition(c); got != "p0" {
+		t.Fatalf("saved %q though a read_back item is unanswered", got)
+	}
+	k.answered(&v0_1.FeedItem{Id: "r1", Op: decode.OpReadBack}, true)
+	k.afterPage(ctx, "p2")
+	if got := savedPosition(c); got != "p2" {
+		t.Fatalf("saved %q after the read_back item was answered, want p2", got)
+	}
+	k.answered(&v0_1.FeedItem{Id: "f1", Op: decode.OpForget}, false)
+	k.afterPage(ctx, "p3")
+	if got := savedPosition(c); got != "p2" {
+		t.Fatalf("saved %q though a forget item is unanswered", got)
+	}
+	k.answered(&v0_1.FeedItem{Id: "f1", Op: decode.OpForget}, true)
+	k.answered(&v0_1.FeedItem{Id: "x1", Op: "an_op_of_a_later_minor"}, false)
+	k.afterPage(ctx, "p4")
+	if got := savedPosition(c); got != "p4" {
+		t.Fatalf("saved %q, an item of an unknown op held the position back", got)
+	}
+}
+
+// A failed or stopped full read after position_lost leaves the saved position as it was
+// and blocks saving; a successful one clears what is owed.
+func TestAFailedFullReadAfterPositionLostSavesNothingUntilOneSucceeds(t *testing.T) {
+	ctx := t.Context()
+	c, k := feedKeeperRig()
+	k.afterFullRead(ctx, false)
+	k.afterPage(ctx, "p1")
+	if got := savedPosition(c); got != "p0" {
+		t.Fatalf("saved %q after a full read failed, with nothing owed", got)
+	}
+	k.answered(applyItem("a1", "k", "r1"), false)
+	k.afterFullRead(ctx, true)
+	k.afterPage(ctx, "p2")
+	if got := savedPosition(c); got != "p2" {
+		t.Fatalf("saved %q after a full read succeeded and cleared what was owed, want p2", got)
+	}
+}
+
+// A first read that has not finished is no read to resume from, and a position saved by
+// the read it replaced is gone.
+func TestAnUnfinishedFirstReadIsReadAgainAndAReplacedReadSavesNothing(t *testing.T) {
+	c, _ := feedKeeperRig()
+	first := c.beginFirstRead("conn")
+	if read, p := c.feedResume("conn"); read || p != "" {
+		t.Fatalf("after a pairing began a read: finished %v, position %q", read, p)
+	}
+	later := c.supersedeRead("conn")
+	c.finishRead("conn", later, "p9")
+	c.finishRead("conn", first, "p1")
+	if read, p := c.feedResume("conn"); !read || p != "p9" {
+		t.Fatalf("a read a later one replaced saved: finished %v, position %q", read, p)
+	}
+}
+
+// A first read that began again after position_lost gives a first page past the position
+// the feed began from. Its end saves the position of the last first page when no item is
+// owed, and the position the feed began from when one is.
+func TestTheEndOfAFirstReadSavesNoPositionPastAnItemThatIsOwed(t *testing.T) {
+	forget := &v0_1.FeedItem{Id: "f1", Op: decode.OpForget}
+	for _, c := range []struct {
+		name   string
+		owed   bool
+		answer bool
+		want   string
+	}{
+		{"an item owed", true, false, "p0"},
+		{"no item owed", false, false, "p1"},
+		{"an item answered", true, true, "p1"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			conn := &Connector{}
+			gen := conn.beginFirstRead("conn")
+			k := &feedKeeper{c: conn, connection: "conn", owed: map[string]struct{}{}}
+			if c.owed {
+				k.answered(forget, c.answer)
+			}
+			k.finishFirstRead(gen, "p1", "p0")
+			if read, got := conn.feedResume("conn"); !read || got != c.want {
+				t.Errorf("after the read: finished %v, position %q, want %q", read, got, c.want)
+			}
+		})
+	}
+}

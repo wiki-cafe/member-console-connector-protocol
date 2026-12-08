@@ -132,6 +132,29 @@ type Faults struct {
 	// GivesUpOnPositionLost stops reading when a page of the full read is answered
 	// position_lost, where a correct connector reads again from the first page.
 	GivesUpOnPositionLost bool
+	// ForgetsItsFeedPosition, under pull, keeps no feed position across a restart, and
+	// its first poll after one names none.
+	ForgetsItsFeedPosition bool
+	// NeverAdvancesItsFeedPosition, under pull, keeps the position its first full read gave
+	// and saves no later one, so that a restart reads items it had answered again.
+	NeverAdvancesItsFeedPosition bool
+	// ResumesAnUnfinishedFirstRead, under pull, takes a restart before its first full read
+	// finished for one after, and reads the feed from the position it kept instead of
+	// reading every record again.
+	ResumesAnUnfinishedFirstRead bool
+	// SavesFeedPositionBeforeAnswering, under pull, saves the position a feed answer gives
+	// as soon as it is read, before the items it holds are answered.
+	SavesFeedPositionBeforeAnswering bool
+	// CountsEveryItemAnswered, under pull, counts every item of the feed as answered when it
+	// saves its feed position, including an item it refused and gave no answer to.
+	CountsEveryItemAnswered bool
+	// HoldsForUnknownOp, under pull, holds its feed position back for an item whose op is
+	// outside the list, which it answers nothing for, until it restarts.
+	HoldsForUnknownOp bool
+	// SettlesNoRecordByALaterItem, under pull, owes an apply item it did not answer by the
+	// item's identifier, so that a later item of the same record it answers settles
+	// nothing.
+	SettlesNoRecordByALaterItem bool
 	// ChangesItsManifestOnRestart announces a manifest after a restart that is not the
 	// one it announced before.
 	ChangesItsManifestOnRestart bool
@@ -268,9 +291,23 @@ type persisted struct {
 	pairing pairing.Pairing   // push
 	pull    *pairing.PullCode // pull: the code that paired, secret cleared
 	stores  map[string]*applyloop.MemoryStore
+	// feed is what a pull connector keeps of a connection's feed, by connection.
+	feed map[string]feedState
 	// ended is the key a `key_replaced` answer ended: nothing more is signed by it, on any
 	// endpoint or answer, until a pairing succeeds. It is kept with the key.
 	ended ed25519.PublicKey
+}
+
+// feedState is what a pull connector keeps of one connection's feed across a restart.
+type feedState struct {
+	// read is true once a full read succeeded: a restart before then reads every record
+	// again.
+	read bool
+	// position is the feed position the connector has reached, saved once every item
+	// before it is answered, and named by its first poll after a restart.
+	position string
+	// gen counts the full reads begun, so that a read a later one replaced saves nothing.
+	gen int
 }
 
 // runtime is what one run of the connector's process holds.
@@ -938,7 +975,8 @@ func (c *Connector) fullRead(rt *runtime, base, connection string, keys func() s
 				}
 			}
 			if page.Last {
-				return feedPosition, true
+				// A read the connector was stopped in did not carry out every record.
+				return feedPosition, rt.ctx.Err() == nil
 			}
 			cursor = page.NextCursor
 		}

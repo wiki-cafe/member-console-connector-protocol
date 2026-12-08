@@ -142,6 +142,16 @@ const (
 	refused413Case = "protocol-transports/announcement-refused-413-sent-again-after-five-minutes"
 	gzipped        = "protocol-signatures/gzipped-answer-verifies"
 	closedList     = "protocol-versions/closed-list-values-read-as-unknown"
+	// keepsItsPosition restarts a pull connector with an item unanswered.
+	keepsItsPosition = "protocol-transports/pull-first-poll-after-a-restart-names-the-kept-position"
+	// restartsDuringTheFirstRead restarts a pull connector before its first full read ends.
+	restartsDuringTheFirstRead = "protocol-transports/pull-restart-during-the-first-read-reads-every-record-again"
+	// skipsNoRefusedItem restarts a pull connector after it refused an item and answered a later one.
+	skipsNoRefusedItem = "protocol-transports/pull-first-poll-after-a-restart-does-not-skip-an-item-the-connector-refused"
+	// holdsNothingForUnknownOp restarts a pull connector after an item whose op is outside the list.
+	holdsNothingForUnknownOp = "protocol-transports/pull-first-poll-after-a-restart-passes-an-item-with-an-unknown-op"
+	// settlesByALaterItem restarts a pull connector after a refused item whose record a later item carried.
+	settlesByALaterItem = "protocol-transports/pull-first-poll-after-a-restart-passes-an-item-a-later-item-of-its-record-settled"
 )
 
 // breakRows are the faults that each fail the one case they name, under the transport they
@@ -178,6 +188,16 @@ var breakRows = []struct {
 		"protocol-versions/refused-announcement-with-unknown-problem-is-not-announced-again", fixture.Faults{AnnouncesAgainOnEveryRefusal: true}},
 	{"gives up a request that got no answer", Push,
 		"protocol-transports/bare-503-met-with-own-backoff", fixture.Faults{NeverRetries: true}},
+	{"forgets its feed position across a restart", Pull, keepsItsPosition, fixture.Faults{ForgetsItsFeedPosition: true}},
+	{"keeps the position its full read gave and no later one", Pull, keepsItsPosition, fixture.Faults{NeverAdvancesItsFeedPosition: true}},
+	{"resumes the feed after a restart that came before its first full read finished", Pull,
+		restartsDuringTheFirstRead, fixture.Faults{ResumesAnUnfinishedFirstRead: true}},
+	{"counts an item it refused as answered when it saves its feed position", Pull, skipsNoRefusedItem, fixture.Faults{CountsEveryItemAnswered: true}},
+	{"holds its feed position back for an item whose op is outside the list", Pull,
+		holdsNothingForUnknownOp, fixture.Faults{HoldsForUnknownOp: true}},
+	{"settles no item of a record by a later item of the record it answered", Pull,
+		settlesByALaterItem, fixture.Faults{SettlesNoRecordByALaterItem: true}},
+	{"saves its feed position before it answers the items", Pull, keepsItsPosition, fixture.Faults{SavesFeedPositionBeforeAnswering: true}},
 	{"announces another manifest after a restart", Pull,
 		"connector-manifest/manifest-after-a-restart-unchanged", fixture.Faults{ChangesItsManifestOnRestart: true}},
 	{"pins the console on a wrong answer_proof", Pull,
@@ -465,6 +485,141 @@ func TestAPullConnectorStopsAfterTwoLostPositionsOfAFullRead(t *testing.T) {
 	rep, err := Run(ctx, cfg, o)
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, r := range rep.Results {
+		if r.Outcome != Passed {
+			t.Errorf("%s: %s %s", r.ID, r.Outcome, r.Message)
+		}
+	}
+}
+
+// The case of the restart during the first read leaves a connector that may still be
+// carrying out the records of its read, with no position saved. No case that checks a
+// position the connector saved runs after it, so none depends on how fast a connector
+// carries out records.
+func TestTheRestartDuringTheFirstReadCaseRunsAfterEveryCaseThatChecksASavedPosition(t *testing.T) {
+	at := map[string]int{}
+	for i, c := range Default.Cases() {
+		at[c.ID] = i
+	}
+	last, ok := at[restartsDuringTheFirstRead]
+	if !ok {
+		t.Fatalf("%s is no case of the core", restartsDuringTheFirstRead)
+	}
+	for _, id := range []string{
+		"protocol-transports/pull-first-poll-reads-the-first-kept-item",
+		keepsItsPosition, skipsNoRefusedItem, holdsNothingForUnknownOp, settlesByALaterItem,
+	} {
+		i, ok := at[id]
+		switch {
+		case !ok:
+			t.Errorf("%s is no case of the core", id)
+		case i > last:
+			t.Errorf("%s runs after %s", id, restartsDuringTheFirstRead)
+		}
+	}
+}
+
+// slowRestart is a driver whose author takes a while to restart the connector, as one
+// who restarts it by hand does: the process that was running goes on until then.
+type slowRestart struct {
+	Driver
+	delay time.Duration
+}
+
+func (d slowRestart) Restart(ctx context.Context) error {
+	select {
+	case <-time.After(d.delay):
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	return d.Driver.Restart(ctx)
+}
+
+// A connector restarted slowly passes the case of the kept position: the process that was
+// running before the restart gives up its answer to the second item after six attempts
+// and polls past it, and its polls are not the restarted process's.
+func TestTheKeptPositionCasePassesAConnectorThatIsRestartedSlowly(t *testing.T) {
+	cfg, o, conn := startReference(t, Pull, func(id string) bool { return id == keepsItsPosition }, fixture.Faults{})
+	o.Driver = slowRestart{Driver: conn, delay: 30 * time.Second}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	rep, err := Run(ctx, cfg, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Results) != 1 || rep.Results[0].Outcome != Passed {
+		t.Fatalf("results = %+v, want the case passed", rep.Results)
+	}
+}
+
+// lateReturn is a driver whose Restart returns a while after the connector was restarted,
+// as it does when an author restarts the connector by hand and presses Enter later.
+type lateReturn struct {
+	Driver
+	delay time.Duration
+}
+
+func (d lateReturn) Restart(ctx context.Context) error {
+	if err := d.Driver.Restart(ctx); err != nil {
+		return err
+	}
+	select {
+	case <-time.After(d.delay):
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	return nil
+}
+
+// A connector whose Restart returns 25 seconds after the restart passes the case of the
+// kept position: the console stops refusing the answers once the restarted process has
+// announced itself, and the connector answers the second item long before Restart returns.
+func TestTheKeptPositionCasePassesWhenRestartReturnsLongAfterTheRestart(t *testing.T) {
+	cfg, o, conn := startReference(t, Pull, func(id string) bool { return id == keepsItsPosition }, fixture.Faults{})
+	o.Driver = lateReturn{Driver: conn, delay: 25 * time.Second}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	rep, err := Run(ctx, cfg, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Results) != 1 || rep.Results[0].Outcome != Passed {
+		t.Fatalf("results = %+v, want the case passed", rep.Results)
+	}
+}
+
+// A connector restarted by hand, slower than the client's timeout, passes the case of the
+// restart during the first read: the process that was running before the restart sends its
+// request for the second page again after its timeout, and the console holds that request
+// as it held the first, so the first read is never finished.
+func TestTheRestartDuringTheFirstReadCasePassesAConnectorThatIsRestartedSlowly(t *testing.T) {
+	cfg, o, conn := startReference(t, Pull, func(id string) bool { return id == restartsDuringTheFirstRead }, fixture.Faults{})
+	o.Driver = slowRestart{Driver: conn, delay: 45 * time.Second}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	rep, err := Run(ctx, cfg, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Results) != 1 || rep.Results[0].Outcome != Passed {
+		t.Fatalf("results = %+v, want the case passed", rep.Results)
+	}
+}
+
+// A connector that refused an item an earlier case offered, and holds its position before
+// it, passes the case of the kept position: the case restarts the connector first and
+// takes the position it expects from what it served and saw answered.
+func TestTheKeptPositionCasePassesAConnectorThatHoldsItsPositionForAnItemAnEarlierCaseLeftUnanswered(t *testing.T) {
+	cfg, o, _ := startReference(t, Pull, func(id string) bool { return id == closedList || id == keepsItsPosition }, fixture.Faults{})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	rep, err := Run(ctx, cfg, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Results) != 2 {
+		t.Fatalf("results = %+v", rep.Results)
 	}
 	for _, r := range rep.Results {
 		if r.Outcome != Passed {

@@ -150,6 +150,12 @@ operation `feed`, with a body that holds a `position` or none.
   generation, and never the entitlement content, which it reads from the record when
   it serves the item.
 
+A connector keeps the feed position it has reached across a restart, and its first
+poll after a restart names that position. It saves a position only once it has
+answered every item before it, except an item whose `op` is outside the list, which it
+answers nothing for, and an item for a record that a later item of the same record
+carried in an answer the connector gave.
+
 ### The answer to a feed item
 
 A pull connector answers each feed item with a `POST` to `/connectors/feed/answers`,

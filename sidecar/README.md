@@ -203,10 +203,18 @@ only the authorities in the file are trusted.
 
 `--store` is one file for every connection the sidecar has paired to, with a lock file
 beside it (`<store>.lock`). It holds, for each connection identifier, the console's key,
-the sidecar's own key, the latest refused manifest, under push the console's base, and the
-highest generation begun and the highest carried out whole for each recipient, and the
-identifiers of forgotten recipients. A restart keeps all of it. Keep the file private: it
-holds the sidecar's private key.
+the sidecar's own key, the latest refused manifest, under push the console's base, the
+highest generation begun and the highest carried out whole for each recipient, the
+identifiers of forgotten recipients, and under pull the feed position reached. A restart
+keeps all of it, and a pull sidecar's first poll after a restart names that position. The
+sidecar saves a position only once it has answered every item before it, except an item
+whose `op` is outside the list, which it answers nothing for, and an apply item that a
+later apply item of the same record settles. An item that the code refused or did not
+finish, or whose answer the console refused, stays unanswered and holds the position back
+until a later answer settles it, a full read after `position_lost` ends, or the sidecar
+restarts. When the first full read ends while an item is unanswered, the sidecar saves the
+position the feed began from, not the one the read's last first page gave. Keep the file
+private: it holds the sidecar's private key.
 
 The sidecar holds an exclusive lock on the store while it runs, and a second sidecar on
 the same store refuses to start. On an update, stop the old process and wait for it to

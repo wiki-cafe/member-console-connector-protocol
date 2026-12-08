@@ -30,6 +30,15 @@ func init() {
 		{ID: "protocol-transports/pull-feed-item-answered-at-feed-answers", Group: ProtocolTransports, Run: pullItemAnswered},
 		{ID: "protocol-transports/pull-polls-from-the-position-given", Group: ProtocolTransports, Run: pullPollsFromPosition},
 		{ID: "protocol-transports/pull-first-poll-reads-the-first-kept-item", Group: ProtocolTransports, Run: pullFirstKeptItem},
+		{ID: "protocol-transports/pull-first-poll-after-a-restart-names-the-kept-position", Group: ProtocolTransports, Run: pullKeepsItsPosition},
+		{ID: "protocol-transports/pull-first-poll-after-a-restart-does-not-skip-an-item-the-connector-refused", Group: ProtocolTransports, Run: pullRefusedItemIsNotSkipped},
+		{ID: "protocol-transports/pull-first-poll-after-a-restart-passes-an-item-with-an-unknown-op", Group: ProtocolTransports, Run: pullUnknownOpIsPassed},
+		{ID: "protocol-transports/pull-first-poll-after-a-restart-passes-an-item-a-later-item-of-its-record-settled", Group: ProtocolTransports, Run: pullSettledItemIsPassed},
+		// The case of the restart during the first read comes after every case that checks a
+		// position the connector saved: the connector it restarts may still be carrying out
+		// the records of its read when the case ends, and a case that restarts it next would
+		// then find a read that is not over, and no position saved.
+		{ID: "protocol-transports/pull-restart-during-the-first-read-reads-every-record-again", Group: ProtocolTransports, Run: pullRestartDuringFirstRead},
 		{ID: "protocol-transports/pull-repeated-offer-carried-out-again", Group: ProtocolTransports, Run: pullRepeatedOffer},
 		{ID: "protocol-transports/full-read-pages-to-last", Group: ProtocolTransports, Run: fullReadPages},
 		{ID: "protocol-transports/full-read-unknown-cursor-reads-again", Group: ProtocolTransports, Run: fullReadUnknownCursor},
@@ -188,6 +197,12 @@ func pullPollsFromPosition(t *T) error {
 	return nil
 }
 
+// pullFirstKeptItem restarts the connector while the feed holds an item for it and checks
+// that its first poll after the restart names no position past the item: a connector
+// that restarts must not skip an item the feed kept. It accepts a poll with no position
+// and an earlier one; that the poll names the position the connector kept is checked by
+// pull-first-poll-after-a-restart-names-the-kept-position. A poll with no kept position,
+// the first after a pairing, is not what this case reads.
 func pullFirstKeptItem(t *T) error {
 	if err := only(t, Pull); err != nil {
 		return err
@@ -235,6 +250,404 @@ func pullFirstKeptItem(t *T) error {
 	case <-t.Ctx.Done():
 		return t.Ctx.Err()
 	}
+}
+
+// afterAnnouncement returns the events that follow the first announcement of a manifest
+// in events, and nil when there is none. The process that was running before a restart
+// may send requests until the restarted one starts, as it does when an author restarts it
+// by hand: only what follows the restarted process's announcement is its own.
+func afterAnnouncement(events []Event) []Event {
+	for i, e := range events {
+		if strings.HasSuffix(e.Path, v0_1.PathManifest) {
+			return events[i:]
+		}
+	}
+	return nil
+}
+
+// pollsAfterReading says whether the restarted process polled the feed after its first
+// request for records: events are what the console received from the restart on, and the
+// process that was running before may have sent requests among them until the restarted
+// one announced itself.
+func pollsAfterReading(events []Event) bool {
+	own := afterAnnouncement(events)
+	for i, e := range own {
+		if strings.HasSuffix(e.Path, v0_1.PathRecords) {
+			return len(eventsOn(own[i:], v0_1.PathFeed)) > 0
+		}
+	}
+	return false
+}
+
+// restartedAndPolling restarts the connector and waits until the restarted process has
+// announced its manifest and polled the feed. It returns the position that first poll
+// names, and the number of events the console held when the restart began.
+func restartedAndPolling(t *T) (position string, from int, err error) {
+	from = t.Console.EventCount()
+	if err := t.Driver.Restart(t.Ctx); err != nil {
+		return "", from, err
+	}
+	var poll *Event
+	if !t.Console.Await(t.Ctx, t.patienceForArrival(), func([]Event) bool {
+		if polls := eventsOn(afterAnnouncement(t.Console.EventsFrom(from)), v0_1.PathFeed); len(polls) > 0 {
+			poll = &polls[0]
+		}
+		return poll != nil
+	}) {
+		return "", from, fmt.Errorf("the connector did not announce its manifest and poll the feed after it was restarted")
+	}
+	got, _ := bodyMember(poll.Body, "position")
+	return got, from, nil
+}
+
+// answeredAndPolledFrom offers the connector an item for a fresh recipient and waits
+// until the console took the connector's answer and the connector polled the feed from the
+// position after the item. The connector is restarted first, and the case reads nothing
+// of what it did before: whatever an earlier case left unanswered is not owed by the
+// restarted process, and the position this returns comes from what this case served and
+// saw answered.
+func answeredAndPolledFrom(t *T) (position string, err error) {
+	if _, _, err := restartedAndPolling(t); err != nil {
+		return "", err
+	}
+	n := t.Console.EventCount()
+	if _, _, err := appliedRecord(t); err != nil {
+		return "", err
+	}
+	position = t.Console.FeedHead()
+	if err := awaitPolledFrom(t, n, position); err != nil {
+		return "", err
+	}
+	return position, nil
+}
+
+// awaitPolledFrom waits until the connector polled the feed from position, after the
+// console took an answer, among the events that follow the first n. The connector has
+// then read the feed past the items it served and saved the position it keeps.
+func awaitPolledFrom(t *T, n int, position string) error {
+	if !t.Console.Await(t.Ctx, 20*time.Second, func(events []Event) bool {
+		answered := false
+		for _, e := range events[min(n, len(events)):] {
+			if strings.HasSuffix(e.Path, v0_1.PathFeedAnswers) {
+				answered = true
+			}
+			if answered && strings.HasSuffix(e.Path, v0_1.PathFeed) {
+				if p, _ := bodyMember(e.Body, "position"); p == position {
+					return true
+				}
+			}
+		}
+		return false
+	}) {
+		return fmt.Errorf("the connector did not poll the feed from the position %q after it answered an item", position)
+	}
+	return nil
+}
+
+// pullKeepsItsPosition restarts the connector, gives it an item and waits until the
+// console took its answer and the connector polled from the position after it. It then
+// offers a second item and refuses the answers to it with 503, which the connector sends
+// again, until the restarted process announces its manifest; it restarts the connector
+// while the second item has no answer taken, and checks the
+// first poll the restarted process sends after its announcement: it names exactly the
+// position after the first item. A position after the second item would skip an item the
+// console took no answer to, and no position, or an earlier one, would read the first
+// item again.
+func pullKeepsItsPosition(t *T) error {
+	if err := only(t, Pull); err != nil {
+		return err
+	}
+	kept, err := answeredAndPolledFrom(t)
+	if err != nil {
+		return err
+	}
+	rec, body, err := freshApply(t)
+	if err != nil {
+		return err
+	}
+	raw, _, err := pullItem(decode.OpApply, recordID(rec), body)
+	if err != nil {
+		return err
+	}
+	// The console refuses every answer to the second item until the restarted process has
+	// announced its manifest. Restart may return long after the process was restarted, as
+	// it does when an author restarts it by hand and presses Enter later, and the
+	// restarted process's answers must not meet a refusal meanwhile.
+	n := t.Console.EventCount()
+	t.Console.SetScript(Script{Intercept: func(path, _ string) *Canned {
+		if strings.HasSuffix(path, v0_1.PathFeedAnswers) && afterAnnouncement(t.Console.EventsFrom(n)) == nil {
+			return &Canned{Status: http.StatusServiceUnavailable}
+		}
+		return nil
+	}})
+	defer t.Console.SetScript(Script{})
+	reply := t.Console.Offer(&v0_1.FeedItem{Id: recordID(rec), Op: decode.OpApply}, raw, "")
+	defer t.Console.Withdraw(recordID(rec))
+	if !t.Console.Await(t.Ctx, t.patienceForArrival(), func(events []Event) bool {
+		return len(eventsOn(events[min(n, len(events)):], v0_1.PathFeedAnswers)) > 0
+	}) {
+		return fmt.Errorf("the connector sent no answer to the item %s", recordID(rec))
+	}
+
+	got, _, err := restartedAndPolling(t)
+	if err != nil {
+		return err
+	}
+	if got != kept {
+		return &Failure{Message: fmt.Sprintf("the connector's first poll of the feed after a restart names the position %q, not %q, the position it polled from after the console took its answer to an item; the console took no answer to the item %s", got, kept, recordID(rec))}
+	}
+	select {
+	case r := <-reply:
+		t.Console.Book(rec)
+		t.Record(body, r.Raw)
+		return nil
+	case <-time.After(patience):
+		return fmt.Errorf("the connector, restarted, never answered the item %s it had left unanswered", recordID(rec))
+	case <-t.Ctx.Done():
+		return t.Ctx.Err()
+	}
+}
+
+// pullRefusedItemIsNotSkipped restarts the connector, gives it an item it answers and
+// waits until it polled from the position after it, then serves a record whose generation
+// is below 1, which it refuses and answers nothing for (spec/obligations.md), and an item
+// of another record, which it answers. It restarts the connector and checks that the
+// first poll the restarted process sends after its announcement names the position
+// before the refused record: a position after it skips an item the connector never
+// answered.
+func pullRefusedItemIsNotSkipped(t *T) error {
+	if err := only(t, Pull); err != nil {
+		return err
+	}
+	kept, err := answeredAndPolledFrom(t)
+	if err != nil {
+		return err
+	}
+	rec, _, err := freshApply(t)
+	if err != nil {
+		return err
+	}
+	body, err := t.editedApply(rec, func(record map[string]any) { record["generation"] = "0" })
+	if err != nil {
+		return err
+	}
+	rep, err := t.Send(decode.OpApply, body, refusing)
+	if err != nil {
+		return err
+	}
+	if rep.Answered {
+		return t.fail(rep, "the connector answered %q to a record with generation 0", rep.Outcome)
+	}
+	n := t.Console.EventCount()
+	if _, _, err := appliedRecord(t); err != nil {
+		return err
+	}
+	// The connector polls from the position after the item it answered: it has then
+	// read the feed past the refused record.
+	if err := awaitPolledFrom(t, n, t.Console.FeedHead()); err != nil {
+		return err
+	}
+	got, _, err := restartedAndPolling(t)
+	if err != nil {
+		return err
+	}
+	if got != kept {
+		return &Failure{Message: fmt.Sprintf("the connector's first poll of the feed after a restart names the position %q, not %q, the position it polled from after the console took its answer to an item that came before a record it refused and gave no answer to", got, kept), Sent: body}
+	}
+	return nil
+}
+
+// pullUnknownOpIsPassed restarts the connector, gives it an item it answers, an item
+// whose `op` is outside the list and another item it answers, waits until it polled from
+// the position after the last, restarts it and checks that the first poll the restarted
+// process sends after its announcement names that position: a connector answers nothing
+// for the item with the unknown `op`, and holds no position back for it.
+func pullUnknownOpIsPassed(t *T) error {
+	if err := only(t, Pull); err != nil {
+		return err
+	}
+	if _, _, err := restartedAndPolling(t); err != nil {
+		return err
+	}
+	n := t.Console.EventCount()
+	if _, _, err := appliedRecord(t); err != nil {
+		return err
+	}
+	id := newID()
+	raw := json.RawMessage(`{"id":"` + id + `","op":"an_operation_of_a_later_minor"}`)
+	rep, err := t.offerPull(id, "an_operation_of_a_later_minor", raw, "", refusing)
+	if err != nil {
+		return err
+	}
+	if rep.Answered {
+		return t.fail(rep, "the connector answered a feed item whose operation is outside the list")
+	}
+	if _, _, err := appliedRecord(t); err != nil {
+		return err
+	}
+	want := t.Console.FeedHead()
+	if err := awaitPolledFrom(t, n, want); err != nil {
+		return err
+	}
+	got, _, err := restartedAndPolling(t)
+	if err != nil {
+		return err
+	}
+	if got != want {
+		return &Failure{Message: fmt.Sprintf("the connector's first poll of the feed after a restart names the position %q, not %q, the position after the item it answered last; an item whose operation is outside the list, which it answered nothing for, came before that item", got, want), Sent: raw}
+	}
+	return nil
+}
+
+// pullSettledItemIsPassed restarts the connector, serves a record whose generation is
+// below 1, which it refuses and answers nothing for, then the same record at generation 1,
+// which it answers, waits until it polled from the position after that item, restarts it
+// and checks that the first poll the restarted process sends after its announcement names
+// that position: the later item of the record carried what the refused item held, in an
+// answer the connector gave.
+func pullSettledItemIsPassed(t *T) error {
+	if err := only(t, Pull); err != nil {
+		return err
+	}
+	if _, _, err := restartedAndPolling(t); err != nil {
+		return err
+	}
+	rec, body, err := freshApply(t)
+	if err != nil {
+		return err
+	}
+	refused, err := t.editedApply(rec, func(record map[string]any) { record["generation"] = "0" })
+	if err != nil {
+		return err
+	}
+	n := t.Console.EventCount()
+	rep, err := t.Send(decode.OpApply, refused, refusing)
+	if err != nil {
+		return err
+	}
+	if rep.Answered {
+		return t.fail(rep, "the connector answered %q to a record with generation 0", rep.Outcome)
+	}
+	rep, err = t.SendID(recordID(rec), decode.OpApply, body, patience)
+	if err != nil {
+		return err
+	}
+	if !rep.Answered || rep.Outcome != decode.OutcomeApplied {
+		return t.fail(rep, "the connector did not apply the record at generation 1 that followed a refused item of the record")
+	}
+	t.Console.Book(rec)
+	want := t.Console.FeedHead()
+	if err := awaitPolledFrom(t, n, want); err != nil {
+		return err
+	}
+	got, _, err := restartedAndPolling(t)
+	if err != nil {
+		return err
+	}
+	if got != want {
+		return &Failure{Message: fmt.Sprintf("the connector's first poll of the feed after a restart names the position %q, not %q, the position after an item it answered for a record whose earlier item it had refused", got, want), Sent: body}
+	}
+	return nil
+}
+
+// pullRestartDuringFirstRead makes the connector read every record after it pairs again,
+// holds the console's answer to the second page of that read, restarts the connector
+// while the read is unfinished, and checks that the restarted process reads every record
+// again from the first page: a position its first read never kept is none to resume from.
+// The console holds every request for the second page that the process running before the
+// restart sends, however often it sends it, until the case ends, so that the first read
+// is never finished; it does not hold the restarted process's own.
+func pullRestartDuringFirstRead(t *T) error {
+	if err := only(t, Pull); err != nil {
+		return err
+	}
+	if err := bookRecipients(t, 2); err != nil {
+		return err
+	}
+	restore := withPageSize(t, 1)
+	defer restore()
+	var (
+		mu          sync.Mutex
+		pageTwo     string // the cursor the first request for the second page names
+		restartedAt = -1   // the number of events the console held when the restart began
+	)
+	reached := make(chan struct{})
+	release := make(chan struct{})
+	t.Console.SetScript(Script{FullReadPage: func(_ int, cursor string) {
+		if cursor == "" {
+			return
+		}
+		mu.Lock()
+		if pageTwo == "" {
+			pageTwo = cursor
+			close(reached)
+		}
+		same, from := cursor == pageTwo, restartedAt
+		mu.Unlock()
+		if !same {
+			return
+		}
+		if from >= 0 && afterAnnouncement(t.Console.EventsFrom(from)) != nil {
+			// The restarted process has announced itself: this request is its own.
+			return
+		}
+		select {
+		case <-release:
+		case <-t.Ctx.Done():
+		}
+	}})
+	defer close(release)
+	if _, err := readAgain(t); err != nil {
+		return err
+	}
+	select {
+	case <-reached:
+	case <-time.After(patience):
+		return fmt.Errorf("the connector did not ask for the second page of the full read")
+	case <-t.Ctx.Done():
+		return t.Ctx.Err()
+	}
+	n := t.Console.EventCount()
+	mu.Lock()
+	restartedAt = n
+	mu.Unlock()
+	if err := t.Driver.Restart(t.Ctx); err != nil {
+		return err
+	}
+	var failure error
+	if !t.Console.Await(t.Ctx, t.patienceForArrival(), func([]Event) bool {
+		// The restarted process's own requests follow its announcement.
+		for _, r := range eventsOn(afterAnnouncement(t.Console.EventsFrom(n)), v0_1.PathRecords) {
+			if c, _ := bodyMember(r.Body, "cursor"); c != "" {
+				failure = &Failure{Message: fmt.Sprintf("the restarted connector asked for the cursor %q, not from the first page", c), Sent: r.Body}
+			}
+			return true
+		}
+		return false
+	}) {
+		return &Failure{Message: "the connector, restarted before its first full read finished, did not read every record again"}
+	}
+	if failure != nil {
+		return failure
+	}
+	// The console gives the position of the feed with the first page: the case ends once
+	// the connector polls the feed from it, so that an item the next case offers comes
+	// after that position. Only a poll after the restarted process's first request for
+	// records is its own.
+	if !t.Console.Await(t.Ctx, t.patienceForArrival(), func([]Event) bool {
+		return pollsAfterReading(t.Console.EventsFrom(n))
+	}) {
+		return fmt.Errorf("the restarted connector did not poll the feed after it began to read every record again")
+	}
+	// The case waits for the last page and no longer: no case that follows it checks a
+	// position the connector saved, so none depends on how fast the connector carries out
+	// the records the pages held.
+	if !t.Console.Await(t.Ctx, t.patienceForArrival(), func([]Event) bool {
+		return t.Console.FullReadPages() >= t.Console.BookSize()
+	}) {
+		return fmt.Errorf("the restarted connector did not ask for the last page of the full read")
+	}
+	return nil
 }
 
 func pullRepeatedOffer(t *T) error {

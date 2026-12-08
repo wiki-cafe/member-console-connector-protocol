@@ -74,6 +74,10 @@ type Connection struct {
 	// last pairing. A pairing clears it, so a sidecar paired again, or paired with a
 	// store it lost, reads every record.
 	Read bool `json:"read,omitempty"`
+	// FeedPosition is, under pull, the feed position the sidecar has reached, saved once
+	// every item before it is answered: the first poll after a restart names it. A pairing
+	// clears it, and so does a feed that answers `position_lost`.
+	FeedPosition string `json:"feed_position,omitempty"`
 }
 
 type file struct {
@@ -379,7 +383,7 @@ func (s *Store) Promote(id, code string, key ed25519.PublicKey, transport, conso
 	c.Transport, c.ConsoleBase = transport, consoleBase
 	c.OwnKey = own
 	c.ConsoleKeys = cloneKeys(consoleKeys)
-	c.DroppedKeys, c.Refused, c.Read, c.KeyEnded = nil, nil, false, false
+	c.DroppedKeys, c.Refused, c.Read, c.KeyEnded, c.FeedPosition = nil, nil, false, false, ""
 	s.f.Connections[id] = &c
 	s.f.Active = id
 	if bytes.Equal(s.f.PendingKey, own) {
