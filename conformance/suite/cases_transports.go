@@ -1538,6 +1538,12 @@ func refusedFullReadPage(t *T) error {
 	if err != nil {
 		return err
 	}
+	// A read the connector began when it was paired, or one of the cases before this, may
+	// still be asking for pages: its next page would be counted as the second request
+	// below, and the page the case refuses would be the first page of the read it begins.
+	if !t.Console.AwaitQuiet(t.Ctx, 30*time.Second, 500*time.Millisecond, v0_1.PathFeed) {
+		return errors.New("the connector's requests did not end within 30 seconds, so that the case could refuse the second page of its full read with nothing else in flight")
+	}
 	restore := withPageSize(t, max(t.Console.BookSize()-1, 1))
 	defer restore()
 	return afterRefusals(t, func() error {
