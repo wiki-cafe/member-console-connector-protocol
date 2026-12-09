@@ -214,20 +214,35 @@ func TestAReadBackOrForgetItemIsSettledOnlyByItsOwnAnswerAndAnUnknownOpIsNeverOw
 }
 
 // A failed or stopped full read after position_lost leaves the saved position as it was
-// and blocks saving; a successful one clears what is owed.
+// and blocks saving until a full read succeeds; one that succeeded saves the position its
+// first page gave, or the one the feed began from while an item is owed.
 func TestAFailedFullReadAfterPositionLostSavesNothingUntilOneSucceeds(t *testing.T) {
 	ctx := t.Context()
 	c, k := feedKeeperRig()
-	k.afterFullRead(ctx, false)
+	failed := make(chan bool, 1)
+	failed <- false
+	k.read = failed
 	k.afterPage(ctx, "p1")
 	if got := savedPosition(c); got != "p0" {
 		t.Fatalf("saved %q after a full read failed, with nothing owed", got)
 	}
-	k.answered(applyItem("a1", "k", "r1"), false)
-	k.afterFullRead(ctx, true)
-	k.afterPage(ctx, "p2")
+	gen := c.supersedeRead("conn")
+	succeeded := make(chan bool, 1)
+	succeeded <- true
+	k.read = succeeded
+	k.finishFirstRead(gen, "p2", "p1", false)
 	if got := savedPosition(c); got != "p2" {
-		t.Fatalf("saved %q after a full read succeeded and cleared what was owed, want p2", got)
+		t.Fatalf("saved %q when a full read succeeded, want the position of its first page, p2", got)
+	}
+	k.afterPage(ctx, "p3")
+	if got := savedPosition(c); got != "p3" {
+		t.Fatalf("saved %q after a full read succeeded, want p3", got)
+	}
+	k.answered(applyItem("a1", "k", "r1"), false)
+	gen = c.supersedeRead("conn")
+	k.finishFirstRead(gen, "p5", "p3", false)
+	if got := savedPosition(c); got != "p3" {
+		t.Fatalf("saved %q when a read succeeded past an item that is owed, want the position the feed began from, p3", got)
 	}
 }
 

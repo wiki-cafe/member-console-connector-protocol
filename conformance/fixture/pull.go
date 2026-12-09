@@ -225,67 +225,20 @@ func (c *Connector) pullRun(rt *runtime, pc pairing.PullCode, paired bool) {
 	}
 	finished, position := c.feedResume(pc.ConnectionID)
 	keep := &feedKeeper{c: c, connection: pc.ConnectionID, owed: map[string]struct{}{}, jump: make(chan string, 1)}
+	// reader is the full read under way, which the feed is read beside.
+	var reader *fullReader
+	defer func() {
+		if reader != nil {
+			reader.wait()
+		}
+	}()
 	if paired || !finished {
 		// The position is kept once the read is over: until then a restart reads every
 		// record again, and no position is saved while the read is under way or after it
 		// failed.
 		gen := c.beginFirstRead(pc.ConnectionID)
-		position = ""
-		// The feed is read from the position the first page gives while the pages are
-		// read, so that a record that lowers after its page was served reaches the
-		// connector before the last page is asked for. A console that answers the first
-		// request with 503 serves no record yet, and the approval's probe reaches the
-		// connector through the feed: the feed is then read from no position at once, and
-		// goes on from the position it last gave when the first page arrives; the read's
-		// end then saves the position the feed has reached with every item before it
-		// settled, and none when it has reached nothing.
-		started := make(chan string, 1)
-		result := make(chan bool, 1)
-		keep.read = result
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			// A full read begun again after position_lost gives a first page again; only
-			// the first one, or the first 503, is waited for, and the others must not block
-			// the read. began is the position the feed was first read from: the first page's;
-			// fromNone is set when the feed was read from no position before a page arrived.
-			// Only this goroutine writes settled, began and fromNone, in the order the console
-			// answers.
-			var began string
-			var settled, fromNone bool
-			begin := func(from string, none bool) {
-				if !settled {
-					settled, began, fromNone = true, from, none
-					started <- from
-				}
-			}
-			var onRefused func()
-			if !c.opts.Faults.WaitsForTheFirstPageBeforeTheFeed {
-				onRefused = func() { begin("", true) }
-			}
-			onFirst := func(p string) {
-				if settled && fromNone && c.opts.Faults.JumpsToTheFirstPagesFeedPosition {
-					select {
-					case keep.jump <- p:
-					default:
-					}
-				}
-				begin(p, false)
-			}
-			p, ok := c.fullRead(rt, pc.Base, pc.ConnectionID, keys, onFirst, onRefused)
-			if ok {
-				keep.finishFirstRead(gen, p, began, fromNone)
-			}
-			result <- ok
-			select {
-			case started <- "":
-			default:
-			}
-		}()
-		defer func() { <-done }()
-		select {
-		case position = <-started:
-		case <-rt.ctx.Done():
+		var ok bool
+		if reader, position, ok = c.readBesideTheFeed(rt, pc, keys, keep, gen, true); !ok {
 			return
 		}
 	}
@@ -324,17 +277,27 @@ func (c *Connector) pullRun(rt *runtime, pc pairing.PullCode, paired bool) {
 			continue
 		}
 		if op == decode.OpPositionLost {
-			// Every record is read again. The position saved stays as it was until the
-			// read succeeds, and a restart before then polls from it.
-			position = ""
+			// Every record is read again, and the feed is read beside the read as it is beside
+			// the first one, from no position until the read's first request is answered. The
+			// position saved stays as it was until the read succeeds, and a restart before
+			// then polls from it. A read still under way is replaced by the new one.
 			keep.lost()
 			gen := c.supersedeRead(pc.ConnectionID)
-			p, ok := c.fullRead(rt, pc.Base, pc.ConnectionID, keys, nil, nil)
-			if ok && rt.ctx.Err() == nil {
-				position = p
-				c.finishRead(pc.ConnectionID, gen, p)
+			if reader != nil {
+				reader.cancel()
+				reader.wait()
 			}
-			keep.afterFullRead(rt.ctx, ok)
+			var ok bool
+			if reader, position, ok = c.readBesideTheFeed(rt, pc, keys, keep, gen, false); !ok {
+				return
+			}
+			if c.opts.Faults.ReadsNoFeedWhileItReadsAgain {
+				select {
+				case <-reader.done:
+				case <-rt.ctx.Done():
+					return
+				}
+			}
 			continue
 		}
 		seen := bytes.Contains(body, reservedMember)
@@ -361,6 +324,82 @@ func (c *Connector) pullRun(rt *runtime, pc pairing.PullCode, paired bool) {
 			case <-rt.ctx.Done():
 			}
 		}
+	}
+}
+
+// fullReader is a full read that runs in a goroutine of its own, beside the loop that reads
+// the feed.
+type fullReader struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+// wait returns once the read has ended.
+func (r *fullReader) wait() { <-r.done }
+
+// readBesideTheFeed begins a full read in a goroutine of its own, so that the feed is read
+// while the pages are, whether the read is the first one after a pairing or the one that
+// begins again after `position_lost`: a record that lowers after its page was served then
+// reaches the connector before the last page is asked for. It returns once the feed can be
+// read, with the position to read it from. A console that answers the first request with
+// 503 serves no record yet, and the approval's probe reaches the connector through the
+// feed: the feed is then read from no position at once, and goes on from the position it
+// last gave when the first page arrives. Otherwise the feed is read from the position the
+// first page gives. The read's end then saves the position the feed has reached with every
+// item before it settled, none when it has reached nothing. ok is false when the run ended
+// first. first is true for the read after a pairing, which the faults of the first read
+// belong to.
+func (c *Connector) readBesideTheFeed(rt *runtime, pc pairing.PullCode, keys func() sign.Keys, keep *feedKeeper, gen int, first bool) (rd *fullReader, from string, ok bool) {
+	ctx, cancel := context.WithCancel(rt.ctx)
+	rd = &fullReader{cancel: cancel, done: make(chan struct{})}
+	started := make(chan string, 1)
+	result := make(chan bool, 1)
+	keep.read = result
+	go func() {
+		defer close(rd.done)
+		defer cancel()
+		// A full read begun again inside this one, after position_lost, gives a first page
+		// again; only the first one, or the first 503, is waited for, and the others must not
+		// block the read. began is the position the feed was first read from: the first
+		// page's; fromNone is set when the feed was read from no position before a page
+		// arrived. Only this goroutine writes settled, began and fromNone, in the order the
+		// console answers.
+		var began string
+		var settled, fromNone bool
+		begin := func(from string, none bool) {
+			if !settled {
+				settled, began, fromNone = true, from, none
+				started <- from
+			}
+		}
+		var onRefused func()
+		if !(first && c.opts.Faults.WaitsForTheFirstPageBeforeTheFeed) {
+			onRefused = func() { begin("", true) }
+		}
+		onFirst := func(p string) {
+			if first && settled && fromNone && c.opts.Faults.JumpsToTheFirstPagesFeedPosition {
+				select {
+				case keep.jump <- p:
+				default:
+				}
+			}
+			begin(p, false)
+		}
+		p, ok := c.fullRead(&runtime{ctx: ctx}, pc.Base, pc.ConnectionID, keys, onFirst, onRefused)
+		if ok {
+			keep.finishFirstRead(gen, p, began, fromNone)
+		}
+		result <- ok
+		select {
+		case started <- "":
+		default:
+		}
+	}()
+	select {
+	case from = <-started:
+		return rd, from, true
+	case <-rt.ctx.Done():
+		return rd, "", false
 	}
 }
 
@@ -467,22 +506,6 @@ func (k *feedKeeper) lost() {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.reached = ""
-}
-
-// afterFullRead follows position_lost. A read that succeeded settles everything owed,
-// since it carried out every record; its position was saved by the caller. A read that
-// failed or was stopped saves nothing, and no position is saved until a full read
-// succeeds.
-func (k *feedKeeper) afterFullRead(ctx context.Context, ok bool) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	k.read = nil
-	if !ok || ctx.Err() != nil {
-		k.unread = true
-		return
-	}
-	k.unread = false
-	clear(k.owed)
 }
 
 // answerItem carries out one item of the feed and posts the answer. An item it

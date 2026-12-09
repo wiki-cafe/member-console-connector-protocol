@@ -179,6 +179,11 @@ type Faults struct {
 	// where a correct connector sends the request again under its first identifier until
 	// it is answered.
 	GivesUpItsFullReadAfterEightUnansweredAttempts bool
+	// ReadsNoFeedWhileItReadsAgain, under pull, reads no feed while it reads every record
+	// again after `position_lost`, as a connector does that makes the read in the loop
+	// that polls the feed, where a correct connector reads the feed from `feed_position`
+	// while it reads the pages.
+	ReadsNoFeedWhileItReadsAgain bool
 	// ChangesItsManifestOnRestart announces a manifest after a restart that is not the
 	// one it announced before.
 	ChangesItsManifestOnRestart bool

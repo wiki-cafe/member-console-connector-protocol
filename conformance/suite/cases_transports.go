@@ -35,6 +35,7 @@ func init() {
 		{ID: "protocol-transports/pull-first-poll-after-a-restart-passes-an-item-with-an-unknown-op", Group: ProtocolTransports, Run: pullUnknownOpIsPassed},
 		{ID: "protocol-transports/pull-first-poll-after-a-restart-passes-an-item-a-later-item-of-its-record-settled", Group: ProtocolTransports, Run: pullSettledItemIsPassed},
 		{ID: "protocol-transports/pull-feed-read-while-the-first-page-of-the-full-read-is-refused", Group: ProtocolTransports, Run: pullFeedWhileFirstPageRefused},
+		{ID: "protocol-transports/pull-feed-read-while-every-record-is-read-again-after-position-lost", Group: ProtocolTransports, Run: pullFeedWhileReadingAgain},
 		// The case of the restart during the first read comes after every case that checks a
 		// position the connector saved: the connector it restarts may still be carrying out
 		// the records of its read when the case ends, and a case that restarts it next would
@@ -697,6 +698,95 @@ func pullFeedWhileFirstPageRefused(t *T) error {
 		}
 	}
 	return nil
+}
+
+// pullFeedWhileReadingAgain answers the feed `position_lost`, as a console does that no
+// longer holds the position the connector named, which makes the connector read every
+// record again. The console answers every request of that read with 503 and the feed
+// holds an item for the connector: the connector must poll the feed and answer the item
+// while the read is under way, as it does while its first read is, since it reads the feed
+// from `feed_position` while it reads the pages (spec/transports.md). The console then
+// lets the read through, and the connector must read every page.
+func pullFeedWhileReadingAgain(t *T) error {
+	if err := only(t, Pull); err != nil {
+		return err
+	}
+	if err := bookRecipients(t, 2); err != nil {
+		return err
+	}
+	restore := withPageSize(t, 1)
+	defer restore()
+	rec, body, err := freshApply(t)
+	if err != nil {
+		return err
+	}
+	raw, _, err := pullItem(decode.OpApply, recordID(rec), body)
+	if err != nil {
+		return err
+	}
+	var (
+		mu       sync.Mutex
+		refusing = true
+	)
+	letThrough := func() {
+		mu.Lock()
+		refusing = false
+		mu.Unlock()
+	}
+	n := t.Console.EventCount()
+	t.Console.SetScript(Script{
+		FeedLost: 1,
+		Intercept: func(path, _ string) *Canned {
+			mu.Lock()
+			defer mu.Unlock()
+			if refusing && strings.HasSuffix(path, v0_1.PathRecords) {
+				return &Canned{Status: http.StatusServiceUnavailable}
+			}
+			return nil
+		},
+	})
+	// Whatever way the case ends, the console lets the read through and the case waits for
+	// the connector to poll the feed again, so that a connector that reads the feed only
+	// after its read is not still refused when the next case begins.
+	defer func() {
+		at := t.Console.EventCount()
+		letThrough()
+		t.Console.Await(t.Ctx, t.patienceForRetry(), func(events []Event) bool {
+			return len(eventsOn(events[min(at, len(events)):], v0_1.PathFeed)) > 0
+		})
+	}()
+	// The item is offered once the connector's read has begun and met its first refusal.
+	if !t.Console.Await(t.Ctx, t.patienceForArrival(), func(events []Event) bool {
+		return len(eventsOn(events[min(n, len(events)):], v0_1.PathRecords)) > 0
+	}) {
+		return fmt.Errorf("the connector did not read every record again after the console answered its feed position_lost")
+	}
+	reply := t.Console.Offer(&v0_1.FeedItem{Id: recordID(rec), Op: decode.OpApply}, raw, "")
+	defer t.Console.Withdraw(recordID(rec))
+	select {
+	case r := <-reply:
+		t.Record(body, r.Raw)
+	case <-time.After(t.patienceForArrival()):
+		return &Failure{Message: fmt.Sprintf("the console answered every request of the connector's full read, begun again after position_lost, with 503, and the connector did not answer the item %s the feed held for it: a connector reads the feed while it reads the pages again", recordID(rec)), Sent: raw}
+	case <-t.Ctx.Done():
+		return t.Ctx.Err()
+	}
+	released := t.Console.EventCount()
+	letThrough()
+	want := t.Console.BookSize() - 1
+	if !t.Console.Await(t.Ctx, t.patienceForRetry(), func(events []Event) bool {
+		cursors := 0
+		for _, e := range eventsOn(events[min(released, len(events)):], v0_1.PathRecords) {
+			if c, _ := bodyMember(e.Body, "cursor"); c != "" {
+				cursors++
+			}
+		}
+		return cursors >= want
+	}) {
+		return &Failure{Message: "the connector did not read the pages of its full read after the console stopped answering it with 503", Sent: raw}
+	}
+	t.Console.Book(rec)
+	return readEveryRecord(t)
 }
 
 // pullRestartDuringFirstRead makes the connector read every record after it pairs again,
