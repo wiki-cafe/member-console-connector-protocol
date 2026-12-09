@@ -295,6 +295,11 @@ type Faults struct {
 	// often it was refused, where a correct connector waits as for a request that got no
 	// answer.
 	RetriesARefusalAtOnce bool
+	// WaitsASecondAfterEveryRefusal sends a request refused with 401 again one second
+	// later, however often it was refused, where a correct connector waits longer after
+	// each refusal: the floor of its wait doubles from half a second, and is two seconds
+	// after the third.
+	WaitsASecondAfterEveryRefusal bool
 	// AcceptsMoreThanEightEntries reads only the first eight entries of a
 	// `webhook-signature` that carries more, where a correct receiver refuses the message
 	// before it verifies any entry.
@@ -884,6 +889,8 @@ func (c *Connector) exchangeSeen(rt *runtime, base, path, connection string, key
 			wait = retry.MaxWait
 		case refused && c.opts.Faults.RetriesARefusalAtOnce:
 			wait = 300 * time.Millisecond
+		case refused && retry.Refused(r.status) && c.opts.Faults.WaitsASecondAfterEveryRefusal:
+			wait = time.Second
 		case c.opts.Faults.IgnoresOwnBackoff && ra > 0:
 			wait = c.opts.Wait(1, ra)
 		}

@@ -1390,9 +1390,10 @@ func refused413(t *T) error {
 // ---------------------------------------------------------------- a refused request
 
 // refusals is how many attempts of a request a case of refusals answers 401 before it
-// lets the request through: two, so that the wait before the second attempt and the one
-// before the third are each checked against the backoff's floor.
-const refusals = 2
+// lets the request through: three, so that the wait before each of the next three attempts
+// is checked against the backoff's floor, half a second, one second and two, and the last
+// is above the one second that a sender that waits a constant second keeps to.
+const refusals = 3
 
 // unauthenticated is a console's answer to a message it did not accept (spec/signatures.md).
 func unauthenticated() *Canned {
@@ -1502,7 +1503,7 @@ func afterRefusals(t *T, err error) error {
 	return err
 }
 
-// refusedAnnouncement restarts the connector and refuses its announcement four times.
+// refusedAnnouncement restarts the connector and refuses its announcement the times of refusals.
 func refusedAnnouncement(t *T) error {
 	rec, _, err := appliedRecord(t)
 	if err != nil {
@@ -1524,7 +1525,7 @@ func refusedAnnouncement(t *T) error {
 }
 
 // refusedFullReadPage makes the connector read every record in two pages, with its store
-// kept, and refuses the second page four times: under pull the feed answers
+// kept, and refuses the second page the times of refusals: under pull the feed answers
 // position_lost, and under push the connector is paired again.
 func refusedFullReadPage(t *T) error {
 	if err := bookRecipients(t, 1); err != nil {
@@ -1561,7 +1562,7 @@ func refusedFullReadPage(t *T) error {
 	}())
 }
 
-// refusedFeedPoll refuses a pull connector's next poll of the feed four times.
+// refusedFeedPoll refuses a pull connector's next poll of the feed the times of refusals.
 func refusedFeedPoll(t *T) error {
 	if err := only(t, Pull); err != nil {
 		return err
@@ -1582,7 +1583,7 @@ func refusedFeedPoll(t *T) error {
 	}())
 }
 
-// refusedFeedAnswer offers a pull connector a record and refuses its answer four times.
+// refusedFeedAnswer offers a pull connector a record and refuses its answer the times of refusals.
 func refusedFeedAnswer(t *T) error {
 	if err := only(t, Pull); err != nil {
 		return err

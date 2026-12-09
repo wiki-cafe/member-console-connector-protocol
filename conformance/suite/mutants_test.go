@@ -145,6 +145,13 @@ var mutantRows = []mutantRow{
 		pull: []string{refusedAnnouncementCase, refusedFeedAnswerCase, refusedFeedPollCase, refusedFullReadCase},
 	},
 	{
+		// The wait is half a second after the first refusal and one second after the second,
+		// which a constant second keeps; it is two seconds after the third, which it does not.
+		name: "waits a second after every refusal", faults: fixture.Faults{WaitsASecondAfterEveryRefusal: true}, groups: true,
+		push: []string{refusedAnnouncementCase, refusedFullReadCase},
+		pull: []string{refusedAnnouncementCase, refusedFeedAnswerCase, refusedFeedPollCase, refusedFullReadCase},
+	},
+	{
 		name: "answers applied for half a record", faults: fixture.Faults{AppliesHalfARecord: true},
 		push: []string{
 			"connector-obligations/failed-entry-leaves-the-others-carried-out",
