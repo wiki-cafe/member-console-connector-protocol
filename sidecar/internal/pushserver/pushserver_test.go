@@ -281,7 +281,8 @@ func TestACertificateChainFileIsServedWholeToAClientThatTrustsTheRootAlone(t *te
 
 // A connection with no key of its own that is asked by a console key it dropped does
 // not answer `code_proved_twice` under the key of the code it makes: the key of a code
-// not yet proved is bound to no connection, and no rule lets it sign such an answer.
+// not yet proved is bound to no connection, and no rule lets it sign such an answer. The
+// call is answered 503, as for a connector whose key was ended.
 func TestAnAnswerToADroppedKeyIsNotSignedUnderTheKeyOfACodeBeingProved(t *testing.T) {
 	const connection = "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12"
 	dropped, droppedPriv, err := ed25519.GenerateKey(rand.Reader)
@@ -334,7 +335,7 @@ func TestAnAnswerToADroppedKeyIsNotSignedUnderTheKeyOfACodeBeingProved(t *testin
 	if res.Header.Get("webhook-signature") != "" || strings.Contains(string(got), "code_proved_twice") {
 		t.Fatalf("an answer signed under a key bound to no connection: status %d, %s", res.StatusCode, got)
 	}
-	if res.StatusCode/100 == 2 {
-		t.Fatalf("status %d: %s", res.StatusCode, got)
+	if res.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("status %d, want 503, which the console reads as no answer: %s", res.StatusCode, got)
 	}
 }

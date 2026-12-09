@@ -59,8 +59,9 @@ func Handler(push *pair.Push, svc connectapi.Service) http.Handler {
 					// not by the key of a code made since.
 					return []ed25519.PrivateKey{vkey}
 				}
-				// A connection with no key of its own signs no answer: the call is then
-				// answered with an unsigned error, as an answer that cannot be made is.
+				// A connection with no key of its own signs no answer: the envelope then answers
+				// with HTTP status 503, as for a connector whose key was ended, which the
+				// console reads as no answer.
 				if key := push.SigningKey(false); key != nil {
 					return []ed25519.PrivateKey{key}
 				}

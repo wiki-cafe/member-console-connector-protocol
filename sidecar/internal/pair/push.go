@@ -157,7 +157,7 @@ func (p *Push) Verifying() (*pairing.Verifier, ed25519.PrivateKey) {
 // first call and its answer"). A connection with no key of its own has none that signs
 // such an answer: the key of a code not yet proved is bound to no connection, and
 // signing with it would put an answer under a key the console never pinned. SigningKey
-// then returns nil, and the answer is not signed.
+// then returns nil, the answer is not signed, and the call is answered with HTTP status 503.
 func (p *Push) SigningKey(forPair bool) ed25519.PrivateKey {
 	p.mu.Lock()
 	defer p.mu.Unlock()

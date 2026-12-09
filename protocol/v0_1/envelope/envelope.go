@@ -622,7 +622,14 @@ func (c Config) send(w http.ResponseWriter, id string, rec *recorder) {
 		w.Header()[k] = vs
 	}
 	if rec.status/100 == 2 && len(body) > 0 && c.SigningKeys != nil {
-		h, err := sign.SignMessage(c.SigningKeys(), id, newID(), c.now(), body)
+		keys := c.SigningKeys()
+		if len(keys) == 0 {
+			// A receiver with no key to sign under is as a connector whose key was ended:
+			// the sender reads HTTP status 503 as no answer and sends the call again.
+			Refuse(w, http.StatusServiceUnavailable, "unavailable", "the answer cannot be signed: no key signs it")
+			return
+		}
+		h, err := sign.SignMessage(keys, id, newID(), c.now(), body)
 		if err != nil {
 			Refuse(w, http.StatusInternalServerError, "internal", "the answer cannot be signed")
 			return

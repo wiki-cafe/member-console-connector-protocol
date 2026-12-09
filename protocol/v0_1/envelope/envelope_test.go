@@ -1011,3 +1011,16 @@ func TestAKeyEndedReceiverAnswers503OnlyToACallWhoseSignatureVerifies(t *testing
 		t.Errorf("%d calls reached the handler of a receiver whose key was ended", n)
 	}
 }
+
+// An answer that no key signs is answered 503, which the sender reads as no answer, and
+// carries no signature.
+func TestAnAnswerNoKeySignsIsAnswered503(t *testing.T) {
+	cfg := config()
+	cfg.SigningKeys = func() []ed25519.PrivateKey { return nil }
+	srv, _ := serverWith(t, cfg)
+	res := request{path: v0_1.PathApply, body: applyBody(nil)}.do(t, srv)
+	body := readAll(t, res)
+	if res.StatusCode != 503 || res.Header.Get("webhook-signature") != "" {
+		t.Fatalf("status %d, signature %q: %s", res.StatusCode, res.Header.Get("webhook-signature"), body)
+	}
+}
