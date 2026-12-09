@@ -46,6 +46,9 @@ Open an issue first when a change to those directories is what you have in mind.
   depends on a Temporal SDK. A new singular scalar field without `optional` fails `scalar-presence`
   until `spec/scalar-presence.txt` lists it in a reviewed change.
 - Run `go test ./...` in the root module, with `GOWORK=off` so that it builds on
-  its own requirements, and in `conformance/`, `sidecar/` and `cmd/membcons-check/`.
+  its own requirements, and in `cmd/membcons-check/`. Run `go test -timeout 90m ./...`
+  in `conformance/`, whose suite takes about 45 minutes and whose release test about
+  13, and `go test -timeout 30m ./...` in `sidecar/`, whose gate takes 13 to 16 minutes
+  and runs every time: the default timeout of 10 minutes ends both runs.
 - Do not report a vulnerability in a public issue or pull request: see
   `SECURITY.md`.
