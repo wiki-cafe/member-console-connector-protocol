@@ -150,6 +150,12 @@ const (
 	restartsDuringTheFirstRead = "protocol-transports/pull-restart-during-the-first-read-reads-every-record-again"
 	// readsTheFeedWhileRefused makes the console refuse a pull connector's first full read with 503.
 	readsTheFeedWhileRefused = "protocol-transports/pull-feed-read-while-the-first-page-of-the-full-read-is-refused"
+	// keepsAPollsIdentifier answers a pull connector's poll of the feed 401 and then 503.
+	keepsAPollsIdentifier = "protocol-transports/feed-poll-refused-401-then-unanswered-keeps-its-identifier"
+	// keepsAnAnnouncementsIdentifier answers a connector's announcement 503 six times.
+	keepsAnAnnouncementsIdentifier = "protocol-transports/announcement-unanswered-six-times-keeps-its-identifier"
+	// readsPastEightRefusals answers the first request of a connector's full read 503 eight times.
+	readsPastEightRefusals = "protocol-transports/first-full-read-unanswered-eight-times-reads-every-page-once-let-through"
 	// skipsNoRefusedItem restarts a pull connector after it refused an item and answered a later one.
 	skipsNoRefusedItem = "protocol-transports/pull-first-poll-after-a-restart-does-not-skip-an-item-the-connector-refused"
 	// holdsNothingForUnknownOp restarts a pull connector after an item whose op is outside the list.
@@ -200,6 +206,16 @@ var breakRows = []struct {
 		readsTheFeedWhileRefused, fixture.Faults{WaitsForTheFirstPageBeforeTheFeed: true}},
 	{"polls from the first page's feed position after its feed was read while the read was refused", Pull,
 		readsTheFeedWhileRefused, fixture.Faults{JumpsToTheFirstPagesFeedPosition: true}},
+	{"gives up a poll of the feed after one attempt that got no answer", Pull,
+		keepsAPollsIdentifier, fixture.Faults{GivesUpAFeedPollAfterOneUnansweredAttempt: true}},
+	{"gives up an announcement after six attempts that got no answer", Push,
+		keepsAnAnnouncementsIdentifier, fixture.Faults{GivesUpAnAnnouncementAfterSixUnansweredAttempts: true}},
+	{"gives up an announcement after six attempts that got no answer", Pull,
+		keepsAnAnnouncementsIdentifier, fixture.Faults{GivesUpAnAnnouncementAfterSixUnansweredAttempts: true}},
+	{"gives up its full read after eight attempts that got no answer", Push,
+		readsPastEightRefusals, fixture.Faults{GivesUpItsFullReadAfterEightUnansweredAttempts: true}},
+	{"gives up its full read after eight attempts that got no answer", Pull,
+		readsPastEightRefusals, fixture.Faults{GivesUpItsFullReadAfterEightUnansweredAttempts: true}},
 	{"counts an item it refused as answered when it saves its feed position", Pull, skipsNoRefusedItem, fixture.Faults{CountsEveryItemAnswered: true}},
 	{"holds its feed position back for an item whose op is outside the list", Pull,
 		holdsNothingForUnknownOp, fixture.Faults{HoldsForUnknownOp: true}},
@@ -659,5 +675,29 @@ func TestTheReferenceConnectorPassesTheCaseOfTheFeedReadWhileTheFirstPageIsRefus
 	rep := runReference(t, Pull, func(id string) bool { return id == readsTheFeedWhileRefused })
 	if len(rep.Results) != 1 || rep.Results[0].Outcome != Passed {
 		t.Fatalf("results = %+v, want the case passed", rep.Results)
+	}
+}
+
+// The reference connector passes the cases of a request sent until it is answered, of the
+// feed read while every record is read again, and of a code given again after a restart,
+// under each transport they are about.
+func TestTheReferenceConnectorPassesTheCasesOfARequestSentUntilItIsAnswered(t *testing.T) {
+	for _, c := range []struct {
+		id         string
+		transports []string
+	}{
+		{keepsAPollsIdentifier, []string{Pull}},
+		{keepsAnAnnouncementsIdentifier, []string{Push, Pull}},
+		{readsPastEightRefusals, []string{Push, Pull}},
+	} {
+		for _, tr := range c.transports {
+			t.Run(c.id+" under "+tr, func(t *testing.T) {
+				t.Parallel()
+				rep := runReference(t, tr, func(id string) bool { return id == c.id })
+				if len(rep.Results) != 1 || rep.Results[0].Outcome != Passed {
+					t.Fatalf("results = %+v, want the case passed", rep.Results)
+				}
+			})
+		}
 	}
 }

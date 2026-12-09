@@ -46,8 +46,7 @@ func TestARefusalsStatusIsKeptWhenItsBodyCannotBeRead(t *testing.T) {
 }
 
 // A request refused with 401 stays pending across the outages between refusals: after six
-// refusals, one 503 does not end it, as it would end a request of six attempts that got no
-// answer, and the request is sent again under its identifier.
+// refusals, one 503 does not end it, and the request is sent again under its identifier.
 func TestARefusedRequestStaysPendingAcrossAnOutage(t *testing.T) {
 	var n atomic.Int32
 	ids := make(chan string, 16)
@@ -74,7 +73,7 @@ func TestARefusedRequestStaysPendingAcrossAnOutage(t *testing.T) {
 	_, key, _ := ed25519.GenerateKey(rand.Reader)
 	conn := "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12"
 	msg := &v0_1.Announce{ProtocolVersion: v0_1.Version, ConnectionId: conn, Op: decode.OpAnnounce, Manifest: Manifest()}
-	c.exchange(&runtime{ctx: ctx}, srv.URL, v0_1.PathManifest, conn, func() ed25519.PrivateKey { return key }, nil, decode.OpAnnounce, msg, "", 6)
+	c.exchange(&runtime{ctx: ctx}, srv.URL, v0_1.PathManifest, conn, func() ed25519.PrivateKey { return key }, nil, decode.OpAnnounce, msg, "")
 	if got := n.Load(); got < 9 {
 		t.Fatalf("the request was sent %d times: it ended at the outage after its refusals", got)
 	}
@@ -111,7 +110,7 @@ func TestAnEndedKeySignsNothing(t *testing.T) {
 		{v0_1.PathRecords, decode.OpFullRead, &v0_1.FullRead{ProtocolVersion: v0_1.Version, ConnectionId: conn, Op: decode.OpFullRead}},
 	} {
 		path := r.path
-		if _, _, ok := c.exchange(&runtime{ctx: context.Background()}, srv.URL, r.path, conn, func() ed25519.PrivateKey { return key }, nil, r.op, r.msg, "", 1); ok {
+		if _, _, ok := c.exchange(&runtime{ctx: context.Background()}, srv.URL, r.path, conn, func() ed25519.PrivateKey { return key }, nil, r.op, r.msg, ""); ok {
 			t.Errorf("%s: answered", path)
 		}
 	}
@@ -160,5 +159,66 @@ func TestAnEndedKeyAnswersNoPushAndStaysEndedAcrossARestart(t *testing.T) {
 		if err := c.Restart(context.Background()); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// A request that got no answer is sent again under its first identifier until the run ends,
+// however many attempts it takes; the faults that give a request up do so at the attempt
+// each names, and no other request of the connector.
+func TestARequestIsSentAgainUntilTheRunEndsAndTheFaultsGiveItUpAtTheirOwnAttempt(t *testing.T) {
+	conn := "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12"
+	for _, tc := range []struct {
+		name   string
+		faults Faults
+		path   string
+		op     string
+		msg    proto.Message
+		// sent is how many attempts the request gets before it ends: 0 for the run's end.
+		sent int32
+	}{
+		{"an announcement", Faults{}, v0_1.PathManifest, decode.OpAnnounce, &v0_1.Announce{ProtocolVersion: v0_1.Version, ConnectionId: conn, Op: decode.OpAnnounce, Manifest: Manifest()}, 0},
+		{"a poll of the feed", Faults{}, v0_1.PathFeed, decode.OpFeed, &v0_1.Feed{ProtocolVersion: v0_1.Version, ConnectionId: conn, Op: decode.OpFeed}, 0},
+		{"a page of the full read", Faults{}, v0_1.PathRecords, decode.OpFullRead, &v0_1.FullRead{ProtocolVersion: v0_1.Version, ConnectionId: conn, Op: decode.OpFullRead}, 0},
+		{"an announcement given up after six", Faults{GivesUpAnAnnouncementAfterSixUnansweredAttempts: true}, v0_1.PathManifest, decode.OpAnnounce, &v0_1.Announce{ProtocolVersion: v0_1.Version, ConnectionId: conn, Op: decode.OpAnnounce, Manifest: Manifest()}, 6},
+		{"a poll of the feed given up after one", Faults{GivesUpAFeedPollAfterOneUnansweredAttempt: true}, v0_1.PathFeed, decode.OpFeed, &v0_1.Feed{ProtocolVersion: v0_1.Version, ConnectionId: conn, Op: decode.OpFeed}, 1},
+		{"a page of the full read given up after eight", Faults{GivesUpItsFullReadAfterEightUnansweredAttempts: true}, v0_1.PathRecords, decode.OpFullRead, &v0_1.FullRead{ProtocolVersion: v0_1.Version, ConnectionId: conn, Op: decode.OpFullRead}, 8},
+		{"an announcement under the fault of the full read", Faults{GivesUpItsFullReadAfterEightUnansweredAttempts: true}, v0_1.PathManifest, decode.OpAnnounce, &v0_1.Announce{ProtocolVersion: v0_1.Version, ConnectionId: conn, Op: decode.OpAnnounce, Manifest: Manifest()}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var n atomic.Int32
+			ids := make(chan string, 64)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				ids <- r.Header.Get("webhook-id")
+				if n.Add(1) == 20 {
+					cancel()
+				}
+				w.WriteHeader(http.StatusServiceUnavailable)
+			}))
+			defer srv.Close()
+			c, err := New(Options{Transport: Pull, Faults: tc.faults, Wait: func(int, time.Duration) time.Duration { return time.Millisecond }})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			_, key, _ := ed25519.GenerateKey(rand.Reader)
+			if _, _, ok := c.exchange(&runtime{ctx: ctx}, srv.URL, tc.path, conn, func() ed25519.PrivateKey { return key }, nil, tc.op, tc.msg, ""); ok {
+				t.Fatal("a request that got no answer was answered")
+			}
+			want := tc.sent
+			if want == 0 {
+				want = 20
+			}
+			if got := n.Load(); got != want {
+				t.Fatalf("the request was sent %d times, want %d", got, want)
+			}
+			first := <-ids
+			for len(ids) > 0 {
+				if id := <-ids; id != first {
+					t.Fatalf("an attempt carries %q, not the first attempt's %q", id, first)
+				}
+			}
+		})
 	}
 }

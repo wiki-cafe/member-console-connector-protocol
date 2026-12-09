@@ -131,7 +131,7 @@ var mutantRows = []mutantRow{
 		// Under push the connector polls no feed and answers none.
 		name: "drops its key on a refusal", faults: fixture.Faults{DropsKeyOnRefusal: true}, groups: true,
 		push: []string{refusedAnnouncementCase, refusedFullReadCase},
-		pull: []string{refusedAnnouncementCase, refusedFeedAnswerCase, refusedFeedPollCase, refusedFullReadCase},
+		pull: []string{refusedAnnouncementCase, refusedFeedAnswerCase, refusedFeedPollCase, keepsAPollsIdentifier, refusedFullReadCase},
 	},
 	{
 		// Under push the connector's only requests are its announcement and its full read.
@@ -305,6 +305,20 @@ var mutantRows = []mutantRow{
 		name: "polls from the first page's feed position after its feed was read while the read was refused", faults: fixture.Faults{JumpsToTheFirstPagesFeedPosition: true}, groups: true,
 		push: []string{},
 		pull: []string{readsTheFeedWhileRefused},
+	},
+	{
+		// The case is about the feed under pull: a push connector reads none.
+		name: "gives up a poll of the feed after one attempt that got no answer", faults: fixture.Faults{GivesUpAFeedPollAfterOneUnansweredAttempt: true}, groups: true,
+		push: []string{},
+		pull: []string{keepsAPollsIdentifier},
+	},
+	{
+		name: "gives up an announcement after six attempts that got no answer", faults: fixture.Faults{GivesUpAnAnnouncementAfterSixUnansweredAttempts: true}, groups: true,
+		push: []string{keepsAnAnnouncementsIdentifier},
+	},
+	{
+		name: "gives up its full read after eight attempts that got no answer", faults: fixture.Faults{GivesUpItsFullReadAfterEightUnansweredAttempts: true}, groups: true,
+		push: []string{readsPastEightRefusals},
 	},
 	{
 		// The case is about the feed's position: a push connector has none.

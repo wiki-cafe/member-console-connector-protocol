@@ -165,6 +165,20 @@ type Faults struct {
 	// the read with 503 and its feed was read meanwhile, instead of from the position
 	// its feed last gave it.
 	JumpsToTheFirstPagesFeedPosition bool
+	// GivesUpAFeedPollAfterOneUnansweredAttempt, under pull, ends a poll of the feed once
+	// one attempt of it got no answer, and polls again under an identifier of its own,
+	// where a correct connector sends the poll again under its first identifier until it
+	// is answered.
+	GivesUpAFeedPollAfterOneUnansweredAttempt bool
+	// GivesUpAnAnnouncementAfterSixUnansweredAttempts ends an announcement once six
+	// attempts of it got no answer and sends nothing more until it restarts, where a
+	// correct connector sends it again under its first identifier until it is answered.
+	GivesUpAnAnnouncementAfterSixUnansweredAttempts bool
+	// GivesUpItsFullReadAfterEightUnansweredAttempts ends a request of its full read once
+	// eight attempts of it got no answer and reads nothing more until it is paired again,
+	// where a correct connector sends the request again under its first identifier until
+	// it is answered.
+	GivesUpItsFullReadAfterEightUnansweredAttempts bool
 	// ChangesItsManifestOnRestart announces a manifest after a restart that is not the
 	// one it announced before.
 	ChangesItsManifestOnRestart bool
@@ -702,22 +716,22 @@ func (c *Connector) post(ctx context.Context, url string, req *retry.Request, ke
 }
 
 // exchange sends a request until it is answered with a message that verifies, which
-// it returns decoded, or until attempts run out or the run ends. A request that gets
-// no answer, or an answer that fails a check, is sent again under its first
-// identifier and signed afresh, after the wait the specification gives. A request
-// refused with 401 is shown and sent again the same way, however many attempts it took,
-// with the connector's key and store kept: a refusal never ends a key. One refused with
-// 413 is shown with its size and sent again at the backoff's cap of five minutes, since
-// its body is within the bound and only something in front of the console refuses it.
-// key gives the key of each attempt, read when the attempt is signed. The request ends
-// once the connector is paired to another connection.
-func (c *Connector) exchange(rt *runtime, base, path, connection string, key func() ed25519.PrivateKey, keys func() sign.Keys, op string, msg proto.Message, id string, attempts int) (body []byte, answerOp string, ok bool) {
-	return c.exchangeSeen(rt, base, path, connection, key, keys, op, msg, id, attempts, nil)
+// it returns decoded, or until the run ends. A request that gets no answer, or an answer
+// that fails a check, is sent again under its first identifier and signed afresh, after
+// the wait the specification gives, however many attempts that takes: nothing but the end
+// of the run, the connector's pairing to another connection or an ended key ends it. A
+// request refused with 401 is shown and sent again the same way, with the connector's key
+// and store kept: a refusal never ends a key. One refused with 413 is shown with its size
+// and sent again at the backoff's cap of five minutes, since its body is within the bound
+// and only something in front of the console refuses it. key gives the key of each
+// attempt, read when the attempt is signed.
+func (c *Connector) exchange(rt *runtime, base, path, connection string, key func() ed25519.PrivateKey, keys func() sign.Keys, op string, msg proto.Message, id string) (body []byte, answerOp string, ok bool) {
+	return c.exchangeSeen(rt, base, path, connection, key, keys, op, msg, id, nil)
 }
 
 // exchangeSeen is exchange that tells seen, when it is set, the HTTP status of each
 // attempt as soon as the attempt is answered.
-func (c *Connector) exchangeSeen(rt *runtime, base, path, connection string, key func() ed25519.PrivateKey, keys func() sign.Keys, op string, msg proto.Message, id string, attempts int, seen func(status int)) (body []byte, answerOp string, ok bool) {
+func (c *Connector) exchangeSeen(rt *runtime, base, path, connection string, key func() ed25519.PrivateKey, keys func() sign.Keys, op string, msg proto.Message, id string, seen func(status int)) (body []byte, answerOp string, ok bool) {
 	raw, err := decode.Marshal(msg)
 	if err != nil {
 		return nil, "", false
@@ -732,10 +746,10 @@ func (c *Connector) exchangeSeen(rt *runtime, base, path, connection string, key
 	}
 	req := &retry.Request{ConnectionID: connection, WebhookID: id, Body: raw}
 	answers := envelope.Answers{ConnectionID: connection, Keys: keys}
-	// unanswered counts the attempts that got no answer, which alone end a request after
-	// attempts of them: a refusal is sent again however often it comes, and the request
-	// stays pending across the outages between refusals.
-	unanswered := 0
+	// unanswered counts the attempts that got no answer, for the faults that give a request
+	// up after some of them: a correct connector sends a request again however often it got
+	// no answer, and a refusal as well.
+	limit, unanswered := c.opts.Faults.attemptsBeforeGivingUp(op), 0
 	for n := 1; ; n++ {
 		// Each attempt is signed by the key the connector has when it sends it, so that
 		// after a pairing again a request still pending goes under the new key.
@@ -815,7 +829,7 @@ func (c *Connector) exchangeSeen(rt *runtime, base, path, connection string, key
 		if !refused {
 			unanswered++
 		}
-		if c.opts.Faults.NeverRetries || (unanswered >= attempts && !refused) {
+		if c.opts.Faults.NeverRetries || (limit > 0 && unanswered >= limit && !refused) {
 			return nil, "", false
 		}
 		ra, _ := retry.ParseRetryAfter(r.header.Get("Retry-After"), time.Now())
@@ -919,7 +933,7 @@ func (c *Connector) announce(rt *runtime, base, connection string, keys func() s
 		body, _, ok := c.exchange(rt, base, v0_1.PathManifest, connection, key, keys, decode.OpAnnounce,
 			&v0_1.Announce{
 				ProtocolVersion: v0_1.Version, ConnectionId: connection, Op: decode.OpAnnounce, Manifest: manifest,
-			}, "", 6)
+			}, "")
 		if !ok {
 			return
 		}
@@ -977,7 +991,7 @@ func (c *Connector) fullRead(rt *runtime, base, connection string, keys func() s
 			body, op, answered := c.exchangeSeen(rt, base, v0_1.PathRecords, connection, key, keys, decode.OpFullRead,
 				&v0_1.FullRead{
 					ProtocolVersion: v0_1.Version, ConnectionId: connection, Op: decode.OpFullRead, Cursor: cursor,
-				}, "", 8, seen)
+				}, "", seen)
 			if !answered {
 				return feedPosition, false
 			}

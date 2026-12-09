@@ -63,6 +63,9 @@ func init() {
 		{ID: "protocol-transports/full-read-page-refused-401-sent-again-after-backoff", Group: ProtocolTransports, Run: refusedFullReadPage},
 		{ID: "protocol-transports/feed-poll-refused-401-sent-again-after-backoff", Group: ProtocolTransports, Run: refusedFeedPoll},
 		{ID: "protocol-transports/feed-answer-refused-401-sent-again-after-backoff", Group: ProtocolTransports, Run: refusedFeedAnswer},
+		{ID: "protocol-transports/feed-poll-refused-401-then-unanswered-keeps-its-identifier", Group: ProtocolTransports, Run: feedPollKeepsItsIdentifier},
+		{ID: "protocol-transports/announcement-unanswered-six-times-keeps-its-identifier", Group: ProtocolTransports, Run: announcementPastSixAttempts},
+		{ID: "protocol-transports/first-full-read-unanswered-eight-times-reads-every-page-once-let-through", Group: ProtocolTransports, Run: fullReadPastEightAttempts},
 	} {
 		Register(c)
 	}
@@ -1521,5 +1524,240 @@ func refusedFeedAnswer(t *T) error {
 		stop()
 		t.Console.Book(rec)
 		return storeKept(t, rec)
+	}())
+}
+
+// ---------------------------------------------------------------- a request sent until it is answered
+
+// readEveryRecord waits until the connector's read-back lists every recipient the console
+// holds, which it does once its full read has carried every record out: a case that ends
+// when the last page was asked for leaves the connector in the middle of its read for the
+// case after it.
+func readEveryRecord(t *T) error {
+	t.Console.mu.Lock()
+	keys := t.Console.bookKeysLocked()
+	t.Console.mu.Unlock()
+	deadline := time.Now().Add(t.patienceForRetry())
+	for {
+		items, pages, err := t.ReadBackAll()
+		if err != nil {
+			return err
+		}
+		complete := true
+		for _, k := range keys {
+			complete = complete && items[k] != nil
+		}
+		if complete {
+			return nil
+		}
+		if time.Now().After(deadline) || t.Ctx.Err() != nil {
+			return t.fail(pages[len(pages)-1], "the connector did not carry out every record of its full read, though it asked for every page")
+		}
+		t.Console.Settle(t.Ctx, 200*time.Millisecond)
+	}
+}
+
+// backoffThrough is the least time a sender that waits the specification's floor takes to
+// send a request n times: the floor after each attempt before the last.
+func backoffThrough(n int) time.Duration {
+	var total time.Duration
+	for i := 1; i < n; i++ {
+		total += retry.Floor(i, 0)
+	}
+	return total
+}
+
+// feedPollKeepsItsIdentifier answers a poll of the feed 401 and its next attempt 503, and
+// lets the third through: all three carry the identifier of the first. A request is sent
+// again under its first identifier until it is answered (spec/transports.md), and a refusal
+// before an attempt that got no answer does not end it.
+func feedPollKeepsItsIdentifier(t *T) error {
+	if err := only(t, Pull); err != nil {
+		return err
+	}
+	return afterRefusals(t, feedPollAfterRefusal(t))
+}
+
+// feedPollAfterRefusal is the body of feedPollKeepsItsIdentifier: the connector of a case
+// of refusals is paired again when the case fails, in case the refusal ended its pairing.
+func feedPollAfterRefusal(t *T) error {
+	var (
+		mu   sync.Mutex
+		id   string
+		seen int
+	)
+	n := t.Console.EventCount()
+	t.Console.SetScript(Script{Intercept: func(path, got string) *Canned {
+		if !strings.HasSuffix(path, v0_1.PathFeed) {
+			return nil
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if id == "" {
+			id = got
+		}
+		if got != id {
+			return nil
+		}
+		switch seen++; seen {
+		case 1:
+			return unauthenticated()
+		case 2:
+			return &Canned{Status: http.StatusServiceUnavailable}
+		}
+		return nil
+	}})
+	defer t.Console.SetScript(Script{})
+	polls := func() []Event { return eventsOn(t.Console.EventsFrom(n), v0_1.PathFeed) }
+	target := func() string { mu.Lock(); defer mu.Unlock(); return id }
+	// The poll the console refuses and the two after it.
+	ofTarget := func() []Event {
+		var out []Event
+		for _, e := range polls() {
+			if e.ID == target() {
+				out = append(out, e)
+			}
+		}
+		return out
+	}
+	if !t.Console.Await(t.Ctx, t.patienceForArrival(), func([]Event) bool { return len(ofTarget()) >= 2 }) {
+		f := &Failure{Message: "the connector did not send its poll of the feed again after the console refused it with HTTP status 401: a refusal ends no key, and a refused request is sent again"}
+		if got := ofTarget(); len(got) > 0 {
+			f.Sent = got[0].Body
+		} else if got := polls(); len(got) > 0 {
+			f.Message, f.Sent = "the connector sent no poll of the feed for the console to refuse", got[0].Body
+		} else {
+			return fmt.Errorf("the connector sent no poll of the feed for the console to refuse")
+		}
+		return f
+	}
+	// The attempt that follows the second: under the first identifier, or the connector
+	// gave the poll up.
+	var after *Event
+	if !t.Console.Await(t.Ctx, t.patienceForRetry(), func([]Event) bool {
+		seenTwo := 0
+		for _, e := range polls() {
+			if seenTwo >= 2 {
+				e := e
+				after = &e
+				return true
+			}
+			if e.ID == target() {
+				seenTwo++
+			}
+		}
+		return false
+	}) {
+		return &Failure{Message: fmt.Sprintf("the connector did not poll the feed again within %v of a poll answered 401 and then 503", t.patienceForRetry()), Sent: ofTarget()[1].Body}
+	}
+	if after.ID != target() {
+		return &Failure{Message: fmt.Sprintf("the connector polled the feed again under the identifier %q after its poll %q was answered 401 and then 503, not under the first attempt's: a request that got no answer is sent again under its first identifier", after.ID, target()), Sent: after.Body}
+	}
+	return nil
+}
+
+// announcementPastSixAttempts restarts the connector and answers its first six attempts at
+// the announcement 503: the seventh comes under the first identifier. A request is sent
+// again under its first identifier until it is answered, however many attempts that takes,
+// so a connector that gives an announcement up after six attempts sends nothing more.
+func announcementPastSixAttempts(t *T) error {
+	const unanswered = 6
+	canned := make([]*Canned, unanswered)
+	for i := range canned {
+		canned[i] = &Canned{Status: http.StatusServiceUnavailable}
+	}
+	// The wait for the attempts the answers go to is the floor of each, and one patience
+	// for the attempt after the last.
+	all, err := announceAnswered(t, canned, backoffThrough(unanswered+1)+t.patienceForRetry())
+	if err != nil {
+		return err
+	}
+	for _, e := range all[1:] {
+		if e.ID != all[0].ID {
+			return &Failure{Message: fmt.Sprintf("the connector sent its announcement again under the identifier %q, not the first attempt's %q", e.ID, all[0].ID), Sent: e.Body}
+		}
+	}
+	if len(all) > unanswered {
+		return nil
+	}
+	// The connector gave the announcement up: it announces again after a restart, so that
+	// the cases after this one find it announced.
+	n := t.Console.EventCount()
+	if err := t.Driver.Restart(t.Ctx); err == nil {
+		t.Console.Await(t.Ctx, 20*time.Second, func([]Event) bool { return len(announcesAfter(t, n)) > 0 })
+	}
+	return &Failure{Message: fmt.Sprintf("the connector sent its announcement %d times, each answered 503, and not a %dth time: a request that got no answer is sent again until it is answered", len(all), unanswered+1), Sent: all[len(all)-1].Body}
+}
+
+// fullReadPastEightAttempts makes the connector read every record after it pairs again
+// and answers the first request of that read 503 eight times: the ninth attempt comes under
+// the first identifier, and once the console lets it through the connector reads every
+// page. A console refuses the read until its operator approves the connection, and an
+// approval later than the connector's attempts take must still be read.
+func fullReadPastEightAttempts(t *T) error {
+	const unanswered = 8
+	if err := bookRecipients(t, 3); err != nil {
+		return err
+	}
+	restore := withPageSize(t, 1)
+	defer restore()
+	var (
+		mu      sync.Mutex
+		id      string
+		refused int
+	)
+	t.Console.SetScript(Script{Intercept: func(path, got string) *Canned {
+		if !strings.HasSuffix(path, v0_1.PathRecords) {
+			return nil
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if id == "" {
+			id = got
+		}
+		if got != id || refused >= unanswered {
+			return nil
+		}
+		refused++
+		return &Canned{Status: http.StatusServiceUnavailable}
+	}})
+	return afterRefusals(t, func() error {
+		n, err := readAgain(t)
+		if err != nil {
+			return err
+		}
+		target := func() string { mu.Lock(); defer mu.Unlock(); return id }
+		attempts := func() []Event { return attemptsOf(t, n, v0_1.PathRecords, target) }
+		if !t.Console.Await(t.Ctx, t.patienceForArrival(), func([]Event) bool { return len(attempts()) > 0 }) {
+			return fmt.Errorf("the connector did not ask for the records after it paired again")
+		}
+		// Each attempt is waited for from the one before it, by the floor of the backoff and
+		// a patience.
+		for i := 1; i <= unanswered; i++ {
+			if !t.Console.Await(t.Ctx, retry.Floor(i, 0)+t.patienceForRetry(), func([]Event) bool { return len(attempts()) > i }) {
+				got := attempts()
+				return &Failure{Message: fmt.Sprintf("the connector asked for the first page of its full read %d times, each answered 503, and not a %dth time: a request that got no answer is sent again until it is answered", len(got), i+1), Sent: got[len(got)-1].Body}
+			}
+		}
+		for _, e := range attempts()[1:] {
+			if e.ID != target() {
+				return &Failure{Message: fmt.Sprintf("the connector sent the first page of its full read again under the identifier %q, not the first attempt's %q", e.ID, target()), Sent: e.Body}
+			}
+		}
+		released := len(attempts())
+		want := t.Console.BookSize() - 1
+		if !t.Console.Await(t.Ctx, t.patienceForRetry(), func(events []Event) bool {
+			cursors := 0
+			for _, e := range eventsOn(events[min(n, len(events)):], v0_1.PathRecords) {
+				if c, _ := bodyMember(e.Body, "cursor"); c != "" {
+					cursors++
+				}
+			}
+			return cursors >= want
+		}) {
+			got := attempts()
+			return &Failure{Message: fmt.Sprintf("the connector, answered 503 eight times and then let through at its %dth attempt, did not read the pages that follow the first", released), Sent: got[len(got)-1].Body}
+		}
+		return readEveryRecord(t)
 	}())
 }

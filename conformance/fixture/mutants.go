@@ -45,6 +45,21 @@ func (f Faults) touchesApply() bool {
 		f.AppliesWithoutGeneration
 }
 
+// attemptsBeforeGivingUp is how many attempts of a request of an operation that got no
+// answer end it: none for a correct connector, which sends the request again until it is
+// answered, and for the faults that give a request up, the number of attempts each does.
+func (f Faults) attemptsBeforeGivingUp(op string) int {
+	switch {
+	case op == decode.OpFeed && f.GivesUpAFeedPollAfterOneUnansweredAttempt:
+		return 1
+	case op == decode.OpAnnounce && f.GivesUpAnAnnouncementAfterSixUnansweredAttempts:
+		return 6
+	case op == decode.OpFullRead && f.GivesUpItsFullReadAfterEightUnansweredAttempts:
+		return 8
+	}
+	return 0
+}
+
 // recheckSuffix ends the message identifier of the console's re-check of a record.
 const recheckSuffix = "-recheck"
 

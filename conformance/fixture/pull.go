@@ -304,7 +304,7 @@ func (c *Connector) pullRun(rt *runtime, pc pairing.PullCode, paired bool) {
 			}
 		}
 		body, op, ok := c.exchange(rt, pc.Base, v0_1.PathFeed, pc.ConnectionID, c.keyNow, keys, decode.OpFeed,
-			&v0_1.Feed{ProtocolVersion: v0_1.Version, ConnectionId: pc.ConnectionID, Op: decode.OpFeed, Position: position}, "", 1)
+			&v0_1.Feed{ProtocolVersion: v0_1.Version, ConnectionId: pc.ConnectionID, Op: decode.OpFeed, Position: position}, "")
 		if !ok {
 			idle++
 			select {
@@ -530,7 +530,7 @@ func (c *Connector) answerItem(rt *runtime, pc pairing.PullCode, keys func() sig
 		c.show("the item %s names an operation this version does not define", item.Id)
 		return true
 	}
-	_, _, ok := c.exchange(rt, pc.Base, v0_1.PathFeedAnswers, pc.ConnectionID, c.keyNow, keys, decode.OpFeedAnswer, ans, newMessageID("ans_"), 6)
+	_, _, ok := c.exchange(rt, pc.Base, v0_1.PathFeedAnswers, pc.ConnectionID, c.keyNow, keys, decode.OpFeedAnswer, ans, newMessageID("ans_"))
 	return ok
 }
 
