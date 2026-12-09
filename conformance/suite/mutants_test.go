@@ -429,11 +429,13 @@ func TestEachMutantFailsExactlyTheCasesItBreaks(t *testing.T) {
 				t.Parallel()
 				rep := runWith(t, tr, tc.keep(tr), tc.faults)
 				var got []string
+				said := map[string]string{}
 				for _, r := range rep.Results {
 					if r.Outcome != Failed {
 						continue
 					}
 					got = append(got, r.ID)
+					said[r.ID] = r.Message
 					if r.Message == "" || r.Capability == "" || r.MessageSent == "" {
 						t.Errorf("%s: the report does not hold the exchange: %+v", r.ID, r)
 					}
@@ -442,6 +444,9 @@ func TestEachMutantFailsExactlyTheCasesItBreaks(t *testing.T) {
 				if len(got) != 0 || len(want) != 0 {
 					if !reflect.DeepEqual(got, want) {
 						t.Errorf("failed %v\nwant   %v", got, want)
+						for _, id := range got {
+							t.Errorf("%s: %s", id, said[id])
+						}
 					}
 				}
 				if exit := rep.ExitCode(); (exit == 1) != (len(want) > 0) {
