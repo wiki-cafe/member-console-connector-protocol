@@ -47,6 +47,7 @@ func init() {
 		{ID: "connector-pairing/each-new-code-proved-under-a-new-key", Group: ConnectorPairing, Run: newCodeNewKey},
 		{ID: "connector-pairing/unaccepted-authority-pairs-nothing", Group: ConnectorPairing, Run: unacceptedAuthority},
 		{ID: "connector-pairing/second-connection-applies-nothing-from-the-first", Group: ConnectorPairing, Run: secondConnection},
+		{ID: "connector-pairing/code-given-again-after-a-restart-is-proved-under-its-first-key", Group: ConnectorPairing, Run: codeGivenAgainAfterARestart},
 	} {
 		Register(c)
 	}
@@ -974,6 +975,62 @@ func lostAnswerRetried(t *T) error {
 		if c.ID != calls[0].ID {
 			return &Failure{Message: "a call after a lost answer carries another message identifier than the first", Sent: c.Body}
 		}
+	}
+	return awaitPairing(t, before)
+}
+
+// codeGivenAgainAfterARestart loses every answer to the connector's first call with a code
+// and restarts the connector, which gives its pairing up, and then gives it the same code
+// again, as its operator does when nothing paired it. The console has the first key
+// proved by then, and a second key proving the code ends it with `code_proved_twice`: the
+// connector keeps one key for one code across every process that runs it
+// (spec/pairing.md), so the call it makes now carries the key and proof of the first, and
+// the console answers it `paired`.
+func codeGivenAgainAfterARestart(t *T) error {
+	if err := pullOnly(t); err != nil {
+		return err
+	}
+	code, err := t.Console.NewPullCode()
+	if err != nil {
+		return err
+	}
+	n := t.Console.EventCount()
+	// Every answer to a call is lost, though the console took the call.
+	t.Console.SetScript(Script{DropPairAnswers: 1 << 20})
+	if err := t.Driver.GivePullCode(t.Ctx, code); err != nil {
+		t.Console.SetScript(Script{})
+		return fmt.Errorf("the connector refused the code: %w", err)
+	}
+	if !t.Console.Await(t.Ctx, t.patienceForArrival(), func([]Event) bool { return len(pairingEvents(t, n)) >= 1 }) {
+		t.Console.SetScript(Script{})
+		return fmt.Errorf("the connector made no call with the code it was given")
+	}
+	first := pairingEvents(t, n)[0]
+	// The restart ends the connector's attempts at the code. Its operator gives the code
+	// again once the console answers.
+	err = t.Driver.Restart(t.Ctx)
+	t.Console.SetScript(Script{})
+	if err != nil {
+		return err
+	}
+	again := len(pairingEvents(t, n))
+	before := t.Console.Pairings()
+	if err := t.Driver.GivePullCode(t.Ctx, code); err != nil {
+		return fmt.Errorf("the connector refused the code it was given again: %w", err)
+	}
+	if !t.Console.Await(t.Ctx, t.patienceForArrival(), func([]Event) bool { return len(pairingEvents(t, n)) > again }) {
+		return afterRefusals(t, fmt.Errorf("the connector made no call with the code it was given again after it restarted"))
+	}
+	var firstCall, secondCall v0_1.Pair
+	if err := decode.Unmarshal(first.Body, &firstCall); err != nil {
+		return err
+	}
+	second := pairingEvents(t, n)[again]
+	if err := decode.Unmarshal(second.Body, &secondCall); err != nil {
+		return err
+	}
+	if secondCall.CallerKey != firstCall.CallerKey || secondCall.Proof != firstCall.Proof {
+		return afterRefusals(t, &Failure{Message: "the connector proved a code it was given again after a restart under another key than the one it first proved it under: the console, which took the first proof, answers the second key code_proved_twice and ends the code", Sent: second.Body})
 	}
 	return awaitPairing(t, before)
 }

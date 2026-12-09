@@ -327,6 +327,12 @@ var mutantRows = []mutantRow{
 		push: []string{readsPastEightRefusals},
 	},
 	{
+		// The case is about a pull code, which the console makes: a push connector makes its own.
+		name: "proves a code it is given again after a restart under a new key", faults: fixture.Faults{ForgetsTheKeyOfACodeOnRestart: true}, groups: true,
+		push: []string{},
+		pull: []string{provesACodeUnderItsKey},
+	},
+	{
 		// The case is about the feed's position: a push connector has none.
 		name: "settles no item of a record by a later item of the record it answered", faults: fixture.Faults{SettlesNoRecordByALaterItem: true}, groups: true,
 		push: []string{},

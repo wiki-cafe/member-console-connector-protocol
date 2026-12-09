@@ -158,6 +158,8 @@ const (
 	keepsAnAnnouncementsIdentifier = "protocol-transports/announcement-unanswered-six-times-keeps-its-identifier"
 	// readsPastEightRefusals answers the first request of a connector's full read 503 eight times.
 	readsPastEightRefusals = "protocol-transports/first-full-read-unanswered-eight-times-reads-every-page-once-let-through"
+	// provesACodeUnderItsKey gives a pull connector a code again after a restart, the console having lost its answers.
+	provesACodeUnderItsKey = "connector-pairing/code-given-again-after-a-restart-is-proved-under-its-first-key"
 	// skipsNoRefusedItem restarts a pull connector after it refused an item and answered a later one.
 	skipsNoRefusedItem = "protocol-transports/pull-first-poll-after-a-restart-does-not-skip-an-item-the-connector-refused"
 	// holdsNothingForUnknownOp restarts a pull connector after an item whose op is outside the list.
@@ -220,6 +222,8 @@ var breakRows = []struct {
 		readsPastEightRefusals, fixture.Faults{GivesUpItsFullReadAfterEightUnansweredAttempts: true}},
 	{"gives up its full read after eight attempts that got no answer", Pull,
 		readsPastEightRefusals, fixture.Faults{GivesUpItsFullReadAfterEightUnansweredAttempts: true}},
+	{"proves a code it is given again after a restart under a new key", Pull,
+		provesACodeUnderItsKey, fixture.Faults{ForgetsTheKeyOfACodeOnRestart: true}},
 	{"counts an item it refused as answered when it saves its feed position", Pull, skipsNoRefusedItem, fixture.Faults{CountsEveryItemAnswered: true}},
 	{"holds its feed position back for an item whose op is outside the list", Pull,
 		holdsNothingForUnknownOp, fixture.Faults{HoldsForUnknownOp: true}},
@@ -694,6 +698,7 @@ func TestTheReferenceConnectorPassesTheCasesOfARequestSentUntilItIsAnswered(t *t
 		{keepsAnAnnouncementsIdentifier, []string{Push, Pull}},
 		{readsPastEightRefusals, []string{Push, Pull}},
 		{readsTheFeedWhileReadingAgain, []string{Pull}},
+		{provesACodeUnderItsKey, []string{Pull}},
 	} {
 		for _, tr := range c.transports {
 			t.Run(c.id+" under "+tr, func(t *testing.T) {

@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"membcons.dev/connector/pairing"
 	"membcons.dev/connector/protocol/v0_1"
 	"membcons.dev/connector/protocol/v0_1/decode"
 	"membcons.dev/connector/sign"
@@ -323,5 +324,127 @@ func TestTheEndOfAReadRefusedBeforeItsFirstPageSavesWhatTheFeedReached(t *testin
 				t.Errorf("after the read: finished %v, position %q, want %q", read, got, c.want)
 			}
 		})
+	}
+}
+
+// A code given again, in the process that proved it or after a restart, is proved under the
+// key it was first proved under; another code, and a code after the connector lost its
+// store, get a key of their own. The fault forgets the key when the connector restarts.
+func TestACodeGivenAgainIsProvedUnderItsFirstKey(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		faults Faults
+		same   bool
+	}{
+		{"a correct connector", Faults{}, true},
+		{"a connector that forgets a code's key on restart", Faults{ForgetsTheKeyOfACodeOnRestart: true}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := New(Options{Transport: Pull, Faults: tc.faults})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			first, err := c.keyForACode("conn/ABCDEFGHJK")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if again, _ := c.keyForACode("conn/ABCDEFGHJK"); !first.Equal(again) {
+				t.Fatal("a code given again was proved under another key in the process that proved it")
+			}
+			if other, _ := c.keyForACode("conn/0123456789"); first.Equal(other) {
+				t.Fatal("two codes were proved under one key")
+			}
+			if err := c.Restart(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if again, _ := c.keyForACode("conn/ABCDEFGHJK"); first.Equal(again) != tc.same {
+				t.Fatalf("after a restart the code was proved under its first key: %v, want %v", first.Equal(again), tc.same)
+			}
+			if err := c.LoseStore(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if again, _ := c.keyForACode("conn/ABCDEFGHJK"); first.Equal(again) {
+				t.Fatal("after the store was lost the code was proved under the key it had before")
+			}
+		})
+	}
+}
+
+// The key a push connector's code is proved under and the pairing the proof made are kept
+// together: the connector's key is the answer_key of the answer that paired it, a code made
+// after the proof leaves it as it was, and it is so after a restart.
+func TestAPushPairingAndTheKeyOfItsCodeAreKeptTogether(t *testing.T) {
+	c, err := New(Options{Transport: Push})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	const id = "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12"
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, err := pairing.NormaliseSecret(c.Code())
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := pairing.DeriveKey(secret, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := decode.Marshal(&v0_1.Pair{
+		ProtocolVersion: v0_1.Version, ConnectionId: id, Op: decode.OpPair,
+		CallerKey: pairing.EncodeKey(pub), Proof: pairing.CallerProof(k, pub, id), ConsoleBase: "https://console.example.org",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := x509.NewCertPool()
+	pool.AppendCertsFromPEM(c.CAPEM())
+	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}}, Timeout: 10 * time.Second}
+	h, err := sign.SignMessage([]ed25519.PrivateKey{priv}, id, "msg_pair", time.Now(), body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequest(http.MethodPost, c.Address()+v0_1.PathPair, bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("webhook-id", h.ID)
+	req.Header.Set("webhook-timestamp", h.Timestamp)
+	req.Header.Set("webhook-signature", h.Signature)
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	got, _ := io.ReadAll(resp.Body)
+	var ans v0_1.PairResult
+	if err := decode.Unmarshal(got, &ans); err != nil || ans.Outcome != decode.PairPaired {
+		t.Fatalf("the proof was not answered paired: %s (%v)", got, err)
+	}
+	answerKey, err := pairing.DecodeKey(ans.AnswerKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.PublicKey().Equal(answerKey) {
+		t.Fatal("the connector's key is not the answer_key of the answer that paired it")
+	}
+	if _, err := c.NewCode(); err != nil {
+		t.Fatal(err)
+	}
+	if !c.PublicKey().Equal(answerKey) {
+		t.Fatal("a code made after the proof changed the connector's key")
+	}
+	if err := c.Restart(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if !c.PublicKey().Equal(answerKey) {
+		t.Fatal("a restart changed the connector's key")
+	}
+	if c.ConnectionID() != id {
+		t.Fatalf("a restart lost the pairing: connection %q", c.ConnectionID())
 	}
 }

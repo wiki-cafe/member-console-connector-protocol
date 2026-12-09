@@ -184,6 +184,10 @@ type Faults struct {
 	// that polls the feed, where a correct connector reads the feed from `feed_position`
 	// while it reads the pages.
 	ReadsNoFeedWhileItReadsAgain bool
+	// ForgetsTheKeyOfACodeOnRestart, under pull, keeps no key for the codes it has proved
+	// when it restarts, so that a code given to it again after a restart is proved under a
+	// new key, where a correct connector proves it under the key it first proved it under.
+	ForgetsTheKeyOfACodeOnRestart bool
 	// ChangesItsManifestOnRestart announces a manifest after a restart that is not the
 	// one it announced before.
 	ChangesItsManifestOnRestart bool
@@ -327,6 +331,10 @@ type persisted struct {
 	stores  map[string]*applyloop.MemoryStore
 	// feed is what a pull connector keeps of a connection's feed, by connection.
 	feed map[string]feedState
+	// codeKeys is the key each pull code was proved under, by connection and secret: a code
+	// given again, after a restart or while its first call is still retried, is proved under
+	// the key it was first proved under.
+	codeKeys map[string]ed25519.PrivateKey
 	// ended is the key a `key_replaced` answer ended: nothing more is signed by it, on any
 	// endpoint or answer, until a pairing succeeds. It is kept with the key.
 	ended ed25519.PublicKey
@@ -350,6 +358,10 @@ type runtime struct {
 	cancel   context.CancelFunc
 	wg       sync.WaitGroup
 	verifier *pairing.Verifier // push
+	// codeKey is the key the verifier's code is proved under, set with the verifier and
+	// read with it (codeOf): the `answer_key` of the answer to the code's first call, which
+	// becomes the connector's key when the call pins.
+	codeKey ed25519.PrivateKey // push
 	// refused is set when an announcement was refused with a problem this version does
 	// not define: the connector announces again only after its manifest changes.
 	refused bool
@@ -380,13 +392,10 @@ type Connector struct {
 	// push
 	code  string
 	codes []string
-	// codeKey is the key the code shown now is proved under: the `answer_key` of the
-	// answer to its first call, which becomes the connector's key when the call pins.
-	codeKey ed25519.PrivateKey
-	ln      net.Listener
-	srv     *http.Server
-	addr    string
-	ca      []byte
+	ln    net.Listener
+	srv   *http.Server
+	addr  string
+	ca    []byte
 }
 
 // New starts a reference connector. Close stops it.
@@ -429,14 +438,32 @@ func New(o Options) (*Connector, error) {
 	return c, nil
 }
 
-// keyForACode is the key a new code is proved under: a new one, or for
-// KeepsItsKeyAcrossCodes the key the connector has.
-func (c *Connector) keyForACode() (ed25519.PrivateKey, error) {
+// keyForACode is the key a code is proved under: a new one for each new code, or for
+// KeepsItsKeyAcrossCodes the key the connector has. A code the connector has proved
+// before, which name identifies (a pull code's connection and secret), is proved under the
+// key it was first proved under, kept with the connector across a restart: a console whose
+// answer to the first proof was lost is then not met with a second key for the same code.
+// A push code is new each time, and its name is empty.
+func (c *Connector) keyForACode(name string) (ed25519.PrivateKey, error) {
 	if c.opts.Faults.KeepsItsKeyAcrossCodes {
 		return c.keyNow(), nil
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if key, ok := c.st.codeKeys[name]; ok && name != "" {
+		return key, nil
+	}
 	_, key, err := ed25519.GenerateKey(rand.Reader)
-	return key, err
+	if err != nil {
+		return nil, err
+	}
+	if name != "" {
+		if c.st.codeKeys == nil {
+			c.st.codeKeys = map[string]ed25519.PrivateKey{}
+		}
+		c.st.codeKeys[name] = key
+	}
+	return key, nil
 }
 
 func (c *Connector) newIdentity() error {
@@ -533,6 +560,11 @@ func (c *Connector) Restart(ctx context.Context) error {
 	c.restarts++
 	c.mu.Unlock()
 	c.stop()
+	if c.opts.Faults.ForgetsTheKeyOfACodeOnRestart {
+		c.mu.Lock()
+		c.st.codeKeys = nil
+		c.mu.Unlock()
+	}
 	c.start()
 	return nil
 }
@@ -573,7 +605,7 @@ func (c *Connector) start() {
 			c.mu.Unlock()
 			panic("fixture: " + err.Error())
 		}
-		rt.verifier = v
+		rt.verifier, rt.codeKey = v, c.st.key
 	}
 	c.rt = rt
 	pc := c.st.pull
@@ -597,6 +629,14 @@ func (c *Connector) verifier(rt *runtime) *pairing.Verifier {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return rt.verifier
+}
+
+// codeOf returns the code the connector shows and the key it is proved under together, so
+// that a call is answered, and what it pins committed, by one code and its own key.
+func (c *Connector) codeOf(rt *runtime) (*pairing.Verifier, ed25519.PrivateKey) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return rt.verifier, rt.codeKey
 }
 
 func (c *Connector) current() *runtime {
@@ -1147,13 +1187,15 @@ func (c *Connector) pushHandler(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
-	v := c.verifier(rt)
+	// The code and its key are read together: a code made while the call is handled is
+	// answered by its own key, not by the one of the code before it.
+	v, codeKey := c.codeOf(rt)
 	c.mu.Lock()
 	key := c.st.key
 	forPair := strings.Contains(r.URL.Path, v0_1.PathPair)
-	if forPair && c.codeKey != nil {
+	if forPair {
 		// An answer to `pair` is signed under the key the code is proved under.
-		key = c.codeKey
+		key = codeKey
 	}
 	c.mu.Unlock()
 	if !forPair && c.keyEnded(key) {
@@ -1168,7 +1210,7 @@ func (c *Connector) pushHandler(w http.ResponseWriter, r *http.Request) {
 		Keys:         c.trustedKeys(v.PinnedKeys),
 		Gate:         v.Classify,
 		SigningKeys:  func() []ed25519.PrivateKey { return []ed25519.PrivateKey{key} },
-	}, pushService{c: c, rt: rt})
+	}, pushService{c: c, rt: rt, code: v, codeKey: codeKey})
 	c.faultyRequests(mux, v.Pairing().ConnectionID, v.PinnedKeys).ServeHTTP(w, r)
 }
 
@@ -1176,6 +1218,10 @@ type pushService struct {
 	connectapi.UnimplementedService
 	c  *Connector
 	rt *runtime
+	// code is the code the call was received under and codeKey the key it is proved
+	// under, read together when the call arrived.
+	code    *pairing.Verifier
+	codeKey ed25519.PrivateKey
 }
 
 func (s pushService) loop() *applyloop.Loop {
@@ -1184,7 +1230,7 @@ func (s pushService) loop() *applyloop.Loop {
 
 func (s pushService) Pair(_ context.Context, req *connect.Request[v0_1.Pair]) (*connect.Response[v0_1.PairResult], error) {
 	m := req.Msg
-	v := s.c.verifier(s.rt)
+	v := s.code
 	r := v.Handle(time.Now(), m.ConnectionId, m.CallerKey, m.Proof, m.ConsoleBase)
 	if r.Malformed {
 		// The envelope refuses a malformed call, with HTTP status 400 and no body,
@@ -1192,20 +1238,21 @@ func (s pushService) Pair(_ context.Context, req *connect.Request[v0_1.Pair]) (*
 		// call that does.
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("the pair call is malformed"))
 	}
+	// What the call pinned and the key of the code that pinned it are kept together, before
+	// the answer is sent: a restart, or a call that comes while this one is handled, finds
+	// the pairing and the key it was made under, never one without the other.
 	s.c.mu.Lock()
 	s.c.st.pairing = v.Pairing()
+	if r.Pin != nil {
+		s.c.st.ended = nil
+		s.c.st.key = s.codeKey
+	}
 	s.c.mu.Unlock()
 	out := &v0_1.PairResult{Outcome: string(r.Outcome)}
 	if r.Outcome == pairing.OutcomePaired {
 		out.AnswerKey, out.AnswerProof, out.Manifest = r.AnswerKey, r.AnswerProof, s.c.opts.Manifest
 	}
 	if r.Pin != nil {
-		s.c.mu.Lock()
-		s.c.st.ended = nil
-		if s.c.codeKey != nil {
-			s.c.st.key = s.c.codeKey
-		}
-		s.c.mu.Unlock()
 		rt, base, id := s.rt, r.ConsoleBase, r.ConnectionID
 		rt.wg.Add(1)
 		go func() {
@@ -1280,7 +1327,7 @@ func (c *Connector) NewCode() (string, error) {
 		return "", errors.New("fixture: the connector is stopped")
 	}
 	// A new code is proved under a new key, kept across every retry of the code's call.
-	key, err := c.keyForACode()
+	key, err := c.keyForACode("")
 	if err != nil {
 		return "", err
 	}
@@ -1297,8 +1344,7 @@ func (c *Connector) NewCode() (string, error) {
 	// The new verifier takes over from the old one: the code it shows is the only live
 	// one, as an operator's new code ends the old.
 	c.mu.Lock()
-	rt.verifier = v
-	c.codeKey = key
+	rt.verifier, rt.codeKey = v, key
 	c.code = shown
 	c.codes = append(c.codes, shown)
 	c.mu.Unlock()

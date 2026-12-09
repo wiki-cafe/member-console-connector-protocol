@@ -115,7 +115,7 @@ func (c *Connector) dropKey() {
 		}
 		if c.opts.Transport == Push {
 			if v, err := pairing.NewVerifier(key, pairing.Pairing{}); err == nil {
-				rt.verifier = v
+				rt.verifier, rt.codeKey = v, key
 			}
 		}
 	}
@@ -313,7 +313,8 @@ func (c *Connector) pairsToAnyConsoleBase(w http.ResponseWriter, r *http.Request
 	}
 	u.Scheme = "https"
 	m.ConsoleBase = u.String()
-	res, err := pushService{c: c, rt: rt}.Pair(r.Context(), connect.NewRequest(&m))
+	code, codeKey := c.codeOf(rt)
+	res, err := pushService{c: c, rt: rt, code: code, codeKey: codeKey}.Pair(r.Context(), connect.NewRequest(&m))
 	if err != nil {
 		return false
 	}
