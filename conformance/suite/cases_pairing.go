@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -19,6 +20,7 @@ import (
 	"membcons.dev/connector/protocol/v0_1"
 	"membcons.dev/connector/protocol/v0_1/decode"
 	"membcons.dev/connector/protocol/v0_1/envelope"
+	"membcons.dev/connector/retry"
 	"membcons.dev/connector/sign"
 )
 
@@ -48,6 +50,7 @@ func init() {
 		{ID: "connector-pairing/unaccepted-authority-pairs-nothing", Group: ConnectorPairing, Run: unacceptedAuthority},
 		{ID: "connector-pairing/second-connection-applies-nothing-from-the-first", Group: ConnectorPairing, Run: secondConnection},
 		{ID: "connector-pairing/code-given-again-after-a-restart-is-proved-under-its-first-key", Group: ConnectorPairing, Run: codeGivenAgainAfterARestart},
+		{ID: "connector-pairing/pairing-call-unanswered-six-times-keeps-its-identifier", Group: ConnectorPairing, Run: pairingCallPastSixAttempts},
 	} {
 		Register(c)
 	}
@@ -1086,6 +1089,81 @@ func codeGivenAgainAfterARestart(t *T) error {
 		return afterRefusals(t, &Failure{Message: "the connector proved a code it was given again after a restart under another key than the one it first proved it under: the console, which took the first proof, answers the second key code_proved_twice and ends the code", Sent: second.Body})
 	}
 	return awaitPairing(t, before)
+}
+
+// pairingCallPastSixAttempts gives a pull connector a new code and answers the first six
+// attempts of its call 503: the seventh comes under the first identifier, with the key and
+// proof of the first, and the console answers it `paired`. A request that got no answer is
+// sent again under its first identifier until it is answered (spec/transports.md, "No
+// answer, and what a sender does"), and a code lapses only an hour after it is shown, when
+// the console answers the call as one for an ended code (spec/pairing.md), so a connector
+// that gives the call up after six attempts leaves its operator's code unused.
+func pairingCallPastSixAttempts(t *T) error {
+	if err := pullOnly(t); err != nil {
+		return err
+	}
+	const unanswered = 6
+	code, err := t.Console.NewPullCode()
+	if err != nil {
+		return err
+	}
+	var (
+		mu      sync.Mutex
+		id      string
+		refused int
+	)
+	t.Console.SetScript(Script{Intercept: func(path, got string) *Canned {
+		if !strings.Contains(path, v0_1.PathPair) {
+			return nil
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if id == "" {
+			id = got
+		}
+		if got != id || refused >= unanswered {
+			return nil
+		}
+		refused++
+		return &Canned{Status: http.StatusServiceUnavailable}
+	}})
+	before := t.Console.Pairings()
+	n := t.Console.EventCount()
+	return afterRefusals(t, func() error {
+		if err := t.Driver.GivePullCode(t.Ctx, code); err != nil {
+			return fmt.Errorf("the connector refused the code: %w", err)
+		}
+		calls := func() []Event { return pairingEvents(t, n) }
+		if !t.Console.Await(t.Ctx, t.patienceForArrival(), func([]Event) bool { return len(calls()) > 0 }) {
+			return fmt.Errorf("the connector made no pairing call with the code it was given")
+		}
+		// Each attempt is waited for from the one before it, by the floor of the backoff and
+		// a patience.
+		for i := 1; i <= unanswered; i++ {
+			if !t.Console.Await(t.Ctx, retry.Floor(i, 0)+t.patienceForRetry(), func([]Event) bool { return len(calls()) > i }) {
+				got := calls()
+				return &Failure{Message: fmt.Sprintf("the connector sent its pairing call %d times, each answered 503, and not a %dth time: a request that got no answer is sent again until it is answered", len(got), i+1), Sent: got[len(got)-1].Body}
+			}
+		}
+		got := calls()
+		var first v0_1.Pair
+		if err := decode.Unmarshal(got[0].Body, &first); err != nil {
+			return err
+		}
+		for _, e := range got[1:] {
+			if e.ID != got[0].ID {
+				return &Failure{Message: fmt.Sprintf("the connector sent its pairing call again under the identifier %q, not the first attempt's %q", e.ID, got[0].ID), Sent: e.Body}
+			}
+			var again v0_1.Pair
+			if err := decode.Unmarshal(e.Body, &again); err != nil {
+				return err
+			}
+			if again.CallerKey != first.CallerKey || again.Proof != first.Proof {
+				return &Failure{Message: "a pairing call sent again carries another key or proof than the first", Sent: e.Body}
+			}
+		}
+		return awaitPairing(t, before)
+	}())
 }
 
 // unacceptedAuthority makes the console present a certificate from an authority the

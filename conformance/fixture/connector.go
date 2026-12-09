@@ -192,6 +192,11 @@ type Faults struct {
 	// first poll after a full read serves for one the read carried out, and answers it
 	// nothing, where a correct connector answers it: the read carries records only.
 	TakesAForgetItsFirstPollGivesForCarriedOut bool
+	// GivesUpItsPairingCallAfterSixUnansweredAttempts, under pull, ends its call with a code
+	// once six attempts of it got no answer and sends nothing more with the code, where a
+	// correct connector sends the call again under its first identifier until it is
+	// answered.
+	GivesUpItsPairingCallAfterSixUnansweredAttempts bool
 	// ChangesItsManifestOnRestart announces a manifest after a restart that is not the
 	// one it announced before.
 	ChangesItsManifestOnRestart bool

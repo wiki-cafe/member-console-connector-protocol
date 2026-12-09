@@ -73,8 +73,11 @@ func (c *Connector) pullPair(rt *runtime, pc pairing.PullCode) {
 		return
 	}
 	// attempt counts every call, for the backoff; unanswered counts the calls that got no
-	// answer, which alone end the pairing after six. A refusal is shown and sent again.
+	// answer, for the fault that gives the call up after some of them: a correct connector
+	// sends the call again, under its first identifier, until it is answered or the console
+	// answers that the code has ended. A refusal is shown and sent again.
 	attempt, unanswered := 0, 0
+	limit := c.opts.Faults.attemptsBeforeGivingUp(decode.OpPair)
 	for puller.CanCall() && rt.ctx.Err() == nil {
 		call, err := puller.Call()
 		if err != nil {
@@ -143,7 +146,7 @@ func (c *Connector) pullPair(rt *runtime, pc pairing.PullCode) {
 			case reading.TooLarge:
 				c.show("the pairing call was refused with HTTP status 413, for a body of %d bytes", len(body))
 			default:
-				if unanswered++; unanswered >= 6 {
+				if unanswered++; limit > 0 && unanswered >= limit {
 					c.show("the console gave no answer that verified")
 					return
 				}

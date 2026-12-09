@@ -160,6 +160,8 @@ const (
 	readsPastEightRefusals = "protocol-transports/first-full-read-unanswered-eight-times-reads-every-page-once-let-through"
 	// provesACodeUnderItsKey gives a pull connector a code again after a restart, the console having lost its answers.
 	provesACodeUnderItsKey = "connector-pairing/code-given-again-after-a-restart-is-proved-under-its-first-key"
+	// keepsAPairingCallsIdentifier answers a pull connector's first call with a code 503 six times.
+	keepsAPairingCallsIdentifier = "connector-pairing/pairing-call-unanswered-six-times-keeps-its-identifier"
 	// skipsNoRefusedItem restarts a pull connector after it refused an item and answered a later one.
 	skipsNoRefusedItem = "protocol-transports/pull-first-poll-after-a-restart-does-not-skip-an-item-the-connector-refused"
 	// holdsNothingForUnknownOp restarts a pull connector after an item whose op is outside the list.
@@ -252,6 +254,8 @@ var breakRows = []struct {
 		readsPastEightRefusals, fixture.Faults{GivesUpItsFullReadAfterEightUnansweredAttempts: true}},
 	{"proves a code it is given again after a restart under a new key", Pull,
 		provesACodeUnderItsKey, fixture.Faults{ForgetsTheKeyOfACodeOnRestart: true}},
+	{"gives up its pairing call after six attempts that got no answer", Pull,
+		keepsAPairingCallsIdentifier, fixture.Faults{GivesUpItsPairingCallAfterSixUnansweredAttempts: true}},
 	{"counts an item it refused as answered when it saves its feed position", Pull, skipsNoRefusedItem, fixture.Faults{CountsEveryItemAnswered: true}},
 	{"holds its feed position back for an item whose op is outside the list", Pull,
 		holdsNothingForUnknownOp, fixture.Faults{HoldsForUnknownOp: true}},
@@ -715,7 +719,8 @@ func TestTheReferenceConnectorPassesTheCaseOfTheFeedReadWhileTheFirstPageIsRefus
 }
 
 // The reference connector passes the cases of a request sent until it is answered, of the
-// feed read while every record is read again, and of a code given again after a restart,
+// feed read while every record is read again, of a code given again after a restart, and of a
+// pairing call that got no answer,
 // under each transport they are about.
 func TestTheReferenceConnectorPassesTheCasesOfARequestSentUntilItIsAnswered(t *testing.T) {
 	for _, c := range []struct {
@@ -727,6 +732,7 @@ func TestTheReferenceConnectorPassesTheCasesOfARequestSentUntilItIsAnswered(t *t
 		{readsPastEightRefusals, []string{Push, Pull}},
 		{readsTheFeedWhileReadingAgain, []string{Pull}},
 		{provesACodeUnderItsKey, []string{Pull}},
+		{keepsAPairingCallsIdentifier, []string{Pull}},
 	} {
 		for _, tr := range c.transports {
 			t.Run(c.id+" under "+tr, func(t *testing.T) {

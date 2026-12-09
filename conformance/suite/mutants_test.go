@@ -402,6 +402,12 @@ var mutantRows = []mutantRow{
 		pull: []string{provesACodeUnderItsKey},
 	},
 	{
+		// The case is about a pull code, which the console makes: a push connector makes its own.
+		name: "gives up its pairing call after six attempts that got no answer", faults: fixture.Faults{GivesUpItsPairingCallAfterSixUnansweredAttempts: true}, groups: true,
+		push: []string{},
+		pull: []string{keepsAPairingCallsIdentifier},
+	},
+	{
 		// The case is about the feed's position: a push connector has none.
 		name: "settles no item of a record by a later item of the record it answered", faults: fixture.Faults{SettlesNoRecordByALaterItem: true}, groups: true,
 		push: []string{},

@@ -57,6 +57,8 @@ func (f Faults) attemptsBeforeGivingUp(op string) int {
 		return 6
 	case op == decode.OpFullRead && f.GivesUpItsFullReadAfterEightUnansweredAttempts:
 		return 8
+	case op == decode.OpPair && f.GivesUpItsPairingCallAfterSixUnansweredAttempts:
+		return 6
 	}
 	return 0
 }
