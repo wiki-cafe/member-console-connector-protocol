@@ -89,6 +89,11 @@ type Answer struct {
 	Status    int
 	Header    http.Header
 	Body      []byte
+	// Writing is the time just before the console began to write the answer, set once the
+	// script's Rewrite has seen it: the connector cannot have read the answer before it.
+	// It is not the time the console finished, which a console that is slow to run again
+	// takes after the connector has read the answer and sent its next request.
+	Writing time.Time
 }
 
 // SetScript sets the console's script; the zero Script restores its ordinary
@@ -301,6 +306,7 @@ func (c *Console) observe(next http.Handler) http.Handler {
 			w.Header()[k] = v
 		}
 		w.Header().Set("Content-Length", strconv.Itoa(len(a.Body)))
+		a.Writing = time.Now()
 		w.WriteHeader(a.Status)
 		_, _ = w.Write(a.Body)
 		if script.Delivered != nil {

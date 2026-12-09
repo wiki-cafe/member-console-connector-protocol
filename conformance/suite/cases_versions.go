@@ -136,9 +136,12 @@ func announcedAndQuiet(t *T) {
 }
 
 // refusalNote follows the first refusal of an announcement that a script gives: the
-// identifier of the request it answered and the time the answer was delivered, written and
-// flushed to the connection, which is the earliest the connector can have read it. What a
-// connector does with the refusal is what it sends from then on.
+// identifier of the request it answered and the time the console began to write the answer,
+// which is the earliest the connector can have read it. The time the console finished is
+// not that: a connector that reads the answer at once can send its next announcement before
+// the console's goroutine runs again to take the time, and the case would take that
+// announcement for one that began before the answer. What a connector does with the
+// refusal is what it sends from then on.
 type refusalNote struct {
 	mu   sync.Mutex
 	id   string
@@ -172,7 +175,7 @@ func (r *refusalNote) delivered(path string, a *Answer) {
 	if r.id == "" || a.RequestID != r.id || !r.at.IsZero() {
 		return
 	}
-	r.at = time.Now()
+	r.at = a.Writing
 	close(r.done)
 }
 

@@ -88,3 +88,16 @@ func TestOnlyAnAnnouncementOfANewIdentifierAfterTheDeliveryIsAReaction(t *testin
 		t.Fatalf("others %v, want the one reaction", others)
 	}
 }
+
+// The connector can read an answer once the console began to write it, and send its next
+// announcement before the console's goroutine runs again to take the time it finished: the
+// refusal is dated from the beginning of the write, so that announcement is a reaction.
+func TestARefusalIsDatedFromTheBeginningOfItsWrite(t *testing.T) {
+	writing := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	note := newRefusalNote()
+	note.id = "refused"
+	note.delivered("/connectors/manifest", &Answer{RequestID: "refused", Writing: writing})
+	if id, at, ok := note.await(&T{Ctx: context.Background()}); !ok || id != "refused" || !at.Equal(writing) {
+		t.Fatalf("id %q at %v ok %v, want the refusal dated %v", id, at, ok, writing)
+	}
+}
