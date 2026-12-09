@@ -4,6 +4,7 @@ package sidecar_test
 
 import (
 	"context"
+	"crypto/ed25519"
 	"net/http"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 
 	v0_1 "membcons.dev/connector/protocol/v0_1"
 	"membcons.dev/connector/protocol/v0_1/decode"
+	"membcons.dev/connector/protocol/v0_1/envelope"
 	"membcons.dev/connector/sidecar/internal/flags"
 )
 
@@ -39,6 +41,20 @@ func TestAKeyReplacedPushSidecarSignsNoAnswerEvenAfterARestart(t *testing.T) {
 		}
 	}
 	call("after key_replaced")
+	// A call whose signature does not verify is refused as on any connector, 401 and a
+	// challenge, not met with the 503 of a call that is the console's.
+	_, stranger, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, header, body, err := r.console.Call(context.Background(), pushURL(r.sc, "/connectors/read_back"), connID, stranger,
+		&v0_1.ReadBack{ProtocolVersion: v0_1.Version, ConnectionId: connID, Op: decode.OpReadBack, Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != http.StatusUnauthorized || header.Get("WWW-Authenticate") != envelope.Challenge || !strings.Contains(string(body), `"unauthenticated"`) {
+		t.Fatalf("a call signed by a key the connection never had, after key_replaced: status %d, challenge %q, body %s", status, header.Get("WWW-Authenticate"), body)
+	}
 	if c, _ := r.storeOpen().Connection(connID); !c.KeyEnded {
 		t.Fatal("the store does not keep that the key was ended")
 	}

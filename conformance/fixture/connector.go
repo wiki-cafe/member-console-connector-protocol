@@ -354,6 +354,11 @@ type Faults struct {
 	// console reads as a refusal, where a correct connector answers 503, which it reads as
 	// no answer.
 	AnswersACallAfterItsKeyEndedWith401 bool
+	// ChecksAnEndedKeyBeforeTheSignature answers each call of the console, while its key is
+	// ended by `key_replaced` and it is not paired again, with HTTP status 503 before it
+	// verifies the call's signature, so that a call whose signature does not verify is
+	// answered 503 too, where a correct connector refuses it with 401 as on any connector.
+	ChecksAnEndedKeyBeforeTheSignature bool
 	// ForgetsAnEndedKeyOnRestart keeps that `key_replaced` ended its key in the memory of
 	// the process only: a restart sends under the key again.
 	ForgetsAnEndedKeyOnRestart bool
@@ -1289,14 +1294,17 @@ func (c *Connector) pushHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	c.mu.Unlock()
 	if !forPair && c.keyEnded(key) {
-		// The connection's key was ended: it signs no answer, so the request reaches no
-		// handler and is met as a connector that cannot answer is.
+		// The connection's key was ended: it signs no answer, so a call whose signature
+		// verifies reaches no handler and is met as a connector that cannot answer is. The
+		// envelope does that after it verifies; these faults answer before.
 		if c.opts.Faults.AnswersACallAfterItsKeyEndedWith401 {
 			envelope.Refuse(w, http.StatusUnauthorized, "unauthenticated", "the connector's key was replaced and it is not paired again")
 			return
 		}
-		envelope.Refuse(w, http.StatusServiceUnavailable, "unavailable", "the connector's key was replaced and it is not paired again")
-		return
+		if c.opts.Faults.ChecksAnEndedKeyBeforeTheSignature {
+			envelope.Refuse(w, http.StatusServiceUnavailable, "unavailable", "the connector's key was replaced and it is not paired again")
+			return
+		}
 	}
 	mux := http.NewServeMux()
 	envelope.Mount(mux, envelope.Config{
@@ -1304,6 +1312,9 @@ func (c *Connector) pushHandler(w http.ResponseWriter, r *http.Request) {
 		Keys:         c.trustedKeys(v.PinnedKeys),
 		Gate:         v.Classify,
 		SigningKeys:  func() []ed25519.PrivateKey { return []ed25519.PrivateKey{key} },
+		// The connection's key was ended: it signs no answer, so a call whose signature
+		// verifies reaches no handler and is met as a connector that cannot answer is.
+		KeyEnded: func() bool { return !forPair && c.keyEnded(key) },
 	}, pushService{c: c, rt: rt, code: v, codeKey: codeKey})
 	c.faultyRequests(mux, v.Pairing().ConnectionID, v.PinnedKeys).ServeHTTP(w, r)
 }

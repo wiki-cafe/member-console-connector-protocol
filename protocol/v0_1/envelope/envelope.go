@@ -125,6 +125,12 @@ type Config struct {
 	// SigningKeys returns the receiver's private keys for the connection: one, or two
 	// during an overlap of keys, which signs each answer with an entry for each.
 	SigningKeys func() []ed25519.PrivateKey
+	// KeyEnded is optional. It reports that `key_replaced` ended the key the receiver
+	// answers under, and that it is not paired again: a call other than `pair` whose
+	// signature verifies is then answered with HTTP status 503, which the sender reads as no
+	// answer (spec/signatures.md), and reaches no handler. A call whose signature does not
+	// verify is refused as on any receiver, with 401.
+	KeyEnded func() bool
 	// Now is the receiver's clock. It defaults to time.Now.
 	Now func() time.Time
 	// PullConsole is set by a console that receives a pull connector's `pair` at
@@ -436,6 +442,13 @@ func (c Config) guard(ep endpoint, next http.Handler) http.Handler {
 				return
 			}
 			Refuse(w, http.StatusUnauthorized, "unauthenticated", "the signature is refused")
+			return
+		}
+		if ep.op != decode.OpPair && c.KeyEnded != nil && c.KeyEnded() {
+			// The signature verified, so the call is the console's, and the receiver
+			// signs no answer under an ended key: the call reaches no handler and is
+			// met as a connector that cannot answer is.
+			Refuse(w, http.StatusServiceUnavailable, "unavailable", "the key was replaced and the connector is not paired again")
 			return
 		}
 		if err := checkFields(fields, id, ep.op); err != nil {

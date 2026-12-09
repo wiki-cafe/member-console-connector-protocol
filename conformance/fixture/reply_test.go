@@ -119,46 +119,59 @@ func TestAnEndedKeySignsNothing(t *testing.T) {
 	}
 }
 
-// Once `key_replaced` ended the connection's key, a push connector signs no answer: the
-// call reaches no handler and is answered 503 with no signature, and it is so after a
-// restart, which keeps the ended key with the connection's key. A `pair` is still
-// answered, under the key of its code.
+// Once `key_replaced` ended the connection's key, a push connector signs no answer: a call
+// whose signature verifies reaches no handler and is answered 503 with no signature (the
+// suite's case sends such a call; here the calls are signed by a key the connector does not
+// trust, which are refused 401 as on any connector, and are answered 503 only by the fault
+// that checks the ended key first), and it is so after a restart, which keeps the ended key
+// with the connection's key. A `pair` is still answered, under the key of its code.
 func TestAnEndedKeyAnswersNoPushAndStaysEndedAcrossARestart(t *testing.T) {
-	c, err := New(Options{Transport: Push})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.Close()
-	status := func(path string) int {
-		t.Helper()
-		got, body, err := postPair(t, c, path, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got == http.StatusServiceUnavailable && len(body) > 0 && !bytes.Contains(body, []byte(`"code":"unavailable"`)) {
-			t.Fatalf("%s: 503 with %s", path, body)
-		}
-		return got
-	}
-	if got := status(v0_1.PathApply); got != http.StatusUnauthorized {
-		t.Fatalf("a call before the key ended: status %d, want 401", got)
-	}
-	c.mu.Lock()
-	key := c.st.key
-	c.mu.Unlock()
-	c.endKey(key)
-	for _, step := range []string{"after the key ended", "after a restart"} {
-		for _, path := range []string{v0_1.PathApply, v0_1.PathReadBack, v0_1.PathForget} {
-			if got := status(path); got != http.StatusServiceUnavailable {
-				t.Fatalf("%s, %s: status %d, want 503", path, step, got)
+	for _, tc := range []struct {
+		name   string
+		faults Faults
+		want   int
+	}{
+		{"a connector that verifies first", Faults{}, http.StatusUnauthorized},
+		{"a connector that checks the ended key before the signature", Faults{ChecksAnEndedKeyBeforeTheSignature: true}, http.StatusServiceUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := New(Options{Transport: Push, Faults: tc.faults})
+			if err != nil {
+				t.Fatal(err)
 			}
-		}
-		if got := status(v0_1.PathPair); got == http.StatusServiceUnavailable {
-			t.Fatalf("a pair %s was met as a call to an ended key", step)
-		}
-		if err := c.Restart(context.Background()); err != nil {
-			t.Fatal(err)
-		}
+			defer c.Close()
+			status := func(path string) int {
+				t.Helper()
+				got, body, err := postPair(t, c, path, "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got == http.StatusServiceUnavailable && len(body) > 0 && !bytes.Contains(body, []byte(`"code":"unavailable"`)) {
+					t.Fatalf("%s: 503 with %s", path, body)
+				}
+				return got
+			}
+			if got := status(v0_1.PathApply); got != http.StatusUnauthorized {
+				t.Fatalf("a call before the key ended: status %d, want 401", got)
+			}
+			c.mu.Lock()
+			key := c.st.key
+			c.mu.Unlock()
+			c.endKey(key)
+			for _, step := range []string{"after the key ended", "after a restart"} {
+				for _, path := range []string{v0_1.PathApply, v0_1.PathReadBack, v0_1.PathForget} {
+					if got := status(path); got != tc.want {
+						t.Fatalf("%s, %s: status %d, want %d", path, step, got, tc.want)
+					}
+				}
+				if got := status(v0_1.PathPair); got == http.StatusServiceUnavailable {
+					t.Fatalf("a pair %s was met as a call to an ended key", step)
+				}
+				if err := c.Restart(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
 	}
 }
 

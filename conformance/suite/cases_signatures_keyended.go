@@ -223,8 +223,9 @@ func keyEndedAfter(t *T, path, op, what string, provoke func(t *T) error, restar
 
 // endedKeyAnswers503 ends a push connector's key, by answering its announcement
 // `key_replaced`, and sends it each call of the console, signed by the console's key: the
-// connector signs no answer under an ended key, and answers each call with HTTP status 503,
-// which the console reads as no answer. Once the connector is paired again the console sends
+// connector signs no answer under an ended key, and answers each call whose signature
+// verifies with HTTP status 503, which the console reads as no answer, and one whose
+// signature does not verify with the refusal, 401, it gets on any connector. Once the connector is paired again the console sends
 // the same apply again, under the same identifier, and it is applied.
 func endedKeyAnswers503(t *T) error {
 	if err := only(t, Push); err != nil {
@@ -271,6 +272,22 @@ func endedKeyAnswers503(t *T) error {
 				Sent:    resp.Exchange.Sent, Received: resp.Exchange.Received,
 			})
 		}
+	}
+	// A call whose signature does not verify is refused as on any connector, with 401: the
+	// connector checks the signature before it answers for its ended key.
+	unverified, err := t.Push.SendRawAs(t.Ctx, v0_1.PathApply, newID(), applyBody, randomKey())
+	if err != nil {
+		return afterKeyReplaced(t, fmt.Errorf("the connector could not be reached: %w", err))
+	}
+	t.Record(unverified.Exchange.Sent, unverified.Exchange.Received)
+	if err := refusalKind(t, unverified, forgery{
+		what:   "a signature by a key the connection never had, after its key was ended by key_replaced and while it was not paired again",
+		status: http.StatusUnauthorized, code: "unauthenticated",
+	}); err != nil {
+		return afterKeyReplaced(t, err)
+	}
+	if unverified.Header.Get("WWW-Authenticate") != envelope.Challenge {
+		return afterKeyReplaced(t, t.fail(&Reply{Exchange: unverified.Exchange}, "the connector refused a call whose signature does not verify, after its key was ended by key_replaced, with no WWW-Authenticate header %q, which every 401 carries", envelope.Challenge))
 	}
 	if err := afterKeyReplaced(t, nil); err != nil {
 		return err

@@ -982,3 +982,32 @@ func TestAShortConfiguredReadDeadlineEndsABodyThatStalls(t *testing.T) {
 		t.Fatal("a handler ran for a body that did not arrive")
 	}
 }
+
+// A receiver whose key was ended answers a call whose signature verifies with 503, and
+// one whose signature does not verify with the 401 it gets on any receiver.
+func TestAKeyEndedReceiverAnswers503OnlyToACallWhoseSignatureVerifies(t *testing.T) {
+	cfg := config()
+	cfg.KeyEnded = func() bool { return true }
+	srv, svc := serverWith(t, cfg)
+	for _, c := range []struct {
+		name string
+		req  request
+		want int
+	}{
+		{"a verified call", request{path: v0_1.PathApply, body: applyBody(nil)}, 503},
+		{"a call signed by another key", request{path: v0_1.PathApply, body: applyBody(nil), key: connectorKey}, 401},
+		{"an unsigned call", request{path: v0_1.PathApply, body: applyBody(nil), unsigned: true}, 401},
+	} {
+		res := c.req.do(t, srv)
+		body := readAll(t, res)
+		if res.StatusCode != c.want || res.Header.Get("webhook-signature") != "" {
+			t.Errorf("%s: status %d, signature %q, want %d unsigned: %s", c.name, res.StatusCode, res.Header.Get("webhook-signature"), c.want, body)
+		}
+		if c.want == 401 && res.Header.Get("WWW-Authenticate") != envelope.Challenge {
+			t.Errorf("%s: no challenge on a 401", c.name)
+		}
+	}
+	if n := svc.applies.Load(); n != 0 {
+		t.Errorf("%d calls reached the handler of a receiver whose key was ended", n)
+	}
+}
