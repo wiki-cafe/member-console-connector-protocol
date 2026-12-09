@@ -60,9 +60,11 @@ func (e *ManifestError) Error() string {
 // discards unknown fields: a field the version does not define at any depth, a
 // lowerCamelCase spelling of one included (a manifest is read under the snake_case
 // names only), a value outside the closed list of its field, a string that holds
-// U+0000, and a key's `steps` written as null refuse the manifest. An unknown field
-// names the object that holds it, and a string that holds U+0000 or a null `steps` is
-// `invalid_value` at its own pointer. The reading does not
+// U+0000, and a key's `steps` written as null, or as anything but a list of objects,
+// refuse the manifest. An unknown field names the object that holds it, and a string
+// that holds U+0000 is `invalid_value` at its own pointer, as is a `steps` that is not a
+// list, at the key's `steps`, and an element of it that is not an object, at that element
+// (`/keys/1/steps/0`). The reading does not
 // make the console's other checks (a missing field, a duplicate, a rule between
 // declarations); the console makes those.
 func Manifest(raw []byte) (*v0_1.Manifest, error) {
@@ -86,7 +88,7 @@ func Manifest(raw []byte) (*v0_1.Manifest, error) {
 	if at, ok := nulIn(obj, ""); ok {
 		return nil, &ManifestError{Problem: ProblemInvalidValue, Field: at}
 	}
-	if at, ok := nullSteps(obj); ok {
+	if at, ok := badSteps(obj); ok {
 		return nil, &ManifestError{Problem: ProblemInvalidValue, Field: at}
 	}
 	m := &v0_1.Manifest{}
@@ -203,15 +205,31 @@ func nulIn(v any, at string) (string, bool) {
 	return "", false
 }
 
-// nullSteps returns the pointer of the first key whose `steps` is present and null. A
-// limit with no steps leaves `steps` out or writes an empty list (spec/manifest.md,
-// "The steps"); the Protobuf reading would take a null for an empty list.
-func nullSteps(m map[string]any) (string, bool) {
+// badSteps returns the pointer of the first fault in a key's `steps`, which is a list of
+// objects, left out or empty when the limit declares no step: a `steps` that is present
+// and is not a list (null included) is named at `steps`, and an element that is not an
+// object at that element. A limit with no steps leaves `steps` out or writes an empty
+// list (spec/manifest.md, "The steps"); the Protobuf reading would take a null for an
+// empty list, and would name none of these at the pointer the vectors do.
+func badSteps(m map[string]any) (string, bool) {
 	keys, _ := m["keys"].([]any)
 	for i, k := range keys {
-		if ko, ok := k.(map[string]any); ok {
-			if v, present := ko["steps"]; present && v == nil {
-				return pointer(pointer(pointer("", "keys"), strconv.Itoa(i)), "steps"), true
+		ko, ok := k.(map[string]any)
+		if !ok {
+			continue
+		}
+		v, present := ko["steps"]
+		if !present {
+			continue
+		}
+		at := pointer(pointer(pointer("", "keys"), strconv.Itoa(i)), "steps")
+		l, isList := v.([]any)
+		if !isList {
+			return at, true
+		}
+		for j, el := range l {
+			if _, isObj := el.(map[string]any); !isObj {
+				return pointer(at, strconv.Itoa(j)), true
 			}
 		}
 	}

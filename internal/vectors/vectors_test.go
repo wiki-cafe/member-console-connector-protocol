@@ -1310,7 +1310,7 @@ func TestManifestVectors(t *testing.T) {
 		"a names entry without required", "rename true without names", "max_read_back_page of 0", "protocol_version above the console's",
 		"protocol_version above the console's with another fault", "a step id declared twice in one key", "a key declared twice",
 		"states without the class lifecycle", "before_delete without the class lifecycle", "a limit without enforced_by",
-		"a limit without order", "a limit whose steps is null", "a switch with unit", "a switch with enforced_by", "a switch with order", "a switch with through",
+		"a limit without order", "a limit whose steps is null", "a limit whose steps is an object", "a limit whose steps is a string", "a limit whose steps holds a null", "a switch with unit", "a switch with enforced_by", "a switch with order", "a switch with through",
 		"through naming a key the manifest does not declare", "a switch with an empty while_off", "a names entry whose required is null",
 		"a display_name of 256 characters", "a key of 101 characters", "a key's display_name of 256 characters", "a unit of 51 characters",
 		"a key with a character outside its set", "a display_name holding U+0000", "a step's sentence holding U+0000",

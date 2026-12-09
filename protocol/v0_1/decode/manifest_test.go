@@ -254,3 +254,81 @@ func TestStepsWrittenAsNullIsRefusedAtItsPointer(t *testing.T) {
 		t.Fatal("no refused vector of a limit whose steps is null")
 	}
 }
+
+// A key's `steps` that is not a list of objects is refused at the pointer the vectors
+// name: `/keys/1/steps` for a value that is not a list, and `/keys/1/steps/0` for an
+// element that is not an object.
+func TestStepsOfAnotherJSONTypeIsRefusedAtTheVectorsPointer(t *testing.T) {
+	var v struct {
+		Refused []struct {
+			Name     string          `json:"name"`
+			Manifest json.RawMessage `json:"manifest"`
+			Problem  string          `json:"problem"`
+			Field    string          `json:"field"`
+		} `json:"refused"`
+	}
+	load(t, "manifest/refused.json", &v)
+	want := map[string]string{
+		"a limit whose steps is null":      "/keys/1/steps",
+		"a limit whose steps is an object": "/keys/1/steps",
+		"a limit whose steps is a string":  "/keys/1/steps",
+		"a limit whose steps holds a null": "/keys/1/steps/0",
+	}
+	for _, r := range v.Refused {
+		field, ok := want[r.Name]
+		if !ok {
+			continue
+		}
+		delete(want, r.Name)
+		if r.Problem != decode.ProblemInvalidValue || r.Field != field {
+			t.Errorf("%s: the vector says %s at %q", r.Name, r.Problem, r.Field)
+		}
+		_, err := decode.Manifest(r.Manifest)
+		var me *decode.ManifestError
+		if !errors.As(err, &me) || me.Problem != decode.ProblemInvalidValue || me.Field != field {
+			t.Errorf("%s: read as %v, the vector says %s at %q", r.Name, err, r.Problem, r.Field)
+		}
+	}
+	for name := range want {
+		t.Errorf("no refused vector %q", name)
+	}
+}
+
+// Wherever the strict reading refuses a refused vector it names the vector's problem
+// and pointer: the module and the vectors' own reading do not differ on the pointer.
+func TestTheStrictReadingNamesTheVectorsPointerWhereverItRefuses(t *testing.T) {
+	var v struct {
+		Refused []struct {
+			Name     string          `json:"name"`
+			Manifest json.RawMessage `json:"manifest"`
+			Text     string          `json:"manifest_text"`
+			Problem  string          `json:"problem"`
+			Field    string          `json:"field"`
+		} `json:"refused"`
+	}
+	load(t, "manifest/refused.json", &v)
+	refused := 0
+	for _, r := range v.Refused {
+		if r.Problem == decode.ProblemUnsupportedVersion {
+			// The console checks the version first, and the strict reading does not.
+			continue
+		}
+		raw := []byte(r.Manifest)
+		if r.Text != "" {
+			raw = []byte(r.Text)
+		}
+		_, err := decode.Manifest(raw)
+		var me *decode.ManifestError
+		if !errors.As(err, &me) {
+			// The faults of the console's own checks are not the strict reading's.
+			continue
+		}
+		refused++
+		if me.Problem != r.Problem || me.Field != r.Field {
+			t.Errorf("%s: refused as %s at %q, the vector says %s at %q", r.Name, me.Problem, me.Field, r.Problem, r.Field)
+		}
+	}
+	if refused < 20 {
+		t.Fatalf("only %d vectors refused by the strict reading", refused)
+	}
+}
