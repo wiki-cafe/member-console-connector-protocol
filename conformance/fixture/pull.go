@@ -124,6 +124,7 @@ func (c *Connector) pullPair(rt *runtime, pc pairing.PullCode) {
 			c.mu.Lock()
 			c.st.pull = &pc
 			c.st.key = key
+			c.st.had = append(c.st.had, key)
 			c.st.ended = nil
 			c.mu.Unlock()
 			if c.opts.Faults.PausesBeforeFirstCall {

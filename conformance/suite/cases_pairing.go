@@ -185,21 +185,67 @@ func awaitPairing(t *T, before int) error {
 	return nil
 }
 
-// newCodeNewKey pairs the connector again with a new code and checks the key the new
-// code was proved under is not the key the connector was paired with: a connector makes
-// a new key for each new code it proves (spec/pairing.md).
+// newCodeNewKey pairs the connector again with a new code, twice, and checks the key each
+// new code was proved under is none of the keys the connection has had: a connector makes a
+// new key for each new code it proves, and a pairing again therefore binds a key the
+// connection never had (spec/pairing.md). Two pairings show a connector that goes back to
+// the key it had before its current one, which the first may be the connector's own current
+// key.
 func newCodeNewKey(t *T) error {
-	before := t.Console.ConnectorKey()
-	if before == nil {
+	if t.Console.ConnectorKey() == nil {
 		return fmt.Errorf("the console holds no key of the connector")
 	}
-	if err := pairAgain(t); err != nil {
-		return err
-	}
-	if after := t.Console.ConnectorKey(); after.Equal(before) {
-		return fmt.Errorf("the connector proved a new code under the key it was paired with, %s: a connector makes a new key for each new code it proves", sign.EncodeKey(after))
+	for i := 1; i <= 2; i++ {
+		had := t.Console.KeysHad()
+		seen, err := pairAgainSeen(t)
+		if err != nil {
+			return err
+		}
+		after := t.Console.ConnectorKey()
+		for j, k := range had {
+			switch {
+			case !after.Equal(k):
+			case j == len(had)-1:
+				return &Failure{
+					Message: fmt.Sprintf("the connector proved a new code under the key it was paired with, %s: a connector makes a new key for each new code it proves", sign.EncodeKey(after)),
+					Sent:    seen.Sent, Received: seen.Received,
+				}
+			default:
+				return &Failure{
+					Message: fmt.Sprintf("the connector proved a new code under %s, a key the connection had before the key it was paired with: a pairing again binds a key the connection never had", sign.EncodeKey(after)),
+					Sent:    seen.Sent, Received: seen.Received,
+				}
+			}
+		}
 	}
 	return nil
+}
+
+// pairAgainSeen pairs the connector again as pairAgain does, and returns the exchange of
+// the pairing: under push the console's call and the connector's answer, under pull the
+// connector's call.
+func pairAgainSeen(t *T) (Exchange, error) {
+	if t.Config.Transport == Push {
+		secret, err := liveCode(t)
+		if err != nil {
+			return Exchange{}, err
+		}
+		res, err := t.Push.Pair(t.Ctx, secret)
+		if err != nil || !res.Paired {
+			return res.Exchange, fmt.Errorf("the connector did not pair again: %v", err)
+		}
+		t.Codes.Ended()
+		return res.Exchange, nil
+	}
+	n := t.Console.EventCount()
+	err := pairPullAgain(t)
+	var seen Exchange
+	for _, e := range t.Console.EventsFrom(n) {
+		if strings.Contains(e.Path, v0_1.PathPair) {
+			seen = Exchange{Sent: e.Body}
+		}
+	}
+	return seen, err
 }
 
 // pairAgain pairs the connector again under either transport.

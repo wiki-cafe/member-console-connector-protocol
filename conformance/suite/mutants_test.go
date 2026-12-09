@@ -190,6 +190,11 @@ var mutantRows = []mutantRow{
 		pull: []string{},
 	},
 	{
+		name: "proves a new code under the key it had before its current one", faults: fixture.Faults{ReturnsToAnEarlierKey: true}, groups: true,
+		push: []string{newKeyCase},
+		pull: []string{newKeyCase},
+	},
+	{
 		name: "answers applied for half a record", faults: fixture.Faults{AppliesHalfARecord: true},
 		push: []string{
 			"connector-obligations/failed-entry-leaves-the-others-carried-out",

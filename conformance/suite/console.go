@@ -88,6 +88,10 @@ type Console struct {
 	// reading is open while the console reads a push connector's answer to its pairing
 	// call, and nil otherwise.
 	reading chan struct{}
+
+	// keysHad is every key the connector held for this connection, in the order the console
+	// pinned them: the connection's own history, which a new connection starts again.
+	keysHad []ed25519.PublicKey
 }
 
 // ConsoleOptions are what NewConsole needs.
@@ -336,6 +340,22 @@ func (c *Console) ConnectorKey() ed25519.PublicKey {
 	return c.connectorKey
 }
 
+// KeysHad returns every key the connector has held for the connection the console plays,
+// in the order the console pinned them, the key it holds now last.
+func (c *Console) KeysHad() []ed25519.PublicKey {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]ed25519.PublicKey(nil), c.keysHad...)
+}
+
+// noteKeyLocked adds a key the console pinned to the connection's history, once in a row.
+func (c *Console) noteKeyLocked(key ed25519.PublicKey) {
+	if n := len(c.keysHad); n > 0 && c.keysHad[n-1].Equal(key) {
+		return
+	}
+	c.keysHad = append(c.keysHad, key)
+}
+
 func (c *Console) connectorKeys() sign.Keys {
 	if k := c.ConnectorKey(); k != nil {
 		return sign.Keys{k}
@@ -390,6 +410,7 @@ func (c *Console) pin(key ed25519.PublicKey, m *v0_1.Manifest, raw []byte) {
 		c.pairMark = len(c.events)
 	}
 	c.connectorKey = key
+	c.noteKeyLocked(key)
 	if m != nil {
 		c.manifest, c.manifestRaw = m, raw
 	}
@@ -488,6 +509,7 @@ func (s consoleService) pair(ctx context.Context, req *connect.Request[v0_1.Pair
 		return out, nil
 	}
 	c.connectorKey, c.manifest, c.manifestRaw = key, reading.m, reading.raw
+	c.noteKeyLocked(key)
 	c.pairings++
 	c.poke()
 	c.pairedOnce.Do(func() { close(c.paired) })

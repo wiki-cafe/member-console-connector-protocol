@@ -222,6 +222,8 @@ var breakRows = []struct {
 	{"answers a gzipped body past the bound with 400", Push, codedBodyPastBoundCase, fixture.Faults{RefusesABodyPastTheBoundWithAnotherStatus: true}},
 	{"answers a body past the bound with 413 and no body", Push, bodyPastBoundCase, fixture.Faults{RefusesABodyPastTheBoundWithoutAConnectBody: true}},
 	{"answers a gzipped body past the bound with 413 and no body", Push, codedBodyPastBoundCase, fixture.Faults{RefusesABodyPastTheBoundWithoutAConnectBody: true}},
+	{"proves a new code under the key it had before its current one", Push, newKeyCase, fixture.Faults{ReturnsToAnEarlierKey: true}},
+	{"proves a new code under the key it had before its current one", Pull, newKeyCase, fixture.Faults{ReturnsToAnEarlierKey: true}},
 	{"gives up a request that got no answer", Push,
 		"protocol-transports/bare-503-met-with-own-backoff", fixture.Faults{NeverRetries: true}},
 	{"forgets its feed position across a restart", Pull, keepsItsPosition, fixture.Faults{ForgetsItsFeedPosition: true}},

@@ -333,6 +333,10 @@ type Faults struct {
 	// KeepsItsKeyAcrossCodes proves a new code under the key it was paired with, where a
 	// correct connector makes a new key for each new code it proves.
 	KeepsItsKeyAcrossCodes bool
+	// ReturnsToAnEarlierKey proves a new code under the key it had before the one it has,
+	// once it has had two, where a correct connector makes a new key for each new code it
+	// proves, so that a pairing again binds a key the connection never had.
+	ReturnsToAnEarlierKey bool
 	// KeepsAReplacedKey stops only the message answered `key_replaced` and goes on
 	// signing every other request with the replaced key, where a correct connector
 	// sends nothing more under it until it is paired again.
@@ -368,6 +372,8 @@ type persisted struct {
 	ended ed25519.PublicKey
 	// endedAt is when the answer ended it.
 	endedAt time.Time
+	// had is every key a pairing of this identity bound, the one it has now last.
+	had []ed25519.PrivateKey
 }
 
 // endedWait is how long a connector with SendsUnderAnEndedKeyAfterAWait waits before it
@@ -484,6 +490,11 @@ func (c *Connector) keyForACode(name string) (ed25519.PrivateKey, error) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.opts.Faults.ReturnsToAnEarlierKey {
+		if n := len(c.st.had); n >= 2 {
+			return c.st.had[n-2], nil
+		}
+	}
 	if key, ok := c.st.codeKeys[name]; ok && name != "" {
 		return key, nil
 	}
@@ -1316,6 +1327,9 @@ func (s pushService) Pair(_ context.Context, req *connect.Request[v0_1.Pair]) (*
 	if r.Pin != nil {
 		s.c.st.ended = nil
 		s.c.st.key = s.codeKey
+		if s.codeKey != nil {
+			s.c.st.had = append(s.c.st.had, s.codeKey)
+		}
 	}
 	s.c.mu.Unlock()
 	out := &v0_1.PairResult{Outcome: string(r.Outcome)}

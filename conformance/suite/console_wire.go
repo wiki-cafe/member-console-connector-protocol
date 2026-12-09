@@ -921,6 +921,7 @@ func (c *Console) Reconnect() error {
 	c.retired = append(c.retired, c.key)
 	c.ID, c.key = newUUID(), priv
 	c.connectorKey, c.manifest, c.manifestRaw = nil, nil, nil
+	c.keysHad = nil
 	c.announces = 0
 	c.book = map[string]*v0_1.Record{}
 	c.feed.init()

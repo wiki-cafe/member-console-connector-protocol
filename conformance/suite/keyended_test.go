@@ -57,3 +57,6 @@ const (
 	keyEndedFeedAnswerCase   = "protocol-signatures/key-replaced-on-an-answer-to-a-feed-item-ends-the-key"
 	keyEndedRestartCase      = "protocol-signatures/key-replaced-ends-the-key-across-a-restart"
 )
+
+// newKeyCase checks that a new code is proved under a key the connection never had.
+const newKeyCase = "connector-pairing/each-new-code-proved-under-a-new-key"
