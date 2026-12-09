@@ -32,7 +32,7 @@ func init() {
 			})
 		}},
 		{ID: "protocol-versions/reserved-field", Group: ProtocolVersions, Probe: true, Run: func(t *T) error {
-			return applyWithBody(t, reserved.FieldName, reserved.WithField)
+			return applyWithBodyUnder(t, reserved.FieldName, reserved.WithField, recheckID)
 		}},
 		{ID: "protocol-versions/closed-list-values-read-as-unknown", Group: ProtocolVersions, Run: closedListValues},
 		{ID: "protocol-versions/feed-operation-reserved-or-null-answers-nothing", Group: ProtocolVersions, Run: feedOperationUnknown},
@@ -232,6 +232,19 @@ func withMember(body []byte, name string, value any) ([]byte, error) {
 // level, which add writes into the body, and checks the connector discards it and
 // applies the rest. name is the member, for the failure's text.
 func applyWithBody(t *T, name string, add func([]byte) ([]byte, error)) error {
+	return applyWithBodyUnder(t, name, add, nil)
+}
+
+// recheckID is the message identifier of the console's re-check of a record: the
+// identifier of a push of the record, followed by `-recheck` (spec/versions.md).
+func recheckID(rec *v0_1.Record) string { return recordID(rec) + "-recheck" }
+
+// applyWithBodyUnder is applyWithBody with the message sent under the identifier id
+// makes of the record, and under a fresh one when id is nil. A connector answers with
+// `in_reply_to` set to the identifier it was sent: under push the envelope check
+// of the answer fails one that names another, and under pull the console takes no
+// answer for an item it did not serve under that identifier, which counts as no answer.
+func applyWithBodyUnder(t *T, name string, add func([]byte) ([]byte, error), id func(*v0_1.Record) string) error {
 	km, _, err := t.manifestKeys()
 	if err != nil {
 		return err
@@ -244,7 +257,8 @@ func applyWithBody(t *T, name string, add func([]byte) ([]byte, error)) error {
 		return ErrNotApplicable
 	}
 	r := t.recipient(kind)
-	body, err := t.ApplyBody(t.record(r, 1, onSwitch(key)))
+	rec := t.record(r, 1, onSwitch(key))
+	body, err := t.ApplyBody(rec)
 	if err != nil {
 		return err
 	}
@@ -252,12 +266,16 @@ func applyWithBody(t *T, name string, add func([]byte) ([]byte, error)) error {
 	if err != nil {
 		return err
 	}
-	rep, err := t.Send(decode.OpApply, body, patience)
+	sent := newID()
+	if id != nil {
+		sent = id(rec)
+	}
+	rep, err := t.SendID(sent, decode.OpApply, body, patience)
 	if err != nil {
 		return err
 	}
 	if !rep.Answered || rep.Outcome != decode.OutcomeApplied {
-		return t.fail(rep, "a message with the member %s at every level was not applied: outcome %q, status %d", name, rep.Outcome, rep.Status)
+		return t.fail(rep, "a message with the member %s at every level, sent under the identifier %q, was not applied: outcome %q, status %d (an answer that names another identifier than %q is no answer)", name, sent, rep.Outcome, rep.Status, sent)
 	}
 	for _, e := range rep.Entitlements {
 		if e.Key == key && e.Granted != nil && *e.Granted {

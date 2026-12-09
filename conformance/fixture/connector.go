@@ -293,6 +293,11 @@ type Faults struct {
 	// signing every other request with the replaced key, where a correct connector
 	// sends nothing more under it until it is paired again.
 	KeepsAReplacedKey bool
+	// AnswersTheRecheckUnderTheRecordsIdentifier answers the console's re-check of a
+	// record under the record's own message identifier: the `-recheck` its identifier
+	// ends in is left off the `in_reply_to` of its answer, where a correct connector
+	// names the identifier it was sent.
+	AnswersTheRecheckUnderTheRecordsIdentifier bool
 }
 
 // persisted is what the connector keeps across a restart and loses with its store.
@@ -1205,6 +1210,8 @@ func (s pushService) Apply(ctx context.Context, req *connect.Request[v0_1.Apply]
 		return s.loop().Service().Apply(ctx, req)
 	}
 	connection := s.c.verifier(s.rt).Pairing().ConnectionID
+	// The envelope names the request's identifier in the answer it sends.
+	req.Header().Set("webhook-id", s.c.opts.Faults.replyID(req.Header().Get("webhook-id")))
 	seen, _ := ctx.Value(reservedSeen{}).(bool)
 	a, err := s.c.applyRecord(ctx, connection, s.loop(), req.Msg.GetRecord(), seen)
 	if err != nil {

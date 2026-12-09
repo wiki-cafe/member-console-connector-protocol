@@ -142,6 +142,8 @@ const (
 	refused413Case = "protocol-transports/announcement-refused-413-sent-again-after-five-minutes"
 	gzipped        = "protocol-signatures/gzipped-answer-verifies"
 	closedList     = "protocol-versions/closed-list-values-read-as-unknown"
+	// recheckCase is the console's re-check of a record after an announcement.
+	recheckCase = "protocol-versions/reserved-field"
 	// keepsItsPosition restarts a pull connector with an item unanswered.
 	keepsItsPosition = "protocol-transports/pull-first-poll-after-a-restart-names-the-kept-position"
 	// restartsDuringTheFirstRead restarts a pull connector before its first full read ends.
@@ -218,6 +220,8 @@ var breakRows = []struct {
 	{"takes a body past the bound", Pull, "protocol-signatures/body-past-the-bound-refused", fixture.Faults{TakesABodyPastTheBound: true}},
 	{"meets a 413 with its own backoff", Push, refused413Case, fixture.Faults{MeetsA413WithItsBackoff: true}},
 	{"meets a 413 with its own backoff", Pull, refused413Case, fixture.Faults{MeetsA413WithItsBackoff: true}},
+	{"answers the re-check under the record's identifier", Push, recheckCase, fixture.Faults{AnswersTheRecheckUnderTheRecordsIdentifier: true}},
+	{"answers the re-check under the record's identifier", Pull, recheckCase, fixture.Faults{AnswersTheRecheckUnderTheRecordsIdentifier: true}},
 	{"names itself in 256 characters", Push,
 		"connector-manifest/announced-manifest-complete", fixture.Faults{DisplayNamePastItsLength: true}},
 	{"labels a key in 256 characters", Pull,

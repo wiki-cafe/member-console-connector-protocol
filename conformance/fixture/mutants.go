@@ -40,9 +40,22 @@ type reservedSeen struct{}
 
 // touchesApply says whether a fault changes how a record is carried out or answered.
 func (f Faults) touchesApply() bool {
-	return f.KeepsMissingKey || f.IgnoresGenerationOrder || f.EchoesMarker ||
+	return f.AnswersTheRecheckUnderTheRecordsIdentifier || f.KeepsMissingKey || f.IgnoresGenerationOrder || f.EchoesMarker ||
 		f.AnswersReservedBeforeReading || f.ActsOnReservedField || f.UnderstatesBegun || f.ExplainsFailure ||
 		f.AppliesWithoutGeneration
+}
+
+// recheckSuffix ends the message identifier of the console's re-check of a record.
+const recheckSuffix = "-recheck"
+
+// replyID is the identifier an answer names as the message it answers: the one the
+// message was sent under, and, for a connector that reads the identifier as the
+// record's, the record's with a re-check's suffix left off.
+func (f Faults) replyID(sent string) string {
+	if f.AnswersTheRecheckUnderTheRecordsIdentifier {
+		return strings.TrimSuffix(sent, recheckSuffix)
+	}
+	return sent
 }
 
 // touchesForget says whether a fault changes how a forget is carried out or a read-back

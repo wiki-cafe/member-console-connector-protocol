@@ -117,7 +117,9 @@ An `apply` message carries exactly one record, whole, as `json-spelling.md` and 
 definitions give it. It is sent under the message identifier made of the record's
 identifier, a `-` and the generation: generation 17 of the record `R` is sent as
 `R-17`. Every attempt to push that generation of that record, whatever the transport,
-carries that identifier. A later generation carries another, so a push of generation
+carries that identifier, except the one re-check after an announcement
+(`versions.md`), which is a message of its own and goes under `R-17-recheck`, under
+either transport. A later generation carries another, so a push of generation
 18 while generation 17 is retrying carries `R-18`.
 
 A repeated attempt is not answered from a stored result. The connector carries the
@@ -140,7 +142,8 @@ operation `feed`, with a body that holds a `position` or none.
 - A poll without a position is served from the oldest item the console keeps for the
   connection.
 - An item for a record carries the record as it stands when the item is served, with
-  its message identifier as `id`, so a connector can receive one generation more than
+  its message identifier as `id`, or `R-17-recheck` for the re-check after an
+  announcement (`versions.md`), so a connector can receive one generation more than
   once.
 - The position is a token of at most 256 characters from `A-Z`, `a-z`, `0-9`, `-` and
   `_`. Positions rise within a connection in the order items become ready to serve,
@@ -162,7 +165,8 @@ A pull connector answers each feed item with a `POST` to `/connectors/feed/answe
 operation `feed_answer`, whose body holds `in_reply_to` with the item's `id` as it was
 served and the answer to the item's operation: an apply answer, a page of the
 read-back, or the answer to a forget. One item can be served under several ids, since
-an item for a record carries the message identifier of the generation it is served at.
+an item for a record carries the message identifier of the generation it is served at,
+and a re-check the identifier that ends in `-recheck`.
 The console gives the answer the effect on its stored state that the same answer has
 under push. A console MAY refuse an answer whose `in_reply_to` names an id it did not
 serve the connection, and then treats the item as unanswered.

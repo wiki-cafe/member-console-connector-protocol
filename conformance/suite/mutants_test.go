@@ -313,6 +313,11 @@ var mutantRows = []mutantRow{
 		pull: []string{settlesByALaterItem},
 	},
 	{
+		// The re-check is the one message sent under an identifier that is not its record's.
+		name: "answers the re-check under the record's identifier", faults: fixture.Faults{AnswersTheRecheckUnderTheRecordsIdentifier: true}, groups: true,
+		push: []string{recheckCase},
+	},
+	{
 		name: "explains a failure", faults: fixture.Faults{ExplainsFailure: true}, groups: true,
 		push: []string{
 			"protocol-personal-data/failed-carries-no-reason-or-text",

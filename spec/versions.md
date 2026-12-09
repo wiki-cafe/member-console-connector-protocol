@@ -100,4 +100,9 @@ When an operator approves a connection, the console's probe adds the reserved fi
 (`reservations.md`) at every level of each message it sends, and a connector that
 refuses one fails the probe. At each announcement after approval the console sends
 once a record the connector has already applied, carrying the reserved field. No
-other push carries it.
+other push carries it. This re-check goes under the record's message identifier
+followed by `-recheck` (`R-17-recheck` for generation 17 of the record `R`), under
+push and under pull. It is a message of its own and no attempt at the push that
+carried that generation. A connector does not read the identifier: it answers with
+`in_reply_to` set to the identifier it was sent, and only the console reads the
+suffix.

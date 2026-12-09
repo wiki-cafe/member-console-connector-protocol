@@ -493,7 +493,7 @@ func (k *feedKeeper) afterFullRead(ctx context.Context, ok bool) {
 func (c *Connector) answerItem(rt *runtime, pc pairing.PullCode, keys func() sign.Keys, item *v0_1.FeedItem, sawReserved bool) bool {
 	loop := c.loopFor(pc.ConnectionID)
 	ans := &v0_1.FeedAnswer{
-		ProtocolVersion: v0_1.Version, ConnectionId: pc.ConnectionID, Op: decode.OpFeedAnswer, InReplyTo: item.Id,
+		ProtocolVersion: v0_1.Version, ConnectionId: pc.ConnectionID, Op: decode.OpFeedAnswer, InReplyTo: c.opts.Faults.replyID(item.Id),
 	}
 	switch item.Op {
 	case decode.OpApply:

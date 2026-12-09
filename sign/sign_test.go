@@ -162,6 +162,19 @@ func TestSignWritesTheVectorsEntries(t *testing.T) {
 	}
 }
 
+// A re-check goes under the identifier of its record and generation followed by
+// `-recheck` (spec/versions.md), which is a message identifier like any other.
+func TestARecheckIdentifierIsAMessageIdentifier(t *testing.T) {
+	for _, id := range []string{"R-17", "R-17-recheck", "pr-3f9a_x-1-recheck", strings.Repeat("a", 248) + "-recheck"} {
+		if !sign.ValidWebhookID(id) {
+			t.Errorf("%q is refused as a webhook-id", id)
+		}
+	}
+	if sign.ValidWebhookID(strings.Repeat("a", 249) + "-recheck") {
+		t.Error("an identifier of 257 characters is accepted")
+	}
+}
+
 func TestSignRefusesWhatNoReceiverAccepts(t *testing.T) {
 	f := load(t)
 	k := key(t, f, "signature main")

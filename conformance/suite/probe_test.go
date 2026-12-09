@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -199,6 +200,16 @@ func TestTheProbePassesAConnectorThatPasses(t *testing.T) {
 				}
 				highestSent = max(highestSent, m.Generation)
 				checkEveryLevel(t, m)
+				if m.Case == recheckCase {
+					// The re-check goes under the record's identifier and `-recheck`; the
+					// other cases' records go under identifiers of their own.
+					kind, id := recipientOfMessage(m.Body)
+					if want := id + "-" + strconv.FormatInt(m.Generation, 10) + "-recheck"; kind == "" || m.ID != want {
+						t.Errorf("the re-check was sent under %q, want %q", m.ID, want)
+					}
+				} else if strings.HasSuffix(m.ID, "-recheck") {
+					t.Errorf("a message of case %s was sent under %q, which a re-check's identifier ends in", m.Case, m.ID)
+				}
 				if m.Op == decode.OpApply || m.Op == decode.OpForget {
 					if kind, id := recipientOfMessage(m.Body); !reservedRecipient(kind, id) {
 						t.Errorf("the probe sent a message naming the %s %q", kind, id)
@@ -253,6 +264,7 @@ var probeRows = []struct {
 	failed []string
 }{
 	{"keeps an old grant", fixture.Faults{KeepsMissingKey: true}, []string{"connector-obligations/absent-key-reads-as-not-held"}},
+	{"answers the re-check under the record's identifier", fixture.Faults{AnswersTheRecheckUnderTheRecordsIdentifier: true}, []string{recheckCase}},
 	{"refuses the reserved field", fixture.Faults{RefusesReservedField: true}, probeCases},
 	{"reads a field it should discard", fixture.Faults{ActsOnReservedField: true}, []string{
 		"connector-obligations/absent-key-reads-as-not-held",

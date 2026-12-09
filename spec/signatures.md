@@ -236,7 +236,9 @@ request it answers or, under pull, the identifier of the feed item it answers
 The `webhook-id` of a push is fixed by its record and its generation
 (`transports.md`), so that every attempt to push that record at that generation
 carries it. A retry carries the identifier of the first attempt, with a fresh
-timestamp and a fresh signature. A later generation carries another identifier.
+timestamp and a fresh signature. A later generation carries another identifier. The one
+re-check after an announcement is no attempt at that push: it carries the identifier
+followed by `-recheck` (`versions.md`).
 
 ### A repeated identifier is not refused
 
