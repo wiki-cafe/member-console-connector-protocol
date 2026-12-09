@@ -65,3 +65,26 @@ const newKeyCase = "connector-pairing/each-new-code-proved-under-a-new-key"
 // waitingItemsCase checks a connector answers a read-back item and a forget item that
 // waited in the feed before its full read.
 const waitingItemsCase = "protocol-transports/pull-first-page-position-serves-a-read-back-and-a-forget-item-that-wait"
+
+// An announcement that began before the refusal was delivered, or carried the refused
+// request's identifier, is no sign that the connector read the refusal: only one of another
+// identifier that began after the delivery is.
+func TestOnlyAnAnnouncementOfANewIdentifierAfterTheDeliveryIsAReaction(t *testing.T) {
+	at := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	announce := func(id string, began time.Duration) Event {
+		return Event{Path: "/connectors/manifest", ID: id, Began: at.Add(began), At: at.Add(began + time.Millisecond)}
+	}
+	c := &Console{wake: make(chan struct{})}
+	T := &T{Console: c}
+	c.events = []Event{
+		announce("stale", -2*time.Second), announce("refused", -time.Second),
+		announce("stale", time.Millisecond*-1), announce("refused", 2*time.Second),
+	}
+	if others, again := announcedAfter(T, 0, "refused", at); len(others) != 0 || again != 1 {
+		t.Fatalf("others %v, again %d, want none and the first identifier sent again once", others, again)
+	}
+	c.events = append(c.events, announce("reaction", 3*time.Second), announce("reaction", 4*time.Second))
+	if others, _ := announcedAfter(T, 0, "refused", at); len(others) != 1 || others[0] != "reaction" {
+		t.Fatalf("others %v, want the one reaction", others)
+	}
+}

@@ -368,13 +368,14 @@ func announcesAfter(t *T, n int) []Event {
 // whose answer the script gives; it returns the announcements the connector sent
 // while the suite then waited quietly.
 func settledAfterAnnounce(t *T, script Script, quiet time.Duration) ([]Event, error) {
+	announcedAndQuiet(t)
 	n := t.Console.EventCount()
 	t.Console.SetScript(script)
 	defer t.Console.SetScript(Script{})
 	if err := t.Driver.Restart(t.Ctx); err != nil {
 		return nil, err
 	}
-	ok := t.Console.Await(t.Ctx, 20*time.Second, func([]Event) bool { return len(announcesAfter(t, n)) > 0 })
+	ok := t.Console.Await(t.Ctx, restartPatience, func([]Event) bool { return len(announcesAfter(t, n)) > 0 })
 	if !ok {
 		return nil, fmt.Errorf("the connector announced nothing after it was restarted")
 	}
@@ -386,7 +387,9 @@ func settledAfterAnnounce(t *T, script Script, quiet time.Duration) ([]Event, er
 // announcement refuses the version and names the one the connector speaks, which the
 // connector acts on by announcing under a new identifier once it has read the answer:
 // a connector that cannot read a gzipped answer sends its first identifier again, or
-// nothing.
+// nothing. The case counts only what the connector announces after the answer was
+// delivered to it: an announcement it sent for another reason, as one sent before the
+// case began and sent again, is no sign that it read the answer.
 func gzippedAnswer(t *T) error {
 	if t.Config.Transport == Pull {
 		// An item served in a gzipped feed answer is carried out.
@@ -396,22 +399,29 @@ func gzippedAnswer(t *T) error {
 		})
 	}
 	defer t.Console.SetScript(Script{})
+	announcedAndQuiet(t)
 	n := t.Console.EventCount()
+	note := newRefusalNote()
 	t.Console.SetScript(Script{
 		AnnounceResult: refuseAnnouncement(decode.ProblemUnsupportedVersion, []string{v0_1.Version}, 1),
 		Rewrite: func(path string, a *Answer) {
 			if !strings.HasSuffix(path, v0_1.PathManifest) {
 				return
 			}
+			note.rewrite(path, a)
 			forgeAnswer(a, t.Console.ConnectionID(), t.Console.PrivateKey(), forgery{edit: func(m *forgedMsg) { m.Encoding = "gzip" }})
 		},
+		Delivered: note.delivered,
 	})
 	if err := t.Driver.Restart(t.Ctx); err != nil {
 		return err
 	}
-	if !t.Console.Await(t.Ctx, 20*time.Second, announced(2, n, t)) {
-		ids, total := announcements(t, n)
-		if total > len(ids) {
+	id, at, ok := note.await(t)
+	if !ok {
+		return announceFailure(t, n, "the connector announced nothing after it was restarted")
+	}
+	if !t.Console.Await(t.Ctx, patience, func([]Event) bool { others, _ := announcedAfter(t, n, id, at); return len(others) > 0 }) {
+		if _, again := announcedAfter(t, n, id, at); again > 0 {
 			return announceFailure(t, n, "the connector sent its announcement again under its first identifier after an answer through a proxy that gzipped it, as it does when it cannot read the answer")
 		}
 		return announceFailure(t, n, "the connector did not announce again under a new identifier on a gzipped refusal that names the version it speaks: it did not read the answer")

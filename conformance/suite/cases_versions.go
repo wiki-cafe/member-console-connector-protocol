@@ -118,6 +118,100 @@ func announced(min int, n int, t *T) func([]Event) bool {
 	}
 }
 
+// restartPatience is how long a case waits for what a restarted connector does first, which
+// is the arrival of a request and costs a correct connector nothing however long it is, and
+// for the answer a script gives it. A load that slows the restart stretches the wait for the
+// request, never what the connector does with the answer.
+const restartPatience = 60 * time.Second
+
+// announcedAndQuiet waits until the connector has announced and the console has no request in
+// hand but the feed's long poll. A connector announces once it is paired, and sends the
+// announcement again until it is answered, so an announcement of that kind, still in flight
+// when a case counts the events it saw or sets its script, would be taken for one the case's
+// restart caused, and be answered by the script that is meant for the restart's. A connector
+// that announced nothing is left to the case, which reports it.
+func announcedAndQuiet(t *T) {
+	t.Console.Await(t.Ctx, restartPatience, func([]Event) bool { return len(announcesAfter(t, 0)) > 0 })
+	t.Console.AwaitQuiet(t.Ctx, 30*time.Second, 500*time.Millisecond, v0_1.PathFeed)
+}
+
+// refusalNote follows the first refusal of an announcement that a script gives: the
+// identifier of the request it answered and the time the answer was delivered, written and
+// flushed to the connection, which is the earliest the connector can have read it. What a
+// connector does with the refusal is what it sends from then on.
+type refusalNote struct {
+	mu   sync.Mutex
+	id   string
+	at   time.Time
+	done chan struct{}
+}
+
+func newRefusalNote() *refusalNote { return &refusalNote{done: make(chan struct{})} }
+
+// rewrite is a script's Rewrite, or the beginning of one: it marks the first answer to an
+// announcement that refuses it, and changes nothing.
+func (r *refusalNote) rewrite(path string, a *Answer) {
+	if !strings.HasSuffix(path, v0_1.PathManifest) {
+		return
+	}
+	var res v0_1.AnnounceResult
+	if decode.Unmarshal(a.Body, &res) != nil || res.Outcome != decode.AnnounceRefused {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.id == "" {
+		r.id = a.RequestID
+	}
+}
+
+// delivered is a script's Delivered.
+func (r *refusalNote) delivered(path string, a *Answer) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.id == "" || a.RequestID != r.id || !r.at.IsZero() {
+		return
+	}
+	r.at = time.Now()
+	close(r.done)
+}
+
+// await waits for the refusal to be delivered and returns its identifier and the time.
+func (r *refusalNote) await(t *T) (id string, at time.Time, ok bool) {
+	select {
+	case <-r.done:
+	case <-time.After(restartPatience):
+		return "", at, false
+	case <-t.Ctx.Done():
+		return "", at, false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.id, r.at, true
+}
+
+// announcedAfter returns, of the announcements received after the first n events, the
+// identifiers of those the connector began to send after at, other than id, each once, and
+// how many of them carried id: what the connector sent once it could have read the answer
+// to the request id, and none of what it sent before.
+func announcedAfter(t *T, n int, id string, at time.Time) (others []string, again int) {
+	seen := map[string]bool{}
+	for _, e := range announcesAfter(t, n) {
+		if !e.Began.After(at) {
+			continue
+		}
+		if e.ID == id {
+			again++
+			continue
+		}
+		if !seen[e.ID] {
+			seen[e.ID] = true
+			others = append(others, e.ID)
+		}
+	}
+	return others, again
+}
+
 // refuseAnnouncement is a script that answers an announcement with a refusal.
 func refuseAnnouncement(problem string, versions []string, only int) func(*v0_1.AnnounceResult) bool {
 	var mu sync.Mutex
@@ -145,6 +239,7 @@ func announcementAboveConsole(t *T) error {
 	if err != nil {
 		return err
 	}
+	announcedAndQuiet(t)
 	n := t.Console.EventCount()
 	t.Console.SetScript(Script{
 		SignWith:       other,
@@ -153,7 +248,7 @@ func announcementAboveConsole(t *T) error {
 	if err := t.Driver.Restart(t.Ctx); err != nil {
 		return err
 	}
-	if !t.Console.Await(t.Ctx, 10*time.Second, announced(1, n, t)) {
+	if !t.Console.Await(t.Ctx, restartPatience, announced(1, n, t)) {
 		return fmt.Errorf("the connector announced nothing after it was restarted")
 	}
 	t.Console.Settle(t.Ctx, 1500*time.Millisecond)
@@ -161,12 +256,24 @@ func announcementAboveConsole(t *T) error {
 		return announceFailure(t, n, fmt.Sprintf("the connector announced again, in %d messages, on a refusal whose signature it cannot verify", len(ids)))
 	}
 
+	// The refusal this step gives is the first announcement's: the connector announces
+	// again under a new identifier once it has read it, and what it sent before is no
+	// reaction to it, as the first step's announcement, sent again, is not.
+	announcedAndQuiet(t)
 	n = t.Console.EventCount()
-	t.Console.SetScript(Script{AnnounceResult: refuseAnnouncement(decode.ProblemUnsupportedVersion, []string{v0_1.Version}, 1)})
+	note := newRefusalNote()
+	t.Console.SetScript(Script{
+		AnnounceResult: refuseAnnouncement(decode.ProblemUnsupportedVersion, []string{v0_1.Version}, 1),
+		Rewrite:        note.rewrite, Delivered: note.delivered,
+	})
 	if err := t.Driver.Restart(t.Ctx); err != nil {
 		return err
 	}
-	if !t.Console.Await(t.Ctx, 10*time.Second, announced(2, n, t)) {
+	id, at, ok := note.await(t)
+	if !ok {
+		return announceFailure(t, n, "the connector announced nothing after it was restarted")
+	}
+	if !t.Console.Await(t.Ctx, patience, func([]Event) bool { others, _ := announcedAfter(t, n, id, at); return len(others) > 0 }) {
 		return announceFailure(t, n, "the connector did not announce again on a refusal it verified that names the version it speaks")
 	}
 	return nil
@@ -189,12 +296,13 @@ func announceFailure(t *T, n int, message string) error {
 // refusal and announces nothing more.
 func unknownProblemNotAnnouncedAgain(t *T) error {
 	defer t.Console.SetScript(Script{})
+	announcedAndQuiet(t)
 	n := t.Console.EventCount()
 	t.Console.SetScript(Script{AnnounceResult: refuseAnnouncement("a_problem_of_a_later_minor", nil, 0)})
 	if err := t.Driver.Restart(t.Ctx); err != nil {
 		return err
 	}
-	if !t.Console.Await(t.Ctx, 10*time.Second, announced(1, n, t)) {
+	if !t.Console.Await(t.Ctx, restartPatience, announced(1, n, t)) {
 		return fmt.Errorf("the connector announced nothing after it was restarted")
 	}
 	t.Console.Settle(t.Ctx, 2*time.Second)

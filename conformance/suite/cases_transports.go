@@ -1246,6 +1246,7 @@ const storedBytesTell = 1600 * time.Millisecond
 // follows when it came.
 func announceAnswered(t *T, canned []*Canned, wait time.Duration) ([]Event, error) {
 	var attempts int
+	announcedAndQuiet(t)
 	n := t.Console.EventCount()
 	t.Console.SetScript(Script{Intercept: func(path, id string) *Canned {
 		if !strings.HasSuffix(path, v0_1.PathManifest) {
@@ -1261,7 +1262,7 @@ func announceAnswered(t *T, canned []*Canned, wait time.Duration) ([]Event, erro
 	if err := t.Driver.Restart(t.Ctx); err != nil {
 		return nil, err
 	}
-	if !t.Console.Await(t.Ctx, 20*time.Second, func([]Event) bool { return len(announcesAfter(t, n)) > 0 }) {
+	if !t.Console.Await(t.Ctx, restartPatience, func([]Event) bool { return len(announcesAfter(t, n)) > 0 }) {
 		return nil, fmt.Errorf("the connector announced nothing after it was restarted")
 	}
 	// The wait for the attempts the answers go to is not the wait for the one after.
