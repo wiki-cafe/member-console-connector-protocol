@@ -1506,10 +1506,24 @@ func afterRefusals(t *T, err error) error {
 	return err
 }
 
+// awaitNothingInFlight waits until the connector's requests but its polls of the feed have
+// ended, so that a request of a pairing or of a case before, still sent or sent again, is not
+// taken for the request the case refuses, which the case counts from the script it sets next.
+// The poll of the feed is left out: it is held open and never ends.
+func awaitNothingInFlight(t *T, what string) error {
+	if !t.Console.AwaitQuiet(t.Ctx, 30*time.Second, 500*time.Millisecond, v0_1.PathFeed) {
+		return fmt.Errorf("the connector's requests did not end within 30 seconds, so that the case could %s with nothing else in flight", what)
+	}
+	return nil
+}
+
 // refusedAnnouncement restarts the connector and refuses its announcement the times of refusals.
 func refusedAnnouncement(t *T) error {
 	rec, _, err := appliedRecord(t)
 	if err != nil {
+		return err
+	}
+	if err := awaitNothingInFlight(t, "refuse the announcement of its restart"); err != nil {
 		return err
 	}
 	return afterRefusals(t, func() error {
@@ -1541,8 +1555,8 @@ func refusedFullReadPage(t *T) error {
 	// A read the connector began when it was paired, or one of the cases before this, may
 	// still be asking for pages: its next page would be counted as the second request
 	// below, and the page the case refuses would be the first page of the read it begins.
-	if !t.Console.AwaitQuiet(t.Ctx, 30*time.Second, 500*time.Millisecond, v0_1.PathFeed) {
-		return errors.New("the connector's requests did not end within 30 seconds, so that the case could refuse the second page of its full read with nothing else in flight")
+	if err := awaitNothingInFlight(t, "refuse the second page of its full read"); err != nil {
+		return err
 	}
 	restore := withPageSize(t, max(t.Console.BookSize()-1, 1))
 	defer restore()
@@ -1603,6 +1617,9 @@ func refusedFeedAnswer(t *T) error {
 	}
 	raw, _, err := pullItem(decode.OpApply, recordID(rec), body)
 	if err != nil {
+		return err
+	}
+	if err := awaitNothingInFlight(t, "refuse its answer to a feed item"); err != nil {
 		return err
 	}
 	return afterRefusals(t, func() error {
