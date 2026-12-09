@@ -224,7 +224,7 @@ func (c *Console) observe(next http.Handler) http.Handler {
 		}
 		// The body is read with its content coding removed, to the bound of its decoded
 		// bytes, as a console reads it.
-		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(envelope.ReadDeadline))
+		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(envelope.DefaultReadDeadline))
 		body, err := sign.ReadBody(r.Body, r.Header.Get("Content-Encoding"))
 		switch {
 		case errors.Is(err, sign.ErrTooLarge):

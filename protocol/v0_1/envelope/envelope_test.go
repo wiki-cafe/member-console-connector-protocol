@@ -941,3 +941,44 @@ func TestAPushPairWhoseConsoleBaseIsNotHTTPSIsRefused400WithNoBody(t *testing.T)
 		t.Fatalf("a pair at the pull route of a console with no console_base: status %d, handler calls %d", res.StatusCode, pullSvc.pairs.Load())
 	}
 }
+
+func TestAShortConfiguredReadDeadlineEndsABodyThatStalls(t *testing.T) {
+	cfg := config()
+	cfg.ReadDeadline = 200 * time.Millisecond
+	srv, svc := serverWith(t, cfg)
+
+	pr, pw := io.Pipe()
+	defer pw.Close()
+	req, err := http.NewRequest(http.MethodPost, srv.URL+v0_1.PathApply, pr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := sign.SignMessage([]ed25519.PrivateKey{consoleKey}, connection, "msg_slow", clock, []byte(applyBody(nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("webhook-id", h.ID)
+	req.Header.Set("webhook-timestamp", h.Timestamp)
+	req.Header.Set("webhook-signature", h.Signature)
+	go func() { _, _ = pw.Write([]byte(`{"protocol_version":`)) }() // and then nothing
+
+	// Were the deadline not to end the body, the sender ends it after three seconds, so
+	// that the test fails and does not wait on the default deadline.
+	time.AfterFunc(3*time.Second, func() { _ = pw.Close() })
+	began := time.Now()
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := readAll(t, res)
+	if res.StatusCode != http.StatusBadRequest || !strings.Contains(string(got), "the body cannot be read") {
+		t.Fatalf("status %d: %s", res.StatusCode, got)
+	}
+	if took := time.Since(began); took > 2*time.Second {
+		t.Fatalf("the body was ended after %v, not at the 200 ms deadline", took)
+	}
+	if svc.applies.Load() != 0 {
+		t.Fatal("a handler ran for a body that did not arrive")
+	}
+}

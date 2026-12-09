@@ -135,6 +135,17 @@ type Config struct {
 	// must set it: one that does not refuses the pull connector's `pair` at its first
 	// pairing.
 	PullConsole bool
+	// ReadDeadline is how long the receiver gives a request's body, from the moment its
+	// headers pass, and so bounds a coded stream that does not end. Zero means
+	// DefaultReadDeadline, 30 seconds.
+	ReadDeadline time.Duration
+}
+
+func (c Config) readDeadline() time.Duration {
+	if c.ReadDeadline > 0 {
+		return c.ReadDeadline
+	}
+	return DefaultReadDeadline
 }
 
 func (c Config) now() time.Time {
@@ -319,9 +330,9 @@ const TooLarge = "the body is larger than 1 MiB"
 // A sender reads nothing from it.
 const Challenge = "Webhook-Signature"
 
-// ReadDeadline is how long a receiver gives a request's body, from the moment its
-// headers pass, and so bounds a coded stream that does not end.
-const ReadDeadline = 30 * time.Second
+// DefaultReadDeadline is how long a receiver gives a request's body when Config's
+// ReadDeadline is zero.
+const DefaultReadDeadline = 30 * time.Second
 
 // Refuse writes a Connect error answer: `code` and `message`, no `details` and no
 // outcome. message is for whoever runs the sender, and no program parses it. A 401
@@ -354,7 +365,7 @@ func (c Config) guard(ep endpoint, next http.Handler) http.Handler {
 		// once the decoded bytes pass the bound, whatever the body's coded size. No limit
 		// is set on the coded bytes, so a stream that does not end is bounded by the
 		// request's read deadline.
-		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(ReadDeadline))
+		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(c.readDeadline()))
 		body, err := sign.ReadBody(r.Body, r.Header.Get("Content-Encoding"))
 		switch {
 		case errors.Is(err, sign.ErrTooLarge):
