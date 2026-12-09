@@ -169,6 +169,27 @@ var mutantRows = []mutantRow{
 		pull: []string{keyEndedRestartCase},
 	},
 	{
+		name: "takes a gzipped body past the bound", faults: fixture.Faults{TakesACodedBodyPastTheBound: true}, groups: true,
+		push: []string{codedBodyPastBoundCase},
+		pull: []string{codedBodyPastBoundCase},
+	},
+	{
+		name: "refuses a gzipped body of exactly 1 MiB", faults: fixture.Faults{RefusesACodedBodyAtTheBound: true}, groups: true,
+		push: []string{acceptedSpellingsCase},
+		pull: []string{acceptedSpellingsCase},
+	},
+	{
+		// The status of a refusal is the receiver's: under pull the connector refuses no push.
+		name: "answers a body past the bound with 400", faults: fixture.Faults{RefusesABodyPastTheBoundWithAnotherStatus: true}, groups: true,
+		push: []string{bodyPastBoundCase, codedBodyPastBoundCase},
+		pull: []string{},
+	},
+	{
+		name: "answers a body past the bound with 413 and no body", faults: fixture.Faults{RefusesABodyPastTheBoundWithoutAConnectBody: true}, groups: true,
+		push: []string{bodyPastBoundCase, codedBodyPastBoundCase},
+		pull: []string{},
+	},
+	{
 		name: "answers applied for half a record", faults: fixture.Faults{AppliesHalfARecord: true},
 		push: []string{
 			"connector-obligations/failed-entry-leaves-the-others-carried-out",

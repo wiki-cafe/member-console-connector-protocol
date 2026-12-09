@@ -311,6 +311,22 @@ type Faults struct {
 	// however few bytes it decodes to, where a correct receiver bounds only the decoded
 	// bytes: a push with 413, an answer as no answer.
 	CapsACodedBody bool
+	// TakesACodedBodyPastTheBound reads a body in a content coding that decodes to more
+	// than 1 MiB whole and acts on it, where a correct receiver refuses it whole: a push
+	// with 413, an answer as no answer.
+	TakesACodedBodyPastTheBound bool
+	// RefusesACodedBodyAtTheBound refuses a body in a content coding that decodes to
+	// exactly 1 MiB, where a correct receiver accepts it: it bounds the decoded bytes to
+	// fewer than the bound.
+	RefusesACodedBodyAtTheBound bool
+	// RefusesABodyPastTheBoundWithAnotherStatus answers a push whose body is past the bound,
+	// coded or not, with HTTP status 400 and the code `invalid_argument`, where a correct
+	// receiver answers 413 and `resource_exhausted`.
+	RefusesABodyPastTheBoundWithAnotherStatus bool
+	// RefusesABodyPastTheBoundWithoutAConnectBody answers a push whose body is past the
+	// bound, coded or not, with HTTP status 413 and no body, where a correct receiver
+	// carries a Connect error answer of the code `resource_exhausted`.
+	RefusesABodyPastTheBoundWithoutAConnectBody bool
 	// MeetsA413WithItsBackoff sends a request refused with 413 again after its own
 	// backoff, where a correct connector waits the backoff's cap of five minutes.
 	MeetsA413WithItsBackoff bool
@@ -768,6 +784,10 @@ func (c *Connector) post(ctx context.Context, url string, req *retry.Request, ke
 		r.body, r.err = io.ReadAll(io.LimitReader(resp.Body, readLimit))
 		return r
 	}
+	if c.opts.Faults.TakesACodedBodyPastTheBound && r.coded == "gzip" {
+		r.body, r.err = gunzipUpTo(io.LimitReader(resp.Body, 16*sign.MaxBodyBytes), readLimit)
+		return r
+	}
 	if c.opts.Faults.CapsACodedBody && r.coded != "" {
 		r.body, r.err = io.ReadAll(io.LimitReader(resp.Body, codedCap+1))
 		if len(r.body) > codedCap {
@@ -778,6 +798,9 @@ func (c *Connector) post(ctx context.Context, url string, req *retry.Request, ke
 	// An answer longer than the bound is refused whole, and counts as no answer; the
 	// status of a refusal counts whether or not its body can be read.
 	r.body, r.err = sign.ReadBody(resp.Body, r.coded)
+	if c.opts.Faults.RefusesACodedBodyAtTheBound && r.coded != "" && len(r.body) >= sign.MaxBodyBytes {
+		r.body, r.err = nil, sign.ErrTooLarge
+	}
 	return r
 }
 

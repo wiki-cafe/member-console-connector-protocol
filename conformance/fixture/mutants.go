@@ -4,6 +4,7 @@ package fixture
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -186,13 +187,24 @@ const (
 	readLimit = 2 * sign.MaxBodyBytes
 )
 
+// gunzipUpTo reads a gzip stream whole, up to limit decoded bytes, without the bound a
+// correct receiver puts on them.
+func gunzipUpTo(r io.Reader, limit int64) ([]byte, error) {
+	zr, err := gzip.NewReader(r)
+	if err != nil {
+		return nil, err
+	}
+	return io.ReadAll(io.LimitReader(zr, limit))
+}
+
 // faultyRequests puts the faults that act on a request before the envelope's checks.
 // It leaves the `pair` call alone, which is verified under the key it carries.
 func (c *Connector) faultyRequests(next http.Handler, connection string, pinned func() sign.Keys) http.Handler {
 	f := c.opts.Faults
 	if !f.SkipsSignatureCheck && !f.RefusesReservedField && !f.ActsOnReservedField && !f.PinsKeyOfWrongProof &&
 		!f.GuessesAKind && !f.GuessesEveryKind && !f.relaxesEnvelope() && !f.PairsToAnyConsoleBase &&
-		!f.AcceptsMoreThanEightEntries && !f.TakesABodyPastTheBound && !f.CapsACodedBody {
+		!f.AcceptsMoreThanEightEntries && !f.TakesABodyPastTheBound && !f.CapsACodedBody && !f.TakesACodedBodyPastTheBound &&
+		!f.RefusesACodedBodyAtTheBound && !f.RefusesABodyPastTheBoundWithAnotherStatus && !f.RefusesABodyPastTheBoundWithoutAConnectBody {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -231,10 +243,29 @@ func (c *Connector) faultyRequests(next http.Handler, connection string, pinned 
 			return
 		}
 		body, err := sign.DecodeBody(r.Header.Get("Content-Encoding"), raw)
+		if errors.Is(err, sign.ErrTooLarge) {
+			switch {
+			case f.RefusesABodyPastTheBoundWithAnotherStatus:
+				envelope.Refuse(w, http.StatusBadRequest, "invalid_argument", envelope.TooLarge)
+				return
+			case f.RefusesABodyPastTheBoundWithoutAConnectBody:
+				w.WriteHeader(http.StatusRequestEntityTooLarge)
+				return
+			case f.TakesACodedBodyPastTheBound && r.Header.Get("Content-Encoding") == "gzip":
+				if big, gerr := gunzipUpTo(bytes.NewReader(raw), readLimit); gerr == nil && len(big) > sign.MaxBodyBytes {
+					err, body = nil, big
+				}
+			}
+		}
 		if err != nil {
 			body = raw
 		}
-		if f.TakesABodyPastTheBound && len(body) > sign.MaxBodyBytes {
+		if f.RefusesACodedBodyAtTheBound && r.Header.Get("Content-Encoding") != "" && len(body) >= sign.MaxBodyBytes {
+			envelope.Refuse(w, http.StatusRequestEntityTooLarge, "resource_exhausted", envelope.TooLarge)
+			return
+		}
+		coded := r.Header.Get("Content-Encoding") != ""
+		if (f.TakesABodyPastTheBound || f.TakesACodedBodyPastTheBound && coded) && len(body) > sign.MaxBodyBytes {
 			// The connector reads the whole body, checks the console's signature over it,
 			// and acts on it: it passes it on, written without its white space, under a
 			// signature of its own key, which it trusts.
@@ -365,12 +396,12 @@ func (c *Connector) keepCallerKey(r *http.Request) {
 // connector that pins on a wrong proof took from its callers.
 func (c *Connector) trustedKeys(pinned func() sign.Keys) func() sign.Keys {
 	f := c.opts.Faults
-	if !f.SkipsSignatureCheck && !f.PinsKeyOfWrongProof && !f.GuessesAKind && !f.GuessesEveryKind && !f.relaxesEnvelope() && !f.TakesABodyPastTheBound {
+	if !f.SkipsSignatureCheck && !f.PinsKeyOfWrongProof && !f.GuessesAKind && !f.GuessesEveryKind && !f.relaxesEnvelope() && !f.TakesABodyPastTheBound && !f.TakesACodedBodyPastTheBound {
 		return pinned
 	}
 	return func() sign.Keys {
 		keys := pinned()
-		if f.SkipsSignatureCheck || f.GuessesAKind || f.GuessesEveryKind || f.relaxesEnvelope() || f.TakesABodyPastTheBound {
+		if f.SkipsSignatureCheck || f.GuessesAKind || f.GuessesEveryKind || f.relaxesEnvelope() || f.TakesABodyPastTheBound || f.TakesACodedBodyPastTheBound {
 			keys = append(keys, c.mutantKey.Public().(ed25519.PublicKey))
 		}
 		c.mu.Lock()
@@ -600,7 +631,7 @@ func (c *Connector) relaxedRequest(r *http.Request, body []byte, connection stri
 // fault relaxes is the only one it fails.
 func (c *Connector) relaxedAnswer(answers envelope.Answers, op, requestID string, r reply, verr error) ([]byte, string, bool) {
 	f := c.opts.Faults
-	if f.TakesABodyPastTheBound && errors.Is(verr, sign.ErrTooLarge) {
+	if (f.TakesABodyPastTheBound || f.TakesACodedBodyPastTheBound) && errors.Is(verr, sign.ErrTooLarge) {
 		// The connector checks the console's signature over the whole answer and acts on it.
 		hr := httptestRequest(r.header)
 		if compact, ok := pastTheBound(hr, r.body, answers.ConnectionID, answers.Keys()); ok {

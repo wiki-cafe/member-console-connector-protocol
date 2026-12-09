@@ -206,7 +206,34 @@ func forgeryRefused(t *T, f forgery) error {
 	if resp.Status == 0 {
 		return t.fail(&Reply{Exchange: resp.Exchange}, "the connector gave no refusal of a message with %s", f.what)
 	}
+	if err := refusalKind(t, resp, f); err != nil {
+		return err
+	}
 	return absentFromReadBack(t, rec.Recipient, "a message with "+f.what)
+}
+
+// refusalKind checks a refusal is the kind the forgery requires: its HTTP status, and a
+// Connect error answer that carries the code of the kind and nothing else a sender reads.
+func refusalKind(t *T, resp Response, f forgery) error {
+	if f.status != 0 && resp.Status != f.status {
+		return t.fail(&Reply{Exchange: resp.Exchange}, "the connector answered a message with %s with HTTP status %d, and the specification requires %d", f.what, resp.Status, f.status)
+	}
+	if f.code == "" {
+		return nil
+	}
+	var e map[string]json.RawMessage
+	if err := json.Unmarshal(resp.Body, &e); err != nil {
+		return t.fail(&Reply{Exchange: resp.Exchange}, "the connector answered a message with %s with HTTP status %d and a body that is no Connect error answer, which carries the code %q", f.what, resp.Status, f.code)
+	}
+	var code string
+	_ = json.Unmarshal(e["code"], &code) // an absent or other code is the failure below
+	if code != f.code {
+		return t.fail(&Reply{Exchange: resp.Exchange}, "the connector answered a message with %s with HTTP status %d and the Connect code %q, and the specification requires %q", f.what, resp.Status, code, f.code)
+	}
+	if _, ok := e["details"]; ok {
+		return t.fail(&Reply{Exchange: resp.Exchange}, "the connector's Connect error answer to a message with %s carries `details`, which a refusal does not", f.what)
+	}
+	return nil
 }
 
 // ---------------------------------------------------------------- other operations

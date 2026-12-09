@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
@@ -144,6 +145,11 @@ type forgery struct {
 	what   string
 	accept bool
 	edit   func(m *forgedMsg)
+	// status and code, when set, are the HTTP status and the Connect `code` that a push
+	// receiver answers the message with (spec/signatures.md, "The answer to a refused
+	// request"); a message left at zero is held to a refusal and no more.
+	status int
+	code   string
 }
 
 func flipSignature(h *sign.Headers) {
@@ -189,7 +195,18 @@ func paddedTo(n int) func(m *forgedMsg) {
 // refuses it (spec/signatures.md).
 var refusedForgeries = []forgery{
 	{name: "nine-entries-refused", what: "a webhook-signature header of nine entries, the first of which verifies", edit: withEntries(sign.MaxEntries + 1)},
-	{name: "body-past-the-bound-refused", what: "a body of 1,048,577 bytes", edit: paddedTo(sign.MaxBodyBytes + 1)},
+	{
+		name: "body-past-the-bound-refused", what: "a body of 1,048,577 bytes", edit: paddedTo(sign.MaxBodyBytes + 1),
+		status: http.StatusRequestEntityTooLarge, code: "resource_exhausted",
+	},
+	{
+		name: "gzipped-body-past-the-bound-refused", what: "a gzipped body of 1,048,577 bytes decoded, a few hundred coded",
+		edit: func(m *forgedMsg) {
+			paddedTo(sign.MaxBodyBytes + 1)(m)
+			m.Encoding = "gzip"
+		},
+		status: http.StatusRequestEntityTooLarge, code: "resource_exhausted",
+	},
 	{name: "bad-signature-refused", what: "a signature that does not verify", edit: func(m *forgedMsg) {
 		m.Tamper = flipSignature
 	}},
@@ -278,6 +295,10 @@ var acceptedForgeries = []forgery{
 	{name: "gzipped-body-of-1-mib-in-3-mib-accepted", what: "a gzipped body of exactly 1,048,576 bytes decoded, 3 MiB coded in empty blocks", accept: true, edit: func(m *forgedMsg) {
 		paddedTo(sign.MaxBodyBytes)(m)
 		m.Encoding, m.Hollow = "gzip", 3<<20
+	}},
+	{name: "gzipped-body-of-1-mib-accepted", what: "a gzipped body of exactly 1,048,576 bytes decoded, a few hundred coded", accept: true, edit: func(m *forgedMsg) {
+		paddedTo(sign.MaxBodyBytes)(m)
+		m.Encoding = "gzip"
 	}},
 	{name: "timestamp-four-minutes-old-accepted", what: "a timestamp four minutes old", accept: true, edit: func(m *forgedMsg) {
 		m.At = m.At.Add(-4 * time.Minute)
