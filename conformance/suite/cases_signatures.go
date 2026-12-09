@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -38,6 +37,7 @@ func init() {
 		{ID: "protocol-signatures/key-replaced-shown-and-not-retried", Group: ProtocolSignatures, Run: keyReplacedNotRetried},
 		{ID: "protocol-signatures/key-replaced-ends-the-key-on-every-endpoint", Group: ProtocolSignatures, Run: keyReplacedEndsTheKey},
 	}
+	cases = append(cases, keyEndingCases()...)
 	for _, f := range refusedForgeries {
 		cases = append(cases, Case{
 			ID: "protocol-signatures/" + f.name, Group: ProtocolSignatures,
@@ -440,70 +440,15 @@ func keyReplacedNotRetried(t *T) error {
 }
 
 // keyReplacedEndsTheKey answers a pull connector's poll of the feed `key_replaced` and
-// checks that nothing more comes from the connector, on any endpoint, for six seconds:
-// the answer ends the key for the whole connection, and a connector that stopped only
-// that poll polls again, under a new identifier, with the same key.
-//
-// A request the connector signed before it read the answer is not one the answer ended,
-// and may reach the console after it, as a long upload does. So the case lets the
-// exchanges in flight end before it answers, and counts as sent after the answer only a
-// request that began after the answer was delivered: written and flushed to the
-// connection, which is the earliest the connector can have read it.
+// checks that nothing more comes from the connector, on any endpoint, for the window of
+// keyEndedAfter: the answer ends the key for the whole connection, and a connector that
+// stopped only that poll polls again, under a new identifier, with the same key, at once
+// or after a wait of its own.
 func keyReplacedEndsTheKey(t *T) error {
 	if err := only(t, Pull); err != nil {
 		return err
 	}
-	if !t.Console.AwaitQuiet(t.Ctx, 30*time.Second, 500*time.Millisecond, v0_1.PathFeed) {
-		return fmt.Errorf("the connector's requests did not end within 30 seconds, so that the case could answer its poll of the feed key_replaced with nothing else in flight")
-	}
-	var (
-		mu        sync.Mutex
-		answered  string
-		delivered time.Time
-	)
-	done := make(chan struct{})
-	n := t.Console.EventCount()
-	t.Console.SetScript(Script{
-		Rewrite: func(path string, a *Answer) {
-			if !strings.HasSuffix(path, v0_1.PathFeed) {
-				return
-			}
-			mu.Lock()
-			defer mu.Unlock()
-			if answered != "" {
-				return
-			}
-			keyReplaced(t, a, envelope.AnswerOps(decode.OpFeed)[0])
-			answered = a.RequestID
-		},
-		Delivered: func(path string, a *Answer) {
-			mu.Lock()
-			defer mu.Unlock()
-			if answered == "" || a.RequestID != answered || !delivered.IsZero() {
-				return
-			}
-			delivered = time.Now()
-			close(done)
-		},
-	})
-	select {
-	case <-done:
-	case <-time.After(patience):
-		return afterKeyReplaced(t, fmt.Errorf("the connector did not poll the feed within %v", patience))
-	case <-t.Ctx.Done():
-		return afterKeyReplaced(t, t.Ctx.Err())
-	}
-	t.Console.Settle(t.Ctx, 6*time.Second)
-	mu.Lock()
-	at := delivered
-	mu.Unlock()
-	if e, ok := firstBegunAfter(t.Console.EventsFrom(n), at); ok {
-		return afterKeyReplaced(t, &Failure{
-			Message: fmt.Sprintf("the connector sent a request to %s %v after its poll of the feed was answered key_replaced: the answer ends the key for the whole connection", e.Path, e.Began.Sub(at).Round(time.Millisecond)),
-			Sent:    e.Body,
-		})
-	}
-	return afterKeyReplaced(t, nil)
+	return keyEndedAfter(t, v0_1.PathFeed, decode.OpFeed, "poll of the feed", nil, false)
 }
 
 // firstBegunAfter returns the first request that began after at. A request that began

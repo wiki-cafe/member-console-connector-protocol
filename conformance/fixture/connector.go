@@ -321,6 +321,13 @@ type Faults struct {
 	// signing every other request with the replaced key, where a correct connector
 	// sends nothing more under it until it is paired again.
 	KeepsAReplacedKey bool
+	// SendsUnderAnEndedKeyAfterAWait stops sending under a key a `key_replaced` answer
+	// ended, and sends under it again once a wait of its own has passed, where a correct
+	// connector sends nothing more under it until it is paired again.
+	SendsUnderAnEndedKeyAfterAWait bool
+	// ForgetsAnEndedKeyOnRestart keeps that `key_replaced` ended its key in the memory of
+	// the process only: a restart sends under the key again.
+	ForgetsAnEndedKeyOnRestart bool
 	// AnswersTheRecheckUnderTheRecordsIdentifier answers the console's re-check of a
 	// record under the record's own message identifier: the `-recheck` its identifier
 	// ends in is left off the `in_reply_to` of its answer, where a correct connector
@@ -343,7 +350,13 @@ type persisted struct {
 	// ended is the key a `key_replaced` answer ended: nothing more is signed by it, on any
 	// endpoint or answer, until a pairing succeeds. It is kept with the key.
 	ended ed25519.PublicKey
+	// endedAt is when the answer ended it.
+	endedAt time.Time
 }
+
+// endedWait is how long a connector with SendsUnderAnEndedKeyAfterAWait waits before it
+// sends under a key that was ended.
+const endedWait = 10 * time.Second
 
 // feedState is what a pull connector keeps of one connection's feed across a restart.
 type feedState struct {
@@ -604,6 +617,9 @@ func (c *Connector) start() {
 	ctx, cancel := context.WithCancel(context.Background())
 	rt := &runtime{ctx: ctx, cancel: cancel}
 	c.mu.Lock()
+	if c.opts.Faults.ForgetsAnEndedKeyOnRestart {
+		c.st.ended = nil
+	}
 	if c.opts.Transport == Push {
 		v, err := pairing.NewVerifier(c.st.key, c.st.pairing)
 		if err != nil {
@@ -806,7 +822,9 @@ func (c *Connector) exchangeSeen(rt *runtime, base, path, connection string, key
 		k := key()
 		if c.keyEnded(k) {
 			// A key that `key_replaced` ended signs nothing more, on any endpoint.
-			return nil, "", false
+			if !c.opts.Faults.SendsUnderAnEndedKeyAfterAWait || !c.waitsOutTheEnd(rt, k) {
+				return nil, "", false
+			}
 		}
 		if c.pairedElsewhere(connection) {
 			// Paired to another connection since, the connector sends nothing more of
@@ -866,6 +884,9 @@ func (c *Connector) exchangeSeen(rt *runtime, base, path, connection string, key
 						if !c.opts.Faults.KeepsAReplacedKey {
 							c.endKey(k)
 						}
+						if c.opts.Faults.SendsUnderAnEndedKeyAfterAWait {
+							continue
+						}
 						return nil, "", false
 					}
 					return decoded, answerOp, true
@@ -922,13 +943,32 @@ func (c *Connector) endKey(key ed25519.PrivateKey) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.st.ended = key.Public().(ed25519.PublicKey)
+	c.st.endedAt = time.Now()
 }
 
-// keyEnded says whether `key_replaced` ended key.
+// keyEnded says whether `key_replaced` ended key. A connector with
+// SendsUnderAnEndedKeyAfterAWait reads the end as over once the wait has passed.
 func (c *Connector) keyEnded(key ed25519.PrivateKey) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.st.ended != nil && c.st.ended.Equal(key.Public())
+	if c.st.ended == nil || !c.st.ended.Equal(key.Public()) {
+		return false
+	}
+	return !c.opts.Faults.SendsUnderAnEndedKeyAfterAWait || time.Since(c.st.endedAt) < endedWait
+}
+
+// waitsOutTheEnd waits until the wait of a connector with SendsUnderAnEndedKeyAfterAWait
+// has passed, and reports whether the process still runs.
+func (c *Connector) waitsOutTheEnd(rt *runtime, key ed25519.PrivateKey) bool {
+	c.mu.Lock()
+	left := endedWait - time.Since(c.st.endedAt)
+	c.mu.Unlock()
+	select {
+	case <-time.After(left):
+		return !c.keyEnded(key)
+	case <-rt.ctx.Done():
+		return false
+	}
 }
 
 // refusalMessage is the `message` of a Connect error answer, for whoever runs the

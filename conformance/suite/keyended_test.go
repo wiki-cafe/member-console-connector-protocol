@@ -47,3 +47,13 @@ func TestTheConsoleWaitsForExchangesInFlightToEndButNotForTheFeed(t *testing.T) 
 		t.Fatalf("the console was quiet %v after a request began, 200 ms short of the request's end and its quiet", got)
 	}
 }
+
+// The cases of a key ended by key_replaced, beside the one that answers a pull connector's poll of
+// the feed.
+const (
+	keyEndedFeedCase         = "protocol-signatures/key-replaced-ends-the-key-on-every-endpoint"
+	keyEndedAnnouncementCase = "protocol-signatures/key-replaced-on-the-announcement-ends-the-key"
+	keyEndedFullReadCase     = "protocol-signatures/key-replaced-on-a-page-of-the-full-read-ends-the-key"
+	keyEndedFeedAnswerCase   = "protocol-signatures/key-replaced-on-an-answer-to-a-feed-item-ends-the-key"
+	keyEndedRestartCase      = "protocol-signatures/key-replaced-ends-the-key-across-a-restart"
+)

@@ -134,10 +134,13 @@ var mutantRows = []mutantRow{
 		pull: []string{refusedAnnouncementCase, refusedFeedAnswerCase, refusedFeedPollCase, keepsAPollsIdentifier, refusedFullReadCase},
 	},
 	{
-		// Under push the connector's only requests are its announcement and its full read.
+		// Under push the connector's requests are its announcement and its full read, so that
+		// only a restart shows it signs again under the key.
 		name: "keeps a replaced key", faults: fixture.Faults{KeepsAReplacedKey: true}, groups: true,
-		push: []string{},
-		pull: []string{"protocol-signatures/key-replaced-ends-the-key-on-every-endpoint"},
+		push: []string{keyEndedRestartCase},
+		pull: []string{
+			keyEndedRestartCase, keyEndedFeedCase, keyEndedFullReadCase, keyEndedFeedAnswerCase, keyEndedAnnouncementCase,
+		},
 	},
 	{
 		name: "sends a refused request again within a second", faults: fixture.Faults{RetriesARefusalAtOnce: true}, groups: true,
@@ -150,6 +153,20 @@ var mutantRows = []mutantRow{
 		name: "waits a second after every refusal", faults: fixture.Faults{WaitsASecondAfterEveryRefusal: true}, groups: true,
 		push: []string{refusedAnnouncementCase, refusedFullReadCase},
 		pull: []string{refusedAnnouncementCase, refusedFeedAnswerCase, refusedFeedPollCase, refusedFullReadCase},
+	},
+	{
+		// The connector ends the key as a correct one does and sends under it again ten
+		// seconds later, which the window of fifteen seconds sees on every path.
+		name: "sends under a key that key_replaced ended after a wait", faults: fixture.Faults{SendsUnderAnEndedKeyAfterAWait: true}, groups: true,
+		push: []string{keyEndedRestartCase, keyEndedFullReadCase, keyEndedAnnouncementCase},
+		pull: []string{
+			keyEndedRestartCase, keyEndedFeedCase, keyEndedFullReadCase, keyEndedFeedAnswerCase, keyEndedAnnouncementCase,
+		},
+	},
+	{
+		name: "forgets that key_replaced ended its key when it restarts", faults: fixture.Faults{ForgetsAnEndedKeyOnRestart: true}, groups: true,
+		push: []string{keyEndedRestartCase},
+		pull: []string{keyEndedRestartCase},
 	},
 	{
 		name: "answers applied for half a record", faults: fixture.Faults{AppliesHalfARecord: true},
