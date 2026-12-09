@@ -1,0 +1,4 @@
+SPDX-License-Identifier: Apache-2.0
+
+gate_test.go sets this file's modification time to the moment each run ends and opens it,
+so that the go command does not keep the run's result. No one reads the file's content.

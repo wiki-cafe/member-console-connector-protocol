@@ -319,7 +319,35 @@ func (s *sidecarRun) author(stub *Stub, stderr io.Reader, stdin io.Writer, log *
 	}
 }
 
+// stamp is a file of the sidecar's module that the test opens as its last act, at a
+// modification time of that moment.
+const stamp = "testdata/uncached"
+
+// keepNoResult makes the go command keep no result of this test. The test builds the
+// sidecar and the conformance suite in processes of its own, from sources of this module
+// and of the two others. The go command keeps the result of a passed test while the files
+// the test opened and the variables it read are as they were, and counts none of the
+// files outside this module, so a change to the protocol, the suite or the sidecar's
+// sources would leave a pass in place. The go command also keeps no result whose input
+// file is less than two seconds old (the guard against a write the file system's
+// timestamp does not show), so the test touches and opens a file of this module as it
+// ends, and a local `go test ./...` runs the gate again without `-count=1`. The cleanup
+// is registered first so that it runs after every other, the subtests' included.
+func keepNoResult(t *testing.T) {
+	t.Cleanup(func() {
+		now := time.Now()
+		if err := os.Chtimes(stamp, now, now); err != nil {
+			t.Logf("the go command may keep this result, as %s cannot be stamped: %v", stamp, err)
+			return
+		}
+		if f, err := os.Open(stamp); err == nil {
+			_ = f.Close()
+		}
+	})
+}
+
 func TestTheConformanceSuiteCoreRunsAgainstTheSidecarUnderEachTransport(t *testing.T) {
+	keepNoResult(t)
 	if testing.Short() {
 		t.Skip("the suite takes more than ten minutes")
 	}
