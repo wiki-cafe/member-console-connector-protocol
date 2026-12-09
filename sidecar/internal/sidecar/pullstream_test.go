@@ -618,3 +618,32 @@ func TestAReadRefusedBeforeItsFirstPageSavesNoPositionTheFeedHasNotReachedWithEv
 		t.Errorf("the first poll after the restart was %q, which skips an item the sidecar did not answer", got)
 	}
 }
+
+// A sidecar restarted while its first full read is under way reads every record again from
+// the first page and polls the feed from the position that page gives, at once and not
+// after the read: an item offered after the restart is answered while the read's second
+// page is still being served.
+func TestAPullSidecarRestartedDuringItsFirstReadAnswersAnItemOfferedAfterTheRestartBeforeTheReadEnds(t *testing.T) {
+	r := newRig(t)
+	cd := newCode(t)
+	r.console.SetPages("p0", []*v0_1.Record{switchRecord("p1", 1)}, []*v0_1.Record{switchRecord("p2", 1)})
+	r.console.DelayRecords(3 * time.Second)
+	sc := r.pullWith(cd)
+	eventually(t, "the first read under way", func() bool { return slices.Contains(r.console.Events(), "records:") })
+	sc.Close()
+	if c := r.stored(); c.Read || c.FeedPosition != "" {
+		t.Fatalf("a read that was stopped is kept as finished: read %v, feed position %q", c.Read, c.FeedPosition)
+	}
+
+	announced := len(r.console.AnnouncedAt())
+	r.start(r.args(flags.Pull, "--connector", cd.address())...)
+	eventually(t, "the announcement after the restart", func() bool { return len(r.console.AnnouncedAt()) > announced })
+	eventually(t, "every record read again", func() bool { return r.readsBegun() == 2 })
+	offered := time.Now()
+	r.console.AddFeed(applyItem("R1-1", switchRecord("p9", 1)))
+	eventually(t, "the item answered", func() bool { return r.answered("R1-1") != nil })
+	if d := time.Since(offered); d > 2*time.Second {
+		t.Errorf("the item offered after the restart was answered after %v, with the read's second page still to come", d)
+	}
+	eventually(t, "the read kept as finished", func() bool { return r.stored().Read })
+}
