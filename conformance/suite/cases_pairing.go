@@ -139,17 +139,24 @@ func randomKey() ed25519.PrivateKey {
 }
 
 // rePair pairs a push connector again with a code the connector shows, as the
-// console, onto the connection it plays.
+// console, onto the connection it plays, and returns once the connector has announced
+// itself: it announces once it is paired, and the announcement begins after the answer to
+// the call that paired it. A case that counts or answers requests after the pairing would
+// otherwise take that announcement for one its own restart caused, since a console that
+// waits for quiet sees nothing in flight in the time between the answer and the request.
+// A connector that announces nothing is left to the cases that check it.
 func rePair(t *T) error {
 	secret, err := liveCode(t)
 	if err != nil {
 		return err
 	}
+	n := t.Console.EventCount()
 	res, err := t.Push.Pair(t.Ctx, secret)
 	if err != nil || !res.Paired {
 		return fmt.Errorf("the connector did not pair again: %v", err)
 	}
 	t.Codes.Ended()
+	t.Console.Await(t.Ctx, 30*time.Second, func([]Event) bool { return len(announcesAfter(t, n)) > 0 })
 	return nil
 }
 
