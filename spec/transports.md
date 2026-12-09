@@ -207,6 +207,14 @@ A connector that reads under pull reads the feed from `feed_position` while it r
 the pages, and not only after its last page, so that a record that lowers after its
 page was served reaches the connector before the last page is asked for.
 
+While the console answers the first request of a connector's full read with 503, the
+connector begins reading the feed from no position: before the operator approves a
+connection the console serves it no record, and the approval's probe reaches the
+connector through the feed (`manifest.md`, "The probe"). When the first page then
+arrives, the connector goes on from the position the feed last gave it, and when the
+read ends it saves no position its feed has not reached, since a connector cannot tell
+whether a position is past `feed_position`.
+
 A connector that has lost its store, or restored it from a backup, reads every record,
 and takes out no account because no record covers it until it has read the last page
 (`obligations.md`).

@@ -34,6 +34,7 @@ func init() {
 		{ID: "protocol-transports/pull-first-poll-after-a-restart-does-not-skip-an-item-the-connector-refused", Group: ProtocolTransports, Run: pullRefusedItemIsNotSkipped},
 		{ID: "protocol-transports/pull-first-poll-after-a-restart-passes-an-item-with-an-unknown-op", Group: ProtocolTransports, Run: pullUnknownOpIsPassed},
 		{ID: "protocol-transports/pull-first-poll-after-a-restart-passes-an-item-a-later-item-of-its-record-settled", Group: ProtocolTransports, Run: pullSettledItemIsPassed},
+		{ID: "protocol-transports/pull-feed-read-while-the-first-page-of-the-full-read-is-refused", Group: ProtocolTransports, Run: pullFeedWhileFirstPageRefused},
 		// The case of the restart during the first read comes after every case that checks a
 		// position the connector saved: the connector it restarts may still be carrying out
 		// the records of its read when the case ends, and a case that restarts it next would
@@ -546,6 +547,151 @@ func pullSettledItemIsPassed(t *T) error {
 	}
 	if got != want {
 		return &Failure{Message: fmt.Sprintf("the connector's first poll of the feed after a restart names the position %q, not %q, the position after an item it answered for a record whose earlier item it had refused", got, want), Sent: body}
+	}
+	return nil
+}
+
+// pullFeedWhileFirstPageRefused makes the connector read every record after it pairs
+// again, and has the console answer every request of that read with 503, as a console
+// does before its operator approves the connection, while the feed holds an item for the
+// connector. The connector must poll the feed and answer the item while its read is still
+// refused: the approval's probe reaches it through the feed. The console then lets the
+// read through, and the connector must read it to its last page. The first page it gives
+// names a feed position from before the item, which the connector has answered by then:
+// the connector goes on from the position its feed gave it, and a connector that polls
+// from the first page's position instead would read the item again.
+func pullFeedWhileFirstPageRefused(t *T) error {
+	if err := only(t, Pull); err != nil {
+		return err
+	}
+	if err := bookRecipients(t, 2); err != nil {
+		return err
+	}
+	restore := withPageSize(t, 1)
+	defer restore()
+	rec, body, err := freshApply(t)
+	if err != nil {
+		return err
+	}
+	raw, _, err := pullItem(decode.OpApply, recordID(rec), body)
+	if err != nil {
+		return err
+	}
+	var (
+		mu       sync.Mutex
+		refusing = true
+		// before is the feed's head before the item is offered, "" until then.
+		before string
+	)
+	// The console refuses every request of the full read, whatever page it asks for, until
+	// the case lets it through, and its first page then names the feed position taken
+	// before the item was offered, which the feed's head is past.
+	t.Console.SetScript(Script{
+		Intercept: func(path, _ string) *Canned {
+			mu.Lock()
+			defer mu.Unlock()
+			if refusing && strings.HasSuffix(path, v0_1.PathRecords) {
+				return &Canned{Status: http.StatusServiceUnavailable}
+			}
+			return nil
+		},
+		FirstPageFeedPosition: func(head string) string {
+			mu.Lock()
+			defer mu.Unlock()
+			if before != "" {
+				return before
+			}
+			return head
+		},
+	})
+	letThrough := func() {
+		mu.Lock()
+		refusing = false
+		mu.Unlock()
+	}
+	n, err := readAgain(t)
+	if err != nil {
+		letThrough()
+		return err
+	}
+	// Whatever way the case ends, the console lets the read through and the case waits for
+	// the connector to poll the feed again, so that a connector that read the feed only
+	// after its first page is not still refused when the next case begins.
+	defer func() {
+		at := t.Console.EventCount()
+		letThrough()
+		t.Console.Await(t.Ctx, t.patienceForRetry(), func(events []Event) bool {
+			return len(eventsOn(events[min(at, len(events)):], v0_1.PathFeed)) > 0
+		})
+	}()
+	// The item is offered once the connector's read has begun and met its first refusal:
+	// the feed loop of the process that ran before the pairing is ended by then, and does
+	// not answer it.
+	if !t.Console.Await(t.Ctx, t.patienceForArrival(), func(events []Event) bool {
+		return len(eventsOn(events[min(n, len(events)):], v0_1.PathRecords)) > 0
+	}) {
+		return fmt.Errorf("the connector did not ask for the records after it paired again")
+	}
+	mu.Lock()
+	before = t.Console.FeedHead()
+	mu.Unlock()
+	reply := t.Console.Offer(&v0_1.FeedItem{Id: recordID(rec), Op: decode.OpApply}, raw, "")
+	defer t.Console.Withdraw(recordID(rec))
+	select {
+	case r := <-reply:
+		t.Record(body, r.Raw)
+	case <-time.After(t.patienceForArrival()):
+		return &Failure{Message: fmt.Sprintf("the console answered every request of the connector's full read with 503, and the connector did not answer the item %s the feed held for it: a connector reads the feed while the first request of its full read is refused", recordID(rec)), Sent: raw}
+	case <-t.Ctx.Done():
+		return t.Ctx.Err()
+	}
+	// The console lets the read through. The connector, which sends the refused request
+	// again, must read every page.
+	released := t.Console.EventCount()
+	letThrough()
+	want := t.Console.BookSize() - 1
+	if !t.Console.Await(t.Ctx, t.patienceForRetry(), func(events []Event) bool {
+		cursors := 0
+		for _, e := range eventsOn(events[min(released, len(events)):], v0_1.PathRecords) {
+			if c, _ := bodyMember(e.Body, "cursor"); c != "" {
+				cursors++
+			}
+		}
+		return cursors >= want
+	}) {
+		return &Failure{Message: "the connector did not read the pages of its full read after the console stopped answering it with 503", Sent: raw}
+	}
+	t.Console.Book(rec)
+	// The first page named the position before the item. A connector that goes on from it
+	// polls from there once it has answered another item, and one that goes on from its
+	// feed's position polls from the position after the item it answered last.
+	if _, _, err := appliedRecord(t); err != nil {
+		return err
+	}
+	var polls []string
+	if !t.Console.Await(t.Ctx, t.patienceForRetry(), func(events []Event) bool {
+		polls = polls[:0]
+		answered := false
+		for _, e := range events[min(released, len(events)):] {
+			if strings.HasSuffix(e.Path, v0_1.PathFeedAnswers) {
+				answered = true
+			}
+			if strings.HasSuffix(e.Path, v0_1.PathFeed) {
+				p, _ := bodyMember(e.Body, "position")
+				polls = append(polls, p)
+				if answered {
+					return true
+				}
+			}
+		}
+		return false
+	}) {
+		return fmt.Errorf("the connector did not poll the feed after it answered an item once its read was let through")
+	}
+	for _, p := range polls {
+		if p == before {
+			return &Failure{Message: fmt.Sprintf("the connector polled the feed from the position %q, the feed_position of the first page of its full read, after it had read the item %s that came after that position while the read was refused: it goes on from the position its feed last gave it", p, recordID(rec)), Sent: raw}
+		}
 	}
 	return nil
 }

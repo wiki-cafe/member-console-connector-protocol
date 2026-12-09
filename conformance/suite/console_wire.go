@@ -47,6 +47,9 @@ type Script struct {
 	// FullReadLost answers a page of the full read with `position_lost` when it
 	// returns true, with the page's number from 1 and the cursor it was asked for.
 	FullReadLost func(page int, cursor string) bool
+	// FirstPageFeedPosition, under pull, gives the `feed_position` of the first page of a
+	// full read in place of the feed's head, which it is called with.
+	FirstPageFeedPosition func(head string) string
 	// FeedLost is how many feed polls are answered `position_lost`.
 	FeedLost int
 	// FeedHold makes the feed answer no item, and give back the position it was asked
@@ -758,6 +761,7 @@ func (s consoleService) FullRead(ctx context.Context, req *connect.Request[v0_1.
 	c.mu.Lock()
 	keys := c.bookKeysLocked()
 	size, hook, lostHook := max(c.PageSize, 1), c.script.FullReadPage, c.script.FullReadLost
+	positionHook := c.script.FirstPageFeedPosition
 	c.fullPages++
 	if cursor == "" {
 		c.fullPages = 1
@@ -794,6 +798,10 @@ func (s consoleService) FullRead(ctx context.Context, req *connect.Request[v0_1.
 	}
 	if cursor == "" && c.transport == Pull {
 		out.FeedPosition = strconv.Itoa(c.feed.seq)
+		if positionHook != nil {
+			// The hook is the case's own and does not call the console.
+			out.FeedPosition = positionHook(out.FeedPosition)
+		}
 	}
 	c.mu.Unlock()
 	return connect.NewResponse(out), nil

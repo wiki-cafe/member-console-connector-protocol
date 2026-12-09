@@ -39,9 +39,15 @@ type Stream struct {
 	// before it serves them (429, 503).
 	statuses   []int
 	retryAfter string
+	// refuseRecords makes the console answer every full-read request with 503, as a
+	// console does before its operator approves the connection.
+	refuseRecords bool
 	// delay is how long the console waits before it serves each full-read request after
 	// the first.
 	delay time.Duration
+	// announcedAt holds, for each announcement the console took, how many events the
+	// stream had by then.
+	announcedAt []int
 	// ids are the paths and message identifiers of the requests that verified.
 	ids []string
 }
@@ -82,11 +88,28 @@ func (c *Console) RefuseWith(retryAfter string, statuses ...int) {
 	c.Stream.statuses, c.Stream.retryAfter = statuses, retryAfter
 }
 
+// RefuseRecords makes the console answer every full-read request with 503 while refuse is
+// true, whatever else it was set to answer. Feed polls and answers are served.
+func (c *Console) RefuseRecords(refuse bool) {
+	c.Stream.mu.Lock()
+	defer c.Stream.mu.Unlock()
+	c.Stream.refuseRecords = refuse
+}
+
 // Events returns what the stream's endpoints were asked, in order.
 func (c *Console) Events() []string {
 	c.Stream.mu.Lock()
 	defer c.Stream.mu.Unlock()
 	return append([]string(nil), c.Stream.events...)
+}
+
+// AnnouncedAt returns, for each announcement the console took, how many of Events had
+// happened by then. A sidecar announces its manifest before any other request, so what
+// follows the announcement in Events is the request of the process that sent it.
+func (c *Console) AnnouncedAt() []int {
+	c.Stream.mu.Lock()
+	defer c.Stream.mu.Unlock()
+	return append([]int(nil), c.Stream.announcedAt...)
 }
 
 // FeedAnswers returns the feed answers taken.
@@ -125,6 +148,9 @@ func (c *Console) stream(w http.ResponseWriter, r *http.Request, body []byte) {
 	if len(st.statuses) > 0 {
 		status = st.statuses[0]
 		st.statuses = st.statuses[1:]
+	}
+	if status == 0 && st.refuseRecords && r.URL.Path == v0_1.PathRecords {
+		status = http.StatusServiceUnavailable
 	}
 	if status != 0 {
 		ra := st.retryAfter

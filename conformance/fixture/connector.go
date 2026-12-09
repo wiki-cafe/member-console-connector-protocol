@@ -155,6 +155,16 @@ type Faults struct {
 	// item's identifier, so that a later item of the same record it answers settles
 	// nothing.
 	SettlesNoRecordByALaterItem bool
+	// WaitsForTheFirstPageBeforeTheFeed, under pull, reads the feed only once the first
+	// page of its full read has arrived or the read has given up after its attempts, so
+	// that a console that refuses the read with 503 until its operator approves the
+	// connection has no poll of its feed for as long as the read is refused.
+	WaitsForTheFirstPageBeforeTheFeed bool
+	// JumpsToTheFirstPagesFeedPosition, under pull, goes on from the `feed_position` of
+	// the first page of its full read when that page arrives after the console refused
+	// the read with 503 and its feed was read meanwhile, instead of from the position
+	// its feed last gave it.
+	JumpsToTheFirstPagesFeedPosition bool
 	// ChangesItsManifestOnRestart announces a manifest after a restart that is not the
 	// one it announced before.
 	ChangesItsManifestOnRestart bool
@@ -697,6 +707,12 @@ func (c *Connector) post(ctx context.Context, url string, req *retry.Request, ke
 // key gives the key of each attempt, read when the attempt is signed. The request ends
 // once the connector is paired to another connection.
 func (c *Connector) exchange(rt *runtime, base, path, connection string, key func() ed25519.PrivateKey, keys func() sign.Keys, op string, msg proto.Message, id string, attempts int) (body []byte, answerOp string, ok bool) {
+	return c.exchangeSeen(rt, base, path, connection, key, keys, op, msg, id, attempts, nil)
+}
+
+// exchangeSeen is exchange that tells seen, when it is set, the HTTP status of each
+// attempt as soon as the attempt is answered.
+func (c *Connector) exchangeSeen(rt *runtime, base, path, connection string, key func() ed25519.PrivateKey, keys func() sign.Keys, op string, msg proto.Message, id string, attempts int, seen func(status int)) (body []byte, answerOp string, ok bool) {
 	raw, err := decode.Marshal(msg)
 	if err != nil {
 		return nil, "", false
@@ -731,6 +747,9 @@ func (c *Connector) exchange(rt *runtime, base, path, connection string, key fun
 		r := c.post(rt.ctx, base+path, req, k)
 		if rt.ctx.Err() != nil {
 			return nil, "", false
+		}
+		if seen != nil {
+			seen(r.status)
 		}
 		if c.opts.Faults.RefusesGzippedAnswers && r.coded == "gzip" {
 			c.show("%s was answered gzipped, which is refused", op)
@@ -927,8 +946,10 @@ func (c *Connector) announce(rt *runtime, base, connection string, keys func() s
 // fullRead reads every record of the connection, page by page, and carries each out.
 // It takes nothing out for lack of a record: the reference connector never takes out
 // an account because no record covers it. It returns the feed position the first page
-// gave.
-func (c *Connector) fullRead(rt *runtime, base, connection string, keys func() sign.Keys, onFirst func(feedPosition string)) (feedPosition string, ok bool) {
+// gave. onFirst, when set, is told the feed position the first page of each read gives,
+// and onRefused, when set, is told each time the console answers the first request of a
+// read, the one without a cursor, with 503.
+func (c *Connector) fullRead(rt *runtime, base, connection string, keys func() sign.Keys, onFirst func(feedPosition string), onRefused func()) (feedPosition string, ok bool) {
 	key := c.keyNow
 	loop := c.loopFor(connection)
 	c.mu.Lock()
@@ -940,10 +961,18 @@ func (c *Connector) fullRead(rt *runtime, base, connection string, keys func() s
 	for restarts := 0; restarts < 3; restarts++ {
 		cursor, first, lost := "", true, false
 		for rt.ctx.Err() == nil {
-			body, op, answered := c.exchange(rt, base, v0_1.PathRecords, connection, key, keys, decode.OpFullRead,
+			var seen func(int)
+			if cursor == "" && onRefused != nil {
+				seen = func(status int) {
+					if status == http.StatusServiceUnavailable {
+						onRefused()
+					}
+				}
+			}
+			body, op, answered := c.exchangeSeen(rt, base, v0_1.PathRecords, connection, key, keys, decode.OpFullRead,
 				&v0_1.FullRead{
 					ProtocolVersion: v0_1.Version, ConnectionId: connection, Op: decode.OpFullRead, Cursor: cursor,
-				}, "", 8)
+				}, "", 8, seen)
 			if !answered {
 				return feedPosition, false
 			}
@@ -1168,7 +1197,7 @@ func (s pushService) Pair(_ context.Context, req *connect.Request[v0_1.Pair]) (*
 func (c *Connector) afterPush(rt *runtime, base, connection string) {
 	keys := func() sign.Keys { return c.verifier(rt).PinnedKeys() }
 	c.announce(rt, base, connection, keys)
-	c.fullRead(rt, base, connection, keys, nil)
+	c.fullRead(rt, base, connection, keys, nil, nil)
 }
 
 func (s pushService) Apply(ctx context.Context, req *connect.Request[v0_1.Apply]) (*connect.Response[v0_1.ApplyResult], error) {

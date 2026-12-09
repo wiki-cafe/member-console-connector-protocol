@@ -225,6 +225,9 @@ func (c *Console) announce(w http.ResponseWriter, r *http.Request, body []byte) 
 	n := len(c.announces)
 	answer := c.AnnounceAnswer
 	c.mu.Unlock()
+	c.Stream.mu.Lock()
+	c.Stream.announcedAt = append(c.Stream.announcedAt, len(c.Stream.events))
+	c.Stream.mu.Unlock()
 	if !verified {
 		http.Error(w, "unauthenticated", http.StatusUnauthorized)
 		return

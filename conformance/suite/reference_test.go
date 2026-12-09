@@ -146,6 +146,8 @@ const (
 	keepsItsPosition = "protocol-transports/pull-first-poll-after-a-restart-names-the-kept-position"
 	// restartsDuringTheFirstRead restarts a pull connector before its first full read ends.
 	restartsDuringTheFirstRead = "protocol-transports/pull-restart-during-the-first-read-reads-every-record-again"
+	// readsTheFeedWhileRefused makes the console refuse a pull connector's first full read with 503.
+	readsTheFeedWhileRefused = "protocol-transports/pull-feed-read-while-the-first-page-of-the-full-read-is-refused"
 	// skipsNoRefusedItem restarts a pull connector after it refused an item and answered a later one.
 	skipsNoRefusedItem = "protocol-transports/pull-first-poll-after-a-restart-does-not-skip-an-item-the-connector-refused"
 	// holdsNothingForUnknownOp restarts a pull connector after an item whose op is outside the list.
@@ -192,6 +194,10 @@ var breakRows = []struct {
 	{"keeps the position its full read gave and no later one", Pull, keepsItsPosition, fixture.Faults{NeverAdvancesItsFeedPosition: true}},
 	{"resumes the feed after a restart that came before its first full read finished", Pull,
 		restartsDuringTheFirstRead, fixture.Faults{ResumesAnUnfinishedFirstRead: true}},
+	{"reads the feed only once the first page of its full read has arrived", Pull,
+		readsTheFeedWhileRefused, fixture.Faults{WaitsForTheFirstPageBeforeTheFeed: true}},
+	{"polls from the first page's feed position after its feed was read while the read was refused", Pull,
+		readsTheFeedWhileRefused, fixture.Faults{JumpsToTheFirstPagesFeedPosition: true}},
 	{"counts an item it refused as answered when it saves its feed position", Pull, skipsNoRefusedItem, fixture.Faults{CountsEveryItemAnswered: true}},
 	{"holds its feed position back for an item whose op is outside the list", Pull,
 		holdsNothingForUnknownOp, fixture.Faults{HoldsForUnknownOp: true}},
@@ -640,5 +646,14 @@ func TestTheReferenceConnectorRefusesAConsoleBaseThatIsNotHTTPS(t *testing.T) {
 	rep = runReference(t, Pull, func(got string) bool { return got == id })
 	if len(rep.Results) != 1 || rep.Results[0].Outcome != Skipped {
 		t.Fatalf("under pull: %+v", rep.Results)
+	}
+}
+
+// The reference connector reads the feed while the console refuses its first full read
+// with 503, and reads every page once the console lets the read through.
+func TestTheReferenceConnectorPassesTheCaseOfTheFeedReadWhileTheFirstPageIsRefused(t *testing.T) {
+	rep := runReference(t, Pull, func(id string) bool { return id == readsTheFeedWhileRefused })
+	if len(rep.Results) != 1 || rep.Results[0].Outcome != Passed {
+		t.Fatalf("results = %+v, want the case passed", rep.Results)
 	}
 }

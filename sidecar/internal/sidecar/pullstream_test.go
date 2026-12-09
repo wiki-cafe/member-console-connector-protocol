@@ -147,16 +147,18 @@ func TestAnUnansweredRequestIsSentAgainUnderItsFirstIdentifier(t *testing.T) {
 	if len(refused) != 2 {
 		t.Fatalf("%v", refused)
 	}
-	// The same request went again: the first request that was served has the identifier of
-	// the one refused last.
-	ids := r.console.RequestIDs()
-	last := strings.Fields(ids[1])
-	next := strings.Fields(ids[2])
-	if len(ids) < 3 || last[0] != next[0] || last[1] != next[1] {
-		t.Errorf("a refused request was not sent again under its identifier: %v", ids)
+	// The same request went again: the full read's request was refused twice and served on
+	// the third attempt, each under one identifier. The feed's polls that begin after the
+	// second refusal are other requests.
+	eventually(t, "the full read served after the refusals", func() bool { return slices.Contains(r.console.Events(), "records:") })
+	var reads []string
+	for _, id := range r.console.RequestIDs() {
+		if f := strings.Fields(id); f[0] == v0_1.PathRecords {
+			reads = append(reads, f[1])
+		}
 	}
-	if ids0 := strings.Fields(ids[0]); ids0[1] != last[1] {
-		t.Errorf("%v", ids)
+	if len(reads) != 3 || reads[0] != reads[1] || reads[1] != reads[2] {
+		t.Errorf("a refused request was not sent again under its identifier: %v", reads)
 	}
 }
 
@@ -338,12 +340,17 @@ func TestAReadThatPositionLostEndedWritesNothingToTheStore(t *testing.T) {
 }
 
 // firstPollAfterARestart stops the sidecar, starts one on the same store and returns the
-// position its first poll names.
+// position its first poll names. The restarted sidecar announces its manifest before any
+// other request, so its first poll is the first one the console took after that
+// announcement: a poll of the stopped sidecar that was in flight reaches the console
+// before it.
 func (r *rig) firstPollAfterARestart(sc *sidecar.Sidecar, cd *code) string {
 	r.t.Helper()
 	sc.Close()
-	n := len(r.console.Events())
+	announced := len(r.console.AnnouncedAt())
 	r.start(r.args(flags.Pull, "--connector", cd.address())...)
+	eventually(r.t, "the announcement after the restart", func() bool { return len(r.console.AnnouncedAt()) > announced })
+	n := r.console.AnnouncedAt()[announced]
 	eventually(r.t, "a poll after the restart", func() bool { return len(feedPollsAfter(r.console.Events(), n)) > 0 })
 	return feedPollsAfter(r.console.Events(), n)[0]
 }
@@ -480,4 +487,134 @@ func TestAFullReadAfterPositionLostSettlesWhatWasOwed(t *testing.T) {
 	r.console.AddFeed(applyItem("R2-1", switchRecord("p2", 1)))
 	eventually(t, "the item answered", func() bool { return r.answered("R2-1") != nil })
 	eventually(t, "the position after it saved", func() bool { return r.stored().FeedPosition == "p2" })
+}
+
+// A console that has not been approved by its operator answers the first request of the
+// full read with 503, and the approval's probe reaches the sidecar through the feed: the
+// sidecar reads the feed from no position while the read is refused.
+func TestAPullSidecarAnswersAFeedItemWhileTheConsoleRefusesItsFirstFullRead(t *testing.T) {
+	r := newRig(t)
+	cd := newCode(t)
+	r.console.SetPages("p0", []*v0_1.Record{switchRecord("p1", 1)})
+	r.console.SetFeed(applyItem("R1-1", switchRecord("p2", 1)))
+	r.console.RefuseRecords(true)
+	r.pullWith(cd)
+
+	eventually(t, "the feed item answered while the full read is refused", func() bool { return r.answered("R1-1") != nil })
+	ev := r.console.Events()
+	if slices.Contains(ev, "records:") {
+		t.Errorf("a page of the full read was served before the item was answered: %v", ev)
+	}
+	if !slices.Contains(ev, "feed:") {
+		t.Errorf("the feed was not read from no position while the full read was refused: %v", ev)
+	}
+	refused := false
+	for _, e := range ev {
+		refused = refused || strings.HasPrefix(e, "refused:503:"+v0_1.PathRecords)
+	}
+	if !refused {
+		t.Errorf("the console did not refuse the full read: %v", ev)
+	}
+
+	// The console lets the read through: it is read to its end and kept as finished.
+	r.console.RefuseRecords(false)
+	eventually(t, "the read kept as finished", func() bool { return r.stored().Read })
+}
+
+// When the first page arrives after a 503, the sidecar goes on from the position the feed
+// last gave it, not from the position the first page names, which here is before the
+// item the sidecar already answered.
+func TestAPullSidecarKeepsTheFeedsOwnPositionWhenTheFirstPageArrivesAfterA503(t *testing.T) {
+	r := newRig(t)
+	cd := newCode(t)
+	// The console took the feed position p0 before the item R1-1 was offered.
+	r.console.SetPages("p0", []*v0_1.Record{switchRecord("p1", 1)})
+	r.console.SetFeed(applyItem("R1-1", switchRecord("p2", 1)))
+	r.console.RefuseRecords(true)
+	sc := r.pullWith(cd)
+	eventually(t, "the feed item answered while the full read is refused", func() bool { return r.answered("R1-1") != nil })
+	eventually(t, "a poll from the position after the item", func() bool { return slices.Contains(r.console.Events(), "feed:p1") })
+
+	r.console.RefuseRecords(false)
+	eventually(t, "the first page served", func() bool { return slices.Contains(r.console.Events(), "records:") })
+	eventually(t, "the read kept as finished", func() bool { return r.stored().Read })
+	eventually(t, "the feed's own position kept", func() bool { return r.stored().FeedPosition == "p1" })
+	// Polls go on from p1 for a while after the first page: one from p0 would read the item again.
+	n := len(r.console.Events())
+	eventually(t, "polls after the first page", func() bool { return len(feedPollsAfter(r.console.Events(), n)) >= 3 })
+	if slices.Contains(r.console.Events(), "feed:p0") {
+		t.Errorf("the feed was polled from the position the first page gave, which is before the item it had answered: %v", r.console.Events())
+	}
+	if got := len(r.console.FeedAnswers()); got != 1 {
+		t.Errorf("%d answers: the item was served again", got)
+	}
+	if got := r.firstPollAfterARestart(sc, cd); got != "feed:p1" {
+		t.Errorf("the first poll after the restart was %q, not from the feed's own position", got)
+	}
+}
+
+// The feed was read from no position before the first page arrived, so it may have served
+// an item before the position that page gives. When the read ends while that item is owed,
+// the position saved is none, the position the feed began from, and not the first page's.
+func TestAReadRefusedBeforeItsFirstPageSavesNoPositionPastAnItemThatIsOwed(t *testing.T) {
+	r := newRig(t)
+	cd := newCode(t)
+	cd.set(`{}`, "") // the code answers 500 to a forget: it is not done
+	r.console.SetPages("p1", []*v0_1.Record{switchRecord("p1", 1)})
+	r.console.SetFeed(&v0_1.FeedItem{Id: "f1", Op: decode.OpForget, Recipient: &v0_1.Recipient{Kind: "person", Id: "p9"}})
+	r.console.RefuseRecords(true)
+	sc := r.pullWith(cd)
+	eventually(t, "the forget item served while the full read is refused", func() bool { return cd.count("/forget") >= 1 })
+	// A poll from the position after the item follows once the sidecar has noted that the
+	// item is owed.
+	eventually(t, "a poll after the item", func() bool { return slices.Contains(r.console.Events(), "feed:p1") })
+
+	r.console.RefuseRecords(false)
+	eventually(t, "the read kept as finished", func() bool { return r.stored().Read })
+	if r.answered("f1") != nil {
+		t.Fatal("the forget the code could not do was answered")
+	}
+	if got := r.stored().FeedPosition; got != "" {
+		t.Errorf("the position saved when the read ended is %q, past an item the sidecar did not answer", got)
+	}
+	if got := r.firstPollAfterARestart(sc, cd); got != "feed:" {
+		t.Errorf("the first poll after the restart was %q, not from no position", got)
+	}
+}
+
+// The feed began from no position, so when the first page arrives the position it gives
+// may be one the feed has not reached: the feed has been served a page whose first item
+// the code is still carrying out, and its second item, which the code could not do, has
+// not been tried. The read ends with nothing owed, and the position it saves must not be
+// the first page's, which a restart would poll from and skip the item the code fails.
+func TestAReadRefusedBeforeItsFirstPageSavesNoPositionTheFeedHasNotReachedWithEveryItemBeforeItSettled(t *testing.T) {
+	r := newRig(t)
+	cd := newCode(t)
+	cd.set(`{}`, "") // the code answers 500 to a forget: it is not done
+	r.console.SetPages("p2")
+	r.console.SetFeed(applyItem("R1-1", switchRecord("p1", 1)), &v0_1.FeedItem{Id: "f2", Op: decode.OpForget, Recipient: &v0_1.Recipient{Kind: "person", Id: "p9"}})
+	r.console.RefuseRecords(true)
+	cd.hold()
+	sc := r.pullWith(cd)
+	// Both items were served, and the first is held in the code: the second is not tried.
+	eventually(t, "the first item held in the code", func() bool { return cd.count("/records") == 1 })
+	if !slices.Contains(r.console.Events(), "feed:") {
+		t.Fatalf("the feed was not read from no position while the full read was refused: %v", r.console.Events())
+	}
+
+	// The first page gives the position after both items and no record: the read ends.
+	r.console.RefuseRecords(false)
+	eventually(t, "the read kept as finished", func() bool { return r.stored().Read })
+	if got := r.stored().FeedPosition; got != "" {
+		t.Errorf("the position saved when the read ended is %q, one the feed had not reached with every item before it settled", got)
+	}
+
+	// The held item is answered and the second item fails: it is owed, and the position
+	// saved stays none.
+	cd.release()
+	eventually(t, "the first item answered", func() bool { return r.answered("R1-1") != nil })
+	eventually(t, "the second item tried", func() bool { return cd.count("/forget") >= 1 })
+	if got := r.firstPollAfterARestart(sc, cd); got != "feed:" {
+		t.Errorf("the first poll after the restart was %q, which skips an item the sidecar did not answer", got)
+	}
 }

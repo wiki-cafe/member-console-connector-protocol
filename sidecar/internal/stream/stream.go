@@ -8,7 +8,13 @@
 //
 // The feed is read from the position the first page of a full read gives, and it keeps
 // being read while the pages are, so that a record that lowers after its page was
-// served reaches the sidecar before the last page is asked for. The sidecar keeps the
+// served reaches the sidecar before the last page is asked for. A console that answers
+// the first request of the full read with 503 serves no record until its operator
+// approves the connection, and the approval's probe reaches the sidecar through the
+// feed: the sidecar then reads the feed from no position at once, and when the first
+// page arrives it goes on from the position the feed last gave it, and when the read
+// ends it saves no position the feed has not reached with every item before it settled,
+// since it cannot tell whether a position is past the first page's. The sidecar keeps the
 // position it has reached in its store, and a poll after a restart names it. It saves a
 // position only once it has answered every item before it, with two exceptions: an item
 // whose `op` is outside the list, which it answers nothing for, and an apply item that a
@@ -32,6 +38,7 @@ package stream
 import (
 	"context"
 	"errors"
+	"net/http"
 	"sync"
 	"time"
 
@@ -76,6 +83,10 @@ type Runner struct {
 	owedMu sync.Mutex
 	// owed holds the feed items served and not answered, by owedKey, across polls.
 	owed map[string]struct{}
+	// reached is the last feed position the feed has reached with every item before it
+	// settled, "" when it has reached none: the position a full read that began after
+	// a 503 saves when it ends. It is guarded by owedMu.
+	reached string
 }
 
 func (r *Runner) idle() time.Duration {
@@ -101,7 +112,7 @@ func (r *Runner) Run(ctx context.Context) {
 		if r.Pull {
 			position = r.startRead(ctx, false)
 		} else {
-			r.fullRead(ctx, nil)
+			r.fullRead(ctx, nil, nil)
 		}
 	} else {
 		position = c.FeedPosition
@@ -112,7 +123,9 @@ func (r *Runner) Run(ctx context.Context) {
 }
 
 // startRead begins a full read in the background, ending the one in progress, and
-// returns the feed position its first page gave, or "" when it ended before that. When
+// returns the feed position its first page gave, or "" when it ended before that or the
+// console answered its first request with 503, which the feed is then read from no
+// position for until the first page arrives (the package comment). When
 // lost is set, the console answered the feed `position_lost`: the store then says the
 // connection is not read and keeps no position, until the new read is over. The old read
 // is ended before the store is changed, and a read that was ended writes nothing to it
@@ -139,7 +152,7 @@ func (r *Runner) startRead(ctx context.Context, lost bool) string {
 	go func() {
 		defer r.wg.Done()
 		defer cancel()
-		r.fullRead(rctx, send)
+		r.fullRead(rctx, send, func() { send("") })
 		send("")
 	}()
 	select {
@@ -152,32 +165,51 @@ func (r *Runner) startRead(ctx context.Context, lost bool) string {
 
 // exchange sends one message to the console and returns the answer's body and `op`.
 func (r *Runner) exchange(ctx context.Context, path, op string, msg proto.Message, id string) ([]byte, string, error) {
+	return r.exchangeSeen(ctx, path, op, msg, id, nil)
+}
+
+// exchangeSeen is exchange that tells seen, when it is set, the status of each attempt.
+func (r *Runner) exchangeSeen(ctx context.Context, path, op string, msg proto.Message, id string, seen func(status int)) ([]byte, string, error) {
 	peer, err := r.Peer()
 	if err != nil {
 		return nil, "", err
 	}
-	return r.Client.Exchange(ctx, peer, path, op, msg, id)
+	return r.Client.ExchangeSeen(ctx, peer, path, op, msg, id, seen)
 }
 
 // fullRead reads every record, page by page, and carries each out. onFirst, when set, is
-// told the feed position the first page of each read gives. It returns true when the last
+// told the feed position the first page of each read gives, and onRefused, when set, is
+// told when the console answers the first request of the first read with 503, before any
+// first page arrived. It returns true when the last
 // page was read and every record carried out, and then keeps in the store that the
 // connection was read. A read that ctx ended returns false and writes nothing to the store.
-func (r *Runner) fullRead(ctx context.Context, onFirst func(position string)) bool {
+func (r *Runner) fullRead(ctx context.Context, onFirst func(position string), onRefused func()) bool {
 	// The feed position the first page of the latest read gave: every record before it
-	// is in the read, so it is the position to keep once the read is over.
+	// is in the read, so it is the position to keep once the read is over. began is the
+	// first page's position, the one the feed was first read from. When the console
+	// refused the first request with 503 the feed was read before any page arrived, from
+	// no position, and fromNone is set: neither position is then the one to keep.
 	var gave, began string
+	var fromNone, settled bool
 	note := func(p string) {
-		if began == "" {
-			began = p
+		if !settled {
+			settled, began = true, p
 		}
 		gave = p
 		if onFirst != nil {
 			onFirst(p)
 		}
 	}
+	refused := func() {
+		if !settled {
+			settled, fromNone = true, true
+			if onRefused != nil {
+				onRefused()
+			}
+		}
+	}
 	for attempt := 1; ctx.Err() == nil; attempt++ {
-		done, lost := r.readPages(ctx, note)
+		done, lost := r.readPages(ctx, note, refused)
 		if done {
 			// startRead ends the read it replaces while it holds r.mu, so a read that is
 			// still live here is not replaced before it writes.
@@ -190,15 +222,22 @@ func (r *Runner) fullRead(ctx context.Context, onFirst func(position string)) bo
 			// are read, so it may have served an item that is still owed. The read's own
 			// position is past that item when the read began again after position_lost, and
 			// saving it would skip the item: the position the feed began from is saved
-			// while anything is owed.
+			// while anything is owed. A feed that began before any first page may not have
+			// reached the first page's position, or may be partway through a page whose
+			// items are not settled: the position it has reached with every item before it
+			// settled is saved, none when it has reached nothing.
 			r.owedMu.Lock()
 			defer r.owedMu.Unlock()
 			_ = r.Store.Update(r.ConnectionID, func(c *store.Connection) error {
 				c.Read = true
 				if r.Pull {
-					c.FeedPosition = gave
-					if len(r.owed) > 0 {
+					switch {
+					case fromNone:
+						c.FeedPosition = r.reached
+					case len(r.owed) > 0:
 						c.FeedPosition = began
+					default:
+						c.FeedPosition = gave
 					}
 				}
 				return nil
@@ -216,16 +255,25 @@ func (r *Runner) fullRead(ctx context.Context, onFirst func(position string)) bo
 }
 
 // readPages reads the pages from the first. onFirst is told the feed position the first
-// page gives. done is true when the last page was read and every record carried out while
-// ctx was live. lost is true when the console answered `position_lost` and the read has
-// to begin again.
-func (r *Runner) readPages(ctx context.Context, onFirst func(string)) (done, lost bool) {
+// page gives, and onRefused each time the console answers the first request with 503.
+// done is true when the last page was read and every record carried out while ctx was
+// live. lost is true when the console answered `position_lost` and the read has to begin
+// again.
+func (r *Runner) readPages(ctx context.Context, onFirst func(string), onRefused func()) (done, lost bool) {
 	var held []*v0_1.Record
 	cursor, first := "", true
 	for ctx.Err() == nil {
-		body, op, err := r.exchange(ctx, v0_1.PathRecords, decode.OpFullRead, &v0_1.FullRead{
+		var seen func(int)
+		if cursor == "" {
+			seen = func(status int) {
+				if status == http.StatusServiceUnavailable {
+					onRefused()
+				}
+			}
+		}
+		body, op, err := r.exchangeSeen(ctx, v0_1.PathRecords, decode.OpFullRead, &v0_1.FullRead{
 			ProtocolVersion: v0_1.Version, ConnectionId: r.ConnectionID, Op: decode.OpFullRead, Cursor: cursor,
-		}, "")
+		}, "", seen)
 		if err != nil {
 			r.fail(ctx, "the full read", err)
 			return false, false
@@ -323,6 +371,7 @@ func (r *Runner) feed(ctx context.Context, position string) {
 			// restart reads every record again too.
 			r.owedMu.Lock()
 			clear(r.owed)
+			r.reached = ""
 			r.owedMu.Unlock()
 			position = r.startRead(ctx, true)
 			continue
@@ -381,15 +430,16 @@ func (r *Runner) settle(item *v0_1.FeedItem, answered bool) {
 	r.owed[key] = struct{}{}
 }
 
-// keepUnlessOwed saves the feed position the sidecar has reached when no item is owed,
-// once a full read is over: until then a restart reads every record again and the
-// position that read keeps is the one saved when it ends.
+// keepUnlessOwed notes the feed position the sidecar has reached when no item is owed,
+// and saves it once a full read is over: until then a restart reads every record again
+// and the position that read keeps is the one saved when it ends.
 func (r *Runner) keepUnlessOwed(position string) {
 	r.owedMu.Lock()
 	defer r.owedMu.Unlock()
 	if len(r.owed) > 0 {
 		return
 	}
+	r.reached = position
 	_ = r.Store.Update(r.ConnectionID, func(c *store.Connection) error {
 		if !c.Read {
 			return nil

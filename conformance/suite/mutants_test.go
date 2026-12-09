@@ -295,6 +295,18 @@ var mutantRows = []mutantRow{
 		pull: []string{holdsNothingForUnknownOp},
 	},
 	{
+		// The case is about the feed under pull: a push connector reads none.
+		name: "reads the feed only once the first page of its full read has arrived", faults: fixture.Faults{WaitsForTheFirstPageBeforeTheFeed: true}, groups: true,
+		push: []string{},
+		pull: []string{readsTheFeedWhileRefused},
+	},
+	{
+		// The case is about the feed under pull: a push connector reads none.
+		name: "polls from the first page's feed position after its feed was read while the read was refused", faults: fixture.Faults{JumpsToTheFirstPagesFeedPosition: true}, groups: true,
+		push: []string{},
+		pull: []string{readsTheFeedWhileRefused},
+	},
+	{
 		// The case is about the feed's position: a push connector has none.
 		name: "settles no item of a record by a later item of the record it answered", faults: fixture.Faults{SettlesNoRecordByALaterItem: true}, groups: true,
 		push: []string{},

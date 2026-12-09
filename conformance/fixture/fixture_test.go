@@ -4,6 +4,7 @@ package fixture
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/tls"
@@ -11,6 +12,7 @@ import (
 	"encoding/base64"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -267,7 +269,41 @@ func TestTheEndOfAFirstReadSavesNoPositionPastAnItemThatIsOwed(t *testing.T) {
 			if c.owed {
 				k.answered(forget, c.answer)
 			}
-			k.finishFirstRead(gen, "p1", "p0")
+			k.finishFirstRead(gen, "p1", "p0", false)
+			if read, got := conn.feedResume("conn"); !read || got != c.want {
+				t.Errorf("after the read: finished %v, position %q, want %q", read, got, c.want)
+			}
+		})
+	}
+}
+
+// A first read that ended after the console refused its first request with 503 saves the
+// position its feed reached with every item before it settled, whatever the first page
+// gave: the feed may not have reached it, or may be partway through a page whose items
+// are not settled.
+func TestTheEndOfAReadRefusedBeforeItsFirstPageSavesWhatTheFeedReached(t *testing.T) {
+	forget := &v0_1.FeedItem{Id: "f2", Op: decode.OpForget}
+	for _, c := range []struct {
+		name string
+		// polls says, for each poll the feed made before the read ended, whether the item
+		// it served is answered, "" when it served none.
+		polls []bool
+		want  string
+	}{
+		{"the feed reached nothing", nil, ""},
+		{"a poll whose item is not answered", []bool{false}, ""},
+		{"a poll whose item is answered", []bool{true}, "p1"},
+		{"an answered poll and one not answered", []bool{true, false}, "p1"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			conn := &Connector{}
+			gen := conn.beginFirstRead("conn")
+			k := &feedKeeper{c: conn, connection: "conn", owed: map[string]struct{}{}, read: make(chan bool)}
+			for i, answered := range c.polls {
+				k.answered(forget, answered)
+				k.afterPage(context.Background(), "p"+strconv.Itoa(i+1))
+			}
+			k.finishFirstRead(gen, "p9", "", true)
 			if read, got := conn.feedResume("conn"); !read || got != c.want {
 				t.Errorf("after the read: finished %v, position %q, want %q", read, got, c.want)
 			}

@@ -286,6 +286,12 @@ type Peer struct {
 // *RefusedError, and `key_replaced` is ErrKeyReplaced, which ends the key: no request is
 // sent under it again. id is the identifier of the request, made when empty.
 func (c *Client) Exchange(ctx context.Context, p Peer, path, op string, msg proto.Message, id string) (body []byte, answerOp string, err error) {
+	return c.ExchangeSeen(ctx, p, path, op, msg, id, nil)
+}
+
+// ExchangeSeen is Exchange that tells seen, when it is set, the HTTP status of each
+// attempt as soon as the attempt is answered, before the wait that follows it.
+func (c *Client) ExchangeSeen(ctx context.Context, p Peer, path, op string, msg proto.Message, id string, seen func(status int)) (body []byte, answerOp string, err error) {
 	raw, err := decode.Marshal(msg)
 	if err != nil {
 		return nil, "", err
@@ -308,6 +314,9 @@ func (c *Client) Exchange(ctx context.Context, p Peer, path, op string, msg prot
 			return nil, "", ctx.Err()
 		}
 		c.NoteFailure(r)
+		if seen != nil {
+			seen(r.Status)
+		}
 		retryAfter := RetryAfter(r)
 		switch {
 		case retry.Refused(r.Status):
