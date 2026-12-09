@@ -84,6 +84,7 @@ var mutantRows = []mutantRow{
 			"protocol-signatures/bad-signature-refused",
 			"protocol-signatures/body-changed-after-signing-refused",
 			"protocol-signatures/ed25519ph-signature-refused",
+			"protocol-signatures/key-replaced-push-connector-answers-503-until-paired-again",
 			"protocol-signatures/nine-entries-refused",
 			"protocol-signatures/no-entry-refused",
 			"protocol-signatures/other-connection-signature-refused",
