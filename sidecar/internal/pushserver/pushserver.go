@@ -60,7 +60,12 @@ func Handler(push *pair.Push, svc connectapi.Service) http.Handler {
 					// not by the key of a code made since.
 					return []ed25519.PrivateKey{vkey}
 				}
-				return []ed25519.PrivateKey{push.SigningKey(false)}
+				// A connection with no key of its own signs no answer: the call is then
+				// answered with an unsigned error, as an answer that cannot be made is.
+				if key := push.SigningKey(false); key != nil {
+					return []ed25519.PrivateKey{key}
+				}
+				return nil
 			},
 		}, svc)
 		mux.ServeHTTP(w, r2)

@@ -152,18 +152,24 @@ func (p *Push) Verifying() (*pairing.Verifier, ed25519.PrivateKey) {
 }
 
 // SigningKey returns the key that signs an answer: for `pair`, the key the answer
-// names as `answer_key`; for any other message the connection's own key.
+// names as `answer_key`, which is the key of the code being proved; for any other
+// message the connection's own key, the one the pairing bound (spec/pairing.md, "The
+// first call and its answer"). A connection with no key of its own has none that signs
+// such an answer: the key of a code not yet proved is bound to no connection, and
+// signing with it would put an answer under a key the console never pinned. SigningKey
+// then returns nil, and the answer is not signed.
 func (p *Push) SigningKey(forPair bool) ed25519.PrivateKey {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if !forPair {
-		if active, ok := p.Store.Active(); ok {
-			if c, _ := p.Store.Connection(active); len(c.OwnKey) == ed25519.PrivateKeySize {
-				return ed25519.PrivateKey(c.OwnKey)
-			}
+	if forPair {
+		return p.vkey
+	}
+	if active, ok := p.Store.Active(); ok {
+		if c, _ := p.Store.Connection(active); len(c.OwnKey) == ed25519.PrivateKeySize {
+			return ed25519.PrivateKey(c.OwnKey)
 		}
 	}
-	return p.vkey
+	return nil
 }
 
 // KeyEnded says whether `key_replaced` ended the key the connection answers with: it

@@ -4,6 +4,7 @@ package pushserver_test
 
 import (
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/tls"
@@ -14,12 +15,18 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"membcons.dev/connector/protocol/v0_1/connectapi"
+	"membcons.dev/connector/sidecar/internal/pair"
 	"membcons.dev/connector/sidecar/internal/pushserver"
+	"membcons.dev/connector/sidecar/internal/store"
+	"membcons.dev/connector/sign"
 )
 
 type fakeAddr string
@@ -269,5 +276,65 @@ func TestACertificateChainFileIsServedWholeToAClientThatTrustsTheRootAlone(t *te
 	defer conn.Close()
 	if n := len(conn.ConnectionState().PeerCertificates); n != 2 {
 		t.Errorf("the listener served %d certificates, want the leaf and the intermediate", n)
+	}
+}
+
+// A connection with no key of its own that is asked by a console key it dropped does
+// not answer `code_proved_twice` under the key of the code it makes: the key of a code
+// not yet proved is bound to no connection, and no rule lets it sign such an answer.
+func TestAnAnswerToADroppedKeyIsNotSignedUnderTheKeyOfACodeBeingProved(t *testing.T) {
+	const connection = "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12"
+	dropped, droppedPriv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.Open(filepath.Join(t.TempDir(), "store.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.Update(connection, func(c *store.Connection) error {
+		c.Transport, c.DroppedKeys = "push", [][]byte{dropped}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetActive(connection); err != nil {
+		t.Fatal(err)
+	}
+	push := &pair.Push{Store: s}
+	if err := push.Start(false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := push.MakeCode(); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(pushserver.Handler(push, connectapi.UnimplementedService{}))
+	defer srv.Close()
+
+	body := `{"protocol_version":"0.1","connection_id":"` + connection + `","op":"read_back"}`
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/connectors/read_back", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := sign.SignMessage([]ed25519.PrivateKey{droppedPriv}, connection, "msg_1", time.Now(), []byte(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("webhook-id", h.ID)
+	req.Header.Set("webhook-timestamp", h.Timestamp)
+	req.Header.Set("webhook-signature", h.Signature)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	got, _ := io.ReadAll(res.Body)
+	if res.Header.Get("webhook-signature") != "" || strings.Contains(string(got), "code_proved_twice") {
+		t.Fatalf("an answer signed under a key bound to no connection: status %d, %s", res.StatusCode, got)
+	}
+	if res.StatusCode/100 == 2 {
+		t.Fatalf("status %d: %s", res.StatusCode, got)
 	}
 }
