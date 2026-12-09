@@ -137,7 +137,7 @@ var mutantRows = []mutantRow{
 		// Under push the connector's requests are its announcement and its full read, so that
 		// only a restart shows it signs again under the key.
 		name: "keeps a replaced key", faults: fixture.Faults{KeepsAReplacedKey: true}, groups: true,
-		push: []string{keyEndedRestartCase},
+		push: []string{keyEndedRestartCase, keyEndedPushCallCase},
 		pull: []string{
 			keyEndedRestartCase, keyEndedFeedCase, keyEndedFullReadCase, keyEndedFeedAnswerCase, keyEndedAnnouncementCase,
 		},
@@ -193,6 +193,12 @@ var mutantRows = []mutantRow{
 		name: "proves a new code under the key it had before its current one", faults: fixture.Faults{ReturnsToAnEarlierKey: true}, groups: true,
 		push: []string{newKeyCase},
 		pull: []string{newKeyCase},
+	},
+	{
+		// The answer to a call is a push connector's; under pull the console is never called.
+		name: "answers a call with 401 while its key is ended", faults: fixture.Faults{AnswersACallAfterItsKeyEndedWith401: true}, groups: true,
+		push: []string{keyEndedPushCallCase},
+		pull: []string{},
 	},
 	{
 		name: "answers applied for half a record", faults: fixture.Faults{AppliesHalfARecord: true},

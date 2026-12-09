@@ -56,6 +56,7 @@ const (
 	keyEndedFullReadCase     = "protocol-signatures/key-replaced-on-a-page-of-the-full-read-ends-the-key"
 	keyEndedFeedAnswerCase   = "protocol-signatures/key-replaced-on-an-answer-to-a-feed-item-ends-the-key"
 	keyEndedRestartCase      = "protocol-signatures/key-replaced-ends-the-key-across-a-restart"
+	keyEndedPushCallCase     = "protocol-signatures/key-replaced-push-connector-answers-503-until-paired-again"
 )
 
 // newKeyCase checks that a new code is proved under a key the connection never had.

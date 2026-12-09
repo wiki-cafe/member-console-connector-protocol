@@ -345,6 +345,11 @@ type Faults struct {
 	// ended, and sends under it again once a wait of its own has passed, where a correct
 	// connector sends nothing more under it until it is paired again.
 	SendsUnderAnEndedKeyAfterAWait bool
+	// AnswersACallAfterItsKeyEndedWith401 answers each call of the console, while its key is
+	// ended by `key_replaced` and it is not paired again, with HTTP status 401, which the
+	// console reads as a refusal, where a correct connector answers 503, which it reads as
+	// no answer.
+	AnswersACallAfterItsKeyEndedWith401 bool
 	// ForgetsAnEndedKeyOnRestart keeps that `key_replaced` ended its key in the memory of
 	// the process only: a restart sends under the key again.
 	ForgetsAnEndedKeyOnRestart bool
@@ -1282,6 +1287,10 @@ func (c *Connector) pushHandler(w http.ResponseWriter, r *http.Request) {
 	if !forPair && c.keyEnded(key) {
 		// The connection's key was ended: it signs no answer, so the request reaches no
 		// handler and is met as a connector that cannot answer is.
+		if c.opts.Faults.AnswersACallAfterItsKeyEndedWith401 {
+			envelope.Refuse(w, http.StatusUnauthorized, "unauthenticated", "the connector's key was replaced and it is not paired again")
+			return
+		}
 		envelope.Refuse(w, http.StatusServiceUnavailable, "unavailable", "the connector's key was replaced and it is not paired again")
 		return
 	}

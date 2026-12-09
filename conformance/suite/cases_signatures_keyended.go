@@ -4,6 +4,7 @@ package suite
 
 import (
 	"fmt"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -28,7 +29,10 @@ func keyEndingCases() []Case {
 			Run: func(t *T) error { return k.run(t) },
 		})
 	}
-	return cases
+	return append(cases, Case{
+		ID: "protocol-signatures/key-replaced-push-connector-answers-503-until-paired-again", Group: ProtocolSignatures,
+		Run: endedKeyAnswers503,
+	})
 }
 
 // keyEndedWindow is how long a case watches a connector whose key a `key_replaced` answer
@@ -130,15 +134,17 @@ func (k keyEnding) run(t *T) error {
 	return keyEndedAfter(t, k.path, k.op, k.what, k.provoke, k.restart)
 }
 
-// keyEndedAfter is the check of a key ended by `key_replaced`. A request the connector
-// signed before it read the answer is not one the answer ended, and may reach the console
-// after it, as a long upload does. So the case lets the exchanges in flight end before it
-// answers, and counts as sent after the answer only a request that began after the answer
-// was delivered: written and flushed to the connection, which is the earliest the
-// connector can have read it.
-func keyEndedAfter(t *T, path, op, what string, provoke func(t *T) error, restart bool) error {
+// answerKeyReplaced answers the first request the connector sends to path key_replaced,
+// whose answer names op, once the connector is made to send it by provoke, and returns the
+// number of requests the console had received before and the time the answer was delivered.
+// A request the connector signed before it read the answer is not one the answer ended, and
+// may reach the console after it, as a long upload does. So the case lets the exchanges in
+// flight end before it answers, and counts as sent after the answer only a request that
+// began after the answer was delivered: written and flushed to the connection, which is the
+// earliest the connector can have read it. The script stays until the case sets another.
+func answerKeyReplaced(t *T, path, op, what string, provoke func(t *T) error) (n int, at time.Time, err error) {
 	if !t.Console.AwaitQuiet(t.Ctx, 30*time.Second, 500*time.Millisecond, v0_1.PathFeed) {
-		return fmt.Errorf("the connector's requests did not end within 30 seconds, so that the case could answer its %s key_replaced with nothing else in flight", what)
+		return 0, at, fmt.Errorf("the connector's requests did not end within 30 seconds, so that the case could answer its %s key_replaced with nothing else in flight", what)
 	}
 	var (
 		mu        sync.Mutex
@@ -146,7 +152,7 @@ func keyEndedAfter(t *T, path, op, what string, provoke func(t *T) error, restar
 		delivered time.Time
 	)
 	done := make(chan struct{})
-	n := t.Console.EventCount()
+	n = t.Console.EventCount()
 	t.Console.SetScript(Script{
 		Rewrite: func(p string, a *Answer) {
 			if !strings.HasSuffix(p, path) {
@@ -172,19 +178,28 @@ func keyEndedAfter(t *T, path, op, what string, provoke func(t *T) error, restar
 	})
 	if provoke != nil {
 		if err := provoke(t); err != nil {
-			return afterKeyReplaced(t, err)
+			return n, at, err
 		}
 	}
 	select {
 	case <-done:
 	case <-time.After(patience):
-		return afterKeyReplaced(t, fmt.Errorf("the connector sent no %s within %v", what, patience))
+		return n, at, fmt.Errorf("the connector sent no %s within %v", what, patience)
 	case <-t.Ctx.Done():
-		return afterKeyReplaced(t, t.Ctx.Err())
+		return n, at, t.Ctx.Err()
 	}
 	mu.Lock()
-	at := delivered
-	mu.Unlock()
+	defer mu.Unlock()
+	return n, delivered, nil
+}
+
+// keyEndedAfter is the check of a key ended by `key_replaced`: no request begins after the
+// answer for keyEndedWindow, though the connector is restarted when the case says so.
+func keyEndedAfter(t *T, path, op, what string, provoke func(t *T) error, restart bool) error {
+	n, at, err := answerKeyReplaced(t, path, op, what, provoke)
+	if err != nil {
+		return afterKeyReplaced(t, err)
+	}
 	if restart {
 		// The connector reads the answer and ends its key before it is stopped.
 		t.Console.Settle(t.Ctx, keyEndedRead)
@@ -204,4 +219,78 @@ func keyEndedAfter(t *T, path, op, what string, provoke func(t *T) error, restar
 		})
 	}
 	return afterKeyReplaced(t, nil)
+}
+
+// endedKeyAnswers503 ends a push connector's key, by answering its announcement
+// `key_replaced`, and sends it each call of the console, signed by the console's key: the
+// connector signs no answer under an ended key, and answers each call with HTTP status 503,
+// which the console reads as no answer. Once the connector is paired again the console sends
+// the same apply again, under the same identifier, and it is applied.
+func endedKeyAnswers503(t *T) error {
+	if err := only(t, Push); err != nil {
+		return err
+	}
+	rec, applyBody, err := freshApply(t)
+	if err != nil {
+		return err
+	}
+	readBack, err := decode.Marshal(&v0_1.ReadBack{
+		ProtocolVersion: v0_1.Version, ConnectionId: t.Console.ConnectionID(), Op: decode.OpReadBack, Limit: 10,
+	})
+	if err != nil {
+		return err
+	}
+	forget, err := decode.Marshal(&v0_1.Forget{
+		ProtocolVersion: v0_1.Version, ConnectionId: t.Console.ConnectionID(), Op: decode.OpForget, Recipient: rec.Recipient,
+	})
+	if err != nil {
+		return err
+	}
+	if _, _, err := answerKeyReplaced(t, v0_1.PathManifest, decode.OpAnnounce, "announcement", func(t *T) error { return t.Driver.Restart(t.Ctx) }); err != nil {
+		return afterKeyReplaced(t, err)
+	}
+	// The connector reads the answer and ends its key before it is called.
+	t.Console.Settle(t.Ctx, keyEndedRead)
+	applyID := recordID(rec)
+	for _, c := range []struct {
+		what, path, id string
+		body           []byte
+	}{
+		{"an apply", v0_1.PathApply, applyID, applyBody},
+		{"a read-back request", v0_1.PathReadBack, newID(), readBack},
+		{"a forget", v0_1.PathForget, newID(), forget},
+	} {
+		resp, err := t.Push.SendRaw(t.Ctx, c.path, c.id, c.body)
+		if err != nil {
+			return afterKeyReplaced(t, fmt.Errorf("the connector could not be reached: %w", err))
+		}
+		t.Record(resp.Exchange.Sent, resp.Exchange.Received)
+		if resp.Status != http.StatusServiceUnavailable {
+			return afterKeyReplaced(t, &Failure{
+				Message: fmt.Sprintf("the connector answered %s of the console, signed by the console's key, with HTTP status %d after its key was ended by key_replaced and while it was not paired again, not 503, which the console reads as no answer and sends again", c.what, resp.Status),
+				Sent:    resp.Exchange.Sent, Received: resp.Exchange.Received,
+			})
+		}
+	}
+	if err := afterKeyReplaced(t, nil); err != nil {
+		return err
+	}
+	resp, err := t.Push.SendRaw(t.Ctx, v0_1.PathApply, applyID, applyBody)
+	if err != nil {
+		return fmt.Errorf("the connector could not be reached: %w", err)
+	}
+	if resp.Status != http.StatusOK {
+		return t.fail(&Reply{Exchange: resp.Exchange}, "the connector, paired again, answered the apply the console sent again with HTTP status %d", resp.Status)
+	}
+	answers := envelope.Answers{ConnectionID: t.Console.ConnectionID(), Keys: t.Console.connectorKeys}
+	decoded, _, err := answers.VerifyAnswer(decode.OpApply, applyID, resp.Header, resp.Body)
+	if err != nil {
+		return t.fail(&Reply{Exchange: resp.Exchange}, "the connector, paired again, answered the apply the console sent again with an answer that fails a check of every answer: %v", err)
+	}
+	var a v0_1.ApplyResult
+	if err := decode.Unmarshal(decoded, &a); err != nil || a.Outcome != decode.OutcomeApplied {
+		return t.fail(&Reply{Exchange: resp.Exchange}, "the connector, paired again, did not apply the record the console sent again: outcome %q", a.Outcome)
+	}
+	t.Console.Book(rec)
+	return nil
 }

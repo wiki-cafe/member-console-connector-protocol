@@ -273,6 +273,11 @@ another key. It sends again once it is paired again, under the new key. A connec
 that gets `key_replaced` to an acquire refuses its holder's create and takes no
 fallback. The console MAY answer any request a connector sends with `key_replaced`.
 
+A push connector whose key a `key_replaced` answer ended, and that is not yet paired
+again, answers each call of the console whose signature verifies with HTTP status 503,
+which the console reads as no answer (see "An answer that is not an answer") and sends
+again once the connector is paired again.
+
 ## An answer that is not an answer
 
 A request that the console, or anything in front of it, answers with HTTP 429 or 503,
