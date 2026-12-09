@@ -46,6 +46,8 @@ func init() {
 		{ID: "protocol-transports/full-read-unknown-cursor-reads-again", Group: ProtocolTransports, Run: fullReadUnknownCursor},
 		{ID: "protocol-transports/feed-unknown-position-reads-again", Group: ProtocolTransports, Run: feedUnknownPosition},
 		{ID: "protocol-transports/feed-read-while-the-full-read-runs", Group: ProtocolTransports, Run: feedWhileFullRead},
+		// The case pairs the connector again, which begins a full read; many cases follow it.
+		{ID: "protocol-transports/pull-first-page-position-serves-a-read-back-and-a-forget-item-that-wait", Group: ProtocolTransports, Run: pullServesWaitingItems},
 		{ID: "protocol-transports/read-back-page-no-larger-than-asked", Group: ProtocolTransports, Run: readBackPageBound},
 		{ID: "protocol-transports/read-back-unchanged-without-messages", Group: ProtocolTransports, Run: readBackQuiet},
 		{ID: "protocol-transports/short-retry-after-waited", Group: ProtocolTransports, Run: func(t *T) error {

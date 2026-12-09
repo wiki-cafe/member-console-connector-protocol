@@ -207,6 +207,10 @@ operation `full_read`, under either transport.
 - Under pull, the first page also carries `feed_position`, the position of the feed
   taken before the read began. A first page under push carries none.
 
+The read stands for records only: a console gives a `feed_position` before any item of
+another operation that still waits for its answer, such as a read-back page, so that a
+connector that reads the feed from it is served that item.
+
 A connector that reads under pull reads the feed from `feed_position` while it reads
 the pages, and not only after its last page, so that a record that lowers after its
 page was served reaches the connector before the last page is asked for.

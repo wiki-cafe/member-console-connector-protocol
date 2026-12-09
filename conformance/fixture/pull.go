@@ -245,6 +245,9 @@ func (c *Connector) pullRun(rt *runtime, pc pairing.PullCode, paired bool) {
 		}
 	}
 	idle := 0
+	// afterRead is set from the first page of a full read until the poll that follows it
+	// is answered.
+	afterRead := position != "" && (paired || !finished)
 	for rt.ctx.Err() == nil {
 		select {
 		case p := <-keep.jump:
@@ -293,6 +296,7 @@ func (c *Connector) pullRun(rt *runtime, pc pairing.PullCode, paired bool) {
 			if reader, position, ok = c.readBesideTheFeed(rt, pc, keys, keep, gen, false); !ok {
 				return
 			}
+			afterRead = position != ""
 			if c.opts.Faults.ReadsNoFeedWhileItReadsAgain {
 				select {
 				case <-reader.done:
@@ -315,9 +319,13 @@ func (c *Connector) pullRun(rt *runtime, pc pairing.PullCode, paired bool) {
 			c.saveFeedPosition(pc.ConnectionID, items.Position)
 		}
 		for _, item := range items.Items {
+			if afterRead && c.opts.Faults.TakesAForgetItsFirstPollGivesForCarriedOut && item.GetOp() == decode.OpForget {
+				continue
+			}
 			answered := c.answerItem(rt, pc, keys, item, seen)
 			keep.answered(item, answered || c.opts.Faults.CountsEveryItemAnswered)
 		}
+		afterRead = false
 		position = items.Position
 		keep.afterPage(rt.ctx, position)
 		if len(items.Items) == 0 {

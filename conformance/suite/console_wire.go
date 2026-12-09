@@ -48,7 +48,7 @@ type Script struct {
 	// returns true, with the page's number from 1 and the cursor it was asked for.
 	FullReadLost func(page int, cursor string) bool
 	// FirstPageFeedPosition, under pull, gives the `feed_position` of the first page of a
-	// full read in place of the feed's head, which it is called with.
+	// full read in place of the position the console gives, which it is called with.
 	FirstPageFeedPosition func(head string) string
 	// FeedLost is how many feed polls are answered `position_lost`.
 	FeedLost int
@@ -419,6 +419,21 @@ type feedState struct {
 }
 
 func (f *feedState) init() { f.seq, f.entries = 0, nil }
+
+// positionBeforeTheRead is the `feed_position` of the first page of a full read under pull
+// (spec/transports.md, "The paged full read"): the head of the feed, or the position before
+// the first item of another operation than `apply` that still waits for its answer, since
+// the read stands for records only and a connector that reads the feed from the position
+// is served that item. An item of an operation the specification does not define holds
+// nothing back: no connector answers one.
+func (f *feedState) positionBeforeTheRead() int {
+	for _, e := range f.entries {
+		if !e.answered && (e.item.Op == decode.OpReadBack || e.item.Op == decode.OpForget) {
+			return e.seq - 1
+		}
+	}
+	return f.seq
+}
 
 // Offer adds an item to the feed and returns the channel its answer comes on. A raw
 // item is served in the bytes given, and a version names the answer's
@@ -797,7 +812,7 @@ func (s consoleService) FullRead(ctx context.Context, req *connect.Request[v0_1.
 		out.NextCursor = base64.RawURLEncoding.EncodeToString([]byte(keys[end-1]))
 	}
 	if cursor == "" && c.transport == Pull {
-		out.FeedPosition = strconv.Itoa(c.feed.seq)
+		out.FeedPosition = strconv.Itoa(c.feed.positionBeforeTheRead())
 		if positionHook != nil {
 			// The hook is the case's own and does not call the console.
 			out.FeedPosition = positionHook(out.FeedPosition)

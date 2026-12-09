@@ -188,6 +188,10 @@ type Faults struct {
 	// when it restarts, so that a code given to it again after a restart is proved under a
 	// new key, where a correct connector proves it under the key it first proved it under.
 	ForgetsTheKeyOfACodeOnRestart bool
+	// TakesAForgetItsFirstPollGivesForCarriedOut, under pull, takes a forget item that its
+	// first poll after a full read serves for one the read carried out, and answers it
+	// nothing, where a correct connector answers it: the read carries records only.
+	TakesAForgetItsFirstPollGivesForCarriedOut bool
 	// ChangesItsManifestOnRestart announces a manifest after a restart that is not the
 	// one it announced before.
 	ChangesItsManifestOnRestart bool

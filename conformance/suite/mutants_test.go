@@ -201,6 +201,12 @@ var mutantRows = []mutantRow{
 		pull: []string{},
 	},
 	{
+		// The case is about the feed under pull: a push connector reads none.
+		name: "takes a forget its first poll serves for one its read carried out", faults: fixture.Faults{TakesAForgetItsFirstPollGivesForCarriedOut: true}, groups: true,
+		push: []string{},
+		pull: []string{waitingItemsCase},
+	},
+	{
 		name: "answers applied for half a record", faults: fixture.Faults{AppliesHalfARecord: true},
 		push: []string{
 			"connector-obligations/failed-entry-leaves-the-others-carried-out",

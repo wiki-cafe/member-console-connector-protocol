@@ -61,3 +61,7 @@ const (
 
 // newKeyCase checks that a new code is proved under a key the connection never had.
 const newKeyCase = "connector-pairing/each-new-code-proved-under-a-new-key"
+
+// waitingItemsCase checks a connector answers a read-back item and a forget item that
+// waited in the feed before its full read.
+const waitingItemsCase = "protocol-transports/pull-first-page-position-serves-a-read-back-and-a-forget-item-that-wait"

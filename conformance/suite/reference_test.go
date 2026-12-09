@@ -226,6 +226,7 @@ var breakRows = []struct {
 	{"proves a new code under the key it had before its current one", Pull, newKeyCase, fixture.Faults{ReturnsToAnEarlierKey: true}},
 	{"answers a call with 401 while its key is ended", Push, keyEndedPushCallCase, fixture.Faults{AnswersACallAfterItsKeyEndedWith401: true}},
 	{"keeps a replaced key and answers a call", Push, keyEndedPushCallCase, fixture.Faults{KeepsAReplacedKey: true}},
+	{"takes a forget its first poll serves for one its read carried out", Pull, waitingItemsCase, fixture.Faults{TakesAForgetItsFirstPollGivesForCarriedOut: true}},
 	{"gives up a request that got no answer", Push,
 		"protocol-transports/bare-503-met-with-own-backoff", fixture.Faults{NeverRetries: true}},
 	{"forgets its feed position across a restart", Pull, keepsItsPosition, fixture.Faults{ForgetsItsFeedPosition: true}},
