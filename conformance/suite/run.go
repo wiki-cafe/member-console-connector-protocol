@@ -312,6 +312,7 @@ func runCase(t *T, c Case, ps pairingState) (res Result) {
 		d.caseID = c.ID
 		ct.Driver = d
 	}
+	awaitQuietBetweenCases(&ct)
 	var err error
 	func() {
 		defer func() {
@@ -338,6 +339,30 @@ func runCase(t *T, c Case, ps pairingState) (res Result) {
 		res.MessageSent, res.AnswerReceived = string(ct.last.Sent), string(ct.last.Received)
 	}
 	return res
+}
+
+// quietWithin and quietFor are how long the run waits for the connector to have nothing in
+// flight before a case, and how long the console must have seen nothing begin or end.
+const (
+	quietWithin = 30 * time.Second
+	quietFor    = 500 * time.Millisecond
+)
+
+// awaitQuietBetweenCases waits, before a case begins, until the connector's requests but its
+// poll of the feed have ended and none began or ended for half a second. Cases count the
+// requests a connector sends after they begin, and a request left over from the case before,
+// from pairing or from a pairing again (a page of a read still being fetched, an announcement
+// sent again, a refused request sent again after its wait) would be counted as the case's own
+// and fail a connector that keeps its rule. The poll of the feed is left out: it is held open
+// and never ends. A connector that does not go quiet within 30 seconds is not failed here:
+// the case runs and judges what it sees, so that a connector that keeps sending cannot fail a
+// case that does not concern it. The probe has no connector requests to wait for: its console
+// holds none, and its wire answers each message before the next is sent.
+func awaitQuietBetweenCases(t *T) {
+	if t.probe != nil {
+		return
+	}
+	t.Console.AwaitQuiet(t.Ctx, quietWithin, quietFor, v0_1.PathFeed)
 }
 
 // keyForms are the spellings a private key could appear in.
