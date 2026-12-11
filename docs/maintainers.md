@@ -40,6 +40,10 @@ are built through `go.work`. A published tag is never moved.
 
 The README lists, for each release, the protocol versions it holds.
 
+A root-module tag whose release holds a protocol version for the first time, or a
+change to the text of an Approved version, is pushed two weeks or more after an issue
+announced it, because the push approves that text (`GOVERNANCE.md`).
+
 ## The conformance programs
 
 Pushing a `conformance/vX.Y.Z` tag runs `.woodpecker/release.yaml`. It builds the
