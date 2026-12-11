@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: Community-Spec-1.0
 # Every singular scalar field without explicit presence, one per line as
 # "<field> <kind>". The check `scalar-presence` fails a definition that adds one
 # this file does not list, and a line that names no such field; regenerate with

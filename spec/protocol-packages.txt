@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: Community-Spec-1.0
 # The protocol versions' packages. A package is never deleted or renamed
 # (spec/versions.md); the check `version-package-kept` fails when a listed
 # version loses its directory under proto/ or its committed Go code under

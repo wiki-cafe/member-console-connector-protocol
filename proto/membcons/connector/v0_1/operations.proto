@@ -1,6 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
-
-syntax = "proto3";
+syntax = "proto3"; // SPDX-License-Identifier: Community-Spec-1.0
 
 package membcons.connector.v0_1;
 

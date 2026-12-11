@@ -78,5 +78,5 @@ func isNotExist(err error) bool { return errors.Is(err, fs.ErrNotExist) }
 
 // listHeader is written at the top of a committed list.
 func listHeader(what string) string {
-	return "# SPDX-License-Identifier: Apache-2.0\n" + what
+	return "# SPDX-License-Identifier: Community-Spec-1.0\n" + what
 }
