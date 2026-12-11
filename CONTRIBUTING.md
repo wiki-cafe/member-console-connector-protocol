@@ -3,16 +3,25 @@
 # Contributing
 
 A change is a pull request on git.wiki.cafe. `GOVERNANCE.md` describes the
-process, in which the member-console project keeps the final say.
+process and who decides.
 
-## No agreement is signed
+## The contributor agreement
 
-No contributor agreement is signed for this repository, and none is asked.
+The repository carries the Community Specification Contributor License Agreement 1.0 in
+`community-specification/00-contributor-license-agreement.md`, copied unmodified at
+commit `8a05e46d768ac0525af882b619c42f3380a9e869` of the official repository,
+https://github.com/CommunitySpecification/1.0. Its opening sentence:
 
-## The licence of a contribution
+> By making a Contribution to this repository, I agree to the terms of the following documents located at [https://github.com/CommunitySpecification/1.0](https://github.com/CommunitySpecification/1.0):
 
-Contributions are received under Apache-2.0 section 5. See `LICENSE`. A file taken
-from another project's code keeps its own licence.
+Nothing is signed. The README's "Licences" section says which files are under which
+licence.
+
+## Contributions to files under Apache-2.0
+
+A contribution to a file that is licensed Apache-2.0 is received under Apache-2.0
+section 5. See `LICENSE`. A file taken from another project's code keeps its own
+licence.
 
 ## The sign-off
 
