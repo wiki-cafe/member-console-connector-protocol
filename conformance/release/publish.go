@@ -76,20 +76,21 @@ func (f Forge) do(ctx context.Context, method, path string, contentType string, 
 	return resp.StatusCode, nil
 }
 
-// Publish makes the release of a tag, if there is none, and attaches the programs of
-// dir to it. A directory that holds anything but the programs of a release is
-// refused, and so is a published release that already holds a program: a published
-// release is never changed.
+// Publish makes the release of a tag, if there is none, and attaches the programs and
+// the licence files of dir to it. A directory that holds anything but the programs and
+// the licence files of a release is refused, and so is a published release that
+// already holds one of them: a published release is never changed.
 //
-// A release made here is a draft until all five programs are attached, and is then
-// published, so that a failure half way leaves no public release with some of the
-// programs. A run again finds the draft and attaches the programs it lacks.
+// A release made here is a draft until all five programs and the licence files are
+// attached, and is then published, so that a failure half way leaves no public release
+// with some of the programs or without the licences. A run again finds the draft and
+// attaches the files it lacks.
 func Publish(ctx context.Context, f Forge, tag, dir string) error {
 	return Conformance.Publish(ctx, f, tag, dir)
 }
 
-// Publish makes the release of a tag of the product and attaches its programs, as the
-// package's Publish does for the conformance suite.
+// Publish makes the release of a tag of the product and attaches its programs and the
+// licence files, as the package's Publish does for the conformance suite.
 func (p Product) Publish(ctx context.Context, f Forge, tag, dir string) error {
 	if _, err := p.VersionOfTag(tag); err != nil {
 		return err

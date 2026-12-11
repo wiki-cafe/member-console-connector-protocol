@@ -50,7 +50,11 @@ Pushing a `conformance/vX.Y.Z` tag runs `.woodpecker/release.yaml`. It builds th
 conformance suite for Linux and macOS on amd64 and arm64 and for Windows on amd64
 with Go 1.27, checks the build information of each program, and attaches the five
 programs to the tag's release as `membcons-conformance_<os>_<arch>`, with `.exe` on
-Windows. A connector's author runs one without a Go toolchain.
+Windows, and with `01-community-specification-license-v1.md` and `LICENSE` from the
+repository's root, so that a release carries the licences of the programs and of the
+specification they implement. A connector's author runs one without a Go toolchain.
+The conformance module cannot embed files of the root, so the step is given the root
+with `-licences ..` and copies the two files from it unchanged.
 
 The programs are built with the `x509sslcertoverrideplatform` setting at 1, from a
 `//go:debug` line in the main package, so that each reads `SSL_CERT_FILE` and
@@ -60,17 +64,19 @@ in the directory `--ca-dir` names with them. The pipeline's images are Go 1.27 f
 The step takes its token from the Woodpecker secret `forge_token`, which may write
 releases of this repository, and takes the forge's address and the repository from
 the pipeline's `CI_FORGE_URL` and `CI_REPO`. It makes the tag's release if there is
-none, and refuses one that already holds a program: a published release is never
-changed. `go run ./cmd/membcons-release build` and `check`, run in `conformance/`,
-make and check the programs locally.
+none, and refuses one that already holds a program or a licence file: a published
+release is never changed. A release made by this step stays a draft until the five
+programs and the two licence files are all attached, so that a failure half way leaves
+no public release without them. `go run ./cmd/membcons-release build -licences ..` and `check`, run in
+`conformance/`, make and check the release's files locally.
 
 ## The sidecar programs
 
 Pushing a `sidecar/vX.Y.Z` tag runs `.woodpecker/release-sidecar.yaml`, the same release
 step with `-product sidecar`: it builds the sidecar for the same five platforms with
 Go 1.27, checks each program's build information, and attaches them to the tag's
-release as `membcons-sidecar_<os>_<arch>`. The token is the Woodpecker secret
-`forge_token`.
+release as `membcons-sidecar_<os>_<arch>`, with the same two licence files. The token
+is the Woodpecker secret `forge_token`.
 
 ## The sign-off check
 

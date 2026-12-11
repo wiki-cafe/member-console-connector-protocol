@@ -28,13 +28,16 @@ import (
 	"membcons.dev/connector/conformance/fixture"
 )
 
-var wantSidecarAssets = []string{
+var wantSidecarPrograms = []string{
 	"membcons-sidecar_darwin_amd64",
 	"membcons-sidecar_darwin_arm64",
 	"membcons-sidecar_linux_amd64",
 	"membcons-sidecar_linux_arm64",
 	"membcons-sidecar_windows_amd64.exe",
 }
+
+// wantSidecarAssets are the programs and the licence files, sorted.
+var wantSidecarAssets = append(append([]string(nil), wantLicences...), wantSidecarPrograms...)
 
 var (
 	sidecarOnce     sync.Once
@@ -52,7 +55,7 @@ func builtSidecar(t *testing.T) string {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 		defer cancel()
-		_, builtSidecarErr = Build(ctx, BuildOptions{ModuleDir: filepath.Join("..", "..", "sidecar"), OutDir: builtSidecarDir, Version: "v0.0.0-test", Product: &Sidecar})
+		_, builtSidecarErr = Build(ctx, BuildOptions{ModuleDir: filepath.Join("..", "..", "sidecar"), OutDir: builtSidecarDir, LicenceDir: repoRoot, Version: "v0.0.0-test", Product: &Sidecar})
 	})
 	if builtSidecarErr != nil {
 		t.Fatal(builtSidecarErr)
@@ -61,8 +64,11 @@ func builtSidecar(t *testing.T) string {
 }
 
 // The release step lists exactly the five programs of the sidecar, under the name
-// membcons-sidecar, and takes only a sidecar tag.
-func TestTheSidecarReleaseListsExactlyTheFivePrograms(t *testing.T) {
+// membcons-sidecar, and the two licence files, and takes only a sidecar tag.
+func TestTheSidecarReleaseListsExactlyTheFiveProgramsAndTheTwoLicenceFiles(t *testing.T) {
+	if got := Sidecar.Programs(); !reflect.DeepEqual(got, wantSidecarPrograms) {
+		t.Fatalf("programs = %v, want %v", got, wantSidecarPrograms)
+	}
 	if got := Sidecar.Assets(); !reflect.DeepEqual(got, wantSidecarAssets) {
 		t.Fatalf("assets = %v, want %v", got, wantSidecarAssets)
 	}
@@ -93,7 +99,7 @@ func TestEachSidecarProgramIsBuiltByGo127WithTheCertificateOverride(t *testing.T
 	if err := Sidecar.Check(dir); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range Sidecar.Assets() {
+	for _, name := range Sidecar.Programs() {
 		out, err := exec.Command("go", "version", "-m", filepath.Join(dir, name)).CombinedOutput()
 		if err != nil {
 			t.Fatalf("go version -m %s: %v\n%s", name, err, out)
@@ -114,7 +120,7 @@ func TestEachSidecarProgramIsBuiltByGo127WithTheCertificateOverride(t *testing.T
 	}
 }
 
-func TestPublishAttachesExactlyTheFiveSidecarProgramsToTheSidecarTagsRelease(t *testing.T) {
+func TestPublishAttachesExactlyTheFiveSidecarProgramsAndTheTwoLicenceFilesToTheSidecarTagsRelease(t *testing.T) {
 	f := newFakeForge(t)
 	dir := t.TempDir()
 	for _, name := range Sidecar.Assets() {
@@ -130,7 +136,7 @@ func TestPublishAttachesExactlyTheFiveSidecarProgramsToTheSidecarTagsRelease(t *
 		t.Fatal(err)
 	}
 	id := f.releases["sidecar/v0.1.0"]
-	if got := f.assets[id]; len(got) != 5 {
+	if got := f.assets[id]; len(got) != 7 {
 		t.Fatalf("attached %v", got)
 	}
 	for _, want := range wantSidecarAssets {
@@ -156,7 +162,7 @@ func TestThePipelineAttachesTheSidecarProgramsOnlyOnASidecarTagWithTheForgeSecre
 		t.Fatal(err)
 	}
 	text := string(raw)
-	for _, want := range []string{"event: tag", "ref: refs/tags/sidecar/v*", "from_secret: forge_token", "-product sidecar", "membcons-release publish"} {
+	for _, want := range []string{"event: tag", "ref: refs/tags/sidecar/v*", "from_secret: forge_token", "-product sidecar", "-licences ..", "membcons-release publish"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the pipeline does not hold %q", want)
 		}
