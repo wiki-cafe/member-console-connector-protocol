@@ -75,14 +75,7 @@ release as `membcons-sidecar_<os>_<arch>`. The token is the Woodpecker secret
 ## The sign-off check
 
 On a pull request, the workflow `.woodpecker/signoff.yaml` refuses a commit, merge
-commits excepted, whose `Signed-off-by` does not name its author, and a commit, a merge
-commit included, by an author whose email is not yours that changes a file under
-`proto/`, `spec/` or `vectors/`. Create the Woodpecker secret `maintainer_emails`, your
-commit addresses separated by commas, with the `pull_request` event enabled, before this
-is merged: until it exists the workflow fails to start on every pull request. Mark the
-status `ci/woodpecker/pr/signoff`, the workflow's own, as required for the branch on the
-forge. Secrets are filtered by event, not by fork, so a pull request from a fork gets
-the secret once you approve its pipeline; the check then refuses the outside author's
-change to the three directories because their email is not listed, which is the
-interim rule. A commit's author email is what the commit claims, so the check sorts pull
-requests for review and does not replace it.
+commits excepted, whose `Signed-off-by` does not name its author. Mark the status
+`ci/woodpecker/pr/signoff`, the workflow's own, as required for the branch on the
+forge. The workflow uses no secret. A commit's author email is what the commit claims,
+so the check sorts pull requests for review and does not replace it.

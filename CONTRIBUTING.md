@@ -36,13 +36,6 @@ with `git commit -s`.
 - A pull request whose commits, merge commits excepted, lack a `Signed-off-by` that
   names the commit's author is refused by the repository's check.
 
-## Changes to the definitions, the text and the vectors
-
-Until the repository adopts a standard patent commitment for contributors, the
-repository's check refuses a change by anyone but the maintainer to a file under
-`proto/`, `spec/` or `vectors/`. Other directories take outside changes now.
-Open an issue first when a change to those directories is what you have in mind.
-
 ## Before you open a pull request
 
 - Run `GOWORK=off go tool -modfile=tools.mod buf lint` and

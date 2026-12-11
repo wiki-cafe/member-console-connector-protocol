@@ -9,8 +9,8 @@
 // scalar-presence, reserved-names, personal-data-marks, version-package-kept,
 // generated (the drift check of the generated files), dependencies (no module of
 // the repository depends on a Temporal SDK), breaking (buf breaking from 1.0) and
-// signoff (the sign-off and the maintainer's directories, for the commits of a pull
-// request). Run from the repository's root, or give -root.
+// signoff (the sign-off of each commit of a pull request). Run from the repository's
+// root, or give -root.
 package main
 
 import (
@@ -201,9 +201,7 @@ func breaking(root, against string) error {
 }
 
 // signoff checks the commits of a pull request: those on HEAD that are not on the
-// target branch, which the pipeline has fetched as origin/<target>. The
-// maintainer's addresses are read from MEMBCONS_MAINTAINER_EMAILS, which the
-// pipeline sets from a secret; they are kept out of the repository.
+// target branch, which the pipeline has fetched as origin/<target>.
 func signoff(root, base string) error {
 	if base == "" {
 		target := os.Getenv("CI_COMMIT_TARGET_BRANCH")
@@ -212,8 +210,7 @@ func signoff(root, base string) error {
 		}
 		base = "origin/" + target
 	}
-	maintainers := checks.ParseEmails(os.Getenv(checks.MaintainerEmailsEnv))
-	n, fs, err := checks.CheckSignoff(root, base, "HEAD", maintainers)
+	n, fs, err := checks.CheckSignoff(root, base, "HEAD")
 	if err != nil {
 		return err
 	}
