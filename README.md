@@ -6,8 +6,8 @@ This repository defines the connector protocol: the messages a member-console
 and a connector exchange so that what a cooperative's members hold is carried out
 in an application. A connector can be written from this repository alone.
 
-The module path is `membcons.dev/connector`, and every file written for the
-repository is licensed Apache-2.0.
+The module path is `membcons.dev/connector`. "Licences" says which licence each file
+is under.
 
 ## What is here
 
@@ -23,6 +23,9 @@ repository is licensed Apache-2.0.
 | `conformance/` | the conformance suite, a Go module of its own; `conformance/fixture/` holds the reference connector under each transport, a worked example of a connector built on the helpers; `conformance.Probe` is the probe a console runs before it approves a manifest; each `conformance/vX.Y.Z` release attaches the suite as ready-made programs for Linux, macOS and Windows |
 | `sidecar/` | the sidecar, a Go module of its own |
 | `cmd/membcons-check/` | the repository's checks of its definitions, a Go module of its own so that the compiler they use is no requirement of the protocol module |
+| `01-community-specification-license-v1.md` | the Community Specification License 1.0 |
+| `Scope.md`, `Notices.md` | the specification's Scope, and the licence's notices: the code of conduct's contact, the acceptances of the licence, the withdrawals and the exclusions |
+| `community-specification/` | the contributor agreement, the governance policy, the contribution policy and the code of conduct of the Community Specification License 1.0 |
 
 The root module is `membcons.dev/connector`. `conformance/` is
 `membcons.dev/connector/conformance` and `sidecar/` is
@@ -107,6 +110,22 @@ Everything a connector's author needs is in this repository. In order:
 
 The sidecar in `sidecar/` carries the protocol's side for an application that cannot
 serve it itself.
+
+### Accepting the licence
+
+The Community Specification License 1.0 is at the repository's root, in
+`01-community-specification-license-v1.md`. Sections 2.1.3 to 2.1.3.3 of it, quoted:
+
+> **2.1.3.	Licensee Acceptance.**  The patent grants set forth in Section 2.1 extend only to Licensees that have indicated their agreement to this License as follows:
+>
+> **2.1.3.1.	Source Code Distributions.**  For distribution in source code, by including this License in the root directory of the source code with the Implementation;
+>
+> **2.1.3.2.	Non-Source Code Distributions.**  For distribution in any form other than source code, by including this License in the documentation, legal notices, via notice in the software, and/or other written materials provided with the Implementation; or
+>
+> **2.1.3.3.	Via Notices.md.**  By issuing pull request or commit to the Specification’s repository’s Notices.md file by the Implementer’s authorized representative, including the Implementer’s name, authorized individual and system identifier, and Specification version.
+
+A pull request to `Notices.md` is made on git.wiki.cafe; the read-only mirror on
+git.coopcloud.tech takes none. `Notices.md` holds the form of an entry.
 
 ## Running the conformance suite on your machine
 
@@ -208,6 +227,52 @@ No message uses an enum: every field whose values come from a closed list is a
 `proto/membcons/connector/options.proto`. Code generated from the definitions in
 another language needs that file, because the generated code of every version
 imports it.
+
+## Licences
+
+The definitions in `proto/` and the specification's text in `spec/` are licensed under
+the Community Specification License 1.0, in `01-community-specification-license-v1.md`.
+This holds for the text written before the licence was adopted too. The quotations of
+Standard Webhooks in `spec/signatures.md` keep their own licence, listed under
+"Material taken from other projects".
+
+Every other file written for the repository, `Notices.md` excepted, is licensed
+Apache-2.0, in `LICENSE`: the test vectors in `vectors/`, the generated code and files in
+`protocol/` and `gen/`, the helpers, the conformance suite, the sidecar, the repository's
+checks, its other pages and `Scope.md`.
+
+`Scope.md` is the specification's Scope, and `Notices.md` holds the licence's notices.
+`CONTRIBUTING.md` says how a contribution is made under the licence's contributor
+agreement.
+
+### The licence's official files
+
+The files below are copies of the official files of the Community Specification License
+1.0, taken byte for byte at commit `8a05e46d768ac0525af882b619c42f3380a9e869` of
+https://github.com/CommunitySpecification/1.0, under their official names. A later
+commit of the official repository is taken only by a commit that names it. The files
+keep their own terms. The licence file states:
+
+> The text of this Community Specification License is Copyright 2020 Joint Development Foundation and is licensed under the Creative Commons Attribution 4.0 International License available at https://creativecommons.org/licenses/by/4.0/.
+
+| File | What it is |
+| --- | --- |
+| `01-community-specification-license-v1.md` | the Community Specification License 1.0 |
+| `community-specification/00-contributor-license-agreement.md` | the Community Specification Contributor License Agreement 1.0 |
+| `community-specification/05-governance.md` | the Community Specification Governance Policy 1.0 |
+| `community-specification/06-contributing.md` | the Community Specification Contribution Policy 1.0 |
+| `community-specification/08-code-of-conduct.md` | the Community Specification Code of Conduct |
+
+`Scope.md` is the official `02-scope.md` of the same commit with the specification's
+Scope written in, licensed Apache-2.0 like the other pages. `Notices.md` is the official
+`03-notices.md` of the same commit, filled in; it holds the template's text and the
+entries others make, and carries no licence of the repository's.
+
+### Disclaimer
+
+Section 8.2 of the Community Specification License 1.0, quoted:
+
+> THESE MATERIALS ARE PROVIDED “AS IS.” The Contributors and Licensees expressly disclaim any warranties (express, implied, or otherwise), including implied warranties of merchantability, non-infringement, fitness for a particular purpose, or title, related to the materials.  The entire risk as to implementing or otherwise using the materials is assumed by the implementer and user. IN NO EVENT WILL THE CONTRIBUTORS OR LICENSEES BE LIABLE TO ANY OTHER PARTY FOR LOST PROFITS OR ANY FORM OF INDIRECT, SPECIAL, INCIDENTAL, OR CONSEQUENTIAL DAMAGES OF ANY CHARACTER FROM ANY CAUSES OF ACTION OF ANY KIND WITH RESPECT TO THIS DELIVERABLE OR ITS GOVERNING AGREEMENT, WHETHER BASED ON BREACH OF CONTRACT, TORT (INCLUDING NEGLIGENCE), OR OTHERWISE, AND WHETHER OR NOT THE OTHER MEMBER HAS BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## Material taken from other projects
 
