@@ -2,7 +2,7 @@
 
 # The connector protocol
 
-This repository defines the connector protocol: the messages a member-console
+This repository defines the connector protocol: the messages a console
 and a connector exchange so that what a cooperative's members hold is carried out
 in an application. A connector can be written from this repository alone.
 
