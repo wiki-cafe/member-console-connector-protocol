@@ -209,6 +209,22 @@ No message uses an enum: every field whose values come from a closed list is a
 another language needs that file, because the generated code of every version
 imports it.
 
+## Material taken from other projects
+
+These files hold material from another project, under that project's
+licence:
+
+| File | What it takes | Source | Licence |
+| --- | --- | --- | --- |
+| `spec/signatures.md` | quotations of the `v2a` scheme's text | Standard Webhooks, `spec/standard-webhooks.md` | Apache-2.0 |
+| `internal/vectors/build_signatures.go` | the `v2a` test vector | the same file | Apache-2.0 |
+| `internal/vectors/vectors_test.go` | the `v2a` test vector | the same file | Apache-2.0 |
+| `vectors/0.1/signatures.json` | the `v2a` test vector's public key, digest and signature | the same file | Apache-2.0 |
+
+The source is https://github.com/standard-webhooks/standard-webhooks at commit
+`3d65b1824b6697f05a5a4584e7062bd23512fc8e`, which carries no `NOTICE` file, so
+no notice comes with the material.
+
 ## Contributing and security
 
 See `CONTRIBUTING.md`, `GOVERNANCE.md` and `SECURITY.md`.
