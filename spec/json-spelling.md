@@ -2,6 +2,12 @@
 
 # The JSON spelling
 
+This specification is licensed under the Community Specification License 1.0, in
+`01-community-specification-license-v1.md` at the repository's root. Section 8.2 of the
+licence, quoted:
+
+> THESE MATERIALS ARE PROVIDED “AS IS.” The Contributors and Licensees expressly disclaim any warranties (express, implied, or otherwise), including implied warranties of merchantability, non-infringement, fitness for a particular purpose, or title, related to the materials.  The entire risk as to implementing or otherwise using the materials is assumed by the implementer and user. IN NO EVENT WILL THE CONTRIBUTORS OR LICENSEES BE LIABLE TO ANY OTHER PARTY FOR LOST PROFITS OR ANY FORM OF INDIRECT, SPECIAL, INCIDENTAL, OR CONSEQUENTIAL DAMAGES OF ANY CHARACTER FROM ANY CAUSES OF ACTION OF ANY KIND WITH RESPECT TO THIS DELIVERABLE OR ITS GOVERNING AGREEMENT, WHETHER BASED ON BREACH OF CONTRACT, TORT (INCLUDING NEGLIGENCE), OR OTHERWISE, AND WHETHER OR NOT THE OTHER MEMBER HAS BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
 This page fixes how every message of the connector protocol is written as JSON.
 JSON over HTTP is the one binding of protocol 0.1: the definitions serve no gRPC
 and no gRPC-Web, and a console and a connector both speak JSON over HTTP. Another
