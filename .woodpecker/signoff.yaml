@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The sign-off of every commit of a pull request, and the maintainer's directories
+# (CONTRIBUTING.md). It is a workflow of its own so that it has a status of its own on
+# the forge, ci/woodpecker/pr/signoff, which the maintainer marks as required; Woodpecker
+# posts one status per workflow.
+#
+# What this relies on:
+#   - Woodpecker's plugin-git fetches the target branch as origin/<target> when its
+#     fetch-target-branch setting is true, with the forge's credentials, which a later
+#     step does not get. tags: true makes the clone complete, so that the merge base of
+#     the pull request is reachable. The step takes the target's name from
+#     CI_COMMIT_TARGET_BRANCH, which a pull_request pipeline sets.
+#   - Secrets are filtered by event, not by fork: a pull request from a fork gets the
+#     secret once the maintainer approves its pipeline. The maintainer's addresses are
+#     the secret maintainer_emails, enabled for the pull_request event, and the check
+#     refuses a change to proto/, spec/ or vectors/ by an author whose email is not
+#     listed, which is the intended interim rule. When the variable is empty, the
+#     check refuses every such change.
+#   - While the secret does not exist, the workflow fails to start on every pull request.
+when:
+  - event: pull_request
+
+clone:
+  git:
+    image: woodpeckerci/plugin-git
+    settings:
+      tags: true
+      fetch-target-branch: true
+
+steps:
+  signoff:
+    image: golang:1.27.1
+    environment:
+      MEMBCONS_MAINTAINER_EMAILS:
+        from_secret: maintainer_emails
+    commands:
+      - go run ./cmd/membcons-check signoff

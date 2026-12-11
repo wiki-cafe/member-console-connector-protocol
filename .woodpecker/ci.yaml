@@ -1,13 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
 #
-# The repository's checks, run by Woodpecker on every push and pull request.
+# The repository's checks, run by Woodpecker on every push to main and every pull
+# request. A branch is checked through its pull request alone, so that one commit's
+# two runs do not share the runner and double the conformance suite's time.
 # Every step runs from the repository's root. buf and protoc-gen-go are Go tools
 # pinned in tools.mod and the repository's own generator is run from source, so
 # the image needs Go and nothing else. GOWORK=off because -modfile does not work
 # in workspace mode. The image is Go 1.27 because the conformance program names a
 # setting that earlier releases do not know (.woodpecker/release.yaml).
 when:
-  - event: [push, pull_request]
+  - event: push
+    branch: main
+  - event: pull_request
 
 clone:
   git:
@@ -69,9 +73,10 @@ steps:
   test-conformance:
     image: golang:1.27.1
     environment:
-      # Two cases wait out the five minutes a Retry-After counts for, so the suite's tests
-      # take longer than the ten minutes a test binary has by default.
-      GOFLAGS: "-timeout=30m"
+      # The suite's tests take about 45 minutes on a contributor's machine and more than
+      # an hour on the runner, far past the ten a test binary has by default, so the step
+      # passes the timeout CONTRIBUTING.md names.
+      GOFLAGS: "-timeout=90m"
     commands:
       - cd conformance
       - go test ./...
