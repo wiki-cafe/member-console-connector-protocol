@@ -5,6 +5,25 @@
 A change is a pull request on git.wiki.cafe. `GOVERNANCE.md` describes the
 process and who decides.
 
+## An account and a pull request
+
+An issue or a pull request needs an account on git.wiki.cafe. On its sign-in page,
+choose "Sign in with Wiki Cafe Auth"; the page that opens has a "Register" link.
+Register, confirm the email address, and sign in: the forge makes the account at the
+first sign-in. Such an account has no password on the forge, so git reaches the
+repository over SSH with a key added in the forge's settings, or over HTTPS with an
+access token from the settings in place of a password.
+
+A pull request comes from a fork, or without one from a push to `refs/for/`, Forgejo's
+[AGit workflow](https://forgejo.org/docs/latest/user/agit-support/), with a topic of
+your choosing that names the change:
+
+    git push origin HEAD:refs/for/main/<topic> -o title="<title>"
+
+Pushing again to the same topic adds commits to the open pull request; after a rebase
+or an amended commit, add `-o force-push=true`. The repository's checks run on a pull
+request once the Maintainer has approved them for it.
+
 ## The contributor agreement
 
 The repository carries the Community Specification Contributor License Agreement 1.0 in
@@ -13,6 +32,10 @@ commit `8a05e46d768ac0525af882b619c42f3380a9e869` of the official repository,
 https://github.com/CommunitySpecification/1.0. Its opening sentence:
 
 > By making a Contribution to this repository, I agree to the terms of the following documents located at [https://github.com/CommunitySpecification/1.0](https://github.com/CommunitySpecification/1.0):
+
+It closes:
+
+> I represent that I am legally entitled to make the grants set forth in the documents above.  If my employer(s) has rights to intellectual property that may be infringed by the materials developed by this Working Group, I represent that I have received permission to enter these agreements on behalf of that employer.
 
 Nothing is signed. The README's "Licences" section says which files are under which
 licence.
