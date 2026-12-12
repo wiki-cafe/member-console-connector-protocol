@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package release builds the conformance suite as ready-made programs, checks them,
-// and attaches them to the release of a `conformance/vX.Y.Z` tag on the forge, so
-// that a connector's author needs no Go toolchain to run the suite.
+// and attaches them, with the files of the licences they are under, to the release of
+// a `conformance/vX.Y.Z` tag on the forge, so that a connector's author needs no Go
+// toolchain to run the suite.
 package release
 
 import (
@@ -80,15 +81,37 @@ func (p Product) Asset(t Target) string {
 	return name
 }
 
-// Assets lists the names of the programs of a release, sorted.
-func Assets() []string { return Conformance.Assets() }
+// LicenceFiles are the files of the licences that every release carries beside its
+// programs, named as they are at the repository's root: the Community Specification
+// License 1.0, which the specification the programs implement is under, and the
+// Apache-2.0 licence of the programs' own code. See Apache-2.0 section 4(a) and section
+// 2.1.3.2 of the Community Specification License 1.0. The nested modules cannot embed
+// files of the repository's root, so the release step copies them from there.
+func LicenceFiles() []string {
+	return []string{"01-community-specification-license-v1.md", "LICENSE"}
+}
 
-// Assets lists the names of the programs of a release of the product, sorted.
-func (p Product) Assets() []string {
+// Programs lists the names of the conformance programs of a release, sorted.
+func Programs() []string { return Conformance.Programs() }
+
+// Programs lists the names of the programs of a release of the product, sorted.
+func (p Product) Programs() []string {
 	var out []string
 	for _, t := range Targets() {
 		out = append(out, p.Asset(t))
 	}
+	sort.Strings(out)
+	return out
+}
+
+// Assets lists the names of the files of a release, sorted: the programs and the
+// licence files.
+func Assets() []string { return Conformance.Assets() }
+
+// Assets lists the names of the files of a release of the product, sorted: its
+// programs and the licence files.
+func (p Product) Assets() []string {
+	out := append(p.Programs(), LicenceFiles()...)
 	sort.Strings(out)
 	return out
 }
@@ -113,8 +136,11 @@ func (p Product) VersionOfTag(tag string) (string, error) {
 type BuildOptions struct {
 	// ModuleDir is the conformance module's directory.
 	ModuleDir string
-	// OutDir receives one file for each target.
+	// OutDir receives one file for each target, and the licence files.
 	OutDir string
+	// LicenceDir is the directory that holds the licence files, the repository's root;
+	// each is copied into OutDir unchanged.
+	LicenceDir string
 	// Version is the release the programs name in their reports, `vX.Y.Z`.
 	Version string
 	// Go is the go command; it defaults to `go`.
@@ -130,16 +156,16 @@ func (o BuildOptions) product() Product {
 	return Conformance
 }
 
-// Build builds the program for every target into OutDir, with no C toolchain, with
-// file paths trimmed and the release named in the program. It returns the files'
-// paths.
+// Build copies the licence files from LicenceDir into OutDir and builds the program for
+// every target there, with no C toolchain, with file paths trimmed and the release
+// named in the program. It returns the files' paths.
 func Build(ctx context.Context, o BuildOptions) ([]string, error) {
 	p := o.product()
 	if o.Go == "" {
 		o.Go = "go"
 	}
-	if o.Version == "" || o.ModuleDir == "" || o.OutDir == "" {
-		return nil, errors.New("release: a module directory, an output directory and a version are needed")
+	if o.Version == "" || o.ModuleDir == "" || o.OutDir == "" || o.LicenceDir == "" {
+		return nil, errors.New("release: a module directory, a directory of the licence files, an output directory and a version are needed")
 	}
 	if err := os.MkdirAll(o.OutDir, 0o755); err != nil {
 		return nil, err
@@ -149,6 +175,17 @@ func Build(ctx context.Context, o BuildOptions) ([]string, error) {
 		return nil, err
 	}
 	var files []string
+	for _, name := range LicenceFiles() {
+		b, err := os.ReadFile(filepath.Join(o.LicenceDir, name))
+		if err != nil {
+			return files, fmt.Errorf("release: a release carries %s: %v", name, err)
+		}
+		file := filepath.Join(out, name)
+		if err := os.WriteFile(file, b, 0o644); err != nil {
+			return files, err
+		}
+		files = append(files, file)
+	}
 	for _, t := range Targets() {
 		file := filepath.Join(out, p.Asset(t))
 		ldflags := "-s -w"
@@ -167,11 +204,11 @@ func Build(ctx context.Context, o BuildOptions) ([]string, error) {
 }
 
 // Listing returns the names of the files of a directory, and an error unless they are
-// exactly the programs of a release.
+// exactly the programs and the licence files of a release.
 func Listing(dir string) ([]string, error) { return Conformance.Listing(dir) }
 
 // Listing returns the names of the files of a directory, and an error unless they are
-// exactly the programs of a release of the product.
+// exactly the programs and the licence files of a release of the product.
 func (p Product) Listing(dir string) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {

@@ -5,15 +5,11 @@ package checks_test
 import (
 	"bytes"
 	"fmt"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
 	"go.yaml.in/yaml/v3"
-
-	"membcons.dev/connector/cmd/membcons-check/internal/checks"
 )
 
 var commands = []string{
@@ -127,12 +123,12 @@ func TestWorkflowRunsEveryCheck(t *testing.T) {
 }
 
 // signoffWorkflowProblems reports what differs in a copy of .woodpecker/signoff.yaml
-// from the one workflow that may hold the maintainer's secret: it runs on pull
-// requests only, with no further condition, clones the target branch and the tags,
-// and has one step that runs the check in the image ci.yaml uses, whose environment
-// is the secret and nothing else. A key the structs below do not name is a problem,
-// so that nothing else (failure, when on the step, entrypoint, skip_clone,
-// depends_on, runs_on) can change what the step does.
+// from the workflow as it is meant to be: it runs on pull requests only, with no
+// further condition, clones the target branch and the tags, and has one step that
+// runs the check in the image ci.yaml uses, with no environment and so no secret. A
+// key the structs below do not name is a problem, so that nothing else (failure, when
+// on the step, entrypoint, skip_clone, depends_on, runs_on) can change what the step
+// does.
 func signoffWorkflowProblems(src []byte) []string {
 	var wf struct {
 		When  any `yaml:"when"`
@@ -171,53 +167,34 @@ func signoffWorkflowProblems(src []byte) []string {
 		if !reflect.DeepEqual(s.Commands, []string{"go run ./cmd/membcons-check signoff"}) {
 			out = append(out, fmt.Sprintf("step %q runs %q, not the sign-off check alone", name, s.Commands))
 		}
-		want := map[string]any{"MEMBCONS_MAINTAINER_EMAILS": map[string]any{"from_secret": "maintainer_emails"}}
-		if !reflect.DeepEqual(s.Environment, want) {
-			out = append(out, fmt.Sprintf("step %q has the environment %v, not the maintainer's secret alone", name, s.Environment))
+		if len(s.Environment) != 0 {
+			out = append(out, fmt.Sprintf("step %q has the environment %v, not none", name, s.Environment))
 		}
 	}
 	return out
 }
 
-func TestSignoffWorkflowHoldsTheSecretAlone(t *testing.T) {
+func TestSignoffWorkflowHoldsNoSecret(t *testing.T) {
 	good := realFile(t, ".woodpecker/signoff.yaml")
 	if p := signoffWorkflowProblems(good); len(p) != 0 {
 		t.Fatalf("%v", p)
 	}
-	// No other file of the repository's pipelines names the secret or its variable.
-	files, err := filepath.Glob(filepath.Join(repoRoot(t), ".woodpecker", "*.yaml"))
-	if err != nil || len(files) < 2 {
-		t.Fatalf("%v %v", files, err)
-	}
-	for _, f := range files {
-		if filepath.Base(f) == "signoff.yaml" {
-			continue
-		}
-		b, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if strings.Contains(string(b), "maintainer_emails") || strings.Contains(string(b), checks.MaintainerEmailsEnv) {
-			t.Errorf("%s names the maintainer's secret", filepath.Base(f))
-		}
-	}
 	// A copy that differs is refused.
 	text := string(good)
 	for name, bad := range map[string]string{
-		"a broader when":        strings.Replace(text, "  - event: pull_request\n", "  - event: pull_request\n    path: spec/**\n", 1),
-		"a push too":            strings.Replace(text, "event: pull_request", "event: [push, pull_request]", 1),
-		"no target fetch":       strings.Replace(text, "      fetch-target-branch: true\n", "", 1),
-		"no tags":               strings.Replace(text, "      tags: true\n", "", 1),
-		"a second command":      text + "      - git fetch origin\n",
-		"a second secret":       strings.Replace(text, "        from_secret: maintainer_emails\n", "        from_secret: maintainer_emails\n      TOKEN:\n        from_secret: forge_token\n", 1),
-		"another secret's name": strings.Replace(text, "from_secret: maintainer_emails", "from_secret: forge_token", 1),
-		"failure ignored":       text + "    failure: ignore\n",
-		"a step-level when":     text + "    when:\n      - event: push\n",
-		"another image":         strings.Replace(text, "image: golang:1.27.1", "image: golang:1.26", 1),
-		"an entrypoint":         text + "    entrypoint: [\"true\"]\n",
-		"skip_clone":            text + "skip_clone: true\n",
-		"depends_on":            text + "depends_on: [ci]\n",
-		"a second step":         text + "  other:\n    image: golang:1.27.1\n    environment:\n      MEMBCONS_MAINTAINER_EMAILS:\n        from_secret: maintainer_emails\n    commands:\n      - go run ./cmd/membcons-check signoff\n",
+		"a broader when":    strings.Replace(text, "  - event: pull_request\n", "  - event: pull_request\n    path: spec/**\n", 1),
+		"a push too":        strings.Replace(text, "event: pull_request", "event: [push, pull_request]", 1),
+		"no target fetch":   strings.Replace(text, "      fetch-target-branch: true\n", "", 1),
+		"no tags":           strings.Replace(text, "      tags: true\n", "", 1),
+		"a second command":  text + "      - git fetch origin\n",
+		"a secret":          strings.Replace(text, "    commands:\n", "    environment:\n      TOKEN:\n        from_secret: forge_token\n    commands:\n", 1),
+		"failure ignored":   text + "    failure: ignore\n",
+		"a step-level when": text + "    when:\n      - event: push\n",
+		"another image":     strings.Replace(text, "image: golang:1.27.1", "image: golang:1.26", 1),
+		"an entrypoint":     text + "    entrypoint: [\"true\"]\n",
+		"skip_clone":        text + "skip_clone: true\n",
+		"depends_on":        text + "depends_on: [ci]\n",
+		"a second step":     text + "  other:\n    image: golang:1.27.1\n    commands:\n      - go run ./cmd/membcons-check signoff\n",
 	} {
 		if bad == text {
 			t.Fatalf("%s: the copy is not changed", name)

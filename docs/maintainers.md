@@ -40,13 +40,21 @@ are built through `go.work`. A published tag is never moved.
 
 The README lists, for each release, the protocol versions it holds.
 
+A root-module tag whose release holds a protocol version for the first time, or a
+change to the text of an Approved version, is pushed two weeks or more after an issue
+announced it, because the push approves that text (`GOVERNANCE.md`).
+
 ## The conformance programs
 
 Pushing a `conformance/vX.Y.Z` tag runs `.woodpecker/release.yaml`. It builds the
 conformance suite for Linux and macOS on amd64 and arm64 and for Windows on amd64
 with Go 1.27, checks the build information of each program, and attaches the five
 programs to the tag's release as `membcons-conformance_<os>_<arch>`, with `.exe` on
-Windows. A connector's author runs one without a Go toolchain.
+Windows, and with `01-community-specification-license-v1.md` and `LICENSE` from the
+repository's root, so that a release carries the licences of the programs and of the
+specification they implement. A connector's author runs one without a Go toolchain.
+The conformance module cannot embed files of the root, so the step is given the root
+with `-licences ..` and copies the two files from it unchanged.
 
 The programs are built with the `x509sslcertoverrideplatform` setting at 1, from a
 `//go:debug` line in the main package, so that each reads `SSL_CERT_FILE` and
@@ -56,29 +64,24 @@ in the directory `--ca-dir` names with them. The pipeline's images are Go 1.27 f
 The step takes its token from the Woodpecker secret `forge_token`, which may write
 releases of this repository, and takes the forge's address and the repository from
 the pipeline's `CI_FORGE_URL` and `CI_REPO`. It makes the tag's release if there is
-none, and refuses one that already holds a program: a published release is never
-changed. `go run ./cmd/membcons-release build` and `check`, run in `conformance/`,
-make and check the programs locally.
+none, and refuses one that already holds a program or a licence file: a published
+release is never changed. A release made by this step stays a draft until the five
+programs and the two licence files are all attached, so that a failure half way leaves
+no public release without them. `go run ./cmd/membcons-release build -licences ..` and `check`, run in
+`conformance/`, make and check the release's files locally.
 
 ## The sidecar programs
 
 Pushing a `sidecar/vX.Y.Z` tag runs `.woodpecker/release-sidecar.yaml`, the same release
 step with `-product sidecar`: it builds the sidecar for the same five platforms with
 Go 1.27, checks each program's build information, and attaches them to the tag's
-release as `membcons-sidecar_<os>_<arch>`. The token is the Woodpecker secret
-`forge_token`.
+release as `membcons-sidecar_<os>_<arch>`, with the same two licence files. The token
+is the Woodpecker secret `forge_token`.
 
 ## The sign-off check
 
 On a pull request, the workflow `.woodpecker/signoff.yaml` refuses a commit, merge
-commits excepted, whose `Signed-off-by` does not name its author, and a commit, a merge
-commit included, by an author whose email is not yours that changes a file under
-`proto/`, `spec/` or `vectors/`. Create the Woodpecker secret `maintainer_emails`, your
-commit addresses separated by commas, with the `pull_request` event enabled, before this
-is merged: until it exists the workflow fails to start on every pull request. Mark the
-status `ci/woodpecker/pr/signoff`, the workflow's own, as required for the branch on the
-forge. Secrets are filtered by event, not by fork, so a pull request from a fork gets
-the secret once you approve its pipeline; the check then refuses the outside author's
-change to the three directories because their email is not listed, which is the
-interim rule. A commit's author email is what the commit claims, so the check sorts pull
-requests for review and does not replace it.
+commits excepted, whose `Signed-off-by` does not name its author. Mark the status
+`ci/woodpecker/pr/signoff`, the workflow's own, as required for the branch on the
+forge. The workflow uses no secret. A commit's author email is what the commit claims,
+so the check sorts pull requests for review and does not replace it.

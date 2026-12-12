@@ -1,0 +1,7 @@
+# The official files of the Community Specification License are kept byte for byte,
+# CRLF line endings included, so that no checkout converts them.
+/01-community-specification-license-v1.md -text
+/community-specification/00-contributor-license-agreement.md -text
+/community-specification/05-governance.md -text
+/community-specification/06-contributing.md -text
+/community-specification/08-code-of-conduct.md -text

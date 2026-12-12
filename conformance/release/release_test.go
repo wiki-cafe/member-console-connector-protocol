@@ -31,7 +31,7 @@ import (
 	"membcons.dev/connector/protocol/v0_1"
 )
 
-var wantAssets = []string{
+var wantPrograms = []string{
 	"membcons-conformance_darwin_amd64",
 	"membcons-conformance_darwin_arm64",
 	"membcons-conformance_linux_amd64",
@@ -39,14 +39,73 @@ var wantAssets = []string{
 	"membcons-conformance_windows_amd64.exe",
 }
 
-func TestTheReleaseHoldsExactlyTheFivePrograms(t *testing.T) {
+// wantLicences are the files every release carries beside its programs.
+var wantLicences = []string{"01-community-specification-license-v1.md", "LICENSE"}
+
+// wantAssets are the programs and the licence files, sorted.
+var wantAssets = append(append([]string(nil), wantLicences...), wantPrograms...)
+
+// repoRoot is the repository's root, from this package's directory.
+const repoRoot = "../.."
+
+func TestTheReleaseHoldsExactlyTheFiveProgramsAndTheTwoLicenceFiles(t *testing.T) {
 	if got := Assets(); !reflect.DeepEqual(got, wantAssets) {
 		t.Fatalf("assets = %v, want %v", got, wantAssets)
 	}
-	for _, a := range Assets() {
+	if got := Programs(); !reflect.DeepEqual(got, wantPrograms) {
+		t.Fatalf("programs = %v, want %v", got, wantPrograms)
+	}
+	for _, a := range Programs() {
 		if !strings.HasPrefix(a, Program) {
 			t.Errorf("%s is not named for the program", a)
 		}
+	}
+}
+
+// writeLicences puts the licence files of the repository's root into dir, as Build does.
+func writeLicences(t *testing.T, dir string) {
+	t.Helper()
+	for _, name := range LicenceFiles() {
+		b, err := os.ReadFile(filepath.Join(repoRoot, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// The licence files a release carries are the repository's, byte for byte.
+func TestBuildCopiesTheLicenceFilesOfTheRepositoryRootUnchanged(t *testing.T) {
+	dir := built(t)
+	for _, name := range LicenceFiles() {
+		want, err := os.ReadFile(filepath.Join(repoRoot, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil || !bytes.Equal(got, want) || len(want) == 0 {
+			t.Errorf("%s: %d bytes in the release, %d at the root, %v", name, len(got), len(want), err)
+		}
+	}
+	if _, err := Build(context.Background(), BuildOptions{ModuleDir: "..", OutDir: t.TempDir(), Version: "v0.0.0-test"}); err == nil {
+		t.Error("a build with no directory of the licence files was accepted")
+	}
+	if _, err := Build(context.Background(), BuildOptions{ModuleDir: "..", OutDir: t.TempDir(), LicenceDir: t.TempDir(), Version: "v0.0.0-test"}); err == nil {
+		t.Error("a build whose licence directory lacks the licence files was accepted")
+	}
+}
+
+// The pipeline of a conformance release names the repository's root, where the licence
+// files are, so that a release made from a tag carries them.
+func TestThePipelineAttachesTheLicenceFilesOfTheRoot(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", ".woodpecker", "release.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "-licences ..") {
+		t.Error("the pipeline does not hold \"-licences ..\"")
 	}
 }
 
@@ -83,7 +142,7 @@ func built(t *testing.T) string {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 		defer cancel()
-		_, builtErr = Build(ctx, BuildOptions{ModuleDir: "..", OutDir: builtDir, Version: "v0.0.0-test"})
+		_, builtErr = Build(ctx, BuildOptions{ModuleDir: "..", OutDir: builtDir, LicenceDir: repoRoot, Version: "v0.0.0-test"})
 	})
 	if builtErr != nil {
 		t.Fatal(builtErr)
@@ -125,7 +184,8 @@ func TestTheCheckRefusesAProgramBuiltWithoutTheOverride(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	for _, name := range Assets() {
+	writeLicences(t, dir)
+	for _, name := range Programs() {
 		cmd := exec.Command("go", "build", "-o", filepath.Join(dir, name), ".")
 		cmd.Dir = src
 		cmd.Env = append(os.Environ(), "GOWORK=off", "GOTOOLCHAIN=go1.27.1", "GOFLAGS=-mod=mod", "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0")
@@ -141,8 +201,9 @@ func TestTheCheckRefusesAProgramBuiltWithoutTheOverride(t *testing.T) {
 
 func TestTheCheckRefusesAProgramBuiltForAnotherPlatformThanItsName(t *testing.T) {
 	dir := t.TempDir()
+	writeLicences(t, dir)
 	windows, linux := Target{"windows", "amd64"}.Asset(), Target{"linux", "amd64"}.Asset()
-	for _, name := range Assets() {
+	for _, name := range Programs() {
 		b, err := os.ReadFile(filepath.Join(built(t), name))
 		if err != nil {
 			t.Fatal(err)
@@ -188,7 +249,7 @@ func TestGoMinorReadsTheReleaseOfAGoVersionAndNothingElse(t *testing.T) {
 	}
 }
 
-func TestAListingThatIsNotExactlyTheFiveProgramsIsRefused(t *testing.T) {
+func TestAListingThatIsNotExactlyTheFiveProgramsAndTheTwoLicenceFilesIsRefused(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range Assets() {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o755); err != nil {
@@ -202,12 +263,18 @@ func TestAListingThatIsNotExactlyTheFiveProgramsIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := Listing(dir); err == nil {
-		t.Error("a directory with a sixth file was accepted")
+		t.Error("a directory with an eighth file was accepted")
 	}
 	_ = os.Remove(filepath.Join(dir, "SHA256SUMS"))
-	_ = os.Remove(filepath.Join(dir, Assets()[0]))
-	if _, err := Listing(dir); err == nil {
-		t.Error("a directory with four programs was accepted")
+	for _, name := range append(append([]string(nil), LicenceFiles()...), Programs()[0]) {
+		b := []byte("x")
+		_ = os.Remove(filepath.Join(dir, name))
+		if _, err := Listing(dir); err == nil {
+			t.Errorf("a directory without %s was accepted", name)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -322,6 +389,7 @@ func writeJSON(w http.ResponseWriter, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+// dummyPrograms makes a directory of a release's files, the programs being stand-ins.
 func dummyPrograms(t *testing.T) string {
 	dir := t.TempDir()
 	for _, name := range Assets() {
@@ -332,7 +400,7 @@ func dummyPrograms(t *testing.T) string {
 	return dir
 }
 
-func TestPublishAttachesExactlyTheFiveProgramsToTheTagsRelease(t *testing.T) {
+func TestPublishAttachesExactlyTheFiveProgramsAndTheTwoLicenceFilesToTheTagsRelease(t *testing.T) {
 	f := newFakeForge(t)
 	dir := dummyPrograms(t)
 	forge := Forge{BaseURL: f.srv.URL, Repo: "owner/name", Token: "s3cret-token"}
@@ -341,7 +409,7 @@ func TestPublishAttachesExactlyTheFiveProgramsToTheTagsRelease(t *testing.T) {
 	}
 	id := f.releases["conformance/v0.1.0"]
 	got := append([]string(nil), f.assets[id]...)
-	if len(got) != 5 {
+	if len(got) != 7 {
 		t.Fatalf("attached %v", got)
 	}
 	for _, want := range wantAssets {
@@ -362,7 +430,7 @@ func TestPublishAttachesExactlyTheFiveProgramsToTheTagsRelease(t *testing.T) {
 	if err := Publish(context.Background(), Forge{BaseURL: f2.srv.URL, Repo: "owner/name", Token: "x"}, "conformance/v0.1.0", dir); err != nil {
 		t.Fatalf("a release that exists: %v", err)
 	}
-	if len(f2.assets[9]) != 5 {
+	if len(f2.assets[9]) != 7 {
 		t.Errorf("attached %v", f2.assets[9])
 	}
 	if err := Publish(context.Background(), Forge{BaseURL: f2.srv.URL, Repo: "owner/name", Token: "x"}, "conformance/v0.1.0", dir); err == nil {
@@ -371,36 +439,39 @@ func TestPublishAttachesExactlyTheFiveProgramsToTheTagsRelease(t *testing.T) {
 }
 
 // A failure half way through the attachments leaves a draft, not a public release with
-// some of the programs, and a run again attaches the rest and publishes it.
+// some of the programs or without a licence file, wherever it falls among the seven
+// attachments, and a run again attaches the rest and publishes it.
 func TestAFailureHalfWayLeavesADraftThatARunAgainCompletes(t *testing.T) {
-	f := newFakeForge(t)
-	dir := dummyPrograms(t)
-	forge := Forge{BaseURL: f.srv.URL, Repo: "owner/name", Token: "t"}
-	f.failAttach = 3 // the third attachment fails, and every one after it
-	if err := Publish(context.Background(), forge, "conformance/v0.1.0", dir); err == nil {
-		t.Fatal("a failed attachment was not reported")
-	}
-	id := f.releases["conformance/v0.1.0"]
-	if !f.drafts[id] {
-		t.Fatalf("the release is public with %v", f.assets[id])
-	}
-	if len(f.assets[id]) != 2 {
-		t.Fatalf("attached %v before the failure", f.assets[id])
-	}
-	f.failing = false
-	if err := Publish(context.Background(), forge, "conformance/v0.1.0", dir); err != nil {
-		t.Fatalf("a run again: %v", err)
-	}
-	if f.drafts[id] || len(f.releases) != 1 {
-		t.Errorf("draft = %v, releases = %v", f.drafts[id], f.releases)
-	}
-	got := append([]string(nil), f.assets[id]...)
-	sort.Strings(got)
-	if !reflect.DeepEqual(got, wantAssets) {
-		t.Errorf("the release holds %v, want each program once: %v", got, wantAssets)
-	}
-	if err := Publish(context.Background(), forge, "conformance/v0.1.0", dir); err == nil {
-		t.Error("a published release that holds the programs was changed")
+	for failAt := 1; failAt <= len(wantAssets); failAt++ {
+		f := newFakeForge(t)
+		dir := dummyPrograms(t)
+		forge := Forge{BaseURL: f.srv.URL, Repo: "owner/name", Token: "t"}
+		f.failAttach = failAt // the attachment of this number fails, and every one after it
+		if err := Publish(context.Background(), forge, "conformance/v0.1.0", dir); err == nil {
+			t.Fatalf("failure %d: a failed attachment was not reported", failAt)
+		}
+		id := f.releases["conformance/v0.1.0"]
+		if !f.drafts[id] {
+			t.Fatalf("failure %d: the release is public with %v", failAt, f.assets[id])
+		}
+		if len(f.assets[id]) != failAt-1 {
+			t.Fatalf("failure %d: attached %v before the failure", failAt, f.assets[id])
+		}
+		f.failing = false
+		if err := Publish(context.Background(), forge, "conformance/v0.1.0", dir); err != nil {
+			t.Fatalf("failure %d: a run again: %v", failAt, err)
+		}
+		if f.drafts[id] || len(f.releases) != 1 {
+			t.Errorf("failure %d: draft = %v, releases = %v", failAt, f.drafts[id], f.releases)
+		}
+		got := append([]string(nil), f.assets[id]...)
+		sort.Strings(got)
+		if !reflect.DeepEqual(got, wantAssets) {
+			t.Errorf("failure %d: the release holds %v, want each file once: %v", failAt, got, wantAssets)
+		}
+		if err := Publish(context.Background(), forge, "conformance/v0.1.0", dir); err == nil {
+			t.Error("a published release that holds the files was changed")
+		}
 	}
 }
 
@@ -415,12 +486,24 @@ func TestPublishRefusesWhatIsNotAReleaseOfTheFivePrograms(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := Publish(context.Background(), forge, "conformance/v0.1.0", dir); err == nil {
-		t.Error("a sixth file was accepted")
+		t.Error("an eighth file was accepted")
 	}
 	if len(f.releases) != 0 {
 		t.Errorf("a release was made: %v", f.releases)
 	}
 	_ = os.Remove(filepath.Join(dir, "extra"))
+	for _, name := range LicenceFiles() {
+		_ = os.Remove(filepath.Join(dir, name))
+		if err := Publish(context.Background(), forge, "conformance/v0.1.0", dir); err == nil {
+			t.Errorf("a release without %s was accepted", name)
+		}
+		if len(f.releases) != 0 {
+			t.Errorf("a release was made without %s: %v", name, f.releases)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := Publish(context.Background(), Forge{BaseURL: f.srv.URL, Repo: "owner/name"}, "conformance/v0.1.0", dir); err == nil {
 		t.Error("no token was accepted")
 	}

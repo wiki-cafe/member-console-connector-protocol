@@ -87,19 +87,6 @@ func (r *gitRepo) commit(name, email, subject, signedAs string, files map[string
 // signed is the sign-off the commits of other make.
 const signed = other + " <" + otherMail + ">"
 
-// sharedSpec makes spec/s.md on main and on feature, then moves each branch on with a
-// commit that leaves spec/ alone, and leaves feature checked out.
-func (r *gitRepo) sharedSpec() {
-	r.t.Helper()
-	r.git(nil, "checkout", "-q", "main")
-	r.commit("Maint", maintainer, "Seed", "Maint <"+maintainer+">", map[string]string{"spec/s.md": "v1"})
-	r.git(nil, "checkout", "-q", "-B", "feature")
-	r.git(nil, "checkout", "-q", "main")
-	r.commit("Maint", maintainer, "Main moves", "Maint <"+maintainer+">", map[string]string{"m.go": "m"})
-	r.git(nil, "checkout", "-q", "feature")
-	r.commit(other, otherMail, "Feature work", signed, map[string]string{"f.go": "f"})
-}
-
 const (
 	maintainer = "maint@example.test"
 	other      = "Other Person"
@@ -107,12 +94,10 @@ const (
 )
 
 func TestSignoffCheck(t *testing.T) {
-	maint := []string{maintainer}
 	cases := []struct {
-		name        string
-		maintainers []string
-		build       func(r *gitRepo)
-		checked     int
+		name    string
+		build   func(r *gitRepo)
+		checked int
 		// refused are the substrings each refusal contains, one entry per refused commit.
 		refused [][]string
 	}{
@@ -130,7 +115,7 @@ func TestSignoffCheck(t *testing.T) {
 				r.commit(other, otherMail, "Unsigned", "", map[string]string{"a.go": "a"})
 			},
 			checked: 1,
-			refused: [][]string{{"Unsigned", "rule 1", "expected Signed-off-by: " + other + " <" + otherMail + ">", "found no Signed-off-by"}},
+			refused: [][]string{{"Unsigned", "expected Signed-off-by: " + other + " <" + otherMail + ">", "found no Signed-off-by"}},
 		},
 		{
 			name: "trailer naming someone else",
@@ -138,7 +123,7 @@ func TestSignoffCheck(t *testing.T) {
 				r.commit(other, otherMail, "Wrong person", "Someone Else <else@example.test>", map[string]string{"a.go": "a"})
 			},
 			checked: 1,
-			refused: [][]string{{"Wrong person", "rule 1", "found Signed-off-by: Someone Else <else@example.test>"}},
+			refused: [][]string{{"Wrong person", "found Signed-off-by: Someone Else <else@example.test>"}},
 		},
 		{
 			name: "right email under another name",
@@ -146,12 +131,19 @@ func TestSignoffCheck(t *testing.T) {
 				r.commit(other, otherMail, "Wrong name", "Someone Else <"+otherMail+">", map[string]string{"a.go": "a"})
 			},
 			checked: 1,
-			refused: [][]string{{"Wrong name", "rule 1"}},
+			refused: [][]string{{"Wrong name"}},
 		},
 		{
 			name: "email case difference passes",
 			build: func(r *gitRepo) {
 				r.commit(other, otherMail, "Case", other+" <OTHER@Example.Test>", map[string]string{"a.go": "a"})
+			},
+			checked: 1,
+		},
+		{
+			name: "another author's change to proto, spec and vectors passes when signed",
+			build: func(r *gitRepo) {
+				r.commit(other, otherMail, "Definitions", signed, map[string]string{"proto/x.proto": "x", "spec/a.md": "a", "vectors/0.1/y.json": "y"})
 			},
 			checked: 1,
 		},
@@ -165,135 +157,6 @@ func TestSignoffCheck(t *testing.T) {
 				// The merge commit has no sign-off, and its second parent's commit is
 				// the target's, which is not the pull request's own.
 				r.git(identity(other, otherMail), "merge", "-q", "--no-ff", "-m", "Merge target", "main")
-			},
-			checked: 2,
-		},
-		{
-			name:        "spec change by the maintainer passes",
-			maintainers: maint,
-			build: func(r *gitRepo) {
-				r.commit("Maint", "Maint@Example.test", "Spec", "Maint <maint@example.test>", map[string]string{"spec/a.md": "a"})
-			},
-			checked: 1,
-		},
-		{
-			name:        "spec change by another author refused",
-			maintainers: maint,
-			build: func(r *gitRepo) {
-				r.commit(other, otherMail, "Spec by other", other+" <"+otherMail+">", map[string]string{"spec/a.md": "a"})
-			},
-			checked: 1,
-			refused: [][]string{{"Spec by other", "rule 2", "spec/a.md", "found author " + otherMail}},
-		},
-		{
-			name:        "proto and vectors count too",
-			maintainers: maint,
-			build: func(r *gitRepo) {
-				r.commit(other, otherMail, "Proto", other+" <"+otherMail+">", map[string]string{"proto/x.proto": "x"})
-				r.commit(other, otherMail, "Vectors", other+" <"+otherMail+">", map[string]string{"vectors/0.1/y.json": "y"})
-			},
-			checked: 2,
-			refused: [][]string{{"Proto", "rule 2"}, {"Vectors", "rule 2"}},
-		},
-		{
-			name:        "rename out of vectors counts",
-			maintainers: maint,
-			build: func(r *gitRepo) {
-				r.git(nil, "checkout", "-q", "main")
-				r.commit("Maint", maintainer, "Seed", "Maint <"+maintainer+">", map[string]string{"vectors/v.json": strings.Repeat("v\n", 40)})
-				r.git(nil, "checkout", "-q", "-B", "feature")
-				r.git(nil, "mv", "vectors/v.json", "docs-v.json")
-				r.git(identity(other, otherMail), "commit", "-q", "-m", "Move out\n\nSigned-off-by: "+other+" <"+otherMail+">\n")
-			},
-			checked: 1,
-			refused: [][]string{{"Move out", "rule 2", "vectors/v.json"}},
-		},
-		{
-			name:        "rename into spec counts",
-			maintainers: maint,
-			build: func(r *gitRepo) {
-				r.git(nil, "checkout", "-q", "main")
-				r.commit("Maint", maintainer, "Seed", "Maint <"+maintainer+">", map[string]string{"notes.md": strings.Repeat("n\n", 40), "spec/keep.md": "k"})
-				r.git(nil, "checkout", "-q", "-B", "feature")
-				r.git(nil, "mv", "notes.md", "spec/notes.md")
-				r.git(identity(other, otherMail), "commit", "-q", "-m", "Move in\n\nSigned-off-by: "+other+" <"+otherMail+">\n")
-			},
-			checked: 1,
-			refused: [][]string{{"Move in", "rule 2", "spec/notes.md"}},
-		},
-		{
-			name:        "deletion in spec counts",
-			maintainers: maint,
-			build: func(r *gitRepo) {
-				r.git(nil, "checkout", "-q", "main")
-				r.commit("Maint", maintainer, "Seed", "Maint <"+maintainer+">", map[string]string{"spec/d.md": "d"})
-				r.git(nil, "checkout", "-q", "-B", "feature")
-				r.commit(other, otherMail, "Delete", other+" <"+otherMail+">", map[string]string{"spec/d.md": ""})
-			},
-			checked: 1,
-			refused: [][]string{{"Delete", "rule 2", "spec/d.md"}},
-		},
-		{
-			name: "variable unset refuses a spec change",
-			build: func(r *gitRepo) {
-				r.commit("Maint", maintainer, "Spec", "Maint <"+maintainer+">", map[string]string{"spec/a.md": "a"})
-			},
-			checked: 1,
-			refused: [][]string{{"Spec", "rule 2", checks.MaintainerEmailsEnv + " is unset"}},
-		},
-		{
-			name:        "change outside the three directories by another author passes when signed",
-			maintainers: maint,
-			build: func(r *gitRepo) {
-				r.commit(other, otherMail, "Docs", other+" <"+otherMail+">", map[string]string{"docs/a.md": "a", "protocol-notes/b.md": "b", "specs/c.md": "c"})
-			},
-			checked: 1,
-		},
-		{
-			name:        "both rules in one line",
-			maintainers: maint,
-			build: func(r *gitRepo) {
-				r.commit(other, otherMail, "Both", "", map[string]string{"spec/a.md": "a"})
-			},
-			checked: 1,
-			refused: [][]string{{"Both", "rule 1", "rule 2"}},
-		},
-		{
-			name:        "evil merge editing a protected file refused",
-			maintainers: maint,
-			build: func(r *gitRepo) {
-				r.sharedSpec()
-				r.git(identity(other, otherMail), "merge", "-q", "--no-commit", "--no-ff", "main")
-				r.stage(map[string]string{"spec/s.md": "edited by the merge"})
-				r.commitMessage(identity(other, otherMail), "Merge main\n\nSigned-off-by: "+signed+"\n")
-			},
-			checked: 2,
-			refused: [][]string{{"Merge main", "rule 2", "spec/s.md"}},
-		},
-		{
-			name:        "evil merge deleting a protected file refused",
-			maintainers: maint,
-			build: func(r *gitRepo) {
-				r.sharedSpec()
-				r.git(identity(other, otherMail), "merge", "-q", "--no-commit", "--no-ff", "main")
-				r.stage(map[string]string{"spec/s.md": ""})
-				r.commitMessage(identity(other, otherMail), "Merge main\n\nSigned-off-by: "+signed+"\n")
-			},
-			checked: 2,
-			refused: [][]string{{"Merge main", "rule 2", "spec/s.md"}},
-		},
-		{
-			name:        "clean merge of a target that changed spec passes",
-			maintainers: maint,
-			build: func(r *gitRepo) {
-				r.git(nil, "checkout", "-q", "main")
-				r.commit("Maint", maintainer, "Seed", "Maint <"+maintainer+">", map[string]string{"spec/s.md": "v1"})
-				r.git(nil, "checkout", "-q", "-B", "feature")
-				r.commit(other, otherMail, "Feature work", signed, map[string]string{"f.go": "f"})
-				r.git(nil, "checkout", "-q", "main")
-				r.commit("Maint", maintainer, "Spec moves on", "Maint <"+maintainer+">", map[string]string{"spec/s.md": "v2"})
-				r.git(nil, "checkout", "-q", "feature")
-				r.git(identity(other, otherMail), "merge", "-q", "--no-ff", "-m", "Merge main", "main")
 			},
 			checked: 2,
 		},
@@ -317,7 +180,7 @@ func TestSignoffCheck(t *testing.T) {
 				r.commitMessage(identity(other, otherMail), "Early\n\nSigned-off-by: "+signed+"\n\nMore of the body.\n")
 			},
 			checked: 1,
-			refused: [][]string{{"Early", "rule 1", "found no Signed-off-by"}},
+			refused: [][]string{{"Early", "found no Signed-off-by"}},
 		},
 		{
 			name: "sign-off as the title refused",
@@ -325,7 +188,7 @@ func TestSignoffCheck(t *testing.T) {
 				r.commitMessage(identity(other, otherMail), "Signed-off-by: "+signed+"\n\nBody.\n")
 			},
 			checked: 1,
-			refused: [][]string{{"rule 1", "found no Signed-off-by"}},
+			refused: [][]string{{"found no Signed-off-by"}},
 		},
 		{
 			name: "author is not the committer who signs off refused",
@@ -336,35 +199,10 @@ func TestSignoffCheck(t *testing.T) {
 				r.commitMessage(env, "Taken over\n\nBody.\n", "-s")
 			},
 			checked: 1,
-			refused: [][]string{{"Taken over", "rule 1", "Signed-off-by: Committer Person <committer@example.test>"}},
+			refused: [][]string{{"Taken over", "Signed-off-by: Committer Person <committer@example.test>"}},
 		},
 		{
-			name:        "mode change under proto refused",
-			maintainers: maint,
-			build: func(r *gitRepo) {
-				r.git(nil, "checkout", "-q", "main")
-				r.commit("Maint", maintainer, "Seed", "Maint <"+maintainer+">", map[string]string{"proto/run.sh": "x"})
-				r.git(nil, "checkout", "-q", "-B", "feature")
-				r.git(nil, "update-index", "--chmod=+x", "proto/run.sh")
-				r.commitMessage(identity(other, otherMail), "Mode\n\nBody.\n\nSigned-off-by: "+signed+"\n")
-			},
-			checked: 1,
-			refused: [][]string{{"Mode", "rule 2", "proto/run.sh"}},
-		},
-		{
-			name:        "gitlink under proto refused",
-			maintainers: maint,
-			build: func(r *gitRepo) {
-				head := r.git(nil, "rev-parse", "HEAD")
-				r.git(nil, "update-index", "--add", "--cacheinfo", "160000,"+head+",proto/sub")
-				r.commitMessage(identity(other, otherMail), "Link\n\nBody.\n\nSigned-off-by: "+signed+"\n")
-			},
-			checked: 1,
-			refused: [][]string{{"Link", "rule 2", "proto/sub"}},
-		},
-		{
-			name:        "empty commit passes when signed",
-			maintainers: maint,
+			name: "empty commit passes when signed",
 			build: func(r *gitRepo) {
 				r.commit(other, otherMail, "Nothing", signed, nil)
 			},
@@ -384,7 +222,7 @@ func TestSignoffCheck(t *testing.T) {
 			r.commit("Maint", maintainer, "Root", "Maint <"+maintainer+">", map[string]string{"README.md": "r"})
 			r.git(nil, "checkout", "-q", "-b", "feature")
 			c.build(r)
-			n, got, err := checks.CheckSignoff(r.root, "main", "HEAD", c.maintainers)
+			n, got, err := checks.CheckSignoff(r.root, "main", "HEAD")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -408,25 +246,15 @@ func TestSignoffCheck(t *testing.T) {
 func TestSignoffCheckNeedsTheMergeBase(t *testing.T) {
 	r := newGitRepo(t)
 	r.commit("Maint", maintainer, "Root", "Maint <"+maintainer+">", nil)
-	if _, _, err := checks.CheckSignoff(r.root, "origin/main", "HEAD", nil); err == nil {
+	if _, _, err := checks.CheckSignoff(r.root, "origin/main", "HEAD"); err == nil {
 		t.Fatal("a base that does not exist is not an error")
-	}
-}
-
-func TestParseEmails(t *testing.T) {
-	got := checks.ParseEmails(" a@x.test, ,B@x.test,")
-	if len(got) != 2 || got[0] != "a@x.test" || got[1] != "B@x.test" {
-		t.Fatalf("%q", got)
-	}
-	if got := checks.ParseEmails(""); len(got) != 0 {
-		t.Fatalf("%q", got)
 	}
 }
 
 func TestSignoffCheckRefusesARangeOfNoCommits(t *testing.T) {
 	r := newGitRepo(t)
 	r.commit("Maint", maintainer, "Root", "Maint <"+maintainer+">", nil)
-	n, _, err := checks.CheckSignoff(r.root, "HEAD", "HEAD", []string{maintainer})
+	n, _, err := checks.CheckSignoff(r.root, "HEAD", "HEAD")
 	if err == nil || n != 0 || !strings.Contains(err.Error(), "HEAD") {
 		t.Fatalf("checked %d, err %v", n, err)
 	}
@@ -449,7 +277,7 @@ func TestSignoffCheckRefusesAShallowClone(t *testing.T) {
 	}
 	c := &gitRepo{t: t, root: clone}
 	c.git(nil, "fetch", "-q", "--depth", "1", "origin", "+refs/heads/main:refs/remotes/origin/main")
-	n, _, err := checks.CheckSignoff(clone, "origin/main", "HEAD", []string{maintainer})
+	n, _, err := checks.CheckSignoff(clone, "origin/main", "HEAD")
 	if err == nil || n != 0 || !strings.Contains(err.Error(), "too shallow") {
 		t.Fatalf("checked %d, err %v", n, err)
 	}

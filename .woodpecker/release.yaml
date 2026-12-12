@@ -3,7 +3,9 @@
 # Releases the conformance suite as ready-made programs, so that a connector's author
 # needs no Go toolchain. It runs on a `conformance/vX.Y.Z` tag and on nothing else: it
 # builds the five programs (Linux and macOS on amd64 and arm64, Windows on amd64) with
-# Go 1.27, checks each one's build information, and attaches them to the tag's release.
+# Go 1.27, checks each one's build information, and attaches them to the tag's release
+# with the two licence files of the repository's root, which the step copies from there
+# because the conformance module cannot embed them.
 # The token that may write releases is the Woodpecker secret `forge_token`, and the
 # forge's address and the repository come from the pipeline's own CI_FORGE_URL and
 # CI_REPO.
@@ -25,5 +27,5 @@ steps:
         from_secret: forge_token
     commands:
       - cd conformance
-      - go run ./cmd/membcons-release build -tag "$CI_COMMIT_TAG" -out ../dist
+      - go run ./cmd/membcons-release build -tag "$CI_COMMIT_TAG" -licences .. -out ../dist
       - go run ./cmd/membcons-release publish -tag "$CI_COMMIT_TAG" -dir ../dist

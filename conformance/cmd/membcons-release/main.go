@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Command membcons-release builds the programs of a release, checks them, and attaches
-// them to the release on the forge. The pipeline runs it on a `conformance/vX.Y.Z` tag
-// for the conformance suite and on a `sidecar/vX.Y.Z` tag for the sidecar; see
-// docs/maintainers.md.
+// them, with the files of the licences, to the release on the forge. The pipeline runs
+// it on a `conformance/vX.Y.Z` tag for the conformance suite and on a `sidecar/vX.Y.Z`
+// tag for the sidecar; see docs/maintainers.md.
 //
-//	membcons-release build   [-product P] -tag conformance/vX.Y.Z -out DIR
+//	membcons-release build   [-product P] -tag conformance/vX.Y.Z -licences DIR -out DIR
 //	membcons-release check   [-product P] -dir DIR
 //	membcons-release publish [-product P] -tag conformance/vX.Y.Z -dir DIR
 //
 // P is conformance, the default, or sidecar. For the sidecar, -module names the
-// sidecar's module, ../sidecar from the conformance module.
+// sidecar's module, ../sidecar from the conformance module. -licences names the
+// repository's root, .. from the conformance module, where the licence files are: build
+// copies them into the output directory, and a release holds them beside the programs.
 //
 // publish reads the forge's address from FORGE_URL, or CI_FORGE_URL where the pipeline
 // sets it, the repository (owner/name) from FORGE_REPO or CI_REPO, and the token from
@@ -42,6 +44,7 @@ func run(ctx context.Context, args []string) error {
 	name := fs.String("product", "conformance", "the program: conformance or sidecar")
 	dir := fs.String("dir", "", "the directory of the programs")
 	out := fs.String("out", "", "the directory to build into")
+	licences := fs.String("licences", "", "the directory of the licence files, the repository's root")
 	module := fs.String("module", ".", "the module's directory")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
@@ -61,7 +64,7 @@ func run(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		files, err := release.Build(ctx, release.BuildOptions{ModuleDir: *module, OutDir: *out, Version: version, Product: product})
+		files, err := release.Build(ctx, release.BuildOptions{ModuleDir: *module, OutDir: *out, LicenceDir: *licences, Version: version, Product: product})
 		if err != nil {
 			return err
 		}
