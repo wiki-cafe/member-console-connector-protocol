@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 )
 
 func gitIn(t *testing.T, root string, args ...string) string {
@@ -50,5 +51,36 @@ func TestSignoffTakesTheTargetFromThePipelineVariable(t *testing.T) {
 	gitIn(t, root, "commit", "-q", "--allow-empty", "-m", "Unsigned")
 	if err := run(root, "signoff", "", "", false); err == nil || !strings.Contains(err.Error(), "finding") {
 		t.Fatalf("with an unsigned commit: %v", err)
+	}
+}
+
+// approval-notice needs -tag, and a tag that changes neither proto/ nor spec/ since
+// the earlier root-module tag passes without reading the forge.
+func TestApprovalNoticeWithoutTextChange(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	root := t.TempDir()
+	gitIn(t, root, "init", "-q", "-b", "main")
+	if err := os.MkdirAll(root+"/spec", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(root+"/spec/a.md", []byte("text\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, root, "add", "spec/a.md")
+	gitIn(t, root, "commit", "-q", "-m", "Text")
+	gitIn(t, root, "tag", "v0.1.0")
+	gitIn(t, root, "commit", "-q", "--allow-empty", "-m", "Code")
+
+	now := time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)
+	if err := approvalNotice(root, "", "http://127.0.0.1:1", now); err == nil || !strings.Contains(err.Error(), "-tag") {
+		t.Fatalf("without -tag: %v", err)
+	}
+	// The forge address cannot be reached, so a pass shows the forge was not read.
+	if err := approvalNotice(root, "v0.1.1", "http://127.0.0.1:1", now); err != nil {
+		t.Fatalf("with no text change: %v", err)
+	}
+	if err := approvalNotice(root, "v0.2.0", "http://127.0.0.1:1", now); err != nil {
+		t.Fatalf("v0.2.0 with no text change: %v", err)
 	}
 }

@@ -44,6 +44,34 @@ A root-module tag whose release holds a protocol version for the first time, or 
 change to the text of an Approved version, is pushed two weeks or more after an issue
 announced it, because the push approves that text (`GOVERNANCE.md`).
 
+The announcing issue carries the label `approval-notice` and names the tag in its
+title, as `v0.1.0`. The tag is pushed through the check, from the commit it tags:
+
+```sh
+go run ./cmd/membcons-check -tag v0.1.0 approval-notice && git tag v0.1.0 && git push origin v0.1.0
+```
+
+The check passes when neither `proto/` nor `spec/` changed since the highest earlier
+root-module tag, because the tag then approves no text, or when an open issue with the
+label names the tag in its title and was opened two weeks or more before. It reads the
+issues from git.wiki.cafe. Otherwise it fails, so the rest of the line does not run,
+and says from which date the tag can be pushed. The issue is closed once the tag is pushed; a closed issue no longer
+counts.
+
+## Exclusion notices
+
+A contributor excludes a patent from the licence's patent commitment with an Exclusion
+Notice: a pull request that adds an entry under "Exclusions" in `Notices.md`, with what
+that section lists. The licence gives two windows for it: 45 days from the contribution
+whose text needs the patent (section 3.1, "As a Result of Contributions"), and, for text
+the contributor did not write, the time before the version that holds the text is
+approved (section 3.2, "As a Result of a Draft Specification Becoming an Approved
+Specification").
+
+The Maintainer answers such a pull request with its dates against both windows, and
+then decides on the issue that announces the version whether the text changes so that
+it no longer needs the patent. The version's tag waits for that decision.
+
 ## The conformance programs
 
 Pushing a `conformance/vX.Y.Z` tag runs `.woodpecker/release.yaml`. It builds the

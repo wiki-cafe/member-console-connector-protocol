@@ -8,25 +8,30 @@
 // Commands: all (the five checks of the definitions), closed-lists,
 // scalar-presence, reserved-names, personal-data-marks, version-package-kept,
 // generated (the drift check of the generated files), dependencies (no module of
-// the repository depends on a Temporal SDK), breaking (buf breaking from 1.0) and
-// signoff (the sign-off of each commit of a pull request). Run from the repository's
-// root, or give -root.
+// the repository depends on a Temporal SDK), breaking (buf breaking from 1.0),
+// signoff (the sign-off of each commit of a pull request) and approval-notice (run
+// before a root-module tag is pushed: an issue announced the tag two weeks or more
+// before, when the tag approves text; docs/maintainers.md, "Releases"). Run from the
+// repository's root, or give -root.
 package main
 
 import (
 	"archive/tar"
 	"bytes"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
 	"strings"
 	"testing/fstest"
+	"time"
 
 	"membcons.dev/connector/cmd/membcons-check/internal/checks"
 	"membcons.dev/connector/cmd/membcons-check/internal/defs"
@@ -37,8 +42,10 @@ func main() {
 	against := flag.String("against", "", "the last published tag, as a git ref; from 1.0 the baseline of closed-lists and breaking")
 	base := flag.String("base", "", "for signoff, the git ref of the pull request's target branch; by default origin/ and $CI_COMMIT_TARGET_BRANCH")
 	update := flag.Bool("update", false, "rewrite the committed list of scalar-presence or version-package-kept")
+	tag := flag.String("tag", "", "for approval-notice, the root-module tag to push on HEAD, as v0.1.0")
+	forge := flag.String("forge", "https://git.wiki.cafe/api/v1/repos/wiki-cafe/member-console-connector-protocol", "for approval-notice, the repository's API address on its forge")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: membcons-check [-root dir] [-against ref] [-base ref] [-update] all|closed-lists|scalar-presence|reserved-names|personal-data-marks|version-package-kept|generated|dependencies|breaking|signoff")
+		fmt.Fprintln(os.Stderr, "usage: membcons-check [-root dir] [-against ref] [-base ref] [-update] [-tag vX.Y.Z] [-forge url] all|closed-lists|scalar-presence|reserved-names|personal-data-marks|version-package-kept|generated|dependencies|breaking|signoff|approval-notice")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -46,7 +53,13 @@ func main() {
 		flag.Usage()
 		os.Exit(2)
 	}
-	if err := run(*root, flag.Arg(0), *against, *base, *update); err != nil {
+	var err error
+	if flag.Arg(0) == checks.ApprovalNotice {
+		err = approvalNotice(*root, *tag, *forge, time.Now())
+	} else {
+		err = run(*root, flag.Arg(0), *against, *base, *update)
+	}
+	if err != nil {
 		var f failed
 		if errors.As(err, &f) {
 			fmt.Fprintln(os.Stderr, err)
@@ -202,6 +215,37 @@ func breaking(root, against string) error {
 
 // signoff checks the commits of a pull request: those on HEAD that are not on the
 // target branch, which the pipeline has fetched as origin/<target>.
+// approvalNotice checks that tag may be pushed on HEAD now: either it approves no
+// text, or an open issue labelled checks.NoticeLabel announced it checks.NoticePeriod
+// or more before now.
+func approvalNotice(root, tag, forge string, now time.Time) error {
+	if tag == "" {
+		return errors.New("approval-notice: give -tag, the root-module tag to push, as v0.1.0")
+	}
+	need, prev, err := checks.NeedsNotice(root, tag, "HEAD")
+	if err != nil {
+		return err
+	}
+	if !need {
+		fmt.Printf("%s: %s: %s are unchanged since %s, so the tag approves no text and needs no notice\n",
+			checks.ApprovalNotice, tag, strings.Join(checks.SpecPaths, "/ and ")+"/", prev)
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	issues, err := checks.ListNoticeIssues(ctx, http.DefaultClient, forge)
+	if err != nil {
+		return err
+	}
+	is, fs := checks.CheckApprovalNotice(tag, issues, now)
+	if err := report(fs); err != nil {
+		return err
+	}
+	fmt.Printf("%s: %s: issue #%d announced it on %s; push the tag, then close the issue\n",
+		checks.ApprovalNotice, tag, is.Number, is.Created.UTC().Format("2006-01-02"))
+	return nil
+}
+
 func signoff(root, base string) error {
 	if base == "" {
 		target := os.Getenv("CI_COMMIT_TARGET_BRANCH")
