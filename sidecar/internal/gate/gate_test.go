@@ -25,6 +25,11 @@ import (
 	"time"
 )
 
+// This test and the stub are test doubles for the sidecar's own gate, and not a starting
+// point for a connector: the stub stands for an application, and the test does what the
+// suite asks of the author from the stub's memory, which a connector's author does in
+// the real application.
+//
 // The sidecar is held to the conformance suite's core: the suite is built from the
 // repository's source and run against the sidecar program, built from its source, in
 // front of the stub of this package, under each transport. Under push the sidecar

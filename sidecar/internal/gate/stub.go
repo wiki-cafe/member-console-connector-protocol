@@ -4,10 +4,12 @@
 // only what the local interface gives it, and the test that runs the conformance
 // suite's core against the sidecar in front of it, under each transport.
 //
-// The stub is the smallest application that can pass: it keeps an account for each
-// recipient a record gives something to hold, holds what each entry says, and reports
-// back what it holds. It imports no signing code and no Protobuf runtime; it reads and
-// writes the JSON of the local interface.
+// The stub is a test double for the sidecar's own gate, and not a starting point for a
+// connector. It keeps accounts in memory, one for each recipient a record gives
+// something to hold, and the gate's test answers the suite's requests from that memory,
+// so no real application is ever made to hold, refuse or count anything. A connector's
+// code makes its application do those things. It imports no signing code and no
+// Protobuf runtime; it reads and writes the JSON of the local interface.
 package gate
 
 import (

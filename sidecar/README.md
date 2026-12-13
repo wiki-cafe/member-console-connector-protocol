@@ -9,8 +9,10 @@ the loopback interface and imports no signing or Protobuf code.
 An author needs no Go toolchain: each `sidecar/vX.Y.Z` release attaches the program for
 Linux and macOS on amd64 and arm64 and for Windows on amd64, named
 `membcons-sidecar_<os>_<arch>` (`.exe` on Windows). The sidecar passes the conformance
-suite's core on each transport as a connector whose own code does only what this page
-describes; `go test ./...` in this directory runs the suite against it.
+suite's core (the root README's "The core and the command line") on each transport as a
+connector whose own code does only what this page describes; `go test ./...` in this
+directory runs the suite against it, with the test doubles in `internal/gate/`, which
+are not a template for a connector's code (see "The gate's test doubles").
 
 ## What the connector's code does
 
@@ -35,6 +37,9 @@ envelope reaches it, and the sidecar stores a generation as carried out only whe
 code answered `applied`. A record for a recipient the specification reserves for tests
 is carried out in the sidecar's own store and never posted. The sidecar never asks for
 an optional class the manifest does not declare.
+
+`spec/obligations.md`, "What `applied` covers, and the other answers", says when the
+code may answer `applied` and when it gives each other answer.
 
 The local interface listens on `127.0.0.1` and `::1` only. `--listen` and `--connector`
 refuse any address that is not a loopback address.
@@ -198,6 +203,23 @@ authority. The README of the repository's root says how.
 On Linux, `SSL_CERT_FILE` leaves the distribution's certificate directories loaded unless
 `SSL_CERT_DIR` is set too. On Windows and macOS it replaces the platform's trust store:
 only the authorities in the file are trusted.
+
+## Running the conformance suite against a connector behind the sidecar
+
+The root README's "What the suite asks of the author" lists what the suite asks while it
+runs. Each request is carried out in the application, by the connector's code and the
+sidecar together. When the suite asks to restart the connector, stop and start the
+connector's own code as well as the sidecar. When it asks to restart with the store
+deleted, delete the sidecar's `--store` file and leave what the
+application holds as it is.
+
+## The gate's test doubles
+
+`internal/gate/stub.go` and `internal/gate/gate_test.go` are test doubles for the
+sidecar's own gate. The stub is not an application: it holds accounts in memory, and the
+test answers the suite's requests from that memory. A connector for a real application
+neither copies them nor ports them; its code makes the application do what each record
+says and reads what the application holds.
 
 ## The store
 
