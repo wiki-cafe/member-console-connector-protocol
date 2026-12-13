@@ -105,8 +105,10 @@ Everything a connector's author needs is in this repository. In order:
    reads the messages and holds the closed lists' values as constants, and
    `protocol/v0_1/applyloop` carries out records, one recipient at a time, and
    answers them.
-6. Run the conformance suite in `conformance/` against the connector, as the next
-   section says; its reports are kept in `reports/`.
+6. Run the conformance suite in `conformance/` against the connector, as "Running the
+   conformance suite on your machine" below says: the command line, the pairing code
+   and what the suite asks of you while it runs, which you carry out in the real
+   application. Its reports are kept in `reports/`.
 
 The sidecar in `sidecar/` carries the protocol's side for an application that cannot
 serve it itself.
@@ -128,6 +130,64 @@ A pull request to `Notices.md` is made on git.wiki.cafe; the read-only mirror on
 git.coopcloud.tech takes none. `Notices.md` holds the form of an entry.
 
 ## Running the conformance suite on your machine
+
+### The core and the command line
+
+The core is every case the suite registers (`Groups` and `Default` in
+`conformance/suite/registry.go`), grouped by capability.
+A run reports each case as passed, failed or skipped, and the core passes when the
+program exits 0: pairing succeeded and no case failed. A case is reported skipped when
+it needs an optional class the manifest does not declare (`spec/obligations.md`, "The
+minimum connector"), or when it does not apply to the run, as a case of the other
+transport does; its message says which. `--report FILE` also writes the JSON report,
+which the program prints on standard output.
+
+Under pull, the connector calls the console:
+
+```
+membcons-conformance --transport pull --public-url https://localhost:8443 --report report.json
+```
+
+When the run begins, the suite prints the pull code on standard error, under "the pull
+code, for the connector's author to give it", and waits for the connector to pair for
+`--pair-timeout` (ten minutes by default). Give that code to the connector as its pull
+code (`spec/pairing.md`; for the sidecar, "Running under pull" in `sidecar/README.md`).
+
+Under push, the console calls the connector. Start the connector at an https address
+first, read the push code it shows (`spec/pairing.md`; for the sidecar,
+`membcons-sidecar code`), and name both:
+
+```
+membcons-conformance --transport push --public-url https://localhost:8443 \
+  --address https://localhost:9443 --code '<the code the connector shows>' --report report.json
+```
+
+A case that needs a new code names itself on standard error, and the suite reads the
+code from standard input. `membcons-conformance --help` lists the other flags.
+
+### What the suite asks of the author
+
+While it runs, the suite writes to standard error each thing it asks the author to do,
+in the form `the case <identifier> needs you to ...`, and waits for a line on standard
+input; press Enter when it is done. A line that begins with `skip` says the application
+cannot be made to, and fails the case; under pull, a line that begins with `refused`
+says the connector refused the code. The requests are:
+
+- make the application refuse to hold any entry under a key, and later end the refusal;
+- turn a switch off in the application, without a record, for a recipient;
+- count the things the application holds for a recipient under a key, and type the
+  number;
+- restart the connector, keeping its key and its store, or restart it with its key, its
+  pairing and its store deleted and the application left as it is;
+- under pull, give the connector a pull code.
+
+Carry out each request in the application the connector is for, and read the count from
+that application. A request answered from a test double, a script's memory or the
+connector's own store checks that, and not the connector. Restarting the connector
+means restarting every process that belongs to it: its own code as well as a program it
+runs behind, such as the sidecar.
+
+### Trusting the suite's certificates
 
 The suite plays the console, and a connection is HTTPS with a verified certificate on
 your machine as in production. The suite keeps one test authority across runs, in the
