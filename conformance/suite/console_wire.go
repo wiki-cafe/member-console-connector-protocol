@@ -533,7 +533,6 @@ func (s consoleService) Feed(ctx context.Context, req *connect.Request[v0_1.Feed
 	if lost {
 		c.script.FeedLost--
 	}
-	hold := c.script.FeedHold
 	emptyAt := c.script.FeedEmptyAt
 	c.script.FeedEmptyAt = ""
 	c.mu.Unlock()
@@ -557,6 +556,9 @@ func (s consoleService) Feed(ctx context.Context, req *connect.Request[v0_1.Feed
 		c.mu.Lock()
 		due := c.feedDue(after)
 		wake := c.wake
+		// The hold is read at each wake, not once: a poll that was waiting when a case
+		// began to hold the feed must not serve the item the case offers next.
+		hold := c.script.FeedHold
 		c.mu.Unlock()
 		if len(due) > 0 && !hold {
 			out := &v0_1.FeedItems{Position: strconv.Itoa(due[len(due)-1].seq)}
