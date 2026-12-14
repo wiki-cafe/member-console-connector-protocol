@@ -992,6 +992,24 @@ func withoutZeroCounts(entries []*v0_1.ReportedEntry) {
 	}
 }
 
+// storedAnswer is the answer the connector kept to the message of an identifier, nil
+// when it kept none.
+func (c *Connector) storedAnswer(id string) proto.Message {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.answers[id]
+}
+
+// storeAnswer keeps an answer by the identifier of the message it answers.
+func (c *Connector) storeAnswer(id string, m proto.Message) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.answers == nil {
+		c.answers = map[string]proto.Message{}
+	}
+	c.answers[id] = proto.Clone(m)
+}
+
 // guessedKinds reads a body as a connector does that takes an entry kind or a recipient
 // kind it does not know, or that is absent, for `switch` or `person`.
 func guessedKinds(body []byte) []byte {

@@ -864,7 +864,11 @@ func repeatRestores(t *T) error {
 	}
 	r := t.recipient(kind)
 	rec := t.record(r, 1, onSwitch(key))
-	if rep, err := t.Apply(rec); err != nil {
+	// A console sends a record again under the identifier of its first attempt, so both
+	// attempts carry it: a connector that keeps answers by message identifier would
+	// answer the repeat from its store.
+	id := recordID(rec)
+	if rep, err := t.ApplyUnder(id, rec); err != nil {
 		return err
 	} else if err := t.wantOutcome(rep, decode.OutcomeApplied, "a record"); err != nil {
 		return err
@@ -887,7 +891,8 @@ func repeatRestores(t *T) error {
 	}
 	// The record is the same one, at the same generation, with the same content: a
 	// connector that answered from what it stored would leave the application as it is.
-	rep, err := t.Apply(rec)
+	t.Console.Settle(t.Ctx, 1100*time.Millisecond) // the repeat is signed afresh, at another second
+	rep, err := t.ApplyUnder(id, rec)
 	if err != nil {
 		return err
 	}

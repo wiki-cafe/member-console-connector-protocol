@@ -533,6 +533,10 @@ func (c *Connector) answerItem(rt *runtime, pc pairing.PullCode, keys func() sig
 	}
 	switch item.Op {
 	case decode.OpApply:
+		if m, ok := c.storedAnswer(item.Id).(*v0_1.FeedAnswer); ok && c.opts.Faults.AnswersARepeatedIdentifierFromItsStore {
+			_, _, ok := c.exchange(rt, pc.Base, v0_1.PathFeedAnswers, pc.ConnectionID, c.keyNow, keys, decode.OpFeedAnswer, proto.Clone(m), newMessageID("ans_"))
+			return ok
+		}
 		a, err := c.applyRecord(rt.ctx, pc.ConnectionID, loop, item.Record, sawReserved)
 		if err != nil {
 			c.show("the item %s is refused", item.Id)
@@ -541,6 +545,9 @@ func (c *Connector) answerItem(rt *runtime, pc pairing.PullCode, keys func() sig
 		ans.Outcome, ans.NextAction, ans.Recipient = a.Outcome, a.NextAction, a.Recipient
 		ans.AppliedGeneration, ans.BegunGeneration, ans.AppliedContentHash = a.AppliedGeneration, a.BegunGeneration, a.AppliedContentHash
 		ans.Entitlements = a.Entries
+		if c.opts.Faults.AnswersARepeatedIdentifierFromItsStore {
+			c.storeAnswer(item.Id, ans)
+		}
 	case decode.OpReadBack:
 		items, next, err := c.readBack(rt.ctx, pc.ConnectionID, loop, item.Cursor, int(item.Limit), func(items []*v0_1.ReadBackItem, next string) proto.Message {
 			page := proto.Clone(ans).(*v0_1.FeedAnswer)

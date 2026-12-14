@@ -274,6 +274,10 @@ var mutantRows = []mutantRow{
 		push: []string{"protocol-versions/unknown-field-discarded"},
 	},
 	{
+		name: "answers a repeated identifier from what it stored", faults: fixture.Faults{AnswersARepeatedIdentifierFromItsStore: true},
+		push: []string{"connector-obligations/repeat-carried-out-again-restores-the-record"},
+	},
+	{
 		name: "echoes a marker", faults: fixture.Faults{EchoesMarker: true},
 		push: []string{
 			"connector-obligations/reserved-recipient-matches",

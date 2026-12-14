@@ -267,6 +267,11 @@ type Faults struct {
 	// definition has, whose value is an object or an array, where a correct connector
 	// discards every member it does not know (spec/versions.md).
 	RefusesUnknownMembersWithObjectValues bool
+	// AnswersARepeatedIdentifierFromItsStore keeps the answer to each record it was sent,
+	// by the identifier of the message, and answers a message of an identifier it has seen
+	// with the answer it kept, signed afresh, carrying nothing out, where a correct
+	// connector carries a repeat out again (spec/obligations.md).
+	AnswersARepeatedIdentifierFromItsStore bool
 	// EchoesMarker puts the email address of a person's record into the answer, outside
 	// region data.
 	EchoesMarker bool
@@ -483,6 +488,7 @@ type Connector struct {
 	callerKeys     []ed25519.PublicKey             // PinsKeyOfWrongProof: the key of every caller of `pair`
 	lost           bool                            // MakesAgainAfterLostStore: the connector lost its store at least once
 	forgotten      map[string][]*v0_1.ReadBackItem // ListsForgottenInReadBack: what each connection's read-back held of the recipients forgotten
+	answers        map[string]proto.Message        // AnswersARepeatedIdentifierFromItsStore: each answer to a record, by the identifier of the message
 	carried        *carriedEntries                 // AnswersARepeatFromItsStore, ReadsSwitchesFromItsStore: the entries the connector carried out
 
 	// push
@@ -1445,6 +1451,21 @@ func (c *Connector) afterPush(rt *runtime, base, connection string) {
 }
 
 func (s pushService) Apply(ctx context.Context, req *connect.Request[v0_1.Apply]) (*connect.Response[v0_1.ApplyResult], error) {
+	if !s.c.opts.Faults.AnswersARepeatedIdentifierFromItsStore {
+		return s.apply(ctx, req)
+	}
+	id := req.Header().Get("webhook-id")
+	if m, ok := s.c.storedAnswer(id).(*v0_1.ApplyResult); ok {
+		return connect.NewResponse(proto.Clone(m).(*v0_1.ApplyResult)), nil
+	}
+	resp, err := s.apply(ctx, req)
+	if err == nil {
+		s.c.storeAnswer(id, resp.Msg)
+	}
+	return resp, err
+}
+
+func (s pushService) apply(ctx context.Context, req *connect.Request[v0_1.Apply]) (*connect.Response[v0_1.ApplyResult], error) {
 	if !s.c.opts.Faults.touchesApply() {
 		return s.loop().Service().Apply(ctx, req)
 	}
