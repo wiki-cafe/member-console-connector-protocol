@@ -213,9 +213,9 @@ Every apply answer, every feed answer to an apply and every read-back item names
 it has carried out none, and, as `begun_generation`, the highest generation it has begun
 for the recipient, carried out whole or not, never below `applied_generation`, and 0 when
 it has begun none. Both are written on every one, `"0"` included. For each
-limit entry the item and the answer carry `held`, `restricted`, `locked` and
-`before_delete`, and the answer also `moved`, each a whole number written as a string,
-present when 0. For each switch entry they carry `granted` with presence.
+limit entry the item and the answer carry `limit`, the limit the application holds,
+and `held`, `restricted`, `locked` and `before_delete`, and the answer also `moved`,
+each a whole number written as a string, present when 0. For each switch entry they carry `granted` with presence.
 
 ```json
 {"key": "wikifarm_sites", "limit": "1", "held": "8", "restricted": "7", "locked": "0", "before_delete": "0"}
