@@ -286,6 +286,12 @@ var mutantRows = []mutantRow{
 		pull: []string{"protocol-transports/pull-polls-from-the-position-given"},
 	},
 	{
+		// The case is about the code a push connector shows: a pull connector shows none.
+		name: "ends a proved code at the fifth failed proof", faults: fixture.Faults{EndsAProvedCodeAfterFiveFailures: true},
+		push: []string{"connector-pairing/repeated-first-call-answered-again"},
+		pull: []string{},
+	},
+	{
 		name: "skips the verification of the certificate it is served", faults: fixture.Faults{SkipsCertificateVerification: true},
 		push: []string{"connector-pairing/unaccepted-authority-pairs-nothing"},
 	},

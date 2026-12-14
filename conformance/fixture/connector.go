@@ -281,6 +281,11 @@ type Faults struct {
 	// from when the feed answers no item, where a correct connector polls from the
 	// position the answer gives (spec/transports.md, "The feed").
 	KeepsItsPositionOnAnEmptyAnswer bool
+	// EndsAProvedCodeAfterFiveFailures, under push, ends a code a proof has verified with
+	// the fifth failed proof of it and answers every proof after it `no_code`, where a
+	// correct connector checks a proved code until it lapses, and answers a valid proof
+	// under a second key `code_proved_twice` (spec/pairing.md).
+	EndsAProvedCodeAfterFiveFailures bool
 	// SkipsCertificateVerification takes the certificate of the console as it is, on every
 	// call to its base, where a correct connector verifies it and sends nothing to a base
 	// whose certificate it cannot verify (spec/pairing.md, "https").
@@ -502,6 +507,7 @@ type Connector struct {
 	lost           bool                            // MakesAgainAfterLostStore: the connector lost its store at least once
 	forgotten      map[string][]*v0_1.ReadBackItem // ListsForgottenInReadBack: what each connection's read-back held of the recipients forgotten
 	answers        map[string]proto.Message        // AnswersARepeatedIdentifierFromItsStore: each answer to a record, by the identifier of the message
+	provedFailures map[*pairing.Verifier]int       // EndsAProvedCodeAfterFiveFailures: the failed proofs of each proved code
 	carried        *carriedEntries                 // AnswersARepeatFromItsStore, ReadsSwitchesFromItsStore: the entries the connector carried out
 
 	// push
@@ -1420,7 +1426,13 @@ func (s pushService) loop() *applyloop.Loop {
 func (s pushService) Pair(_ context.Context, req *connect.Request[v0_1.Pair]) (*connect.Response[v0_1.PairResult], error) {
 	m := req.Msg
 	v := s.code
+	if s.c.opts.Faults.EndsAProvedCodeAfterFiveFailures && s.c.provedCodeEnded(v) {
+		return connect.NewResponse(&v0_1.PairResult{Outcome: string(pairing.OutcomeNoCode)}), nil
+	}
 	r := v.Handle(time.Now(), m.ConnectionId, m.CallerKey, m.Proof, m.ConsoleBase)
+	if s.c.opts.Faults.EndsAProvedCodeAfterFiveFailures && r.Outcome == pairing.OutcomeProofFailed && v.Why(time.Now()) == pairing.EndProved {
+		s.c.noteProvedFailure(v)
+	}
 	if r.Malformed {
 		// The envelope refuses a malformed call, with HTTP status 400 and no body,
 		// before it reaches here; the helper's own refusal is kept as well, for a

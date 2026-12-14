@@ -992,6 +992,24 @@ func withoutZeroCounts(entries []*v0_1.ReportedEntry) {
 	}
 }
 
+// noteProvedFailure counts a failed proof of a code a proof has verified.
+func (c *Connector) noteProvedFailure(v *pairing.Verifier) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.provedFailures == nil {
+		c.provedFailures = map[*pairing.Verifier]int{}
+	}
+	c.provedFailures[v]++
+}
+
+// provedCodeEnded says whether the failed proofs of a proved code reached the number that
+// ends a code no proof has verified.
+func (c *Connector) provedCodeEnded(v *pairing.Verifier) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.provedFailures[v] >= pairing.MaxFailedProofs
+}
+
 // storedAnswer is the answer the connector kept to the message of an identifier, nil
 // when it kept none.
 func (c *Connector) storedAnswer(id string) proto.Message {

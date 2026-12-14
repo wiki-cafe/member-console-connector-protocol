@@ -351,8 +351,42 @@ func repeatedFirstCall(t *T) error {
 	if rep.Body["answer_key"] != pairing.EncodeKey(first.Key) || rep.Body["answer_proof"] != first.Proof {
 		return t.fail(&Reply{Exchange: rep.Resp.Exchange}, "a repeat of the first call was answered with another answer_key or answer_proof than the first")
 	}
-	// A repeat spends no attempt: five more wrong proofs of another code would be needed
-	// to end it, and the proved code is still checked after them.
+	// A repeat spends no attempt, and a proved code is checked until it lapses, however many
+	// proofs of it fail: a valid proof under a second key is still answered
+	// `code_proved_twice` after five that did (spec/pairing.md).
+	problem := provedCodeStillChecked(t, secret)
+	// The connector is paired again, whatever happened, for the cases after this one.
+	if err := rePair(t); err != nil && problem == nil {
+		return err
+	}
+	return problem
+}
+
+// provedCodeStillChecked sends the proved code as many wrong proofs as end a code that
+// no proof has verified, each answered `proof_failed`, and then a valid proof under a
+// second key, which a connector still checking the code answers `code_proved_twice`: a
+// connector that ended the code with the fifth failed proof answers `no_code`.
+func provedCodeStillChecked(t *T, secret string) error {
+	wrong, err := pairing.GenerateSecret()
+	if err != nil {
+		return err
+	}
+	for i := 1; i <= pairing.MaxFailedProofs; i++ {
+		rep, err := pairCall(t, wrong, t.Console.PrivateKey(), nil)
+		if err != nil {
+			return err
+		}
+		if rep.Status != http.StatusOK || rep.outcome() != decode.PairProofFailed {
+			return t.fail(&Reply{Exchange: rep.Resp.Exchange}, "wrong proof %d of a proved code was answered HTTP status %d, outcome %q, not proof_failed", i, rep.Status, rep.outcome())
+		}
+	}
+	second, err := pairCall(t, secret, randomKey(), nil)
+	if err != nil {
+		return err
+	}
+	if second.outcome() != decode.PairCodeProvedTwice {
+		return t.fail(&Reply{Exchange: second.Resp.Exchange}, "a valid proof under a second key of a proved code, after %d failed proofs of it, was answered %q, not code_proved_twice: a proved code is checked until it lapses", pairing.MaxFailedProofs, second.outcome())
+	}
 	return nil
 }
 
