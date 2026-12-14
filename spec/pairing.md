@@ -116,7 +116,8 @@ a space, a tab, a no-break space or a trailing newline, or with `O` for `0`.
 The field in which an operator types a code SHOULD turn off automatic correction,
 automatic capitals and spell checking.
 
-A code lapses one hour after it is shown. Five failed proofs end it.
+A code lapses one hour after it is shown. Five failed proofs end a code that no proof
+has verified; a proved code is checked until it lapses.
 
 ## The pull code
 
@@ -324,13 +325,14 @@ A side that verifies proofs, which under push is the connector and under pull th
 console:
 
 - verifies a proof before it pins any key;
-- counts each proof that does not verify, and ends the code at the fifth, and one hour
-  after it was made;
+- counts each proof that does not verify, ends at the fifth a code that no proof has
+  verified, and ends every code one hour after it was made;
 - answers a proof of a code that has lapsed, that five failed proofs ended or that it
   does not hold `no_code`, so the sixth proof of an ended code is `no_code`;
 - answers a repeat of the first call with the same key and proof again and spends no
   attempt;
-- keeps checking proofs of a proved code until the code lapses.
+- keeps checking proofs of a proved code until the code lapses, however many fail, so
+  that a valid proof under a second key is still answered `code_proved_twice`.
 
 A push connector answers `paired` with `answer_key`, `answer_proof` and its manifest
 only on a proof that verifies, and a wrong proof `proof_failed` with none of them.
