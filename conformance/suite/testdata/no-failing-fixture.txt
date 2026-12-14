@@ -6,7 +6,6 @@ connector-obligations/switch-off-ends-use-and-on-restores-it
 connector-pairing/answer-proves-the-code
 connector-pairing/code-forms-pair
 connector-pairing/lost-answer-retried-under-the-same-key
-connector-pairing/short-code-or-u-sends-no-proof
 protocol-signatures/key-replaced-shown-and-not-retried
 protocol-signatures/repeated-webhook-id-answered-again
 protocol-signatures/requests-verify-under-the-pinned-key

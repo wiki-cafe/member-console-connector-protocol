@@ -897,7 +897,12 @@ func codeFormsPair(t *T) error {
 }
 
 // shortCodeSendsNoProof gives a pull connector codes whose secret is nine characters or
-// holds a U, and checks it makes no call.
+// holds a U, and checks it makes no call. Each code is watched while the next is made, long
+// enough to tell a connector that sends at once which form it did not refuse, and then every
+// code is watched together for as long as the case waits for the call of a code that is
+// good, the arrival patience, so that a connector that sends late, or on a schedule of its
+// own, does not pass. The long watch is paid once and not for each code: a connector that
+// holds one code at a time, and sends late, sends the proof of the code it holds then.
 func shortCodeSendsNoProof(t *T) error {
 	if err := pullOnly(t); err != nil {
 		return err
@@ -906,6 +911,8 @@ func shortCodeSendsNoProof(t *T) error {
 	if err != nil {
 		return err
 	}
+	start, began := t.Console.EventCount(), time.Now()
+	var entered []string
 	for _, f := range vs.pairing.SecretForms {
 		if f.Verdict == "verifies" {
 			continue
@@ -916,10 +923,15 @@ func shortCodeSendsNoProof(t *T) error {
 			return err
 		}
 		_ = t.Driver.GivePullCode(t.Ctx, code) // a connector may refuse the code outright
+		entered = append(entered, f.Entered)
 		t.Console.Settle(t.Ctx, 800*time.Millisecond)
 		if got := pairingEvents(t, n); len(got) > 0 {
 			return &Failure{Message: fmt.Sprintf("the connector sent a proof for a code whose secret is entered as %q (%s)", f.Entered, f.Name), Sent: got[0].Body}
 		}
+	}
+	if t.Console.Await(t.Ctx, t.patienceForArrival(), func([]Event) bool { return len(pairingEvents(t, start)) > 0 }) {
+		got := pairingEvents(t, start)[0]
+		return &Failure{Message: fmt.Sprintf("the connector sent a proof %v after it was given the first of the codes whose secrets are entered as %q", got.At.Sub(began).Round(time.Second), entered), Sent: got.Body}
 	}
 	return pairPullAgain(t)
 }

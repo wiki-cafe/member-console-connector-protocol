@@ -286,6 +286,12 @@ var mutantRows = []mutantRow{
 		pull: []string{"protocol-transports/pull-polls-from-the-position-given"},
 	},
 	{
+		// The case is about the code a pull console shows: a push connector shows its own.
+		name: "proves a code of a malformed secret three seconds late", faults: fixture.Faults{ProvesAMalformedCodeLate: true},
+		push: []string{},
+		pull: []string{"connector-pairing/short-code-or-u-sends-no-proof"},
+	},
+	{
 		// The case is about the code a push connector shows: a pull connector shows none.
 		name: "ends a proved code at the fifth failed proof", faults: fixture.Faults{EndsAProvedCodeAfterFiveFailures: true},
 		push: []string{"connector-pairing/repeated-first-call-answered-again"},

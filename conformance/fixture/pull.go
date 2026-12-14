@@ -32,6 +32,14 @@ func (c *Connector) GivePullCode(ctx context.Context, code string) error {
 		return errors.New("fixture: a push connector is given no pull code")
 	}
 	pc, err := pairing.ParsePullCode(code)
+	late := false
+	if err != nil && c.opts.Faults.ProvesAMalformedCodeLate {
+		// The form of the secret is not checked: the code is read with a secret that is
+		// well formed, and the proof is made over that.
+		if pc, err = pairing.ParsePullCode(withASecretOfTheRightForm(code)); err == nil {
+			late = true
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -44,9 +52,32 @@ func (c *Connector) GivePullCode(ctx context.Context, code string) error {
 	rt.wg.Add(1)
 	go func() {
 		defer rt.wg.Done()
+		if late {
+			select {
+			case <-time.After(3 * time.Second):
+			case <-rt.ctx.Done():
+				return
+			}
+		}
 		c.pullPair(rt, pc)
 	}()
 	return nil
+}
+
+// withASecretOfTheRightForm gives a code the secret `0123456789`, for the fault that does
+// not check the form of the secret it is given.
+func withASecretOfTheRightForm(code string) string {
+	head, frag, found := strings.Cut(strings.TrimSpace(code), "#")
+	if !found {
+		return code
+	}
+	parts := strings.Split(frag, "&")
+	for i, part := range parts {
+		if strings.HasPrefix(part, "s=") {
+			parts[i] = "s=0123456789"
+		}
+	}
+	return head + "#" + strings.Join(parts, "&")
 }
 
 func (c *Connector) keyNow() ed25519.PrivateKey {

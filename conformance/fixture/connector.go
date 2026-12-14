@@ -281,6 +281,11 @@ type Faults struct {
 	// from when the feed answers no item, where a correct connector polls from the
 	// position the answer gives (spec/transports.md, "The feed").
 	KeepsItsPositionOnAnEmptyAnswer bool
+	// ProvesAMalformedCodeLate, under pull, does not check the form of the secret of a code,
+	// and sends its proof three seconds after it was given the code, where a correct
+	// connector refuses a secret of fewer than ten characters, or with a U in it, and makes
+	// no call (spec/pairing.md).
+	ProvesAMalformedCodeLate bool
 	// EndsAProvedCodeAfterFiveFailures, under push, ends a code a proof has verified with
 	// the fifth failed proof of it and answers every proof after it `no_code`, where a
 	// correct connector checks a proved code until it lapses, and answers a valid proof
