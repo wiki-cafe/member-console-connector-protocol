@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"sort"
@@ -464,6 +465,21 @@ func (c *Console) Withdraw(id string) {
 		}
 	}
 	c.poke()
+}
+
+// PassUnserved moves the head of the feed on by one item that is withdrawn before any
+// connector can be served it, and returns the position the feed has then. A connector
+// that is polling from the position before it is served nothing and is given that
+// position again.
+func (c *Console) PassUnserved() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.feed.seq++
+	id := fmt.Sprintf("withdrawn-%d", c.feed.seq)
+	c.feed.entries = append(c.feed.entries, &feedEntry{
+		seq: c.feed.seq, id: id, item: &v0_1.FeedItem{Id: id, Op: decode.OpApply}, answered: true, reply: make(chan FeedReply, 1),
+	})
+	return strconv.Itoa(c.feed.seq)
 }
 
 // PolledAfterServing says whether the connector polled the feed again after the item

@@ -278,6 +278,10 @@ var mutantRows = []mutantRow{
 		push: []string{"connector-obligations/repeat-carried-out-again-restores-the-record"},
 	},
 	{
+		name: "polls on from the position the feed declared lost", faults: fixture.Faults{KeepsTheLostPosition: true},
+		pull: []string{"protocol-transports/feed-unknown-position-reads-again"},
+	},
+	{
 		name: "echoes a marker", faults: fixture.Faults{EchoesMarker: true},
 		push: []string{
 			"connector-obligations/reserved-recipient-matches",

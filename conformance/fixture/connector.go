@@ -272,6 +272,11 @@ type Faults struct {
 	// with the answer it kept, signed afresh, carrying nothing out, where a correct
 	// connector carries a repeat out again (spec/obligations.md).
 	AnswersARepeatedIdentifierFromItsStore bool
+	// KeepsTheLostPosition, under pull, goes on polling from the position the feed answered
+	// `position_lost` once it has read every record again, where a correct connector polls
+	// from the position the first page gave (spec/transports.md, "A position the console
+	// does not serve").
+	KeepsTheLostPosition bool
 	// EchoesMarker puts the email address of a person's record into the answer, outside
 	// region data.
 	EchoesMarker bool

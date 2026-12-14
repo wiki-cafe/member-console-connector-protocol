@@ -251,11 +251,21 @@ func (c *Connector) pullRun(rt *runtime, pc pairing.PullCode, paired bool) {
 	// afterRead is set from the first page of a full read until the poll that follows it
 	// is answered.
 	afterRead := position != "" && (paired || !finished)
+	// lostPosition is the position the feed declared lost, kept by the fault that goes on
+	// polling from it once the read is over.
+	lostPosition := ""
 	for rt.ctx.Err() == nil {
 		select {
 		case p := <-keep.jump:
 			position = p
 		default:
+		}
+		if lostPosition != "" && reader != nil {
+			select {
+			case <-reader.done:
+				position, lostPosition = lostPosition, ""
+			default:
+			}
 		}
 		if c.opts.Faults.SlowPolls {
 			select {
@@ -290,6 +300,9 @@ func (c *Connector) pullRun(rt *runtime, pc pairing.PullCode, paired bool) {
 			// position saved stays as it was until the read succeeds, and a restart before
 			// then polls from it. A read still under way is replaced by the new one.
 			keep.lost()
+			if c.opts.Faults.KeepsTheLostPosition {
+				lostPosition = position
+			}
 			gen := c.supersedeRead(pc.ConnectionID)
 			if reader != nil {
 				reader.cancel()

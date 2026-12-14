@@ -16,7 +16,6 @@ protocol-specification/switch-extra-fields-read-as-on-or-off
 protocol-specification/switch-granted-absent-reads-off
 protocol-specification/switch-granted-null-reads-off
 protocol-transports/feed-read-while-the-full-read-runs
-protocol-transports/feed-unknown-position-reads-again
 protocol-transports/full-read-pages-to-last
 protocol-transports/pull-feed-item-answered-at-feed-answers
 protocol-transports/pull-first-poll-reads-the-first-kept-item

@@ -1044,32 +1044,53 @@ func feedUnknownPosition(t *T) error {
 	if _, _, err := appliedRecord(t); err != nil {
 		return err
 	}
+	// The feed's head moves past the position the connector polls from, by an item
+	// withdrawn before anything was served, so that the position the first page gives
+	// is not the position that is lost: a connector that polls on from the lost position
+	// would be told apart from one that polls from the first page's.
+	t.Console.PassUnserved()
 	n := t.Console.EventCount()
 	t.Console.SetScript(Script{FeedLost: 1})
 	defer t.Console.SetScript(Script{})
 	var failure error
 	ok := t.Console.Await(t.Ctx, 30*time.Second, func(events []Event) bool {
 		fresh := events[min(n, len(events)):]
+		first := -1
 		for i, e := range fresh {
-			if !strings.HasSuffix(e.Path, v0_1.PathRecords) {
-				continue
+			if strings.HasSuffix(e.Path, v0_1.PathRecords) {
+				if c, _ := bodyMember(e.Body, "cursor"); c == "" {
+					first = i
+					break
+				}
 			}
-			if c, _ := bodyMember(e.Body, "cursor"); c != "" {
-				continue
+		}
+		if first < 0 {
+			return false
+		}
+		// The read began without a cursor, and it ends with its last request for a page.
+		// While it runs the connector reads the feed from the position the first page
+		// gave, and when it is over it goes on from there: a connector that returns to
+		// the position that was lost polls from it, and the console answers it
+		// position_lost again. Two polls after the last page are the first one that began
+		// after the read and one more.
+		last := first
+		for i := first; i < len(fresh); i++ {
+			if strings.HasSuffix(fresh[i].Path, v0_1.PathRecords) {
+				last = i
 			}
-			// The read began without a cursor; afterwards the connector polls the feed from
-			// the position the first page gave.
-			head := t.Console.FeedHead()
-			for _, f := range fresh[i+1:] {
-				if strings.HasSuffix(f.Path, v0_1.PathFeed) {
-					if p, _ := bodyMember(f.Body, "position"); p != head {
-						failure = &Failure{Message: fmt.Sprintf("after it read every record again the connector polled the feed from %q, not from the position %q of the first page", p, head), Sent: f.Body}
-					}
+		}
+		head := t.Console.FeedHead()
+		polls := 0
+		for _, f := range fresh[last+1:] {
+			if strings.HasSuffix(f.Path, v0_1.PathFeed) && !strings.HasSuffix(f.Path, v0_1.PathFeedAnswers) {
+				polls++
+				if p, _ := bodyMember(f.Body, "position"); p != head {
+					failure = &Failure{Message: fmt.Sprintf("after it read every record again the connector polled the feed from %q, not from the position %q of the first page", p, head), Sent: f.Body}
 					return true
 				}
 			}
 		}
-		return false
+		return polls >= 2
 	})
 	if failure != nil {
 		return failure
