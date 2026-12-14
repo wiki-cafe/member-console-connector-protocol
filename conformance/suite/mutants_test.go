@@ -225,6 +225,15 @@ var mutantRows = []mutantRow{
 		push: []string{"connector-obligations/failed-entry-leaves-the-others-carried-out"},
 	},
 	{
+		name: "answers a repeat from what it stored", faults: fixture.Faults{AnswersARepeatFromItsStore: true},
+		push: []string{"connector-obligations/repeat-carried-out-again-restores-the-record"},
+	},
+	{
+		// The read-back after the direct change shows the switch on.
+		name: "answers a repeat and reads back from what it stored", faults: fixture.Faults{AnswersARepeatFromItsStore: true, ReadsSwitchesFromItsStore: true},
+		push: []string{"connector-obligations/repeat-carried-out-again-restores-the-record"},
+	},
+	{
 		name: "echoes a marker", faults: fixture.Faults{EchoesMarker: true},
 		push: []string{
 			"connector-obligations/reserved-recipient-matches",

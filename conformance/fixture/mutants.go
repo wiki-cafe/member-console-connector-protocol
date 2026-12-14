@@ -14,8 +14,10 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect"
@@ -543,6 +545,62 @@ func (s *stopping) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry)
 		s.stopped = true
 	}
 	return n, err
+}
+
+// carriedEntries is what a connector carried out, for each connection and recipient,
+// under each key.
+type carriedEntries struct {
+	mu sync.Mutex
+	by map[string]map[string]decode.Entry
+}
+
+// remembering is an application seen through what the connector carried out: with
+// skips it carries out no entry it carried out before with the same content, and with
+// reads it reports each switch as it last carried it out.
+type remembering struct {
+	applyloop.Application
+	carried      *carriedEntries
+	connection   string
+	skips, reads bool
+}
+
+func (m *remembering) holder(r *v0_1.Recipient) string {
+	return m.connection + " " + r.GetKind() + "/" + r.GetId()
+}
+
+func (m *remembering) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
+	m.carried.mu.Lock()
+	before, ok := m.carried.by[m.holder(r)][e.Key]
+	m.carried.mu.Unlock()
+	if m.skips && ok && reflect.DeepEqual(before, e) {
+		return 0, nil
+	}
+	n, err := m.Application.Carry(ctx, r, e)
+	if err != nil {
+		return n, err
+	}
+	m.carried.mu.Lock()
+	defer m.carried.mu.Unlock()
+	if m.carried.by[m.holder(r)] == nil {
+		m.carried.by[m.holder(r)] = map[string]decode.Entry{}
+	}
+	m.carried.by[m.holder(r)][e.Key] = e
+	return n, nil
+}
+
+func (m *remembering) Read(ctx context.Context, r *v0_1.Recipient, keys []applyloop.KeyRef) ([]applyloop.EntryCounts, error) {
+	counts, err := m.Application.Read(ctx, r, keys)
+	if err != nil || !m.reads {
+		return counts, err
+	}
+	m.carried.mu.Lock()
+	defer m.carried.mu.Unlock()
+	for i := range counts {
+		if e, ok := m.carried.by[m.holder(r)][counts[i].Key]; ok && counts[i].Kind == decode.KindSwitch {
+			counts[i].Granted = e.Granted
+		}
+	}
+	return counts, nil
 }
 
 // applyAnswer is the answer to an apply, as the apply loop's service writes it.

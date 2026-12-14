@@ -796,6 +796,19 @@ func repeatRestores(t *T) error {
 	if err := changer.SwitchOffDirectly(t.Ctx, r, key); err != nil {
 		return err
 	}
+	// A read-back reports what the application holds, so it shows the switch off now. One
+	// that showed it on would come from what the connector stored, and the answer to the
+	// repeat could come from there too, unseen.
+	item, last, err := readBackOf(t, r)
+	if err != nil {
+		return err
+	}
+	if item == nil {
+		return t.fail(last, "the read-back does not list %s", bookKey(r))
+	}
+	if err := t.wantSwitch(last, itemEntry(item, key), key, false, "the read-back after the switch was turned off in the application"); err != nil {
+		return err
+	}
 	// The record is the same one, at the same generation, with the same content: a
 	// connector that answered from what it stored would leave the application as it is.
 	rep, err := t.Apply(rec)
@@ -808,7 +821,7 @@ func repeatRestores(t *T) error {
 	if err := t.wantSwitch(rep, reportedEntry(rep, key), key, true, "the answer to the repeat"); err != nil {
 		return err
 	}
-	item, last, err := readBackOf(t, r)
+	item, last, err = readBackOf(t, r)
 	if err != nil {
 		return err
 	}
