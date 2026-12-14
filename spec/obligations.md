@@ -10,7 +10,9 @@ and `transports.md` how a record arrives.
 
 The conformance suite checks each rule of this page against a connector. A connector
 passes only if it satisfies every rule that applies to the keys and the classes its
-manifest declares.
+manifest declares. The suite of this version checks a limit entry only for how it is
+read: it holds no case yet for the rules below on steps, restriction and counts against
+a limit.
 
 ## The minimum connector
 
@@ -211,9 +213,9 @@ Every apply answer, every feed answer to an apply and every read-back item names
 it has carried out none, and, as `begun_generation`, the highest generation it has begun
 for the recipient, carried out whole or not, never below `applied_generation`, and 0 when
 it has begun none. Both are written on every one, `"0"` included. For each
-limit entry the item and the answer carry `held`, `restricted`, `locked` and
-`before_delete`, and the answer also `moved`, each a whole number written as a string,
-present when 0. For each switch entry they carry `granted` with presence.
+limit entry the item and the answer carry `limit`, the limit the application holds,
+and `held`, `restricted`, `locked` and `before_delete`, and the answer also `moved`,
+each a whole number written as a string, present when 0. For each switch entry they carry `granted` with presence.
 
 ```json
 {"key": "wikifarm_sites", "limit": "1", "held": "8", "restricted": "7", "locked": "0", "before_delete": "0"}
@@ -271,7 +273,7 @@ The other answers are:
 
 | Answer | When |
 | --- | --- |
-| `unlinked` | the recipient has no account in the application yet; carries the generation the connector keeps |
+| `unlinked` | no account in the application is linked to the recipient yet, also when one exists under its identity and the record holds nothing that links it; carries the generation the connector keeps |
 | `linked_elsewhere` | the identity the console sent for the recipient resolves to an account linked to another recipient |
 | `conflict` | the application holds the pushed generation with other content |
 | `forgotten` | the recipient was forgotten (below) |
