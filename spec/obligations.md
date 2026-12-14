@@ -408,10 +408,10 @@ person's records.
 ## Silence changes nothing
 
 A connector does not end any access, take any account out or apply any step because it
-has not heard from the console. However long it has not heard from the console, its
-read-back reports every key as the last record gave. A console that sends nothing for
-twice the read-back interval leaves every key as the last record gave and nothing
-ended.
+has not heard from the console. However long it has not heard from the console, it
+leaves every key as the last record gave, and its read-back reports what the application
+holds. A console that sends nothing for twice the read-back interval leaves every key as
+the last record gave and nothing ended.
 
 ## A connector that declares usage
 
