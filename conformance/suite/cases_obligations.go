@@ -647,7 +647,9 @@ func failedLeavesOthers(t *T) error {
 	}
 	defer func() { _ = refuser.AllowEntries(t.Ctx) }() // the case is over; the author is asked again only if this fails
 	r := t.recipient(kind)
-	rec := t.record(r, 5, onSwitch(key), other)
+	// The refused entry comes first: a connector that stopped at it would leave the
+	// switch after it undone, and the read-back would show it.
+	rec := t.record(r, 5, other, onSwitch(key))
 	rep, err := t.Apply(rec)
 	if err != nil {
 		return err

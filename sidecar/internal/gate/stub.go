@@ -178,29 +178,40 @@ func (s *Stub) records(rec recordJSON) resultJSON {
 	}
 	out := resultJSON{Outcome: "applied"}
 	for _, e := range rec.Entitlements {
-		if s.refused[e.Key] {
-			// The application cannot hold the entry: nothing after it is carried out.
-			return resultJSON{Outcome: "failed"}
-		}
 		x := entryOf(e)
 		old, had := acc.holds[e.Key]
-		acc.holds[e.Key] = x
-		rep := reportedJSON{Key: e.Key}
-		if x.kind == "switch" {
-			g := x.granted
-			rep.Granted = &g
-			if !had || old.granted != x.granted {
-				rep.Moved = num(1)
-			} else {
-				rep.Moved = num(0)
+		if s.refused[e.Key] {
+			// The application cannot hold the entry. The others are carried out all the
+			// same, the record is answered `failed`, and the answer reports what the
+			// application holds under this key.
+			out.Outcome = "failed"
+			if !had {
+				old = entry{kind: x.kind}
 			}
-		} else {
-			rep.limit(x.limit)
-			rep.Moved = num(0)
+			out.Entitlements = append(out.Entitlements, reported(e.Key, old, 0))
+			continue
 		}
-		out.Entitlements = append(out.Entitlements, rep)
+		acc.holds[e.Key] = x
+		var moved int64
+		if x.kind == "switch" && (!had || old.granted != x.granted) {
+			moved = 1
+		}
+		out.Entitlements = append(out.Entitlements, reported(e.Key, x, moved))
 	}
 	return out
+}
+
+// reported is what an answer to a record says of one key: what the application holds
+// under it, and how many things carrying its entry out moved.
+func reported(key string, x entry, moved int64) reportedJSON {
+	rep := reportedJSON{Key: key, Moved: num(moved)}
+	if x.kind == "switch" {
+		g := x.granted
+		rep.Granted = &g
+	} else {
+		rep.limit(x.limit)
+	}
+	return rep
 }
 
 func (s *Stub) counts(it itemJSON) itemJSON {

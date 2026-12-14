@@ -221,6 +221,10 @@ var mutantRows = []mutantRow{
 		},
 	},
 	{
+		name: "stops at the first refused entry", faults: fixture.Faults{StopsAtTheFirstRefusal: true},
+		push: []string{"connector-obligations/failed-entry-leaves-the-others-carried-out"},
+	},
+	{
 		name: "echoes a marker", faults: fixture.Faults{EchoesMarker: true},
 		push: []string{
 			"connector-obligations/reserved-recipient-matches",

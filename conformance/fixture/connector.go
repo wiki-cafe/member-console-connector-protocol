@@ -231,6 +231,9 @@ type Faults struct {
 	// AppliesHalfARecord answers `applied` for a record one of whose entries the
 	// application refused to hold.
 	AppliesHalfARecord bool
+	// StopsAtTheFirstRefusal leaves undone every entry of a record after the first one
+	// the application refuses, where a correct connector carries out every entry it can.
+	StopsAtTheFirstRefusal bool
 	// EchoesMarker puts the email address of a person's record into the answer, outside
 	// region data.
 	EchoesMarker bool
@@ -1216,6 +1219,9 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	}
 	if c.opts.Faults.LinksOneIdentityTwice {
 		app = anonymous{app}
+	}
+	if c.opts.Faults.StopsAtTheFirstRefusal {
+		app = &stopping{Application: app}
 	}
 	return applyloop.New(applyloop.Config{
 		Store:    store,

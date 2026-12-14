@@ -521,6 +521,30 @@ func (l lenient) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (
 	return n, nil
 }
 
+// stopping is an application that, once it refuses an entry of a record, carries out
+// none of the record's later entries.
+type stopping struct {
+	applyloop.Application
+	stopped bool
+}
+
+// Link begins a record, so the next refusal is the record's first.
+func (s *stopping) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
+	s.stopped = false
+	return s.Application.Link(ctx, r, id, entries)
+}
+
+func (s *stopping) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
+	if s.stopped {
+		return 0, errRefused
+	}
+	n, err := s.Application.Carry(ctx, r, e)
+	if err != nil {
+		s.stopped = true
+	}
+	return n, err
+}
+
 // applyAnswer is the answer to an apply, as the apply loop's service writes it.
 func applyAnswer(a applyloop.Answer) *v0_1.ApplyResult {
 	return &v0_1.ApplyResult{
