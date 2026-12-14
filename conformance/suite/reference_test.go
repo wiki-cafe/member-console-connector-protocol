@@ -56,7 +56,10 @@ func runReference(t *testing.T, transport string, keep func(id string) bool) Rep
 func runWith(t *testing.T, transport string, keep func(id string) bool, faults fixture.Faults, edits ...func(*fixture.Options)) Report {
 	t.Helper()
 	cfg, o, _ := startReference(t, transport, keep, faults, edits...)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	// A run of every case against a reference connector under pull takes about ten minutes
+	// where the cases wait for a connector that sends late, and a fault that slows it must
+	// not end it before the last case.
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
 	defer cancel()
 	rep, err := Run(ctx, cfg, o)
 	if err != nil {

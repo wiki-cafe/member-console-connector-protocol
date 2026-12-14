@@ -46,6 +46,10 @@ type Console struct {
 	cert      tls.Certificate
 	rogueCert tls.Certificate
 	useRogue  atomic.Bool
+	// conns are the connections the server holds open, so that a switch of the certificate
+	// can close them.
+	connMu sync.Mutex
+	conns  map[net.Conn]struct{}
 
 	srv *http.Server
 	ln  net.Listener
@@ -169,9 +173,13 @@ func NewConsole(o ConsoleOptions) (*Console, error) {
 		ReadHeaderTimeout: 10 * time.Second,
 		// A handshake a connector refuses, as it must refuse the untrusted
 		// authority's certificate, is not an error of the run.
-		ErrorLog: log.New(io.Discard, "", 0),
+		ErrorLog:  log.New(io.Discard, "", 0),
+		ConnState: c.trackConn,
 		TLSConfig: &tls.Config{
 			MinVersion: tls.VersionTLS12,
+			// No session is resumed, so that a connector that was served one certificate
+			// meets the one the console serves now at its next handshake.
+			SessionTicketsDisabled: true,
 			GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 				if c.useRogue.Load() {
 					return &c.rogueCert, nil
@@ -309,7 +317,42 @@ func (c *Console) PrivateKey() ed25519.PrivateKey {
 // ServeUntrusted makes the console serve the certificate of the authority the
 // connector was not told to trust, for a case that checks the connector pairs with
 // nothing under it, until it is called again with false.
-func (c *Console) ServeUntrusted(on bool) { c.useRogue.Store(on) }
+//
+// The connections open when the console begins to serve the certificate of that authority
+// are closed, idle and in use, so that the connector's next call is made over a handshake
+// that meets the certificate served now, and a connector that kept a connection alive from
+// before the switch has none to send over. A connection made under the certificate the
+// connector accepts is left to the requests it carries when the console returns to it.
+func (c *Console) ServeUntrusted(on bool) {
+	c.useRogue.Store(on)
+	if !on {
+		return
+	}
+	c.connMu.Lock()
+	open := make([]net.Conn, 0, len(c.conns))
+	for conn := range c.conns {
+		open = append(open, conn)
+	}
+	c.connMu.Unlock()
+	for _, conn := range open {
+		_ = conn.Close()
+	}
+}
+
+// trackConn keeps the connections the server holds, for ServeUntrusted.
+func (c *Console) trackConn(conn net.Conn, state http.ConnState) {
+	c.connMu.Lock()
+	defer c.connMu.Unlock()
+	switch state {
+	case http.StateNew:
+		if c.conns == nil {
+			c.conns = map[net.Conn]struct{}{}
+		}
+		c.conns[conn] = struct{}{}
+	case http.StateClosed, http.StateHijacked:
+		delete(c.conns, conn)
+	}
+}
 
 // PullCode is the code a pull connector's author gives it.
 func (c *Console) PullCode() string {

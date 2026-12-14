@@ -286,6 +286,10 @@ var mutantRows = []mutantRow{
 		pull: []string{"protocol-transports/pull-polls-from-the-position-given"},
 	},
 	{
+		name: "skips the verification of the certificate it is served", faults: fixture.Faults{SkipsCertificateVerification: true},
+		push: []string{"connector-pairing/unaccepted-authority-pairs-nothing"},
+	},
+	{
 		name: "echoes a marker", faults: fixture.Faults{EchoesMarker: true},
 		push: []string{
 			"connector-obligations/reserved-recipient-matches",

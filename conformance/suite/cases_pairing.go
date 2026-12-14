@@ -1167,27 +1167,67 @@ func pairingCallPastSixAttempts(t *T) error {
 }
 
 // unacceptedAuthority makes the console present a certificate from an authority the
-// connector was not told to trust and checks the connector pairs with nothing.
+// connector was not told to trust and checks the connector sends nothing to it: under pull
+// it pairs with nothing, and under push it calls nothing (spec/pairing.md, "https").
 func unacceptedAuthority(t *T) error {
-	if err := pullOnly(t); err != nil {
-		return err
+	if t.Config.Transport == Push {
+		return unacceptedAuthorityPush(t)
 	}
 	code, err := t.Console.NewPullCode()
 	if err != nil {
 		return err
 	}
-	n := t.Console.EventCount()
+	// The connections open now were made under the certificate the console served before,
+	// and are closed by the switch, so that the proof must be sent over a handshake that
+	// meets the certificate of the authority the connector does not accept.
 	t.Console.ServeUntrusted(true)
 	defer t.Console.ServeUntrusted(false)
+	n := t.Console.EventCount()
 	if err := t.Driver.GivePullCode(t.Ctx, code); err != nil {
 		return fmt.Errorf("the connector refused the code: %w", err)
 	}
-	t.Console.Settle(t.Ctx, 1500*time.Millisecond)
-	if got := pairingEvents(t, n); len(got) > 0 {
-		return &Failure{Message: "the connector sent a proof over a connection whose certificate no authority it trusts issued", Sent: got[0].Body}
+	// The connector is watched for as long as the case waits for the call of a code that
+	// is good: a connector on a schedule of its own, or one that sends late, sends then.
+	if t.Console.Await(t.Ctx, t.patienceForArrival(), func([]Event) bool { return len(pairingEvents(t, n)) > 0 }) {
+		// The call is answered and the connector goes on before the next case begins.
+		t.Console.Settle(t.Ctx, 1500*time.Millisecond)
+		return &Failure{Message: "the connector sent a proof over a connection whose certificate no authority it trusts issued", Sent: pairingEvents(t, n)[0].Body}
 	}
 	t.Console.ServeUntrusted(false)
 	return pairPullAgain(t)
+}
+
+// unacceptedAuthorityPush restarts a paired push connector while the console presents a
+// certificate from an authority the connector does not accept, and checks that no request
+// reaches the console, which the connector sends to `console_base` first: a push connector
+// "verifies the certificate of `console_base` on every call it makes there and sends
+// nothing to a base whose certificate it cannot verify" (spec/pairing.md, "https"). The
+// console then serves the certificate it accepts and the connector's call must arrive, so
+// that a connector that sends nothing at all does not pass.
+func unacceptedAuthorityPush(t *T) error {
+	// What the connector has in flight from the cases before is over, so that no request of
+	// it is taken for one made under the certificate that is not accepted.
+	t.Console.AwaitQuiet(t.Ctx, 30*time.Second, 500*time.Millisecond, v0_1.PathFeed)
+	t.Console.ServeUntrusted(true)
+	defer t.Console.ServeUntrusted(false)
+	t.Console.Settle(t.Ctx, 300*time.Millisecond)
+	n := t.Console.EventCount()
+	if err := t.Driver.Restart(t.Ctx); err != nil {
+		return err
+	}
+	// A restarted connector announces its manifest at once: the case waits as long as it
+	// does for the first thing a restarted connector does.
+	if t.Console.Await(t.Ctx, restartPatience, func(events []Event) bool { return len(events) > n }) {
+		got := t.Console.EventsFrom(n)[0]
+		return &Failure{Message: fmt.Sprintf("the restarted connector sent %s to the console over a connection whose certificate no authority it trusts issued", got.Path), Sent: got.Body}
+	}
+	t.Console.ServeUntrusted(false)
+	// The connector sends the call again after the wait of its backoff, at most five minutes.
+	if !t.Console.Await(t.Ctx, retry.MaxWait+restartPatience, func([]Event) bool { return len(announcesAfter(t, n)) > 0 }) {
+		return fmt.Errorf("the connector sent nothing to the console once the certificate was one it accepts: a connector that does not call is not one that checks the certificate")
+	}
+	t.Console.AwaitQuiet(t.Ctx, 30*time.Second, 500*time.Millisecond, v0_1.PathFeed)
+	return nil
 }
 
 var _ = sort.Strings

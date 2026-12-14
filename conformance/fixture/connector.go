@@ -281,6 +281,10 @@ type Faults struct {
 	// from when the feed answers no item, where a correct connector polls from the
 	// position the answer gives (spec/transports.md, "The feed").
 	KeepsItsPositionOnAnEmptyAnswer bool
+	// SkipsCertificateVerification takes the certificate of the console as it is, on every
+	// call to its base, where a correct connector verifies it and sends nothing to a base
+	// whose certificate it cannot verify (spec/pairing.md, "https").
+	SkipsCertificateVerification bool
 	// EchoesMarker puts the email address of a person's record into the answer, outside
 	// region data.
 	EchoesMarker bool
@@ -784,7 +788,7 @@ func (c *Connector) client() *http.Client {
 	return &http.Client{
 		Timeout: 30 * time.Second,
 		Transport: &http.Transport{
-			TLSClientConfig:   &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12},
+			TLSClientConfig:   &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12, InsecureSkipVerify: c.opts.Faults.SkipsCertificateVerification},
 			DisableKeepAlives: true,
 			// The answer is read as it came, so that its content coding is the connector's
 			// to read, as it is for a connector that does not use Go's client.
