@@ -19,7 +19,6 @@ protocol-transports/feed-read-while-the-full-read-runs
 protocol-transports/full-read-pages-to-last
 protocol-transports/pull-feed-item-answered-at-feed-answers
 protocol-transports/pull-first-poll-reads-the-first-kept-item
-protocol-transports/pull-polls-from-the-position-given
 protocol-transports/pull-repeated-offer-carried-out-again
 protocol-transports/push-apply-answered-with-in-reply-to
 protocol-transports/read-back-page-no-larger-than-asked

@@ -342,7 +342,9 @@ func (c *Connector) pullRun(rt *runtime, pc pairing.PullCode, paired bool) {
 			keep.answered(item, answered || c.opts.Faults.CountsEveryItemAnswered)
 		}
 		afterRead = false
-		position = items.Position
+		if len(items.Items) > 0 || !c.opts.Faults.KeepsItsPositionOnAnEmptyAnswer {
+			position = items.Position
+		}
 		keep.afterPage(rt.ctx, position)
 		if len(items.Items) == 0 {
 			select {

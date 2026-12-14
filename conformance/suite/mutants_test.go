@@ -282,6 +282,10 @@ var mutantRows = []mutantRow{
 		pull: []string{"protocol-transports/feed-unknown-position-reads-again"},
 	},
 	{
+		name: "keeps its position when the feed answers no item", faults: fixture.Faults{KeepsItsPositionOnAnEmptyAnswer: true},
+		pull: []string{"protocol-transports/pull-polls-from-the-position-given"},
+	},
+	{
 		name: "echoes a marker", faults: fixture.Faults{EchoesMarker: true},
 		push: []string{
 			"connector-obligations/reserved-recipient-matches",

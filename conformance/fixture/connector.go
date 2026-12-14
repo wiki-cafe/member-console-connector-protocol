@@ -277,6 +277,10 @@ type Faults struct {
 	// from the position the first page gave (spec/transports.md, "A position the console
 	// does not serve").
 	KeepsTheLostPosition bool
+	// KeepsItsPositionOnAnEmptyAnswer, under pull, polls again from the position it asked
+	// from when the feed answers no item, where a correct connector polls from the
+	// position the answer gives (spec/transports.md, "The feed").
+	KeepsItsPositionOnAnEmptyAnswer bool
 	// EchoesMarker puts the email address of a person's record into the answer, outside
 	// region data.
 	EchoesMarker bool

@@ -201,7 +201,41 @@ func pullPollsFromPosition(t *T) error {
 	if got != head {
 		return fmt.Errorf("after an item the connector polled the feed from the position %q, not the position %q the console gave", got, head)
 	}
-	return nil
+	return emptyAnswerGivesAPosition(t)
+}
+
+// emptyAnswerGivesAPosition answers one poll with no item and a position later than the
+// one it asked from, which the console gave: an item the console withdrew before any
+// connector was served it left the head of the feed past the connector's position. An
+// empty answer carries "a position the connector sends next" (spec/transports.md, "The
+// feed"), so the next poll names it, and not the position the connector asked from.
+func emptyAnswerGivesAPosition(t *T) error {
+	next := t.Console.PassUnserved()
+	n := t.Console.EventCount()
+	t.Console.SetScript(Script{FeedEmptyAt: next})
+	defer t.Console.SetScript(Script{})
+	var polled []Event
+	ok := t.Console.Await(t.Ctx, 20*time.Second, func(events []Event) bool {
+		polled = polled[:0]
+		for _, e := range events[min(n, len(events)):] {
+			if strings.HasSuffix(e.Path, v0_1.PathFeed) && !strings.HasSuffix(e.Path, v0_1.PathFeedAnswers) {
+				if p, _ := bodyMember(e.Body, "position"); p == next {
+					return true
+				}
+				polled = append(polled, e)
+			}
+		}
+		return false
+	})
+	if ok {
+		return nil
+	}
+	if len(polled) == 0 {
+		return fmt.Errorf("the connector did not poll the feed again")
+	}
+	last := polled[len(polled)-1]
+	got, _ := bodyMember(last.Body, "position")
+	return &Failure{Message: fmt.Sprintf("after an empty answer that gave the position %q the connector polled the feed from %q", next, got), Sent: last.Body}
 }
 
 // pullFirstKeptItem restarts the connector while the feed holds an item for it and checks

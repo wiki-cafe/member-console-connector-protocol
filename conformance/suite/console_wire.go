@@ -53,6 +53,9 @@ type Script struct {
 	FirstPageFeedPosition func(head string) string
 	// FeedLost is how many feed polls are answered `position_lost`.
 	FeedLost int
+	// FeedEmptyAt answers the next feed poll with no item and this position, which the
+	// console gave and which is later than the one the poll asked from, once.
+	FeedEmptyAt string
 	// FeedHold makes the feed answer no item, and give back the position it was asked
 	// from, so that items stay kept in it.
 	FeedHold bool
@@ -531,9 +534,14 @@ func (s consoleService) Feed(ctx context.Context, req *connect.Request[v0_1.Feed
 		c.script.FeedLost--
 	}
 	hold := c.script.FeedHold
+	emptyAt := c.script.FeedEmptyAt
+	c.script.FeedEmptyAt = ""
 	c.mu.Unlock()
 	if lost {
 		return connect.NewResponse(&v0_1.FeedItems{Op: decode.OpPositionLost}), nil
+	}
+	if emptyAt != "" {
+		return connect.NewResponse(&v0_1.FeedItems{Position: emptyAt}), nil
 	}
 	if p := req.Msg.Position; p != "" {
 		n, err := strconv.Atoi(p)
