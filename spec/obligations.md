@@ -271,7 +271,7 @@ The other answers are:
 
 | Answer | When |
 | --- | --- |
-| `unlinked` | the recipient has no account in the application yet; carries the generation the connector keeps |
+| `unlinked` | no account in the application is linked to the recipient yet, also when one exists under its identity and the record holds nothing that links it; carries the generation the connector keeps |
 | `linked_elsewhere` | the identity the console sent for the recipient resolves to an account linked to another recipient |
 | `conflict` | the application holds the pushed generation with other content |
 | `forgotten` | the recipient was forgotten (below) |

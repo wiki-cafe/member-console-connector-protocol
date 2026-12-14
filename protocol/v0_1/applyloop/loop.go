@@ -66,7 +66,8 @@ type Link int
 const (
 	// Linked: the recipient has an account the connector may change.
 	Linked Link = iota
-	// Unlinked: the recipient has no account in the application yet.
+	// Unlinked: no account in the application is linked to the recipient yet, also when
+	// one exists under its identity and the record holds nothing that links it.
 	Unlinked
 	// LinkedElsewhere: the identity resolves to an account linked to another recipient.
 	LinkedElsewhere
