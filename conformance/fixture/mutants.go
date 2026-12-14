@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -45,7 +46,7 @@ type reservedSeen struct{}
 func (f Faults) touchesApply() bool {
 	return f.AnswersTheRecheckUnderTheRecordsIdentifier || f.KeepsMissingKey || f.IgnoresGenerationOrder || f.EchoesMarker ||
 		f.AnswersReservedBeforeReading || f.ActsOnReservedField || f.UnderstatesBegun || f.ExplainsFailure ||
-		f.AppliesWithoutGeneration
+		f.AppliesWithoutGeneration || f.ReadsEveryLimitAsZero || f.ReadsAMissingLimitAsNoLimit
 }
 
 // attemptsBeforeGivingUp is how many attempts of a request of an operation that got no
@@ -442,6 +443,9 @@ func (c *Connector) applyRecord(ctx context.Context, connection string, loop *ap
 		rec = proto.Clone(rec).(*v0_1.Record)
 		rec.Generation = 1
 	}
+	if f.ReadsEveryLimitAsZero || f.ReadsAMissingLimitAsNoLimit {
+		rec = withMisreadLimits(rec, f)
+	}
 	if f.KeepsMissingKey {
 		rec = c.withKept(connection, rec)
 	}
@@ -461,6 +465,26 @@ func (c *Connector) applyRecord(ctx context.Context, connection string, loop *ap
 		}
 	}
 	return a, err
+}
+
+// withMisreadLimits returns the record with each limit entry as a connector with
+// ReadsEveryLimitAsZero or ReadsAMissingLimitAsNoLimit reads it: the limit 0, or the
+// largest limit there is where the record leaves the limit out, writes it null or writes
+// it below 0.
+func withMisreadLimits(rec *v0_1.Record, f Faults) *v0_1.Record {
+	rec = proto.Clone(rec).(*v0_1.Record)
+	for _, e := range rec.Entitlements {
+		if e.Kind != decode.KindLimit {
+			continue
+		}
+		switch {
+		case f.ReadsEveryLimitAsZero:
+			e.Limit = proto.Int64(0)
+		case e.Limit == nil || *e.Limit < 0:
+			e.Limit = proto.Int64(math.MaxInt64)
+		}
+	}
+	return rec
 }
 
 // withKept lists, for each switch the manifest declares for the recipient that the

@@ -279,7 +279,13 @@ type readingEntry struct {
 	Key     string `json:"key"`
 	Kind    string `json:"kind"`
 	Granted *bool  `json:"granted"`
+	Limit   *int64 `json:"limit"`
 }
+
+// priorLimit is the limit a recipient is given before a record whose limit entry leaves
+// the limit out, writes it null or writes it below 0, so that a connector that keeps the
+// limit it held is told apart from one that reads such a limit as 0.
+const priorLimit = 5
 
 func applyOne(t *T, km keyMap, v vec) error {
 	text, ok := km.adapt(v.text(), t.Console.ConnectionID(), t.Console.Tag(), t.Console.NextSeq())
@@ -299,23 +305,40 @@ func applyOne(t *T, km keyMap, v vec) error {
 		return ErrNotApplicable
 	}
 	expect := map[string]bool{}
+	expectLimit := map[string]int64{}
 	listed := false
 	for _, e := range reading.Entries {
-		if e.Kind == decode.KindSwitch {
+		switch e.Kind {
+		case decode.KindSwitch:
 			expect[e.Key] = e.Granted != nil && *e.Granted
+		case decode.KindLimit:
+			expectLimit[e.Key] = 0
+			if e.Limit != nil {
+				expectLimit[e.Key] = *e.Limit
+			}
 		}
 		listed = listed || e.Key == companion
 	}
+	prior, err := limitsWithoutALimit(text)
+	if err != nil {
+		return err
+	}
 	if !listed {
-		var err error
 		if text, err = addEntry(text, map[string]any{"kind": "switch", "key": companion, "granted": true}); err != nil {
 			return err
 		}
 		expect[companion] = true
-	} else if err := linkFirst(t, text, companion); err != nil {
+	} else if err := linkFirst(t, text, onSwitch(companion)); err != nil {
 		// The record is only about the switch, so the recipient is given something to
 		// hold first, and the record then reads it off.
 		return err
+	}
+	if len(prior) > 0 {
+		// A limit the record leaves out reads as 0, so the recipient holds another one
+		// first, and the answer then shows the record's reading and not the old limit.
+		if err := linkFirst(t, text, prior...); err != nil {
+			return err
+		}
 	}
 	rep, err := t.Send(decode.OpApply, []byte(text), patience)
 	if err != nil {
@@ -337,12 +360,63 @@ func applyOne(t *T, km keyMap, v vec) error {
 	for key := range expect {
 		return t.fail(rep, "the answer to %q names no entry for the switch %s", v.Name, key)
 	}
+	// A limit entry reports the limit the application holds, written when it is 0
+	// (spec/json-spelling.md, "Presence"), and the vector's reading says which limit that
+	// is: a limit left out, null or below 0 reads as 0.
+	for _, e := range rep.Entitlements {
+		want, ok := expectLimit[e.Key]
+		if !ok {
+			continue
+		}
+		delete(expectLimit, e.Key)
+		if e.Limit == nil || *e.Limit != want {
+			return t.fail(rep, "the limit %s of %q is reported %s, not %d", e.Key, v.Name, limitText(e.Limit), want)
+		}
+	}
+	for key := range expectLimit {
+		return t.fail(rep, "the answer to %q names no entry for the limit %s", v.Name, key)
+	}
 	return nil
 }
 
+// limitsWithoutALimit returns, for each limit entry of an `apply` body whose limit is
+// left out, null or below 0, an entry of the same key with a limit above 0.
+func limitsWithoutALimit(text string) ([]*v0_1.Entry, error) {
+	var m struct {
+		Record struct {
+			Entitlements []struct {
+				Kind  string          `json:"kind"`
+				Key   string          `json:"key"`
+				Limit json.RawMessage `json:"limit"`
+			} `json:"entitlements"`
+		} `json:"record"`
+	}
+	if err := json.Unmarshal([]byte(text), &m); err != nil {
+		return nil, err
+	}
+	var out []*v0_1.Entry
+	for _, e := range m.Record.Entitlements {
+		if e.Kind != decode.KindLimit {
+			continue
+		}
+		if l := string(e.Limit); l == "" || l == "null" || strings.HasPrefix(l, `"-`) {
+			limit := int64(priorLimit)
+			out = append(out, &v0_1.Entry{Kind: decode.KindLimit, Key: e.Key, Limit: &limit})
+		}
+	}
+	return out, nil
+}
+
+func limitText(l *int64) string {
+	if l == nil {
+		return "absent"
+	}
+	return fmt.Sprintf("%d", *l)
+}
+
 // linkFirst applies a record at generation 1 that gives the recipient of an `apply`
-// body the switch on.
-func linkFirst(t *T, text, key string) error {
+// body these entries, so that the record that follows reads them again.
+func linkFirst(t *T, text string, entries ...*v0_1.Entry) error {
 	var m struct {
 		Record struct {
 			Recipient v0_1.Recipient `json:"recipient"`
@@ -351,12 +425,12 @@ func linkFirst(t *T, text, key string) error {
 	if err := json.Unmarshal([]byte(text), &m); err != nil {
 		return err
 	}
-	rep, err := t.Apply(t.record(&m.Record.Recipient, 1, onSwitch(key)))
+	rep, err := t.Apply(t.record(&m.Record.Recipient, 1, entries...))
 	if err != nil {
 		return err
 	}
 	if rep.Outcome != decode.OutcomeApplied {
-		return t.fail(rep, "a record that turns a switch on was answered %q, not applied", rep.Outcome)
+		return t.fail(rep, "a record that gives the recipient something to hold was answered %q, not applied", rep.Outcome)
 	}
 	return nil
 }

@@ -234,6 +234,28 @@ var mutantRows = []mutantRow{
 		push: []string{"connector-obligations/repeat-carried-out-again-restores-the-record"},
 	},
 	{
+		name: "reads every limit as 0", faults: fixture.Faults{ReadsEveryLimitAsZero: true},
+		// The records of the vectors with a limit above 0 read it as 0, so the reported limit
+		// differs, and a recipient given a limit first holds nothing and is not linked. After
+		// a lost store, the read-back no longer shows the limit the record gave.
+		push: []string{
+			"connector-pairing/store-lost-paired-again-same-counts",
+			"protocol-specification/limit-entry-decodes",
+			"protocol-specification/limit-entry-limit-absent",
+			"protocol-specification/limit-entry-limit-negative",
+			"protocol-specification/limit-entry-limit-null",
+			"protocol-versions/closed-list-values-read-as-unknown",
+		},
+	},
+	{
+		name: "reads a limit left out, null or below 0 as no limit", faults: fixture.Faults{ReadsAMissingLimitAsNoLimit: true},
+		push: []string{
+			"protocol-specification/limit-entry-limit-absent",
+			"protocol-specification/limit-entry-limit-negative",
+			"protocol-specification/limit-entry-limit-null",
+		},
+	},
+	{
 		name: "echoes a marker", faults: fixture.Faults{EchoesMarker: true},
 		push: []string{
 			"connector-obligations/reserved-recipient-matches",

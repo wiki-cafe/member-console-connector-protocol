@@ -243,6 +243,14 @@ type Faults struct {
 	// AnswersARepeatFromItsStore, an answer and a read-back agree with each other and not
 	// with the application.
 	ReadsSwitchesFromItsStore bool
+	// ReadsEveryLimitAsZero hands the application every limit entry with a limit of 0,
+	// whatever the record says, where a correct connector hands it the limit the record
+	// gives.
+	ReadsEveryLimitAsZero bool
+	// ReadsAMissingLimitAsNoLimit hands the application, for a limit entry whose limit is
+	// left out, null or below 0, the largest limit there is, where a correct connector
+	// reads such a limit as 0 (spec/json-spelling.md, "Presence").
+	ReadsAMissingLimitAsNoLimit bool
 	// EchoesMarker puts the email address of a person's record into the answer, outside
 	// region data.
 	EchoesMarker bool

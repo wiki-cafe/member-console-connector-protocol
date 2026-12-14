@@ -10,16 +10,11 @@ connector-pairing/code-forms-pair
 connector-pairing/lost-answer-retried-under-the-same-key
 connector-pairing/repeated-first-call-answered-again
 connector-pairing/short-code-or-u-sends-no-proof
-connector-pairing/store-lost-paired-again-same-counts
 connector-pairing/unaccepted-authority-pairs-nothing
 protocol-signatures/key-replaced-shown-and-not-retried
 protocol-signatures/repeated-webhook-id-answered-again
 protocol-signatures/requests-verify-under-the-pinned-key
 protocol-specification/counts-are-strings-of-zero-or-more
-protocol-specification/limit-entry-decodes
-protocol-specification/limit-entry-limit-absent
-protocol-specification/limit-entry-limit-negative
-protocol-specification/limit-entry-limit-null
 protocol-specification/switch-extra-fields-read-as-on-or-off
 protocol-specification/switch-granted-absent-reads-off
 protocol-specification/switch-granted-null-reads-off
