@@ -238,7 +238,7 @@ var mutantRows = []mutantRow{
 		push: []string{"connector-obligations/repeat-carried-out-again-restores-the-record"},
 	},
 	{
-		name: "reads every limit as 0", faults: fixture.Faults{ReadsEveryLimitAsZero: true},
+		name: "reads every limit as 0", faults: fixture.Faults{ReadsEveryLimitAsZero: true}, groups: true,
 		// The records of the vectors with a limit above 0 read it as 0, so the reported limit
 		// differs, and a recipient given a limit first holds nothing and is not linked. After
 		// a lost store, the read-back no longer shows the limit the record gave.
@@ -252,7 +252,7 @@ var mutantRows = []mutantRow{
 		},
 	},
 	{
-		name: "reads a limit left out, null or below 0 as no limit", faults: fixture.Faults{ReadsAMissingLimitAsNoLimit: true},
+		name: "reads a limit left out, null or below 0 as no limit", faults: fixture.Faults{ReadsAMissingLimitAsNoLimit: true}, groups: true,
 		push: []string{
 			"protocol-specification/limit-entry-limit-absent",
 			"protocol-specification/limit-entry-limit-negative",
@@ -260,31 +260,31 @@ var mutantRows = []mutantRow{
 		},
 	},
 	{
-		name: "leaves out the counts that are 0", faults: fixture.Faults{LeavesOutZeroCounts: true},
+		name: "leaves out the counts that are 0", faults: fixture.Faults{LeavesOutZeroCounts: true}, groups: true,
 		push: []string{"protocol-specification/counts-are-strings-of-zero-or-more"},
 	},
 	{
-		name: "reads the generation it began as the one it carried out", faults: fixture.Faults{ReadsAppliedAsBegun: true},
+		name: "reads the generation it began as the one it carried out", faults: fixture.Faults{ReadsAppliedAsBegun: true}, groups: true,
 		push: []string{"connector-obligations/answer-before-any-applied-generation-carries-zero"},
 	},
 	{
-		name: "declares names without lifecycle", faults: fixture.Faults{DeclaresNamesWithoutLifecycle: true},
+		name: "declares names without lifecycle", faults: fixture.Faults{DeclaresNamesWithoutLifecycle: true}, groups: true,
 		push: []string{"connector-manifest/declared-classes-carry-their-members"},
 	},
 	{
-		name: "refuses an unknown member whose value is an object or an array", faults: fixture.Faults{RefusesUnknownMembersWithObjectValues: true},
+		name: "refuses an unknown member whose value is an object or an array", faults: fixture.Faults{RefusesUnknownMembersWithObjectValues: true}, groups: true,
 		push: []string{"protocol-versions/unknown-field-discarded"},
 	},
 	{
-		name: "answers a repeated identifier from what it stored", faults: fixture.Faults{AnswersARepeatedIdentifierFromItsStore: true},
+		name: "answers a repeated identifier from what it stored", faults: fixture.Faults{AnswersARepeatedIdentifierFromItsStore: true}, groups: true,
 		push: []string{"connector-obligations/repeat-carried-out-again-restores-the-record"},
 	},
 	{
-		name: "polls on from the position the feed declared lost", faults: fixture.Faults{KeepsTheLostPosition: true},
+		name: "polls on from the position the feed declared lost", faults: fixture.Faults{KeepsTheLostPosition: true}, groups: true,
 		pull: []string{"protocol-transports/feed-unknown-position-reads-again"},
 	},
 	{
-		name: "keeps its position when the feed answers no item", faults: fixture.Faults{KeepsItsPositionOnAnEmptyAnswer: true},
+		name: "keeps its position when the feed answers no item", faults: fixture.Faults{KeepsItsPositionOnAnEmptyAnswer: true}, groups: true,
 		pull: []string{"protocol-transports/pull-polls-from-the-position-given"},
 	},
 	{
@@ -295,24 +295,24 @@ var mutantRows = []mutantRow{
 	},
 	{
 		// The case is about the pairing call of a pull connector: a push connector makes none.
-		name: "retries its pairing call with the bytes of the first attempt", faults: fixture.Faults{RetriesItsPairingCallWithStoredBytes: true},
+		name: "retries its pairing call with the bytes of the first attempt", faults: fixture.Faults{RetriesItsPairingCallWithStoredBytes: true}, groups: true,
 		push: []string{},
 		pull: []string{"connector-pairing/lost-answer-retried-under-the-same-key"},
 	},
 	{
 		// The case is about the code a pull console shows: a push connector shows its own.
-		name: "proves a code of a malformed secret three seconds late", faults: fixture.Faults{ProvesAMalformedCodeLate: true},
+		name: "proves a code of a malformed secret three seconds late", faults: fixture.Faults{ProvesAMalformedCodeLate: true}, groups: true,
 		push: []string{},
 		pull: []string{"connector-pairing/short-code-or-u-sends-no-proof"},
 	},
 	{
 		// The case is about the code a push connector shows: a pull connector shows none.
-		name: "ends a proved code at the fifth failed proof", faults: fixture.Faults{EndsAProvedCodeAfterFiveFailures: true},
+		name: "ends a proved code at the fifth failed proof", faults: fixture.Faults{EndsAProvedCodeAfterFiveFailures: true}, groups: true,
 		push: []string{"connector-pairing/repeated-first-call-answered-again"},
 		pull: []string{},
 	},
 	{
-		name: "skips the verification of the certificate it is served", faults: fixture.Faults{SkipsCertificateVerification: true},
+		name: "skips the verification of the certificate it is served", faults: fixture.Faults{SkipsCertificateVerification: true}, groups: true,
 		push: []string{"connector-pairing/unaccepted-authority-pairs-nothing"},
 	},
 	{
