@@ -72,9 +72,11 @@ TLS-terminating proxy to the program behind it is not such a call.
   forwarding header a console reads for the address a pairing proof came from. It is
   empty by default, and no path but the pairing confirmation reads a forwarding
   header.
-- A connector that takes a first call pairs with nothing whose certificate it cannot
-  verify, and a console does the same. A connector that cannot verify the console's
-  certificate sends no proof and pins nothing.
+- A connector or a console that makes a first call pairs with nothing whose
+  certificate it cannot verify. A connector that cannot verify the console's
+  certificate sends no proof and pins nothing. Under push the connector takes the first
+  call, and it verifies the certificate of `console_base` on every call it makes there
+  and sends nothing to a base whose certificate it cannot verify.
 
 Boot validation of a console refuses, in one error that names each setting, an entry
 that is not an `https` origin pattern, a private pattern that matches an origin no
