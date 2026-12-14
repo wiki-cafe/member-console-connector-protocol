@@ -215,7 +215,9 @@ var mutantRows = []mutantRow{
 	},
 	{
 		name: "answers applied for half a record", faults: fixture.Faults{AppliesHalfARecord: true},
+		// The zero case sends a record whose only entry the application refuses.
 		push: []string{
+			"connector-obligations/answer-before-any-applied-generation-carries-zero",
 			"connector-obligations/failed-entry-leaves-the-others-carried-out",
 			"protocol-personal-data/failed-carries-no-reason-or-text",
 		},
@@ -258,6 +260,10 @@ var mutantRows = []mutantRow{
 	{
 		name: "leaves out the counts that are 0", faults: fixture.Faults{LeavesOutZeroCounts: true},
 		push: []string{"protocol-specification/counts-are-strings-of-zero-or-more"},
+	},
+	{
+		name: "reads the generation it began as the one it carried out", faults: fixture.Faults{ReadsAppliedAsBegun: true},
+		push: []string{"connector-obligations/answer-before-any-applied-generation-carries-zero"},
 	},
 	{
 		name: "echoes a marker", faults: fixture.Faults{EchoesMarker: true},

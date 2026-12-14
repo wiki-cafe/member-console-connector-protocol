@@ -1,6 +1,5 @@
 connector-manifest/announces-again-after-a-restart
 connector-manifest/declared-classes-carry-their-members
-connector-obligations/answer-before-any-applied-generation-carries-zero
 connector-obligations/applied-names-the-pushed-generation
 connector-obligations/nothing-is-linked-without-something-held
 connector-obligations/repeat-of-a-record-moves-nothing

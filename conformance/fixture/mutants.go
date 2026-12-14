@@ -886,9 +886,12 @@ func (c *Connector) readBack(ctx context.Context, connection string, loop *apply
 	if err != nil {
 		return items, next, err
 	}
-	if c.opts.Faults.LeavesOutZeroCounts {
-		for _, it := range items {
+	for _, it := range items {
+		if c.opts.Faults.LeavesOutZeroCounts {
 			withoutZeroCounts(it.Entitlements)
+		}
+		if c.opts.Faults.ReadsAppliedAsBegun {
+			it.AppliedGeneration = it.BegunGeneration
 		}
 	}
 	if next != "" || !c.opts.Faults.ListsForgottenInReadBack {

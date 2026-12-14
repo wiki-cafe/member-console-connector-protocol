@@ -255,6 +255,10 @@ type Faults struct {
 	// value is 0, where a correct connector writes it (spec/obligations.md, "The counts
 	// every answer and read-back carries").
 	LeavesOutZeroCounts bool
+	// ReadsAppliedAsBegun names, in every read-back item, the generation it began as the
+	// one it carried out whole, where a correct connector names the highest it carried
+	// out whole (spec/obligations.md, "The counts every answer and read-back carries").
+	ReadsAppliedAsBegun bool
 	// EchoesMarker puts the email address of a person's record into the answer, outside
 	// region data.
 	EchoesMarker bool
@@ -1438,7 +1442,7 @@ func (s pushService) Apply(ctx context.Context, req *connect.Request[v0_1.Apply]
 }
 
 func (s pushService) ReadBack(ctx context.Context, req *connect.Request[v0_1.ReadBack]) (*connect.Response[v0_1.ReadBackResult], error) {
-	if f := s.c.opts.Faults; !f.ListsForgottenInReadBack && !f.LeavesOutZeroCounts {
+	if f := s.c.opts.Faults; !f.ListsForgottenInReadBack && !f.LeavesOutZeroCounts && !f.ReadsAppliedAsBegun {
 		return s.loop().Service().ReadBack(ctx, req)
 	}
 	connection := s.c.verifier(s.rt).Pairing().ConnectionID
