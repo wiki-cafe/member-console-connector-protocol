@@ -158,7 +158,8 @@ var mutantRows = []mutantRow{
 	},
 	{
 		// The connector ends the key as a correct one does and sends under it again ten
-		// seconds later, which the window of fifteen seconds sees on every path.
+		// seconds later: after the four seconds key-replaced-shown-and-not-retried watches,
+		// and within the window of twenty seconds, which sees it on every path.
 		name: "sends under a key that key_replaced ended after a wait", faults: fixture.Faults{SendsUnderAnEndedKeyAfterAWait: true}, groups: true,
 		push: []string{keyEndedRestartCase, keyEndedFullReadCase, keyEndedAnnouncementCase},
 		pull: []string{
