@@ -270,6 +270,10 @@ var mutantRows = []mutantRow{
 		push: []string{"connector-manifest/declared-classes-carry-their-members"},
 	},
 	{
+		name: "refuses an unknown member whose value is an object or an array", faults: fixture.Faults{RefusesUnknownMembersWithObjectValues: true},
+		push: []string{"protocol-versions/unknown-field-discarded"},
+	},
+	{
 		name: "echoes a marker", faults: fixture.Faults{EchoesMarker: true},
 		push: []string{
 			"connector-obligations/reserved-recipient-matches",

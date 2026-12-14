@@ -26,4 +26,3 @@ protocol-transports/push-apply-answered-with-in-reply-to
 protocol-transports/read-back-page-no-larger-than-asked
 protocol-transports/read-back-unchanged-without-messages
 protocol-versions/connector-announces-its-version
-protocol-versions/unknown-field-discarded

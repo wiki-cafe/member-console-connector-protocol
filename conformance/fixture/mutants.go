@@ -23,6 +23,8 @@ import (
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
 
 	"membcons.dev/connector/pairing"
 	"membcons.dev/connector/protocol/v0_1"
@@ -94,7 +96,13 @@ func (f Faults) relaxesEnvelope() bool {
 		f.AcceptsUnsafeWebhookID || f.ForgetsOnAnApplyBody
 }
 
-// read reads a body as a connector does that guesses what it does not know.
+// rewritesBodies says whether a fault reads a body as other than it was sent.
+func (f Faults) rewritesBodies() bool {
+	return f.GuessesAKind || f.GuessesEveryKind || f.RefusesUnknownMembersWithObjectValues
+}
+
+// read reads a body as a connector does that guesses what it does not know, or that
+// refuses a member it does not know whose value is an object or an array.
 func (f Faults) read(body []byte) []byte {
 	if f.GuessesAKind {
 		body = guessed(body)
@@ -102,7 +110,78 @@ func (f Faults) read(body []byte) []byte {
 	if f.GuessesEveryKind {
 		body = guessedKinds(body)
 	}
+	if f.RefusesUnknownMembersWithObjectValues {
+		body = refusedForUnknownMembers(body)
+	}
 	return body
+}
+
+// definedMembers are the names of the members that any message of the definitions has.
+var definedMembers = sync.OnceValue(func() map[string]bool {
+	names := map[string]bool{}
+	protoregistry.GlobalFiles.RangeFilesByPackage("membcons.connector.v0_1", func(fd protoreflect.FileDescriptor) bool {
+		var visit func(ms protoreflect.MessageDescriptors)
+		visit = func(ms protoreflect.MessageDescriptors) {
+			for i := 0; i < ms.Len(); i++ {
+				for j := 0; j < ms.Get(i).Fields().Len(); j++ {
+					names[string(ms.Get(i).Fields().Get(j).Name())] = true
+				}
+				visit(ms.Get(i).Messages())
+			}
+		}
+		visit(fd.Messages())
+		return true
+	})
+	return names
+})
+
+// refusedForUnknownMembers returns the body with each message that holds a member no
+// message defines, whose value is an object or an array, given an operation no connector
+// knows: a decoder that refuses such a member refuses the message, so that a push is
+// answered with a refusal and a feed item is answered with nothing.
+func refusedForUnknownMembers(body []byte) []byte {
+	var top any
+	if json.Unmarshal(body, &top) != nil {
+		return body
+	}
+	known := definedMembers()
+	changed := false
+	// walk returns whether v holds such a member that no message of its own has refused.
+	var walk func(v any) bool
+	walk = func(v any) bool {
+		found := false
+		switch x := v.(type) {
+		case map[string]any:
+			for name, e := range x {
+				switch e.(type) {
+				case map[string]any, []any:
+					found = walk(e) || found
+					if !known[name] {
+						found = true
+					}
+				}
+			}
+			if _, ok := x["op"]; ok && found {
+				x["op"], changed, found = reserved.ListValue, true, false
+			}
+		case []any:
+			for _, e := range x {
+				found = walk(e) || found
+			}
+		}
+		return found
+	}
+	walk(top)
+	if !changed {
+		return body
+	}
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	if enc.Encode(top) != nil {
+		return body
+	}
+	return bytes.TrimSuffix(out.Bytes(), []byte("\n"))
 }
 
 // dropKey is what a connector that takes a refusal for the end of its pairing does: it
@@ -208,7 +287,7 @@ func gunzipUpTo(r io.Reader, limit int64) ([]byte, error) {
 func (c *Connector) faultyRequests(next http.Handler, connection string, pinned func() sign.Keys) http.Handler {
 	f := c.opts.Faults
 	if !f.SkipsSignatureCheck && !f.RefusesReservedField && !f.ActsOnReservedField && !f.PinsKeyOfWrongProof &&
-		!f.GuessesAKind && !f.GuessesEveryKind && !f.relaxesEnvelope() && !f.PairsToAnyConsoleBase &&
+		!f.rewritesBodies() && !f.relaxesEnvelope() && !f.PairsToAnyConsoleBase &&
 		!f.AcceptsMoreThanEightEntries && !f.TakesABodyPastTheBound && !f.CapsACodedBody && !f.TakesACodedBodyPastTheBound &&
 		!f.RefusesACodedBodyAtTheBound && !f.RefusesABodyPastTheBoundWithAnotherStatus && !f.RefusesABodyPastTheBoundWithoutAConnectBody {
 		return next
@@ -305,7 +384,7 @@ func (c *Connector) faultyRequests(next http.Handler, connection string, pinned 
 				}
 			}
 		}
-		if (f.GuessesAKind || f.GuessesEveryKind) && !f.SkipsSignatureCheck {
+		if f.rewritesBodies() && !f.SkipsSignatureCheck {
 			// The connector reads the guess as the message it was sent: it signs it under a key
 			// of its own and trusts that key, as a connector that does not check does.
 			if g := f.read(body); !bytes.Equal(g, body) {
@@ -402,12 +481,12 @@ func (c *Connector) keepCallerKey(r *http.Request) {
 // connector that pins on a wrong proof took from its callers.
 func (c *Connector) trustedKeys(pinned func() sign.Keys) func() sign.Keys {
 	f := c.opts.Faults
-	if !f.SkipsSignatureCheck && !f.PinsKeyOfWrongProof && !f.GuessesAKind && !f.GuessesEveryKind && !f.relaxesEnvelope() && !f.TakesABodyPastTheBound && !f.TakesACodedBodyPastTheBound {
+	if !f.SkipsSignatureCheck && !f.PinsKeyOfWrongProof && !f.rewritesBodies() && !f.relaxesEnvelope() && !f.TakesABodyPastTheBound && !f.TakesACodedBodyPastTheBound {
 		return pinned
 	}
 	return func() sign.Keys {
 		keys := pinned()
-		if f.SkipsSignatureCheck || f.GuessesAKind || f.GuessesEveryKind || f.relaxesEnvelope() || f.TakesABodyPastTheBound || f.TakesACodedBodyPastTheBound {
+		if f.SkipsSignatureCheck || f.rewritesBodies() || f.relaxesEnvelope() || f.TakesABodyPastTheBound || f.TakesACodedBodyPastTheBound {
 			keys = append(keys, c.mutantKey.Public().(ed25519.PublicKey))
 		}
 		c.mu.Lock()

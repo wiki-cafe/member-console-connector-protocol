@@ -263,6 +263,10 @@ type Faults struct {
 	// and a name on its limit, where a console refuses a manifest whose key carries names
 	// while the classes lack either (spec/manifest.md, "The keys").
 	DeclaresNamesWithoutLifecycle bool
+	// RefusesUnknownMembersWithObjectValues refuses a message that holds a member no
+	// definition has, whose value is an object or an array, where a correct connector
+	// discards every member it does not know (spec/versions.md).
+	RefusesUnknownMembersWithObjectValues bool
 	// EchoesMarker puts the email address of a person's record into the answer, outside
 	// region data.
 	EchoesMarker bool
