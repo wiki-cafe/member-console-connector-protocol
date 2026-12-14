@@ -259,6 +259,10 @@ type Faults struct {
 	// one it carried out whole, where a correct connector names the highest it carried
 	// out whole (spec/obligations.md, "The counts every answer and read-back carries").
 	ReadsAppliedAsBegun bool
+	// DeclaresNamesWithoutLifecycle announces the class names without the class lifecycle,
+	// and a name on its limit, where a console refuses a manifest whose key carries names
+	// while the classes lack either (spec/manifest.md, "The keys").
+	DeclaresNamesWithoutLifecycle bool
 	// EchoesMarker puts the email address of a person's record into the answer, outside
 	// region data.
 	EchoesMarker bool
@@ -495,6 +499,16 @@ func New(o Options) (*Connector, error) {
 		o.Manifest = Manifest()
 	}
 	o.Manifest = o.Faults.names(o.Manifest)
+	if o.Faults.DeclaresNamesWithoutLifecycle {
+		o.Manifest = proto.Clone(o.Manifest).(*v0_1.Manifest)
+		o.Manifest.Classes = []string{decode.ClassNames}
+		for _, k := range o.Manifest.Keys {
+			if k.Kind == decode.KindLimit {
+				k.Names = []*v0_1.ManifestName{{Kind: "host", Required: proto.Bool(true)}}
+				break
+			}
+		}
+	}
 	if o.Application == nil {
 		o.Application = NewApplication()
 	}

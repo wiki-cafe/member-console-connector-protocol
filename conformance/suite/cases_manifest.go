@@ -225,32 +225,53 @@ func classesCarryMembers(t *T) error {
 	if err != nil {
 		return err
 	}
-	m := t.Console.Manifest()
-	fail := func(format string, args ...any) error {
-		return &Failure{Message: fmt.Sprintf(format, args...), Sent: raw}
+	if problem := classProblem(t.Console.Manifest(), top); problem != "" {
+		return &Failure{Message: problem, Sent: raw}
 	}
+	return nil
+}
+
+// classProblem returns what a console refuses about the classes a manifest lists and the
+// members each carries (spec/manifest.md, "The classes" and "The keys"), and "" when it
+// refuses none. top is the manifest's members as written, which tell a member that is
+// carried from one that is empty.
+func classProblem(m *v0_1.Manifest, top map[string]json.RawMessage) string {
 	has := func(class string) bool { return contains(m.Classes, class) }
 	seen := map[string]bool{}
 	for _, c := range m.Classes {
 		if seen[c] {
-			return fail("the manifest lists the class %q twice", c)
+			return fmt.Sprintf("the manifest lists the class %q twice", c)
 		}
 		seen[c] = true
 		if !contains(decode.Lists["classes"], c) {
-			return fail("the manifest lists the class %q, which is no class", c)
+			return fmt.Sprintf("the manifest lists the class %q, which is no class", c)
 		}
 	}
 	if has("lifecycle") {
 		if len(m.Operations) == 0 {
-			return fail("the manifest declares the class lifecycle and no operations")
+			return "the manifest declares the class lifecycle and no operations"
+		}
+		if name, twice := repeated(m.Operations); twice {
+			return fmt.Sprintf("the manifest lists the operation %q twice", name)
 		}
 		if contains(m.Operations, "set_status") != (len(m.States) > 0) {
-			return fail("the manifest's states are non-empty exactly when its operations hold set_status, and these are not")
+			return "the manifest's states are non-empty exactly when its operations hold set_status, and these are not"
+		}
+		if name, twice := repeated(m.States); twice {
+			return fmt.Sprintf("the manifest lists the state %q twice", name)
+		}
+		if m.BeforeDelete != "" {
+			if !contains(m.States, m.BeforeDelete) {
+				return fmt.Sprintf("the manifest's before_delete names %q, which its states do not hold", m.BeforeDelete)
+			}
+			if !contains(m.Operations, "set_status") || !contains(m.Operations, "delete") {
+				return "the manifest declares before_delete, and its operations do not hold both set_status and delete"
+			}
 		}
 	} else {
 		for _, name := range []string{"operations", "states", "before_delete"} {
 			if _, ok := top[name]; ok {
-				return fail("the manifest carries `%s` without declaring the class lifecycle", name)
+				return fmt.Sprintf("the manifest carries `%s` without declaring the class lifecycle", name)
 			}
 		}
 	}
@@ -259,12 +280,27 @@ func classesCarryMembers(t *T) error {
 		named = named || len(k.Names) > 0
 	}
 	if has("names") && !named {
-		return fail("the manifest declares the class names and no key carries names")
+		return "the manifest declares the class names and no key carries names"
 	}
 	if named && !has("names") {
-		return fail("a key carries names and the manifest does not declare the class names")
+		return "a key carries names and the manifest does not declare the class names"
 	}
-	return nil
+	if named && !has("lifecycle") {
+		return "a key carries names and the manifest does not declare the class lifecycle"
+	}
+	return ""
+}
+
+// repeated returns the first value a list holds twice.
+func repeated(list []string) (string, bool) {
+	seen := map[string]bool{}
+	for _, s := range list {
+		if seen[s] {
+			return s, true
+		}
+		seen[s] = true
+	}
+	return "", false
 }
 
 // restartAnnouncement restarts the connector and returns the announcement it sends

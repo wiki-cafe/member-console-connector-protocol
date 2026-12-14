@@ -266,6 +266,10 @@ var mutantRows = []mutantRow{
 		push: []string{"connector-obligations/answer-before-any-applied-generation-carries-zero"},
 	},
 	{
+		name: "declares names without lifecycle", faults: fixture.Faults{DeclaresNamesWithoutLifecycle: true},
+		push: []string{"connector-manifest/declared-classes-carry-their-members"},
+	},
+	{
 		name: "echoes a marker", faults: fixture.Faults{EchoesMarker: true},
 		push: []string{
 			"connector-obligations/reserved-recipient-matches",
