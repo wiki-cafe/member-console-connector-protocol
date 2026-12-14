@@ -10,7 +10,9 @@ and `transports.md` how a record arrives.
 
 The conformance suite checks each rule of this page against a connector. A connector
 passes only if it satisfies every rule that applies to the keys and the classes its
-manifest declares.
+manifest declares. The suite of this version checks a limit entry only for how it is
+read: it holds no case yet for the rules below on steps, restriction and counts against
+a limit.
 
 ## The minimum connector
 
