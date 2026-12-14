@@ -1038,8 +1038,15 @@ func secondKeyFirst(t *T) error {
 	return problem
 }
 
-// lostAnswerRetried loses the answer to the first call and checks the retry carries the
-// same key and proof.
+// signedAfresh is how far apart two attempts arrive, at least, for their timestamps to
+// differ: a timestamp has one-second resolution, so two attempts signed within the same
+// second carry the same one, and the margin is for the time a request takes to arrive.
+const signedAfresh = 1500 * time.Millisecond
+
+// lostAnswerRetried loses the answers to the first calls and checks each retry carries the
+// same key and proof under the same identifier, and is signed afresh: a retry that arrives
+// at least 1.5 seconds after the first attempt carries another timestamp and signature,
+// which a connector that sends the stored bytes of its first attempt does not.
 func lostAnswerRetried(t *T) error {
 	if err := pullOnly(t); err != nil {
 		return err
@@ -1050,23 +1057,30 @@ func lostAnswerRetried(t *T) error {
 	}
 	before := t.Console.Pairings()
 	n := t.Console.EventCount()
-	t.Console.SetScript(Script{DropPairAnswers: 1})
+	// Three answers are lost, so that a connector that waits as little as the rules allow,
+	// half a second and then one, sends a call that arrives 1.5 seconds after the first.
+	const lost = 3
+	t.Console.SetScript(Script{DropPairAnswers: lost})
 	defer t.Console.SetScript(Script{})
 	if err := t.Driver.GivePullCode(t.Ctx, code); err != nil {
 		return fmt.Errorf("the connector refused the code: %w", err)
 	}
-	if !t.Console.Await(t.Ctx, 30*time.Second, func([]Event) bool { return len(pairingEvents(t, n)) >= 2 }) {
-		return fmt.Errorf("the connector did not call again after an answer was lost")
+	calls := func() []Event { return pairingEvents(t, n) }
+	if !t.Console.Await(t.Ctx, t.patienceForArrival(), func([]Event) bool { return len(calls()) > 0 }) {
+		return fmt.Errorf("the connector made no pairing call with the code it was given")
 	}
-	calls := pairingEvents(t, n)
-	if len(calls) < 2 {
-		return fmt.Errorf("the connector paired without a second call")
+	for i := 1; i <= lost; i++ {
+		if !t.Console.Await(t.Ctx, retry.Floor(i, 0)+t.patienceForRetry(), func([]Event) bool { return len(calls()) > i }) {
+			return fmt.Errorf("the connector did not call again after %d of its answers were lost", i)
+		}
 	}
+	got := calls()
 	var first v0_1.Pair
-	if err := decode.Unmarshal(calls[0].Body, &first); err != nil {
+	if err := decode.Unmarshal(got[0].Body, &first); err != nil {
 		return err
 	}
-	for _, c := range calls[1:] {
+	fresh := 0
+	for _, c := range got[1:] {
 		var again v0_1.Pair
 		if err := decode.Unmarshal(c.Body, &again); err != nil {
 			return err
@@ -1074,9 +1088,19 @@ func lostAnswerRetried(t *T) error {
 		if again.CallerKey != first.CallerKey || again.Proof != first.Proof {
 			return &Failure{Message: "a call after a lost answer carries another key or proof than the first", Sent: c.Body}
 		}
-		if c.ID != calls[0].ID {
+		if c.ID != got[0].ID {
 			return &Failure{Message: "a call after a lost answer carries another message identifier than the first", Sent: c.Body}
 		}
+		if c.At.Sub(got[0].At) < signedAfresh {
+			continue
+		}
+		fresh++
+		if c.Timestamp == got[0].Timestamp || c.Signature == got[0].Signature {
+			return &Failure{Message: fmt.Sprintf("a call after a lost answer, sent %v after the first, carries the timestamp or the signature of the first: every retry is signed afresh, with a new timestamp", c.At.Sub(got[0].At).Round(100*time.Millisecond)), Sent: c.Body}
+		}
+	}
+	if fresh == 0 {
+		return fmt.Errorf("no pairing call came %v after the first, to show whether a retry is signed afresh", signedAfresh)
 	}
 	return awaitPairing(t, before)
 }

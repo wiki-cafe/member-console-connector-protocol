@@ -118,6 +118,7 @@ var mutantRows = []mutantRow{
 			"protocol-transports/short-retry-after-waited",
 		},
 		pull: []string{
+			"connector-pairing/lost-answer-retried-under-the-same-key",
 			refusedAnnouncementCase,
 			"protocol-transports/bare-503-met-with-own-backoff",
 			refusedFeedAnswerCase,
@@ -284,6 +285,12 @@ var mutantRows = []mutantRow{
 	{
 		name: "keeps its position when the feed answers no item", faults: fixture.Faults{KeepsItsPositionOnAnEmptyAnswer: true},
 		pull: []string{"protocol-transports/pull-polls-from-the-position-given"},
+	},
+	{
+		// The case is about the pairing call of a pull connector: a push connector makes none.
+		name: "retries its pairing call with the bytes of the first attempt", faults: fixture.Faults{RetriesItsPairingCallWithStoredBytes: true},
+		push: []string{},
+		pull: []string{"connector-pairing/lost-answer-retried-under-the-same-key"},
 	},
 	{
 		// The case is about the code a pull console shows: a push connector shows its own.

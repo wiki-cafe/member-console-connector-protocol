@@ -281,6 +281,11 @@ type Faults struct {
 	// from when the feed answers no item, where a correct connector polls from the
 	// position the answer gives (spec/transports.md, "The feed").
 	KeepsItsPositionOnAnEmptyAnswer bool
+	// RetriesItsPairingCallWithStoredBytes, under pull, sends its pairing call again with the
+	// timestamp and signature of its first attempt, and signs every other request afresh,
+	// where a correct connector signs every retry afresh, with a new timestamp
+	// (spec/transports.md, "No answer, and what a sender does").
+	RetriesItsPairingCallWithStoredBytes bool
 	// ProvesAMalformedCodeLate, under pull, does not check the form of the secret of a code,
 	// and sends its proof three seconds after it was given the code, where a correct
 	// connector refuses a secret of fewer than ten characters, or with a U in it, and makes
@@ -507,7 +512,7 @@ type Connector struct {
 	keptGrants     map[string]map[string]bool      // KeepsMissingKey: the switches the last record of each recipient granted
 	seenGeneration map[string]int64                // IgnoresGenerationOrder: the highest generation seen for each recipient
 	mutantKey      ed25519.PrivateKey              // SkipsSignatureCheck: the key the connector signs what it received with
-	stored         map[string]sign.Headers         // RetriesWithStoredBytes: the headers of each request's first attempt
+	stored         map[string]sign.Headers         // RetriesWithStoredBytes, RetriesItsPairingCallWithStoredBytes: the headers of each request's first attempt
 	callerKeys     []ed25519.PublicKey             // PinsKeyOfWrongProof: the key of every caller of `pair`
 	lost           bool                            // MakesAgainAfterLostStore: the connector lost its store at least once
 	forgotten      map[string][]*v0_1.ReadBackItem // ListsForgottenInReadBack: what each connection's read-back held of the recipients forgotten
@@ -817,10 +822,19 @@ func (c *Connector) signTime() time.Time {
 	return time.Now().Add(c.opts.Skew)
 }
 
+// isPairingCall says whether a body is a pairing call's.
+func isPairingCall(body []byte) bool {
+	var m struct {
+		Op string `json:"op"`
+	}
+	return json.Unmarshal(body, &m) == nil && m.Op == decode.OpPair
+}
+
 // headersFor signs an attempt of a request. A connector that retries with stored bytes
-// signs the first attempt and sends its headers again.
+// signs the first attempt and sends its headers again, whichever request it is, or its
+// pairing call alone.
 func (c *Connector) headersFor(req *retry.Request, key ed25519.PrivateKey) (sign.Headers, error) {
-	if !c.opts.Faults.RetriesWithStoredBytes {
+	if !c.opts.Faults.RetriesWithStoredBytes && !(c.opts.Faults.RetriesItsPairingCallWithStoredBytes && isPairingCall(req.Body)) {
 		return req.Sign([]ed25519.PrivateKey{key}, c.signTime())
 	}
 	c.mu.Lock()
