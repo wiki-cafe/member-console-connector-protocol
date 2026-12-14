@@ -231,6 +231,18 @@ type Faults struct {
 	// AppliesHalfARecord answers `applied` for a record one of whose entries the
 	// application refused to hold.
 	AppliesHalfARecord bool
+	// StopsAtTheFirstRefusal leaves undone every entry of a record after the first one
+	// the application refuses, where a correct connector carries out every entry it can.
+	StopsAtTheFirstRefusal bool
+	// AnswersARepeatFromItsStore carries out no entry it carried out before with the same
+	// content, so that a repeated record leaves the application as it is, where a correct
+	// connector carries a repeat out again.
+	AnswersARepeatFromItsStore bool
+	// ReadsSwitchesFromItsStore reports each switch as the connector last carried it out,
+	// where a correct connector reports what the application holds. With
+	// AnswersARepeatFromItsStore, an answer and a read-back agree with each other and not
+	// with the application.
+	ReadsSwitchesFromItsStore bool
 	// EchoesMarker puts the email address of a person's record into the answer, outside
 	// region data.
 	EchoesMarker bool
@@ -447,6 +459,7 @@ type Connector struct {
 	callerKeys     []ed25519.PublicKey             // PinsKeyOfWrongProof: the key of every caller of `pair`
 	lost           bool                            // MakesAgainAfterLostStore: the connector lost its store at least once
 	forgotten      map[string][]*v0_1.ReadBackItem // ListsForgottenInReadBack: what each connection's read-back held of the recipients forgotten
+	carried        *carriedEntries                 // AnswersARepeatFromItsStore, ReadsSwitchesFromItsStore: the entries the connector carried out
 
 	// push
 	code  string
@@ -1216,6 +1229,19 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	}
 	if c.opts.Faults.LinksOneIdentityTwice {
 		app = anonymous{app}
+	}
+	if c.opts.Faults.StopsAtTheFirstRefusal {
+		app = &stopping{Application: app}
+	}
+	if f := c.opts.Faults; f.AnswersARepeatFromItsStore || f.ReadsSwitchesFromItsStore {
+		c.mu.Lock()
+		if c.carried == nil {
+			c.carried = &carriedEntries{by: map[string]map[string]decode.Entry{}}
+		}
+		carried := c.carried
+		c.mu.Unlock()
+		app = &remembering{Application: app, carried: carried, connection: connection,
+			skips: f.AnswersARepeatFromItsStore, reads: f.ReadsSwitchesFromItsStore}
 	}
 	return applyloop.New(applyloop.Config{
 		Store:    store,
