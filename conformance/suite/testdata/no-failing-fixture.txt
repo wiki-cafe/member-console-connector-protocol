@@ -14,7 +14,6 @@ connector-pairing/unaccepted-authority-pairs-nothing
 protocol-signatures/key-replaced-shown-and-not-retried
 protocol-signatures/repeated-webhook-id-answered-again
 protocol-signatures/requests-verify-under-the-pinned-key
-protocol-specification/counts-are-strings-of-zero-or-more
 protocol-specification/switch-extra-fields-read-as-on-or-off
 protocol-specification/switch-granted-absent-reads-off
 protocol-specification/switch-granted-null-reads-off

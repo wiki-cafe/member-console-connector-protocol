@@ -545,7 +545,7 @@ func countsAreStrings(t *T) error {
 	if err != nil {
 		return err
 	}
-	_, pages, err := t.ReadBackAll()
+	items, pages, err := t.ReadBackAll()
 	if err != nil {
 		return err
 	}
@@ -562,6 +562,46 @@ func countsAreStrings(t *T) error {
 		})
 		if bad != "" {
 			return t.fail(rp, "a count the connector sends: %s", bad)
+		}
+	}
+	if km.limit == "" {
+		return nil
+	}
+	// Every limit entry of an answer and of a read-back item carries each of its counts,
+	// written as "0" when it is 0 (spec/obligations.md, "The counts every answer and
+	// read-back carries"; spec/json-spelling.md, "Presence"). The application holds no
+	// things behind this limit, so each count is 0 and a connector that leaves out the
+	// counts that are 0 sends none.
+	if err := wantCounts(t, rep, reportedEntry(rep, km.limit), true, "the answer"); err != nil {
+		return err
+	}
+	last := pages[len(pages)-1]
+	item := items[bookKey(r)]
+	if item == nil {
+		return t.fail(last, "the read-back does not list %s", bookKey(r))
+	}
+	return wantCounts(t, last, itemEntry(item, km.limit), false, "the read-back item")
+}
+
+// wantCounts checks that a reported limit entry carries `limit`, `held`, `restricted`,
+// `locked` and `before_delete`, and `moved` in an answer.
+func wantCounts(t *T, rep *Reply, e *v0_1.ReportedEntry, answer bool, what string) error {
+	if e == nil {
+		return t.fail(rep, "%s names no entry for the limit", what)
+	}
+	counts := []struct {
+		name string
+		n    *int64
+	}{{"limit", e.Limit}, {"held", e.Held}, {"restricted", e.Restricted}, {"locked", e.Locked}, {"before_delete", e.BeforeDelete}}
+	if answer {
+		counts = append(counts, struct {
+			name string
+			n    *int64
+		}{"moved", e.Moved})
+	}
+	for _, c := range counts {
+		if c.n == nil {
+			return t.fail(rep, "%s reports the limit %s without `%s`: a count of 0 is written", what, e.Key, c.name)
 		}
 	}
 	return nil

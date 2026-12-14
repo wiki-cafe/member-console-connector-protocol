@@ -46,7 +46,8 @@ type reservedSeen struct{}
 func (f Faults) touchesApply() bool {
 	return f.AnswersTheRecheckUnderTheRecordsIdentifier || f.KeepsMissingKey || f.IgnoresGenerationOrder || f.EchoesMarker ||
 		f.AnswersReservedBeforeReading || f.ActsOnReservedField || f.UnderstatesBegun || f.ExplainsFailure ||
-		f.AppliesWithoutGeneration || f.ReadsEveryLimitAsZero || f.ReadsAMissingLimitAsNoLimit
+		f.AppliesWithoutGeneration || f.ReadsEveryLimitAsZero || f.ReadsAMissingLimitAsNoLimit ||
+		f.LeavesOutZeroCounts
 }
 
 // attemptsBeforeGivingUp is how many attempts of a request of an operation that got no
@@ -453,6 +454,9 @@ func (c *Connector) applyRecord(ctx context.Context, connection string, loop *ap
 		rec = c.withRaisedGeneration(connection, rec)
 	}
 	a, err := loop.Apply(ctx, rec)
+	if f.LeavesOutZeroCounts {
+		withoutZeroCounts(a.Entries)
+	}
 	if f.EchoesMarker && err == nil && rec.GetEmail() != "" {
 		a.AppliedContentHash = rec.GetEmail()
 	}
@@ -879,12 +883,31 @@ func readBackItemOf(ctx context.Context, loop *applyloop.Loop, r *v0_1.Recipient
 // after the last page.
 func (c *Connector) readBack(ctx context.Context, connection string, loop *applyloop.Loop, cursor string, limit int, answer applyloop.PageAnswer) ([]*v0_1.ReadBackItem, string, error) {
 	items, next, err := loop.ReadBackIn(ctx, cursor, limit, answer)
-	if err != nil || next != "" || !c.opts.Faults.ListsForgottenInReadBack {
+	if err != nil {
 		return items, next, err
+	}
+	if c.opts.Faults.LeavesOutZeroCounts {
+		for _, it := range items {
+			withoutZeroCounts(it.Entitlements)
+		}
+	}
+	if next != "" || !c.opts.Faults.ListsForgottenInReadBack {
+		return items, next, nil
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return append(items, c.forgotten[connection]...), next, nil
+}
+
+// withoutZeroCounts leaves out of each reported entry every count whose value is 0.
+func withoutZeroCounts(entries []*v0_1.ReportedEntry) {
+	for _, e := range entries {
+		for _, n := range []**int64{&e.Held, &e.Restricted, &e.Locked, &e.BeforeDelete, &e.Moved} {
+			if *n != nil && **n == 0 {
+				*n = nil
+			}
+		}
+	}
 }
 
 // guessedKinds reads a body as a connector does that takes an entry kind or a recipient

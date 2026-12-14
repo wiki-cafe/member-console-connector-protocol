@@ -256,6 +256,10 @@ var mutantRows = []mutantRow{
 		},
 	},
 	{
+		name: "leaves out the counts that are 0", faults: fixture.Faults{LeavesOutZeroCounts: true},
+		push: []string{"protocol-specification/counts-are-strings-of-zero-or-more"},
+	},
+	{
 		name: "echoes a marker", faults: fixture.Faults{EchoesMarker: true},
 		push: []string{
 			"connector-obligations/reserved-recipient-matches",
