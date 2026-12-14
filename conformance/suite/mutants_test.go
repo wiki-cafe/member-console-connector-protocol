@@ -287,6 +287,12 @@ var mutantRows = []mutantRow{
 		pull: []string{"protocol-transports/pull-polls-from-the-position-given"},
 	},
 	{
+		// The case is about the feed under pull: a push connector reads none.
+		name: "reads no feed between the first page of its full read and the last", faults: fixture.Faults{StopsReadingTheFeedDuringARead: true}, groups: true,
+		push: []string{},
+		pull: []string{"protocol-transports/feed-read-while-the-full-read-runs"},
+	},
+	{
 		// The case is about the pairing call of a pull connector: a push connector makes none.
 		name: "retries its pairing call with the bytes of the first attempt", faults: fixture.Faults{RetriesItsPairingCallWithStoredBytes: true},
 		push: []string{},

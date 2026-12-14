@@ -278,6 +278,15 @@ func (c *Connector) pullRun(rt *runtime, pc pairing.PullCode, paired bool) {
 			return
 		}
 	}
+	// position is the first page's, which has come, unless the read's first request was
+	// refused: the feed is then read from no position until it does.
+	if c.opts.Faults.StopsReadingTheFeedDuringARead && reader != nil && position != "" {
+		select {
+		case <-reader.done:
+		case <-rt.ctx.Done():
+			return
+		}
+	}
 	idle := 0
 	// afterRead is set from the first page of a full read until the poll that follows it
 	// is answered.

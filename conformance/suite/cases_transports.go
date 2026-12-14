@@ -1135,6 +1135,12 @@ func feedUnknownPosition(t *T) error {
 	return nil
 }
 
+// feedWhileFullRead offers an item through the feed while the connector reads the pages of
+// a full read, and holds every request for a later page until the item has been answered,
+// so that only a connector that reads the feed while the read runs is given its next
+// page: a connector that stops reading the feed once the first page arrives, and gives a
+// page a short time to come, is never answered the page it asks for (spec/transports.md,
+// "The paged full read").
 func feedWhileFullRead(t *T) error {
 	if err := only(t, Pull); err != nil {
 		return err
@@ -1149,34 +1155,40 @@ func feedWhileFullRead(t *T) error {
 	book.mu.Unlock()
 	restore := withPageSize(t, 1)
 	defer restore()
-	var served, landed bool
+	var landed bool
 	var item *v0_1.Record
+	var itemBody []byte
+	var offer sync.Once
 	done := make(chan struct{})
 	t.Console.SetScript(Script{FullReadPage: func(page int, cursor string) {
-		if page != 2 || served {
+		if page < 2 {
 			return
 		}
-		served = true
-		defer close(done)
-		// The first page was served, and its record lowers now: it reaches the connector
-		// through the feed before the connector is given the last page.
-		rec := t.record(first.Recipient, first.Generation+1, first.Entitlements...)
-		body, err := t.ApplyBody(rec)
-		if err != nil {
-			return
-		}
-		raw, _, err := pullItem(decode.OpApply, recordID(rec), body)
-		if err != nil {
-			return
-		}
-		item = rec
-		reply := t.Console.Offer(&v0_1.FeedItem{Id: recordID(rec), Op: decode.OpApply}, raw, "")
-		select {
-		case <-reply:
-			landed = true
-		case <-time.After(patience):
-			t.Console.Withdraw(recordID(rec))
-		}
+		// The first request for a page after the first offers the item; every request for a
+		// later page, that one and the ones that follow it, waits here until the item was
+		// answered, or until the case gave up waiting for it.
+		offer.Do(func() {
+			defer close(done)
+			// The first page was served, and its record lowers now: it reaches the connector
+			// through the feed before the connector is given the last page.
+			rec := t.record(first.Recipient, first.Generation+1, first.Entitlements...)
+			body, err := t.ApplyBody(rec)
+			if err != nil {
+				return
+			}
+			raw, _, err := pullItem(decode.OpApply, recordID(rec), body)
+			if err != nil {
+				return
+			}
+			item, itemBody = rec, raw
+			reply := t.Console.Offer(&v0_1.FeedItem{Id: recordID(rec), Op: decode.OpApply}, raw, "")
+			select {
+			case <-reply:
+				landed = true
+			case <-time.After(patience):
+				t.Console.Withdraw(recordID(rec))
+			}
+		})
 	}})
 	if _, err := readAgain(t); err != nil {
 		return err
@@ -1189,7 +1201,7 @@ func feedWhileFullRead(t *T) error {
 		return t.Ctx.Err()
 	}
 	if !landed {
-		return fmt.Errorf("the connector, while it read the full read's pages, did not carry out the record %s the feed gave it before the last page", recordID(item))
+		return &Failure{Message: fmt.Sprintf("the connector, while it read the full read's pages, did not carry out the record %s the feed gave it before the last page", recordID(item)), Sent: itemBody}
 	}
 	t.Console.Book(item)
 	return nil

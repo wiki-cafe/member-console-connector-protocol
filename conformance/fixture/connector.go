@@ -281,6 +281,12 @@ type Faults struct {
 	// from when the feed answers no item, where a correct connector polls from the
 	// position the answer gives (spec/transports.md, "The feed").
 	KeepsItsPositionOnAnEmptyAnswer bool
+	// StopsReadingTheFeedDuringARead, under pull, reads no feed from the first page of the
+	// full read that follows a pairing until its last page has come, and gives each request
+	// for a page after the first five seconds to be answered, where a correct connector
+	// reads the feed while the read runs, so that a record that lowers after its page was
+	// served reaches it before the last page (spec/transports.md, "The paged full read").
+	StopsReadingTheFeedDuringARead bool
 	// RetriesItsPairingCallWithStoredBytes, under pull, sends its pairing call again with the
 	// timestamp and signature of its first attempt, and signs every other request afresh,
 	// where a correct connector signs every retry afresh, with a new timestamp
@@ -822,6 +828,15 @@ func (c *Connector) signTime() time.Time {
 	return time.Now().Add(c.opts.Skew)
 }
 
+// asksForALaterPage says whether a request for a page of the full read names a cursor, and
+// so asks for a page after the first.
+func asksForALaterPage(body []byte) bool {
+	var m struct {
+		Cursor string `json:"cursor"`
+	}
+	return json.Unmarshal(body, &m) == nil && m.Cursor != ""
+}
+
 // isPairingCall says whether a body is a pairing call's.
 func isPairingCall(body []byte) bool {
 	var m struct {
@@ -885,6 +900,11 @@ func (c *Connector) post(ctx context.Context, url string, req *retry.Request, ke
 	h, err := c.headersFor(req, key)
 	if err != nil {
 		return reply{err: err}
+	}
+	if c.opts.Faults.StopsReadingTheFeedDuringARead && strings.HasSuffix(url, v0_1.PathRecords) && asksForALaterPage(req.Body) {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
 	}
 	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(req.Body))
 	if err != nil {
