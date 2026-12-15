@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
+	"sync"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -873,7 +874,7 @@ func repeatRestores(t *T) error {
 	} else if err := t.wantOutcome(rep, decode.OutcomeApplied, "a record"); err != nil {
 		return err
 	}
-	if err := changer.SwitchOffDirectly(t.Ctx, r, key); err != nil {
+	if err := changer.SwitchOffDirectly(t.Ctx, r, rec.Email, key); err != nil {
 		return err
 	}
 	// A read-back reports what the application holds, so it shows the switch off now. One
@@ -1100,6 +1101,10 @@ func nothingTakenOutForLackOfRecord(t *T) error {
 	return check(3, "after the last page of the full read,")
 }
 
+// heldReadLimit is the longest the console holds a page of the full read for a case that asks
+// the driver something meanwhile.
+const heldReadLimit = 3 * time.Minute
+
 func lostStoreMakesNothingTwice(t *T) error {
 	counter, ok := t.Driver.(HeldCounter)
 	if !ok {
@@ -1117,7 +1122,7 @@ func lostStoreMakesNothingTwice(t *T) error {
 		}
 		recs = append(recs, rec)
 	}
-	before, _, err := t.ReadBackAll()
+	before, beforePages, err := t.ReadBackAll()
 	if err != nil {
 		return err
 	}
@@ -1126,18 +1131,68 @@ func lostStoreMakesNothingTwice(t *T) error {
 			return fmt.Errorf("the read-back does not list a recipient the connector applied a record for")
 		}
 	}
-	counts := map[string]int64{}
-	for _, rec := range recs {
-		if counts[bookKey(rec.Recipient)], err = counter.CountHeld(t.Ctx, rec.Recipient, key); err != nil {
-			return err
+	// countAll asks the driver for each recipient's count, as the application holds them:
+	// the account is found by the email the record carried.
+	countAll := func() (map[string]int64, error) {
+		counts := map[string]int64{}
+		for _, rec := range recs {
+			n, err := counter.CountHeld(t.Ctx, rec.Recipient, rec.Email, key)
+			if err != nil {
+				return nil, err
+			}
+			counts[bookKey(rec.Recipient)] = n
 		}
+		return counts, nil
 	}
+	counts, err := countAll()
+	if err != nil {
+		return err
+	}
+	// Every request for the first page of the connector's read after the loss is held,
+	// before the console answers it, until the counts are taken, so that a connector that
+	// gives up on a request and sends it again gets no page early and has carried out no
+	// record of the read. The application still holds, for each recipient, what it held
+	// before the loss, and a driver that counts in the application says so; a count read
+	// from the connector's lost store would be 0.
+	asked, release := make(chan struct{}), make(chan struct{})
+	var askedOnce, releaseOnce sync.Once
+	unhold := func() { releaseOnce.Do(func() { close(release) }) }
+	defer unhold()
+	t.Console.SetScript(Script{FullReadPage: func(page int, cursor string) {
+		if page != 1 || cursor != "" {
+			return
+		}
+		askedOnce.Do(func() { close(asked) })
+		select {
+		case <-release:
+		case <-time.After(heldReadLimit):
+		}
+	}})
+	defer t.Console.SetScript(Script{})
 	n := t.Console.EventCount()
 	if err := t.Driver.LoseStore(t.Ctx); err != nil {
 		return err
 	}
 	if err := pairAgain(t); err != nil {
 		return err
+	}
+	select {
+	case <-asked:
+	case <-time.After(30 * time.Second):
+		return fmt.Errorf("after losing its store the connector did not read the records of the connection")
+	case <-t.Ctx.Done():
+		return t.Ctx.Err()
+	}
+	heldCounts, err := countAll()
+	unhold()
+	if err != nil {
+		return err
+	}
+	for _, rec := range recs {
+		k := bookKey(rec.Recipient)
+		if heldCounts[k] != counts[k] {
+			return t.fail(beforePages[len(beforePages)-1], "while the connector's first request for the records of the connection was held, before it carried out any record, the application held %d things for %s under %s, where it held %d before the store was lost: either the connector took out or changed what it had made before it read its records, or the count was not read in the application (a count read from the connector's own table, which the loss emptied, is 0)", heldCounts[k], k, key, counts[k])
+		}
 	}
 	listed := map[string]bool{key: true}
 	var read []*Reply
@@ -1174,7 +1229,7 @@ func lostStoreMakesNothingTwice(t *T) error {
 	// read are carried out one after another, so the count is taken once they have been.
 	t.Console.Settle(t.Ctx, 500*time.Millisecond)
 	for _, rec := range recs {
-		now, err := counter.CountHeld(t.Ctx, rec.Recipient, key)
+		now, err := counter.CountHeld(t.Ctx, rec.Recipient, rec.Email, key)
 		if err != nil {
 			return err
 		}

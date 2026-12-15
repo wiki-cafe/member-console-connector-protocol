@@ -1,0 +1,496 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package suite
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"membcons.dev/connector/protocol/v0_1"
+)
+
+// recorder is a driver program that writes what it was given to files beside it and then
+// does what the files `exit`, `out` and `err` say: it prints out on standard output, err
+// on standard error and exits with the status.
+const recorder = `#!/bin/sh
+d=$(dirname "$0")
+verb=$1
+{ echo "case=$MEMBCONS_CASE"; for a in "$@"; do echo "arg=$a"; done; } > "$d/argv-$verb"
+cat > "$d/stdin-$verb"
+[ -f "$d/out" ] && cat "$d/out"
+[ -f "$d/err" ] && cat "$d/err" >&2
+exit $(cat "$d/exit" 2>/dev/null || echo 0)
+`
+
+func needSh(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the driver scripts are POSIX sh")
+	}
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("no sh")
+	}
+}
+
+// script writes a driver program into a new directory and returns its path.
+func script(t *testing.T, body string) (dir, path string) {
+	t.Helper()
+	needSh(t)
+	dir = t.TempDir()
+	path = filepath.Join(dir, "driver.sh")
+	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return dir, path
+}
+
+func put(t *testing.T, dir, name, text string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func read(t *testing.T, dir, name string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		t.Fatalf("the driver left no %s: %v", name, err)
+	}
+	return string(b)
+}
+
+func recorded(t *testing.T) (*commandDriver, string) {
+	dir, path := script(t, recorder)
+	d := newCommandDriver(path, 20*time.Second).forCase("some-group/some-case")
+	return d, dir
+}
+
+// Each request is one run of the program without a shell: the verb, then `--` and the
+// values when there are any, each value as its own argument and an empty one kept; the
+// case's identifier is in the environment; standard input is empty but for a code.
+func TestEachRequestIsOneRunOfTheProgramWithItsVerbAndValues(t *testing.T) {
+	ctx := context.Background()
+	r := &v0_1.Recipient{Kind: "person", Id: "a person"}
+	const code = "https://localhost:8443/console#k=SECRETSECRET"
+	for _, tc := range []struct {
+		verb string
+		run  func(d *commandDriver) error
+		args string
+		in   string
+	}{
+		{"restart", func(d *commandDriver) error { return d.Restart(ctx) }, "arg=restart\n", ""},
+		{"lose-store", func(d *commandDriver) error { return d.LoseStore(ctx) }, "arg=lose-store\n", ""},
+		{"give-code", func(d *commandDriver) error { return d.GivePullCode(ctx, code) }, "arg=give-code\n", code + "\n"},
+		{"refuse-entry", func(d *commandDriver) error { return d.RefuseEntry(ctx, "app_sites") }, "arg=refuse-entry\narg=--\narg=app_sites\n", ""},
+		{"allow-entries", func(d *commandDriver) error { return d.AllowEntries(ctx) }, "arg=allow-entries\n", ""},
+		{"switch-off", func(d *commandDriver) error { return d.SwitchOffDirectly(ctx, r, "", "app_editing") },
+			"arg=switch-off\narg=--\narg=person\narg=a person\narg=\narg=app_editing\n", ""},
+	} {
+		t.Run(tc.verb, func(t *testing.T) {
+			d, dir := recorded(t)
+			if err := tc.run(d); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := read(t, dir, "argv-"+tc.verb), "case=some-group/some-case\n"+tc.args; got != want {
+				t.Errorf("the program was run with\n%s\nwant\n%s", got, want)
+			}
+			if got := read(t, dir, "stdin-"+tc.verb); got != tc.in {
+				t.Errorf("standard input was %q, want %q", got, tc.in)
+			}
+		})
+	}
+	t.Run("count-held", func(t *testing.T) {
+		d, dir := recorded(t)
+		put(t, dir, "out", "2\n")
+		n, err := d.CountHeld(ctx, r, "p@x.invalid", "app_editing")
+		if err != nil || n != 2 {
+			t.Fatalf("CountHeld = %d, %v", n, err)
+		}
+		if got, want := read(t, dir, "argv-count-held"), "case=some-group/some-case\narg=count-held\narg=--\narg=person\narg=a person\narg=p@x.invalid\narg=app_editing\n"; got != want {
+			t.Errorf("the program was run with\n%s\nwant\n%s", got, want)
+		}
+	})
+	t.Run("show-code", func(t *testing.T) {
+		d, dir := recorded(t)
+		put(t, dir, "out", "AB0CD-1GHJK\n")
+		got, err := d.ShowCode(ctx)
+		if err != nil || got != "AB0CD-1GHJK" {
+			t.Fatalf("ShowCode = %q, %v", got, err)
+		}
+		if got, want := read(t, dir, "argv-show-code"), "case=some-group/some-case\narg=show-code\n"; got != want {
+			t.Errorf("the program was run with\n%s\nwant\n%s", got, want)
+		}
+	})
+}
+
+// The program's exit status says what happened: 3 is that it cannot, which fails the case
+// as a line that starts with skip does; 4 is a refused code, for give-code alone; 64 is a
+// verb it does not know, which the failure names; anything else fails the case, with the
+// program's standard error in it.
+func TestTheProgramsExitStatusSaysWhatHappened(t *testing.T) {
+	ctx := context.Background()
+	r := &v0_1.Recipient{Kind: "person", Id: "p"}
+	requests := map[string]func(d *commandDriver) error{
+		"restart":       func(d *commandDriver) error { return d.Restart(ctx) },
+		"lose-store":    func(d *commandDriver) error { return d.LoseStore(ctx) },
+		"give-code":     func(d *commandDriver) error { return d.GivePullCode(ctx, "https://h#k=AB0CD1GHJK") },
+		"refuse-entry":  func(d *commandDriver) error { return d.RefuseEntry(ctx, "k") },
+		"allow-entries": func(d *commandDriver) error { return d.AllowEntries(ctx) },
+		"switch-off":    func(d *commandDriver) error { return d.SwitchOffDirectly(ctx, r, "e", "k") },
+		"count-held":    func(d *commandDriver) error { _, err := d.CountHeld(ctx, r, "e", "k"); return err },
+		"show-code":     func(d *commandDriver) error { _, err := d.ShowCode(ctx); return err },
+	}
+	for verb, run := range requests {
+		t.Run(verb, func(t *testing.T) {
+			d, dir := recorded(t)
+			put(t, dir, "out", "1\n")
+			if err := run(d); err != nil {
+				t.Fatalf("exit 0: %v", err)
+			}
+
+			put(t, dir, "exit", "3")
+			put(t, dir, "err", "no way to do that here\n")
+			err := run(d)
+			if err == nil || !strings.Contains(err.Error(), "cannot do what") || !strings.Contains(err.Error(), "no way to do that here") {
+				t.Errorf("exit 3: %v", err)
+			}
+			if err == nil || !strings.HasPrefix(err.Error(), "the case could not be run") {
+				t.Errorf("exit 3 is not worded as a case that could not be run: %v", err)
+			}
+			if errors.Is(err, ErrNotApplicable) {
+				t.Errorf("exit 3 skips the case: %v", err)
+			}
+
+			put(t, dir, "exit", "4")
+			err = run(d)
+			var df *driverFailure
+			isRefusal := errors.As(err, &df) && df.refused
+			if verb == "give-code" {
+				// The case's own words say the connector refused the code; the driver's say
+				// what the program did.
+				if err == nil || !isRefusal || !strings.Contains(err.Error(), "exited 4") || strings.Contains(err.Error(), "refused") {
+					t.Errorf("exit 4 of give-code: %v", err)
+				}
+			} else if err == nil || isRefusal {
+				t.Errorf("exit 4 of %s: %v", verb, err)
+			}
+
+			put(t, dir, "exit", "64")
+			if err := run(d); err == nil || !strings.Contains(err.Error(), `"`+verb+`"`) || !strings.Contains(err.Error(), "does not know") {
+				t.Errorf("exit 64 does not name the verb: %v", err)
+			}
+
+			put(t, dir, "exit", "9")
+			if err := run(d); err == nil || !strings.Contains(err.Error(), "exit status 9") || !strings.Contains(err.Error(), "no way to do that here") {
+				t.Errorf("exit 9: %v", err)
+			}
+		})
+	}
+}
+
+// The count is one line that holds a whole number of 0 or more, and nothing else.
+func TestACountThatIsNotOneWholeNumberFailsTheCase(t *testing.T) {
+	r := &v0_1.Recipient{Kind: "person", Id: "p"}
+	for _, tc := range []struct {
+		out  string
+		want int64
+		ok   bool
+	}{
+		{"0\n", 0, true}, {"12\n", 12, true}, {"3", 3, true}, {"3\r\n", 3, true}, {"007\n", 7, true},
+		{"", 0, false}, {"\n", 0, false}, {"two\n", 0, false}, {"-1\n", 0, false}, {"+1\n", 0, false}, {"1.5\n", 0, false},
+		{"1 2\n", 0, false}, {" 1\n", 0, false}, {"1\n2\n", 0, false}, {"1\n\n", 0, false},
+		{"99999999999999999999\n", 0, false}, {"3 things\n", 0, false},
+	} {
+		d, dir := recorded(t)
+		put(t, dir, "out", tc.out)
+		got, err := d.CountHeld(context.Background(), r, "e", "k")
+		if (err == nil) != tc.ok || got != tc.want {
+			t.Errorf("%q: %d, %v", tc.out, got, err)
+		}
+		if err != nil && (errors.Is(err, ErrNotApplicable) || !strings.HasPrefix(err.Error(), "the case could not be run")) {
+			t.Errorf("%q: %v", tc.out, err)
+		}
+	}
+}
+
+// A show-code that prints no line, or several, is no code.
+func TestACodeThatIsNotOneLineFailsTheCase(t *testing.T) {
+	for _, out := range []string{"", "\n", "AB0CD-1GHJK\nAB0CD-1GHJK\n"} {
+		d, dir := recorded(t)
+		put(t, dir, "out", out)
+		if code, err := d.ShowCode(context.Background()); err == nil {
+			t.Errorf("%q: got the code %q", out, code)
+		}
+	}
+}
+
+// A program that does not return is killed at the limit, and the failure says so; a
+// program that left a process behind holding its output returns at once when it exits,
+// within the time the suite allows for the output to close.
+func TestAProgramThatDoesNotReturnIsKilled(t *testing.T) {
+	for name, body := range map[string]string{
+		"a program that sleeps":                         "#!/bin/sh\nexec sleep 60\n",
+		"a program that sleeps with a child holding it": "#!/bin/sh\nsleep 60\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, path := script(t, body)
+			d := newCommandDriver(path, 400*time.Millisecond).forCase("g/c")
+			start := time.Now()
+			err := d.Restart(context.Background())
+			if err == nil || !strings.Contains(err.Error(), "did not return") || !strings.Contains(err.Error(), "killed") {
+				t.Errorf("Restart = %v", err)
+			}
+			if took := time.Since(start); took > driverWaitDelay+10*time.Second {
+				t.Errorf("returned after %v", took)
+			}
+		})
+	}
+}
+
+func TestAProgramThatLeavesAChildHoldingItsOutputDoesNotHangTheSuite(t *testing.T) {
+	// The child is the connector the program started and did not detach.
+	_, path := script(t, "#!/bin/sh\nsleep 20 &\necho 4\nexit 0\n")
+	d := newCommandDriver(path, time.Minute).forCase("g/c")
+	start := time.Now()
+	n, err := d.CountHeld(context.Background(), &v0_1.Recipient{Kind: "person", Id: "p"}, "e", "k")
+	if err != nil || n != 4 {
+		t.Fatalf("CountHeld = %d, %v", n, err)
+	}
+	if took := time.Since(start); took > driverWaitDelay+5*time.Second {
+		t.Errorf("returned after %v, with the output held for %v at most", took, driverWaitDelay)
+	}
+	if err := d.Restart(context.Background()); err != nil {
+		t.Errorf("a program that exited 0 and left a child failed: %v", err)
+	}
+}
+
+// A program that is not there, or not executable, fails the request and says so.
+func TestAProgramThatCannotBeRunFailsTheRequest(t *testing.T) {
+	d := newCommandDriver(filepath.Join(t.TempDir(), "none"), time.Second).forCase("g/c")
+	if err := d.Restart(context.Background()); err == nil || !strings.Contains(err.Error(), "could not be run") {
+		t.Errorf("Restart = %v", err)
+	}
+}
+
+// A run that ends takes the program with it.
+func TestAnEndedRunDoesNotWaitForTheProgram(t *testing.T) {
+	_, path := script(t, "#!/bin/sh\nexec sleep 60\n")
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { time.Sleep(200 * time.Millisecond); cancel() }()
+	d := newCommandDriver(path, time.Minute).forCase("g/c")
+	start := time.Now()
+	if err := d.Restart(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("Restart = %v", err)
+	}
+	if time.Since(start) > 10*time.Second {
+		t.Error("the run waited for the program")
+	}
+}
+
+// A code given to the program is in its standard input and in no argument, and the
+// program's standard error, which a failure reports, leaves it out in every form it was
+// given.
+func TestACodeGivenToTheProgramIsNeverInAnArgumentOrAFailure(t *testing.T) {
+	const secret = "AB0CD1GHJK"
+	code := "https://localhost:8443/console#k=" + secret + "&x=1"
+	dir, path := script(t, recorder)
+	d := newCommandDriver(path, 20*time.Second).forCase("g/c")
+	put(t, dir, "exit", "1")
+	// The program echoes the code, in the cases of a careless one.
+	put(t, dir, "err", "could not use "+code+" nor "+strings.ToLower(secret)+" nor "+secret+"\n")
+	err := d.GivePullCode(context.Background(), code)
+	if err == nil {
+		t.Fatal("no failure")
+	}
+	if strings.Contains(strings.ToLower(err.Error()), strings.ToLower(secret)) {
+		t.Errorf("the failure holds the code: %v", err)
+	}
+	if !strings.Contains(err.Error(), "[redacted]") || !strings.Contains(err.Error(), "could not use") {
+		t.Errorf("the failure: %v", err)
+	}
+	if strings.Contains(read(t, dir, "argv-give-code"), secret) {
+		t.Error("the code is in the program's arguments")
+	}
+	if got := read(t, dir, "stdin-give-code"); got != code+"\n" {
+		t.Errorf("standard input was %q", got)
+	}
+}
+
+// A long standard error is cut to its end, which the program wrote last.
+func TestTheProgramsStandardErrorIsCutToItsEnd(t *testing.T) {
+	_, path := script(t, "#!/bin/sh\ni=0\nwhile [ $i -lt 3000 ]; do echo \"line $i of a long complaint\" >&2; i=$((i+1)); done\nexit 1\n")
+	d := newCommandDriver(path, time.Minute).forCase("g/c")
+	err := d.Restart(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "line 2999 of a long complaint") || strings.Contains(err.Error(), "line 10 of") {
+		t.Fatalf("Restart = %v", err)
+	}
+	if len(err.Error()) > 4*driverStderrKept {
+		t.Errorf("the failure is %d bytes", len(err.Error()))
+	}
+}
+
+// The program that --driver names must exist and be executable.
+func TestADriverThatIsNotThereIsRefusedBeforeTheRun(t *testing.T) {
+	_, err := ParseArgs([]string{"--transport", "pull", "--public-url", "https://localhost:8443", "--per-run-authority", "--driver", filepath.Join(t.TempDir(), "none")}, os.Stderr)
+	if err == nil || !strings.Contains(err.Error(), "--driver") {
+		t.Errorf("ParseArgs = %v", err)
+	}
+	_, path := script(t, "#!/bin/sh\n")
+	cfg, err := ParseArgs([]string{"--transport", "pull", "--public-url", "https://localhost:8443", "--per-run-authority", "--driver", path, "--driver-timeout", "7s"}, os.Stderr)
+	if err != nil || cfg.Driver != path || cfg.DriverTimeout != 7*time.Second {
+		t.Errorf("ParseArgs = %+v, %v", cfg, err)
+	}
+	cfg, err = ParseArgs([]string{"--transport", "pull", "--public-url", "https://localhost:8443", "--per-run-authority", "--driver", path}, os.Stderr)
+	if err != nil || cfg.DriverTimeout != DefaultDriverTimeout {
+		t.Errorf("ParseArgs = %+v, %v", cfg, err)
+	}
+}
+
+// The template is a driver that does nothing: each of its verbs says it is not written
+// and exits 3, and a verb it does not know exits 64.
+func TestTheTemplateDriverExitsThreeForEveryVerbAndSixtyFourForOthers(t *testing.T) {
+	needSh(t)
+	path, err := filepath.Abs(filepath.Join("..", "driver", "driver.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode()&0o111 == 0 {
+		t.Errorf("%s is not executable", path)
+	}
+	run := func(args ...string) (int, string) {
+		cmd := exec.Command(path, args...)
+		out, err := cmd.CombinedOutput()
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			return exit.ExitCode(), string(out)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return 0, string(out)
+	}
+	for _, args := range [][]string{
+		{"restart"}, {"lose-store"}, {"give-code"}, {"show-code"}, {"allow-entries"},
+		{"refuse-entry", "--", "app_sites"},
+		{"switch-off", "--", "person", "p1", "p1@example.invalid", "app_editing"},
+		{"count-held", "--", "person", "p1", "p1@example.invalid", "app_editing"},
+		{"switch-off", "--", "workspace", "w1", "", "app_hosting"},
+	} {
+		if code, out := run(args...); code != 3 || !strings.Contains(out, "not written") {
+			t.Errorf("%v: exit %d, %q", args, code, out)
+		}
+	}
+	if code, out := run("no-such-verb"); code != 64 || !strings.Contains(out, "no-such-verb") {
+		t.Errorf("an unknown verb: exit %d, %q", code, out)
+	}
+	if code, _ := run(); code != 64 {
+		t.Errorf("no verb: exit %d", code)
+	}
+}
+
+// The template's verbs are the ones the suite sends: a template that lacked one would
+// answer it 64, and fail every case that needs it for the wrong reason.
+func TestTheTemplateNamesEveryVerbTheSuiteSends(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "driver", "driver.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, verb := range []string{"restart", "lose-store", "give-code", "show-code", "refuse-entry", "allow-entries", "switch-off", "count-held"} {
+		if !strings.Contains(string(raw), "\n"+verb+")\n") {
+			t.Errorf("the template has no branch for %s", verb)
+		}
+	}
+}
+
+// A code entered with a line break at its end is given as the one line it is.
+func TestACodeWithATrailingLineBreakIsGivenAsOneLine(t *testing.T) {
+	d, dir := recorded(t)
+	if err := d.GivePullCode(context.Background(), "https://h#k=AB&s=0CD1G-HJK2\n"); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, dir, "stdin-give-code"); got != "https://h#k=AB&s=0CD1G-HJK2\n" {
+		t.Errorf("standard input was %q", got)
+	}
+	if err := d.GivePullCode(context.Background(), "https://h#k=AB\n&s=0CD1G-HJK2"); err == nil {
+		t.Error("a code with a line break inside was given")
+	}
+}
+
+// A code that straddles the cut of a long standard error leaves no part of itself in what
+// the failure reports.
+func TestACodeAcrossTheCutOfStandardErrorIsLeftOut(t *testing.T) {
+	const secret = "AB0CD1GHJK"
+	code := "https://localhost:8443/console#k=KEYKEYKEY&s=" + secret
+	for _, after := range []int{driverStderrKept - 6, driverStderrKept - 1, driverStderrKept + 3, 3} {
+		dir, path := script(t, recorder)
+		d := newCommandDriver(path, 20*time.Second).forCase("g/c")
+		put(t, dir, "exit", "1")
+		var b strings.Builder
+		for i := 0; i < 400; i++ {
+			b.WriteString("a line of the program's complaint, number " + strings.Repeat("x", 20) + "\n")
+		}
+		b.WriteString(strings.Repeat("y", 40) + secret + strings.Repeat("z", after) + "\n")
+		put(t, dir, "err", b.String())
+		err := d.GivePullCode(context.Background(), code)
+		if err == nil {
+			t.Fatal("no failure")
+		}
+		low := strings.ToLower(err.Error())
+		for _, piece := range []string{"ab0c", "d1gh", "ghjk", "hjk", "0cd1"} {
+			if strings.Contains(low, piece) {
+				t.Errorf("%d bytes after the code: the failure holds %q of the code:\n%.300s", after, piece, err)
+			}
+		}
+		if len(err.Error()) > 4*driverStderrKept {
+			t.Errorf("the failure is %d bytes", len(err.Error()))
+		}
+	}
+}
+
+// Standard output is read for show-code and count-held alone, and held to 4096 bytes there:
+// any other verb may print as much as it likes.
+func TestStandardOutputIsReadForTwoVerbsAlone(t *testing.T) {
+	ctx := context.Background()
+	big := strings.Repeat("x", 20000) + "\n"
+	d, dir := recorded(t)
+	put(t, dir, "out", big)
+	if err := d.Restart(ctx); err != nil {
+		t.Errorf("Restart with a long standard output: %v", err)
+	}
+	if err := d.RefuseEntry(ctx, "k"); err != nil {
+		t.Errorf("RefuseEntry with a long standard output: %v", err)
+	}
+	if _, err := d.ShowCode(ctx); err == nil || !strings.Contains(err.Error(), "more than 4096 bytes") {
+		t.Errorf("ShowCode = %v", err)
+	}
+	if _, err := d.CountHeld(ctx, &v0_1.Recipient{Kind: "person", Id: "p"}, "e", "k"); err == nil || !strings.Contains(err.Error(), "more than 4096 bytes") {
+		t.Errorf("CountHeld = %v", err)
+	}
+}
+
+// The code a push connector shows is secret like every code the suite gives.
+func TestACodeShownByTheProgramIsLeftOutOfALaterFailure(t *testing.T) {
+	d, dir := recorded(t)
+	put(t, dir, "out", "AB0CD-1GHJK\n")
+	if _, err := d.ShowCode(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	put(t, dir, "exit", "1")
+	put(t, dir, "err", "the code ab0cd1ghjk and AB0CD-1GHJK failed\n")
+	err := d.Restart(context.Background())
+	if err == nil || strings.Contains(strings.ToLower(err.Error()), "1ghjk") || !strings.Contains(err.Error(), "[redacted]") {
+		t.Errorf("Restart = %v", err)
+	}
+}

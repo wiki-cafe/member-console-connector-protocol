@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/url"
+	"os/exec"
 	"strings"
 	"time"
 )
@@ -53,6 +54,12 @@ type Config struct {
 	SystemRoots string
 	// PairTimeout is how long a pull run waits for the connector to pair.
 	PairTimeout time.Duration
+	// Driver is a program the suite sends every request to, run once for each, in place
+	// of asking the author on standard error and reading standard input.
+	Driver string
+	// DriverTimeout is how long one request to Driver may take; it defaults to
+	// DefaultDriverTimeout.
+	DriverTimeout time.Duration
 }
 
 // ParseArgs reads the command line. Usage and flag errors go to errOut.
@@ -76,6 +83,8 @@ func ParseArgs(args []string, errOut io.Writer) (Config, error) {
 	fs.StringVar(&c.SystemRoots, "system-roots", "", "a PEM file of the system's authorities, for the trust file, where the platform keeps them in no file")
 	fs.BoolVar(&perRun, "per-run-authority", false, "use an authority made for this run alone, which lives for a day and signs any name, in place of the lasting one; for a console name outside the permitted names (not with --ca-dir or --system-roots)")
 	fs.DurationVar(&c.PairTimeout, "pair-timeout", 10*time.Minute, "pull: how long to wait for the connector to pair")
+	fs.StringVar(&c.Driver, "driver", "", "the path of a program (./driver.sh; a bare name is looked up on PATH) that does what the suite asks of the connector's author, run once for each request as `PROGRAM VERB [-- VALUES...]` without a shell, in place of asking on standard error and reading standard input; see \"Running unattended with --driver\" in the README")
+	fs.DurationVar(&c.DriverTimeout, "driver-timeout", DefaultDriverTimeout, "with --driver: how long one request may take before the program is killed and the case fails")
 	if err := fs.Parse(args); err != nil {
 		return Config{}, err
 	}
@@ -155,6 +164,14 @@ func (c *Config) Normalise() error {
 	}
 	if c.PairTimeout <= 0 {
 		c.PairTimeout = 10 * time.Minute
+	}
+	if c.DriverTimeout <= 0 {
+		c.DriverTimeout = DefaultDriverTimeout
+	}
+	if c.Driver != "" {
+		if _, err := exec.LookPath(c.Driver); err != nil {
+			return fmt.Errorf("--driver: %w", err)
+		}
 	}
 	return nil
 }

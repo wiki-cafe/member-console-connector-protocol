@@ -436,7 +436,12 @@ var mutantRows = []mutantRow{
 	},
 	{
 		name: "takes out accounts no record covers", faults: fixture.Faults{TakesOutUncoveredAccounts: true}, groups: true,
-		push: []string{"connector-obligations/nothing-taken-out-for-lack-of-a-record"},
+		// It takes the accounts out as its read begins, so that the application holds none of
+		// what the connector made while the first page of the read after a lost store is held.
+		push: []string{
+			"connector-obligations/lost-store-reads-every-record-and-makes-nothing-twice",
+			"connector-obligations/nothing-taken-out-for-lack-of-a-record",
+		},
 	},
 	{
 		name: "links one identity twice", faults: fixture.Faults{LinksOneIdentityTwice: true}, groups: true,

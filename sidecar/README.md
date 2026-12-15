@@ -217,7 +217,9 @@ application holds as it is.
 
 `internal/gate/stub.go` and `internal/gate/gate_test.go` are test doubles for the
 sidecar's own gate. The stub is not an application: it holds accounts in memory, and the
-test answers the suite's requests from that memory. A connector for a real application
+driver the test gives the suite (`--driver`, the test binary run again) answers the suite's
+requests from that memory. The driver a connector's author copies is
+`conformance/driver/driver.sh`. A connector for a real application
 neither copies them nor ports them; its code makes the application do what each record
 says and reads what the application holds.
 

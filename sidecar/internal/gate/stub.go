@@ -7,9 +7,9 @@
 // The stub is a test double for the sidecar's own gate, and not a starting point for a
 // connector. It keeps accounts in memory, one for each recipient a record gives
 // something to hold, and the gate's test answers the suite's requests from that memory,
-// so no real application is ever made to hold, refuse or count anything. A connector's
-// code makes its application do those things. It imports no signing code and no
-// Protobuf runtime; it reads and writes the JSON of the local interface.
+// through a driver program, so no real application is ever made to hold, refuse or count
+// anything. A connector's code makes its application do those things. It imports no
+// signing code and no Protobuf runtime; it reads and writes the JSON of the local interface.
 package gate
 
 import (
@@ -267,22 +267,35 @@ func (s *Stub) AllowEntries() {
 	s.refused = map[string]bool{}
 }
 
+// find returns the account a person with access to the application finds: the one that
+// carries the email, and for a recipient whose record carried none, the one made for the
+// recipient. The caller holds the lock.
+func (s *Stub) find(kind, id, email string) *account {
+	if email != "" {
+		if k, ok := s.emails[email]; ok {
+			return s.accounts[k]
+		}
+		return nil
+	}
+	return s.accounts[kind+"/"+id]
+}
+
 // SwitchOff turns a switch off in the application, as a person with access to it can,
 // without a record.
-func (s *Stub) SwitchOff(kind, id, key string) {
+func (s *Stub) SwitchOff(kind, id, email, key string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if acc := s.accounts[kind+"/"+id]; acc != nil {
+	if acc := s.find(kind, id, email); acc != nil {
 		acc.holds[key] = entry{kind: "switch"}
 	}
 }
 
 // Held counts the things the application holds for a recipient under a key: one for a
 // switch that is on. The application holds no things behind a limit.
-func (s *Stub) Held(kind, id, key string) int64 {
+func (s *Stub) Held(kind, id, email, key string) int64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if acc := s.accounts[kind+"/"+id]; acc != nil {
+	if acc := s.find(kind, id, email); acc != nil {
 		if e, ok := acc.holds[key]; ok && e.kind == "switch" && e.granted {
 			return 1
 		}

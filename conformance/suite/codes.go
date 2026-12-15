@@ -28,7 +28,10 @@ type Codes struct {
 	secret string // the secret held, after the entry normalisation; empty when none
 	in     *bufio.Reader
 	prompt io.Writer
-	given  []string // every form of a code the suite has seen, for the report's redaction
+	// show, when it is set, asks the connector's author for a live code in place of reading
+	// one from in: it returns the line the author gave.
+	show  func(ctx context.Context, caseID string) (string, error)
+	given []string // every form of a code the suite has seen, for the report's redaction
 }
 
 // NewCodes starts with the code entered on the command line, which may be empty,
@@ -65,6 +68,16 @@ func (c *Codes) Live(ctx context.Context, caseID string) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.secret != "" {
+		return c.secret, nil
+	}
+	if c.show != nil {
+		line, err := c.show(ctx, caseID)
+		if err != nil {
+			return "", fmt.Errorf("no live code: %w", err)
+		}
+		if herr := c.hold(line); herr != nil {
+			return "", fmt.Errorf("%w: the driver program printed what is no code", ErrNoCode)
+		}
 		return c.secret, nil
 	}
 	if c.in == nil {

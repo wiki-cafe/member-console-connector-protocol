@@ -48,8 +48,9 @@ type T struct {
 	// Driver does what a case asks of the connector's author beyond the protocol.
 	Driver Driver
 
-	last  *Exchange
-	drive stdinDriver
+	last *Exchange
+	// drive makes the driver of a case that no Driver was given for.
+	drive func(caseID string) Driver
 	// probe is set when the case runs as the console's probe: the messages go through
 	// the probe's wire, to the reserved recipients.
 	probe *probeRun
@@ -173,11 +174,19 @@ func Run(ctx context.Context, cfg Config, o Options) (Report, error) {
 	}
 
 	var in *bufio.Reader
-	if o.Stdin != nil {
+	var cmdDriver *commandDriver
+	if cfg.Driver != "" {
+		// Every request goes to the program, and standard input is not read.
+		cmdDriver = newCommandDriver(cfg.Driver, cfg.DriverTimeout)
+	} else if o.Stdin != nil {
 		in = bufio.NewReader(o.Stdin)
 	}
 	t := &T{Ctx: ctx, Config: cfg, Console: console, Driver: o.Driver, retryPatience: o.retryPatience}
-	t.drive = stdinDriver{in: in, out: o.Stderr}
+	t.drive = func(caseID string) Driver { return stdinDriver{in: in, out: o.Stderr, caseID: caseID} }
+	if cmdDriver != nil {
+		t.Driver = nil
+		t.drive = func(caseID string) Driver { return cmdDriver.forCase(caseID) }
+	}
 	var secrets func() []string
 	var ps pairingState
 	switch cfg.Transport {
@@ -190,6 +199,11 @@ func Run(ctx context.Context, cfg Config, o Options) (Report, error) {
 		if err != nil {
 			return Report{}, fmt.Errorf("--code: %w", err)
 		}
+		if cmdDriver != nil {
+			codes.show = func(ctx context.Context, caseID string) (string, error) {
+				return cmdDriver.forCase(caseID).ShowCode(ctx)
+			}
+		}
 		pusher, err := NewPusher(console, cfg.Address, o.Now)
 		if err != nil {
 			return Report{}, err
@@ -198,8 +212,18 @@ func Run(ctx context.Context, cfg Config, o Options) (Report, error) {
 		ps = pairPush(ctx, console, pusher, codes)
 		secrets = codes.Secrets
 	case Pull:
-		fmt.Fprintf(o.Stderr, "membcons-conformance: the pull code, for the connector's author to give it:\n%s\n", console.PullCode())
-		ps = waitPull(ctx, console, cfg.PairTimeout)
+		if cmdDriver != nil {
+			// The code is given to the driver program on its standard input and shown
+			// nowhere.
+			if err := cmdDriver.forCase("pairing").GivePullCode(ctx, console.PullCode()); err != nil {
+				ps = pairingState{err: fmt.Errorf("the connector did not take the pull code: %w", err)}
+			} else {
+				ps = waitPull(ctx, console, cfg.PairTimeout)
+			}
+		} else {
+			fmt.Fprintf(o.Stderr, "membcons-conformance: the pull code, for the connector's author to give it:\n%s\n", console.PullCode())
+			ps = waitPull(ctx, console, cfg.PairTimeout)
+		}
 		secrets = func() []string {
 			s := console.PullSecret()
 			return append(console.Secrets(), s, pairing.ShowSecret(s), console.PullCode())
@@ -308,9 +332,11 @@ func runCase(t *T, c Case, ps pairingState) (res Result) {
 	ct := *t
 	ct.ID, ct.last = c.ID, nil
 	if ct.Driver == nil {
-		d := ct.drive
-		d.caseID = c.ID
-		ct.Driver = d
+		if ct.drive != nil {
+			ct.Driver = ct.drive(c.ID)
+		} else {
+			ct.Driver = stdinDriver{caseID: c.ID}
+		}
 	}
 	awaitQuietBetweenCases(&ct)
 	var err error
