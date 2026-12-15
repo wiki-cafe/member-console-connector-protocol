@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -22,6 +23,8 @@ import (
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
 
 	"membcons.dev/connector/pairing"
 	"membcons.dev/connector/protocol/v0_1"
@@ -45,7 +48,8 @@ type reservedSeen struct{}
 func (f Faults) touchesApply() bool {
 	return f.AnswersTheRecheckUnderTheRecordsIdentifier || f.KeepsMissingKey || f.IgnoresGenerationOrder || f.EchoesMarker ||
 		f.AnswersReservedBeforeReading || f.ActsOnReservedField || f.UnderstatesBegun || f.ExplainsFailure ||
-		f.AppliesWithoutGeneration
+		f.AppliesWithoutGeneration || f.ReadsEveryLimitAsZero || f.ReadsAMissingLimitAsNoLimit ||
+		f.LeavesOutZeroCounts
 }
 
 // attemptsBeforeGivingUp is how many attempts of a request of an operation that got no
@@ -92,7 +96,13 @@ func (f Faults) relaxesEnvelope() bool {
 		f.AcceptsUnsafeWebhookID || f.ForgetsOnAnApplyBody
 }
 
-// read reads a body as a connector does that guesses what it does not know.
+// rewritesBodies says whether a fault reads a body as other than it was sent.
+func (f Faults) rewritesBodies() bool {
+	return f.GuessesAKind || f.GuessesEveryKind || f.RefusesUnknownMembersWithObjectValues
+}
+
+// read reads a body as a connector does that guesses what it does not know, or that
+// refuses a member it does not know whose value is an object or an array.
 func (f Faults) read(body []byte) []byte {
 	if f.GuessesAKind {
 		body = guessed(body)
@@ -100,7 +110,78 @@ func (f Faults) read(body []byte) []byte {
 	if f.GuessesEveryKind {
 		body = guessedKinds(body)
 	}
+	if f.RefusesUnknownMembersWithObjectValues {
+		body = refusedForUnknownMembers(body)
+	}
 	return body
+}
+
+// definedMembers are the names of the members that any message of the definitions has.
+var definedMembers = sync.OnceValue(func() map[string]bool {
+	names := map[string]bool{}
+	protoregistry.GlobalFiles.RangeFilesByPackage("membcons.connector.v0_1", func(fd protoreflect.FileDescriptor) bool {
+		var visit func(ms protoreflect.MessageDescriptors)
+		visit = func(ms protoreflect.MessageDescriptors) {
+			for i := 0; i < ms.Len(); i++ {
+				for j := 0; j < ms.Get(i).Fields().Len(); j++ {
+					names[string(ms.Get(i).Fields().Get(j).Name())] = true
+				}
+				visit(ms.Get(i).Messages())
+			}
+		}
+		visit(fd.Messages())
+		return true
+	})
+	return names
+})
+
+// refusedForUnknownMembers returns the body with each message that holds a member no
+// message defines, whose value is an object or an array, given an operation no connector
+// knows: a decoder that refuses such a member refuses the message, so that a push is
+// answered with a refusal and a feed item is answered with nothing.
+func refusedForUnknownMembers(body []byte) []byte {
+	var top any
+	if json.Unmarshal(body, &top) != nil {
+		return body
+	}
+	known := definedMembers()
+	changed := false
+	// walk returns whether v holds such a member that no message of its own has refused.
+	var walk func(v any) bool
+	walk = func(v any) bool {
+		found := false
+		switch x := v.(type) {
+		case map[string]any:
+			for name, e := range x {
+				switch e.(type) {
+				case map[string]any, []any:
+					found = walk(e) || found
+					if !known[name] {
+						found = true
+					}
+				}
+			}
+			if _, ok := x["op"]; ok && found {
+				x["op"], changed, found = reserved.ListValue, true, false
+			}
+		case []any:
+			for _, e := range x {
+				found = walk(e) || found
+			}
+		}
+		return found
+	}
+	walk(top)
+	if !changed {
+		return body
+	}
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	if enc.Encode(top) != nil {
+		return body
+	}
+	return bytes.TrimSuffix(out.Bytes(), []byte("\n"))
 }
 
 // dropKey is what a connector that takes a refusal for the end of its pairing does: it
@@ -206,7 +287,7 @@ func gunzipUpTo(r io.Reader, limit int64) ([]byte, error) {
 func (c *Connector) faultyRequests(next http.Handler, connection string, pinned func() sign.Keys) http.Handler {
 	f := c.opts.Faults
 	if !f.SkipsSignatureCheck && !f.RefusesReservedField && !f.ActsOnReservedField && !f.PinsKeyOfWrongProof &&
-		!f.GuessesAKind && !f.GuessesEveryKind && !f.relaxesEnvelope() && !f.PairsToAnyConsoleBase &&
+		!f.rewritesBodies() && !f.relaxesEnvelope() && !f.PairsToAnyConsoleBase &&
 		!f.AcceptsMoreThanEightEntries && !f.TakesABodyPastTheBound && !f.CapsACodedBody && !f.TakesACodedBodyPastTheBound &&
 		!f.RefusesACodedBodyAtTheBound && !f.RefusesABodyPastTheBoundWithAnotherStatus && !f.RefusesABodyPastTheBoundWithoutAConnectBody {
 		return next
@@ -303,7 +384,7 @@ func (c *Connector) faultyRequests(next http.Handler, connection string, pinned 
 				}
 			}
 		}
-		if (f.GuessesAKind || f.GuessesEveryKind) && !f.SkipsSignatureCheck {
+		if f.rewritesBodies() && !f.SkipsSignatureCheck {
 			// The connector reads the guess as the message it was sent: it signs it under a key
 			// of its own and trusts that key, as a connector that does not check does.
 			if g := f.read(body); !bytes.Equal(g, body) {
@@ -400,12 +481,12 @@ func (c *Connector) keepCallerKey(r *http.Request) {
 // connector that pins on a wrong proof took from its callers.
 func (c *Connector) trustedKeys(pinned func() sign.Keys) func() sign.Keys {
 	f := c.opts.Faults
-	if !f.SkipsSignatureCheck && !f.PinsKeyOfWrongProof && !f.GuessesAKind && !f.GuessesEveryKind && !f.relaxesEnvelope() && !f.TakesABodyPastTheBound && !f.TakesACodedBodyPastTheBound {
+	if !f.SkipsSignatureCheck && !f.PinsKeyOfWrongProof && !f.rewritesBodies() && !f.relaxesEnvelope() && !f.TakesABodyPastTheBound && !f.TakesACodedBodyPastTheBound {
 		return pinned
 	}
 	return func() sign.Keys {
 		keys := pinned()
-		if f.SkipsSignatureCheck || f.GuessesAKind || f.GuessesEveryKind || f.relaxesEnvelope() || f.TakesABodyPastTheBound || f.TakesACodedBodyPastTheBound {
+		if f.SkipsSignatureCheck || f.rewritesBodies() || f.relaxesEnvelope() || f.TakesABodyPastTheBound || f.TakesACodedBodyPastTheBound {
 			keys = append(keys, c.mutantKey.Public().(ed25519.PublicKey))
 		}
 		c.mu.Lock()
@@ -442,6 +523,9 @@ func (c *Connector) applyRecord(ctx context.Context, connection string, loop *ap
 		rec = proto.Clone(rec).(*v0_1.Record)
 		rec.Generation = 1
 	}
+	if f.ReadsEveryLimitAsZero || f.ReadsAMissingLimitAsNoLimit {
+		rec = withMisreadLimits(rec, f)
+	}
 	if f.KeepsMissingKey {
 		rec = c.withKept(connection, rec)
 	}
@@ -449,6 +533,9 @@ func (c *Connector) applyRecord(ctx context.Context, connection string, loop *ap
 		rec = c.withRaisedGeneration(connection, rec)
 	}
 	a, err := loop.Apply(ctx, rec)
+	if f.LeavesOutZeroCounts {
+		withoutZeroCounts(a.Entries)
+	}
 	if f.EchoesMarker && err == nil && rec.GetEmail() != "" {
 		a.AppliedContentHash = rec.GetEmail()
 	}
@@ -461,6 +548,26 @@ func (c *Connector) applyRecord(ctx context.Context, connection string, loop *ap
 		}
 	}
 	return a, err
+}
+
+// withMisreadLimits returns the record with each limit entry as a connector with
+// ReadsEveryLimitAsZero or ReadsAMissingLimitAsNoLimit reads it: the limit 0, or the
+// largest limit there is where the record leaves the limit out, writes it null or writes
+// it below 0.
+func withMisreadLimits(rec *v0_1.Record, f Faults) *v0_1.Record {
+	rec = proto.Clone(rec).(*v0_1.Record)
+	for _, e := range rec.Entitlements {
+		if e.Kind != decode.KindLimit {
+			continue
+		}
+		switch {
+		case f.ReadsEveryLimitAsZero:
+			e.Limit = proto.Int64(0)
+		case e.Limit == nil || *e.Limit < 0:
+			e.Limit = proto.Int64(math.MaxInt64)
+		}
+	}
+	return rec
 }
 
 // withKept lists, for each switch the manifest declares for the recipient that the
@@ -855,12 +962,70 @@ func readBackItemOf(ctx context.Context, loop *applyloop.Loop, r *v0_1.Recipient
 // after the last page.
 func (c *Connector) readBack(ctx context.Context, connection string, loop *applyloop.Loop, cursor string, limit int, answer applyloop.PageAnswer) ([]*v0_1.ReadBackItem, string, error) {
 	items, next, err := loop.ReadBackIn(ctx, cursor, limit, answer)
-	if err != nil || next != "" || !c.opts.Faults.ListsForgottenInReadBack {
+	if err != nil {
 		return items, next, err
+	}
+	for _, it := range items {
+		if c.opts.Faults.LeavesOutZeroCounts {
+			withoutZeroCounts(it.Entitlements)
+		}
+		if c.opts.Faults.ReadsAppliedAsBegun {
+			it.AppliedGeneration = it.BegunGeneration
+		}
+	}
+	if next != "" || !c.opts.Faults.ListsForgottenInReadBack {
+		return items, next, nil
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return append(items, c.forgotten[connection]...), next, nil
+}
+
+// withoutZeroCounts leaves out of each reported entry every count whose value is 0.
+func withoutZeroCounts(entries []*v0_1.ReportedEntry) {
+	for _, e := range entries {
+		for _, n := range []**int64{&e.Held, &e.Restricted, &e.Locked, &e.BeforeDelete, &e.Moved} {
+			if *n != nil && **n == 0 {
+				*n = nil
+			}
+		}
+	}
+}
+
+// noteProvedFailure counts a failed proof of a code a proof has verified.
+func (c *Connector) noteProvedFailure(v *pairing.Verifier) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.provedFailures == nil {
+		c.provedFailures = map[*pairing.Verifier]int{}
+	}
+	c.provedFailures[v]++
+}
+
+// provedCodeEnded says whether the failed proofs of a proved code reached the number that
+// ends a code no proof has verified.
+func (c *Connector) provedCodeEnded(v *pairing.Verifier) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.provedFailures[v] >= pairing.MaxFailedProofs
+}
+
+// storedAnswer is the answer the connector kept to the message of an identifier, nil
+// when it kept none.
+func (c *Connector) storedAnswer(id string) proto.Message {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.answers[id]
+}
+
+// storeAnswer keeps an answer by the identifier of the message it answers.
+func (c *Connector) storeAnswer(id string, m proto.Message) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.answers == nil {
+		c.answers = map[string]proto.Message{}
+	}
+	c.answers[id] = proto.Clone(m)
 }
 
 // guessedKinds reads a body as a connector does that takes an entry kind or a recipient

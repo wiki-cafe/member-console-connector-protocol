@@ -56,7 +56,10 @@ func runReference(t *testing.T, transport string, keep func(id string) bool) Rep
 func runWith(t *testing.T, transport string, keep func(id string) bool, faults fixture.Faults, edits ...func(*fixture.Options)) Report {
 	t.Helper()
 	cfg, o, _ := startReference(t, transport, keep, faults, edits...)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	// A run of every case against a reference connector under pull takes about ten minutes
+	// where the cases wait for a connector that sends late, and a fault that slows it must
+	// not end it before the last case.
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
 	defer cancel()
 	rep, err := Run(ctx, cfg, o)
 	if err != nil {
@@ -445,8 +448,10 @@ func TestTheProgramExitsZeroAgainstTheReferenceConnector(t *testing.T) {
 			}
 			var stdout bytes.Buffer
 			o.Stdout = &stdout
-			// Two cases wait five minutes each, a Retry-After of a day and a 413.
-			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+			// A run under pull takes about twenty minutes, ten of them in two cases that
+			// wait five minutes each, a Retry-After of a day and a 413. The deadline gives
+			// a loaded machine ten minutes more.
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 			defer cancel()
 			status := runMain(ctx, args, o)
 			if status != 0 {
@@ -608,6 +613,24 @@ func (d slowRestart) Restart(ctx context.Context) error {
 func TestTheKeptPositionCasePassesAConnectorThatIsRestartedSlowly(t *testing.T) {
 	cfg, o, conn := startReference(t, Pull, func(id string) bool { return id == keepsItsPosition }, fixture.Faults{})
 	o.Driver = slowRestart{Driver: conn, delay: 30 * time.Second}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	rep, err := Run(ctx, cfg, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Results) != 1 || rep.Results[0].Outcome != Passed {
+		t.Fatalf("results = %+v, want the case passed", rep.Results)
+	}
+}
+
+// A connector restarted slowly passes the case of the first kept item: a poll the process
+// that was running had waiting when the case offered the item is held as the later polls
+// are, and is not answered with the item.
+func TestTheFirstKeptItemCasePassesAConnectorThatIsRestartedSlowly(t *testing.T) {
+	const id = "protocol-transports/pull-first-poll-reads-the-first-kept-item"
+	cfg, o, conn := startReference(t, Pull, func(c string) bool { return c == id }, fixture.Faults{})
+	o.Driver = slowRestart{Driver: conn, delay: 5 * time.Second}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	rep, err := Run(ctx, cfg, o)

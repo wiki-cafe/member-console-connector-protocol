@@ -30,7 +30,7 @@ func init() {
 		{ID: "connector-obligations/repeat-of-a-record-moves-nothing", Group: ConnectorObligations, Run: repeatMovesNothing},
 
 		{ID: "connector-obligations/applied-names-the-pushed-generation", Group: ConnectorObligations, Run: appliedNamesGeneration},
-		{ID: "connector-obligations/answer-before-any-applied-generation-carries-zero", Group: ConnectorObligations, Run: unlinkedCarriesZero},
+		{ID: "connector-obligations/answer-before-any-applied-generation-carries-zero", Group: ConnectorObligations, Run: noGenerationCarriedOutCarriesZero},
 		{ID: "connector-obligations/failed-entry-leaves-the-others-carried-out", Group: ConnectorObligations, Run: failedLeavesOthers},
 		{ID: "connector-obligations/stale-answer-names-the-highest-begun", Group: ConnectorObligations, Run: staleNamesBegun},
 		{ID: "connector-obligations/every-answer-and-item-names-begun-generation", Group: ConnectorObligations, Run: everyAnswerNamesBegun},
@@ -598,7 +598,13 @@ func unlinkedRecord(t *T, kind, key string, gen int64) (*v0_1.Recipient, *Reply,
 	return r, rep, err
 }
 
-func unlinkedCarriesZero(t *T) error {
+// noGenerationCarriedOutCarriesZero checks that every answer and read-back item names 0 as
+// `applied_generation` while the connector has carried out no generation whole: the
+// answer to a record for a recipient with no account, and the answer to a record for a
+// new recipient that failed, which the connector began, and its read-back item when the
+// read-back lists one
+// (spec/obligations.md, "The counts every answer and read-back carries").
+func noGenerationCarriedOutCarriesZero(t *T) error {
 	_, _, kind, key, err := holderOf(t)
 	if err != nil {
 		return err
@@ -626,7 +632,77 @@ func unlinkedCarriesZero(t *T) error {
 	if rep.NextAction != "" && rep.NextAction != decode.NextActionSignIn {
 		return t.fail(rep, "an `unlinked` answer carries the next action %q", rep.NextAction)
 	}
+	return failedCarriesZero(t, kind, key)
+}
+
+// failedCarriesZero sends a record for a new recipient whose only entry the application
+// refuses to hold. The connector links the recipient, begins the generation and carries
+// out nothing, so the answer, and the read-back item when there is one, name the
+// generation as begun and 0 as applied, written.
+func failedCarriesZero(t *T, kind, key string) error {
+	refuser, ok := t.Driver.(EntryRefuser)
+	if !ok {
+		return errNoRefuser
+	}
+	if err := refuser.RefuseEntry(t.Ctx, key); err != nil {
+		return err
+	}
+	defer func() { _ = refuser.AllowEntries(t.Ctx) }() // the case is over; the author is asked again only if this fails
+	r := t.recipient(kind)
+	rep, err := t.Apply(t.record(r, 4, onSwitch(key)))
+	if err != nil {
+		return err
+	}
+	if err := t.wantOutcome(rep, decode.OutcomeFailed, "a record for a new recipient whose only entry the application refuses"); err != nil {
+		return err
+	}
+	var top map[string]json.RawMessage
+	if json.Unmarshal(rep.Raw, &top) != nil {
+		return t.fail(rep, "the answer is not a JSON object")
+	}
+	if string(top["applied_generation"]) != `"0"` {
+		return t.fail(rep, "a `failed` answer for a record that carried out nothing has `applied_generation` %s, not \"0\" written", top["applied_generation"])
+	}
+	if rep.BegunGeneration < 4 {
+		return t.fail(rep, "a `failed` answer for a record the connector began carries `begun_generation` %d, not 4 or more", rep.BegunGeneration)
+	}
+	items, pages, err := t.ReadBackAll()
+	if err != nil {
+		return err
+	}
+	// The specification does not say whether the read-back lists a recipient for whom
+	// nothing was carried out, so a read-back without one passes; an item that is listed
+	// must name 0 as applied.
+	item := items[bookKey(r)]
+	if item == nil {
+		return nil
+	}
+	if item.AppliedGeneration != 0 || item.BegunGeneration < 4 {
+		return t.fail(lastPage(pages), "the read-back item of a recipient for whom nothing was carried out names %d as applied and %d as begun, not 0 and 4 or more", item.AppliedGeneration, item.BegunGeneration)
+	}
+	for _, page := range pages {
+		var body struct {
+			Items []map[string]json.RawMessage `json:"items"`
+		}
+		if json.Unmarshal(page.Raw, &body) != nil {
+			continue
+		}
+		for _, it := range body.Items {
+			var who v0_1.Recipient
+			if json.Unmarshal(it["recipient"], &who) == nil && who.Kind == r.Kind && who.Id == r.Id && string(it["applied_generation"]) != `"0"` {
+				return t.fail(page, "a read-back item for which nothing was carried out has `applied_generation` %s, not \"0\" written", it["applied_generation"])
+			}
+		}
+	}
 	return nil
+}
+
+// lastPage returns the last page of a read-back, nil when there is none.
+func lastPage(pages []*Reply) *Reply {
+	if len(pages) == 0 {
+		return nil
+	}
+	return pages[len(pages)-1]
 }
 
 func failedLeavesOthers(t *T) error {
@@ -788,7 +864,11 @@ func repeatRestores(t *T) error {
 	}
 	r := t.recipient(kind)
 	rec := t.record(r, 1, onSwitch(key))
-	if rep, err := t.Apply(rec); err != nil {
+	// A console sends a record again under the identifier of its first attempt, so both
+	// attempts carry it: a connector that keeps answers by message identifier would
+	// answer the repeat from its store.
+	id := recordID(rec)
+	if rep, err := t.ApplyUnder(id, rec); err != nil {
 		return err
 	} else if err := t.wantOutcome(rep, decode.OutcomeApplied, "a record"); err != nil {
 		return err
@@ -811,7 +891,8 @@ func repeatRestores(t *T) error {
 	}
 	// The record is the same one, at the same generation, with the same content: a
 	// connector that answered from what it stored would leave the application as it is.
-	rep, err := t.Apply(rec)
+	t.Console.Settle(t.Ctx, 1100*time.Millisecond) // the repeat is signed afresh, at another second
+	rep, err := t.ApplyUnder(id, rec)
 	if err != nil {
 		return err
 	}

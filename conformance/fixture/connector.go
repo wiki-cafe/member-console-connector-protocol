@@ -243,6 +243,69 @@ type Faults struct {
 	// AnswersARepeatFromItsStore, an answer and a read-back agree with each other and not
 	// with the application.
 	ReadsSwitchesFromItsStore bool
+	// ReadsEveryLimitAsZero hands the application every limit entry with a limit of 0,
+	// whatever the record says, where a correct connector hands it the limit the record
+	// gives.
+	ReadsEveryLimitAsZero bool
+	// ReadsAMissingLimitAsNoLimit hands the application, for a limit entry whose limit is
+	// left out, null or below 0, the largest limit there is, where a correct connector
+	// reads such a limit as 0 (spec/json-spelling.md, "Presence").
+	ReadsAMissingLimitAsNoLimit bool
+	// LeavesOutZeroCounts leaves out of every answer and read-back item each count whose
+	// value is 0, where a correct connector writes it (spec/obligations.md, "The counts
+	// every answer and read-back carries").
+	LeavesOutZeroCounts bool
+	// ReadsAppliedAsBegun names, in every read-back item, the generation it began as the
+	// one it carried out whole, where a correct connector names the highest it carried
+	// out whole (spec/obligations.md, "The counts every answer and read-back carries").
+	ReadsAppliedAsBegun bool
+	// DeclaresNamesWithoutLifecycle announces the class names without the class lifecycle,
+	// and a name on its limit, where a console refuses a manifest whose key carries names
+	// while the classes lack either (spec/manifest.md, "The keys").
+	DeclaresNamesWithoutLifecycle bool
+	// RefusesUnknownMembersWithObjectValues refuses a message that holds a member no
+	// definition has, whose value is an object or an array, where a correct connector
+	// discards every member it does not know (spec/versions.md).
+	RefusesUnknownMembersWithObjectValues bool
+	// AnswersARepeatedIdentifierFromItsStore keeps the answer to each record it was sent,
+	// by the identifier of the message, and answers a message of an identifier it has seen
+	// with the answer it kept, signed afresh, carrying nothing out, where a correct
+	// connector carries a repeat out again (spec/obligations.md).
+	AnswersARepeatedIdentifierFromItsStore bool
+	// KeepsTheLostPosition, under pull, goes on polling from the position the feed answered
+	// `position_lost` once it has read every record again, where a correct connector polls
+	// from the position the first page gave (spec/transports.md, "A position the console
+	// does not serve").
+	KeepsTheLostPosition bool
+	// KeepsItsPositionOnAnEmptyAnswer, under pull, polls again from the position it asked
+	// from when the feed answers no item, where a correct connector polls from the
+	// position the answer gives (spec/transports.md, "The feed").
+	KeepsItsPositionOnAnEmptyAnswer bool
+	// StopsReadingTheFeedDuringARead, under pull, reads no feed from the first page of the
+	// full read that follows a pairing until its last page has come, and gives each request
+	// for a page after the first five seconds to be answered, where a correct connector
+	// reads the feed while the read runs, so that a record that lowers after its page was
+	// served reaches it before the last page (spec/transports.md, "The paged full read").
+	StopsReadingTheFeedDuringARead bool
+	// RetriesItsPairingCallWithStoredBytes, under pull, sends its pairing call again with the
+	// timestamp and signature of its first attempt, and signs every other request afresh,
+	// where a correct connector signs every retry afresh, with a new timestamp
+	// (spec/transports.md, "No answer, and what a sender does").
+	RetriesItsPairingCallWithStoredBytes bool
+	// ProvesAMalformedCodeLate, under pull, does not check the form of the secret of a code,
+	// and sends its proof three seconds after it was given the code, where a correct
+	// connector refuses a secret of fewer than ten characters, or with a U in it, and makes
+	// no call (spec/pairing.md).
+	ProvesAMalformedCodeLate bool
+	// EndsAProvedCodeAfterFiveFailures, under push, ends a code a proof has verified with
+	// the fifth failed proof of it and answers every proof after it `no_code`, where a
+	// correct connector checks a proved code until it lapses, and answers a valid proof
+	// under a second key `code_proved_twice` (spec/pairing.md).
+	EndsAProvedCodeAfterFiveFailures bool
+	// SkipsCertificateVerification takes the certificate of the console as it is, on every
+	// call to its base, where a correct connector verifies it and sends nothing to a base
+	// whose certificate it cannot verify (spec/pairing.md, "https").
+	SkipsCertificateVerification bool
 	// EchoesMarker puts the email address of a person's record into the answer, outside
 	// region data.
 	EchoesMarker bool
@@ -455,10 +518,12 @@ type Connector struct {
 	keptGrants     map[string]map[string]bool      // KeepsMissingKey: the switches the last record of each recipient granted
 	seenGeneration map[string]int64                // IgnoresGenerationOrder: the highest generation seen for each recipient
 	mutantKey      ed25519.PrivateKey              // SkipsSignatureCheck: the key the connector signs what it received with
-	stored         map[string]sign.Headers         // RetriesWithStoredBytes: the headers of each request's first attempt
+	stored         map[string]sign.Headers         // RetriesWithStoredBytes, RetriesItsPairingCallWithStoredBytes: the headers of each request's first attempt
 	callerKeys     []ed25519.PublicKey             // PinsKeyOfWrongProof: the key of every caller of `pair`
 	lost           bool                            // MakesAgainAfterLostStore: the connector lost its store at least once
 	forgotten      map[string][]*v0_1.ReadBackItem // ListsForgottenInReadBack: what each connection's read-back held of the recipients forgotten
+	answers        map[string]proto.Message        // AnswersARepeatedIdentifierFromItsStore: each answer to a record, by the identifier of the message
+	provedFailures map[*pairing.Verifier]int       // EndsAProvedCodeAfterFiveFailures: the failed proofs of each proved code
 	carried        *carriedEntries                 // AnswersARepeatFromItsStore, ReadsSwitchesFromItsStore: the entries the connector carried out
 
 	// push
@@ -479,6 +544,16 @@ func New(o Options) (*Connector, error) {
 		o.Manifest = Manifest()
 	}
 	o.Manifest = o.Faults.names(o.Manifest)
+	if o.Faults.DeclaresNamesWithoutLifecycle {
+		o.Manifest = proto.Clone(o.Manifest).(*v0_1.Manifest)
+		o.Manifest.Classes = []string{decode.ClassNames}
+		for _, k := range o.Manifest.Keys {
+			if k.Kind == decode.KindLimit {
+				k.Names = []*v0_1.ManifestName{{Kind: "host", Required: proto.Bool(true)}}
+				break
+			}
+		}
+	}
 	if o.Application == nil {
 		o.Application = NewApplication()
 	}
@@ -735,7 +810,7 @@ func (c *Connector) client() *http.Client {
 	return &http.Client{
 		Timeout: 30 * time.Second,
 		Transport: &http.Transport{
-			TLSClientConfig:   &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12},
+			TLSClientConfig:   &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12, InsecureSkipVerify: c.opts.Faults.SkipsCertificateVerification},
 			DisableKeepAlives: true,
 			// The answer is read as it came, so that its content coding is the connector's
 			// to read, as it is for a connector that does not use Go's client.
@@ -753,10 +828,28 @@ func (c *Connector) signTime() time.Time {
 	return time.Now().Add(c.opts.Skew)
 }
 
+// asksForALaterPage says whether a request for a page of the full read names a cursor, and
+// so asks for a page after the first.
+func asksForALaterPage(body []byte) bool {
+	var m struct {
+		Cursor string `json:"cursor"`
+	}
+	return json.Unmarshal(body, &m) == nil && m.Cursor != ""
+}
+
+// isPairingCall says whether a body is a pairing call's.
+func isPairingCall(body []byte) bool {
+	var m struct {
+		Op string `json:"op"`
+	}
+	return json.Unmarshal(body, &m) == nil && m.Op == decode.OpPair
+}
+
 // headersFor signs an attempt of a request. A connector that retries with stored bytes
-// signs the first attempt and sends its headers again.
+// signs the first attempt and sends its headers again, whichever request it is, or its
+// pairing call alone.
 func (c *Connector) headersFor(req *retry.Request, key ed25519.PrivateKey) (sign.Headers, error) {
-	if !c.opts.Faults.RetriesWithStoredBytes {
+	if !c.opts.Faults.RetriesWithStoredBytes && !(c.opts.Faults.RetriesItsPairingCallWithStoredBytes && isPairingCall(req.Body)) {
 		return req.Sign([]ed25519.PrivateKey{key}, c.signTime())
 	}
 	c.mu.Lock()
@@ -807,6 +900,11 @@ func (c *Connector) post(ctx context.Context, url string, req *retry.Request, ke
 	h, err := c.headersFor(req, key)
 	if err != nil {
 		return reply{err: err}
+	}
+	if c.opts.Faults.StopsReadingTheFeedDuringARead && strings.HasSuffix(url, v0_1.PathRecords) && asksForALaterPage(req.Body) {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
 	}
 	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(req.Body))
 	if err != nil {
@@ -1367,7 +1465,13 @@ func (s pushService) loop() *applyloop.Loop {
 func (s pushService) Pair(_ context.Context, req *connect.Request[v0_1.Pair]) (*connect.Response[v0_1.PairResult], error) {
 	m := req.Msg
 	v := s.code
+	if s.c.opts.Faults.EndsAProvedCodeAfterFiveFailures && s.c.provedCodeEnded(v) {
+		return connect.NewResponse(&v0_1.PairResult{Outcome: string(pairing.OutcomeNoCode)}), nil
+	}
 	r := v.Handle(time.Now(), m.ConnectionId, m.CallerKey, m.Proof, m.ConsoleBase)
+	if s.c.opts.Faults.EndsAProvedCodeAfterFiveFailures && r.Outcome == pairing.OutcomeProofFailed && v.Why(time.Now()) == pairing.EndProved {
+		s.c.noteProvedFailure(v)
+	}
 	if r.Malformed {
 		// The envelope refuses a malformed call, with HTTP status 400 and no body,
 		// before it reaches here; the helper's own refusal is kept as well, for a
@@ -1411,6 +1515,21 @@ func (c *Connector) afterPush(rt *runtime, base, connection string) {
 }
 
 func (s pushService) Apply(ctx context.Context, req *connect.Request[v0_1.Apply]) (*connect.Response[v0_1.ApplyResult], error) {
+	if !s.c.opts.Faults.AnswersARepeatedIdentifierFromItsStore {
+		return s.apply(ctx, req)
+	}
+	id := req.Header().Get("webhook-id")
+	if m, ok := s.c.storedAnswer(id).(*v0_1.ApplyResult); ok {
+		return connect.NewResponse(proto.Clone(m).(*v0_1.ApplyResult)), nil
+	}
+	resp, err := s.apply(ctx, req)
+	if err == nil {
+		s.c.storeAnswer(id, resp.Msg)
+	}
+	return resp, err
+}
+
+func (s pushService) apply(ctx context.Context, req *connect.Request[v0_1.Apply]) (*connect.Response[v0_1.ApplyResult], error) {
 	if !s.c.opts.Faults.touchesApply() {
 		return s.loop().Service().Apply(ctx, req)
 	}
@@ -1426,7 +1545,7 @@ func (s pushService) Apply(ctx context.Context, req *connect.Request[v0_1.Apply]
 }
 
 func (s pushService) ReadBack(ctx context.Context, req *connect.Request[v0_1.ReadBack]) (*connect.Response[v0_1.ReadBackResult], error) {
-	if !s.c.opts.Faults.ListsForgottenInReadBack {
+	if f := s.c.opts.Faults; !f.ListsForgottenInReadBack && !f.LeavesOutZeroCounts && !f.ReadsAppliedAsBegun {
 		return s.loop().Service().ReadBack(ctx, req)
 	}
 	connection := s.c.verifier(s.rt).Pairing().ConnectionID

@@ -351,8 +351,42 @@ func repeatedFirstCall(t *T) error {
 	if rep.Body["answer_key"] != pairing.EncodeKey(first.Key) || rep.Body["answer_proof"] != first.Proof {
 		return t.fail(&Reply{Exchange: rep.Resp.Exchange}, "a repeat of the first call was answered with another answer_key or answer_proof than the first")
 	}
-	// A repeat spends no attempt: five more wrong proofs of another code would be needed
-	// to end it, and the proved code is still checked after them.
+	// A repeat spends no attempt, and a proved code is checked until it lapses, however many
+	// proofs of it fail: a valid proof under a second key is still answered
+	// `code_proved_twice` after five that did (spec/pairing.md).
+	problem := provedCodeStillChecked(t, secret)
+	// The connector is paired again, whatever happened, for the cases after this one.
+	if err := rePair(t); err != nil && problem == nil {
+		return err
+	}
+	return problem
+}
+
+// provedCodeStillChecked sends the proved code as many wrong proofs as end a code that
+// no proof has verified, each answered `proof_failed`, and then a valid proof under a
+// second key, which a connector still checking the code answers `code_proved_twice`: a
+// connector that ended the code with the fifth failed proof answers `no_code`.
+func provedCodeStillChecked(t *T, secret string) error {
+	wrong, err := pairing.GenerateSecret()
+	if err != nil {
+		return err
+	}
+	for i := 1; i <= pairing.MaxFailedProofs; i++ {
+		rep, err := pairCall(t, wrong, t.Console.PrivateKey(), nil)
+		if err != nil {
+			return err
+		}
+		if rep.Status != http.StatusOK || rep.outcome() != decode.PairProofFailed {
+			return t.fail(&Reply{Exchange: rep.Resp.Exchange}, "wrong proof %d of a proved code was answered HTTP status %d, outcome %q, not proof_failed", i, rep.Status, rep.outcome())
+		}
+	}
+	second, err := pairCall(t, secret, randomKey(), nil)
+	if err != nil {
+		return err
+	}
+	if second.outcome() != decode.PairCodeProvedTwice {
+		return t.fail(&Reply{Exchange: second.Resp.Exchange}, "a valid proof under a second key of a proved code, after %d failed proofs of it, was answered %q, not code_proved_twice: a proved code is checked until it lapses", pairing.MaxFailedProofs, second.outcome())
+	}
 	return nil
 }
 
@@ -863,7 +897,12 @@ func codeFormsPair(t *T) error {
 }
 
 // shortCodeSendsNoProof gives a pull connector codes whose secret is nine characters or
-// holds a U, and checks it makes no call.
+// holds a U, and checks it makes no call. Each code is watched while the next is made, long
+// enough to tell a connector that sends at once which form it did not refuse, and then every
+// code is watched together for as long as the case waits for the call of a code that is
+// good, the arrival patience, so that a connector that sends late, or on a schedule of its
+// own, does not pass. The long watch is paid once and not for each code: a connector that
+// holds one code at a time, and sends late, sends the proof of the code it holds then.
 func shortCodeSendsNoProof(t *T) error {
 	if err := pullOnly(t); err != nil {
 		return err
@@ -872,6 +911,8 @@ func shortCodeSendsNoProof(t *T) error {
 	if err != nil {
 		return err
 	}
+	start, began := t.Console.EventCount(), time.Now()
+	var entered []string
 	for _, f := range vs.pairing.SecretForms {
 		if f.Verdict == "verifies" {
 			continue
@@ -882,10 +923,15 @@ func shortCodeSendsNoProof(t *T) error {
 			return err
 		}
 		_ = t.Driver.GivePullCode(t.Ctx, code) // a connector may refuse the code outright
+		entered = append(entered, f.Entered)
 		t.Console.Settle(t.Ctx, 800*time.Millisecond)
 		if got := pairingEvents(t, n); len(got) > 0 {
 			return &Failure{Message: fmt.Sprintf("the connector sent a proof for a code whose secret is entered as %q (%s)", f.Entered, f.Name), Sent: got[0].Body}
 		}
+	}
+	if t.Console.Await(t.Ctx, t.patienceForArrival(), func([]Event) bool { return len(pairingEvents(t, start)) > 0 }) {
+		got := pairingEvents(t, start)[0]
+		return &Failure{Message: fmt.Sprintf("the connector sent a proof %v after it was given the first of the codes whose secrets are entered as %q", got.At.Sub(began).Round(time.Second), entered), Sent: got.Body}
 	}
 	return pairPullAgain(t)
 }
@@ -992,8 +1038,15 @@ func secondKeyFirst(t *T) error {
 	return problem
 }
 
-// lostAnswerRetried loses the answer to the first call and checks the retry carries the
-// same key and proof.
+// signedAfresh is how far apart two attempts arrive, at least, for their timestamps to
+// differ: a timestamp has one-second resolution, so two attempts signed within the same
+// second carry the same one, and the margin is for the time a request takes to arrive.
+const signedAfresh = 1500 * time.Millisecond
+
+// lostAnswerRetried loses the answers to the first calls and checks each retry carries the
+// same key and proof under the same identifier, and is signed afresh: a retry that arrives
+// at least 1.5 seconds after the first attempt carries another timestamp and signature,
+// which a connector that sends the stored bytes of its first attempt does not.
 func lostAnswerRetried(t *T) error {
 	if err := pullOnly(t); err != nil {
 		return err
@@ -1004,23 +1057,30 @@ func lostAnswerRetried(t *T) error {
 	}
 	before := t.Console.Pairings()
 	n := t.Console.EventCount()
-	t.Console.SetScript(Script{DropPairAnswers: 1})
+	// Three answers are lost, so that a connector that waits as little as the rules allow,
+	// half a second and then one, sends a call that arrives 1.5 seconds after the first.
+	const lost = 3
+	t.Console.SetScript(Script{DropPairAnswers: lost})
 	defer t.Console.SetScript(Script{})
 	if err := t.Driver.GivePullCode(t.Ctx, code); err != nil {
 		return fmt.Errorf("the connector refused the code: %w", err)
 	}
-	if !t.Console.Await(t.Ctx, 30*time.Second, func([]Event) bool { return len(pairingEvents(t, n)) >= 2 }) {
-		return fmt.Errorf("the connector did not call again after an answer was lost")
+	calls := func() []Event { return pairingEvents(t, n) }
+	if !t.Console.Await(t.Ctx, t.patienceForArrival(), func([]Event) bool { return len(calls()) > 0 }) {
+		return fmt.Errorf("the connector made no pairing call with the code it was given")
 	}
-	calls := pairingEvents(t, n)
-	if len(calls) < 2 {
-		return fmt.Errorf("the connector paired without a second call")
+	for i := 1; i <= lost; i++ {
+		if !t.Console.Await(t.Ctx, retry.Floor(i, 0)+t.patienceForRetry(), func([]Event) bool { return len(calls()) > i }) {
+			return fmt.Errorf("the connector did not call again after %d of its answers were lost", i)
+		}
 	}
+	got := calls()
 	var first v0_1.Pair
-	if err := decode.Unmarshal(calls[0].Body, &first); err != nil {
+	if err := decode.Unmarshal(got[0].Body, &first); err != nil {
 		return err
 	}
-	for _, c := range calls[1:] {
+	fresh := 0
+	for _, c := range got[1:] {
 		var again v0_1.Pair
 		if err := decode.Unmarshal(c.Body, &again); err != nil {
 			return err
@@ -1028,9 +1088,19 @@ func lostAnswerRetried(t *T) error {
 		if again.CallerKey != first.CallerKey || again.Proof != first.Proof {
 			return &Failure{Message: "a call after a lost answer carries another key or proof than the first", Sent: c.Body}
 		}
-		if c.ID != calls[0].ID {
+		if c.ID != got[0].ID {
 			return &Failure{Message: "a call after a lost answer carries another message identifier than the first", Sent: c.Body}
 		}
+		if c.At.Sub(got[0].At) < signedAfresh {
+			continue
+		}
+		fresh++
+		if c.Timestamp == got[0].Timestamp || c.Signature == got[0].Signature {
+			return &Failure{Message: fmt.Sprintf("a call after a lost answer, sent %v after the first, carries the timestamp or the signature of the first: every retry is signed afresh, with a new timestamp", c.At.Sub(got[0].At).Round(100*time.Millisecond)), Sent: c.Body}
+		}
+	}
+	if fresh == 0 {
+		return fmt.Errorf("no pairing call came %v after the first, to show whether a retry is signed afresh", signedAfresh)
 	}
 	return awaitPairing(t, before)
 }
@@ -1167,27 +1237,67 @@ func pairingCallPastSixAttempts(t *T) error {
 }
 
 // unacceptedAuthority makes the console present a certificate from an authority the
-// connector was not told to trust and checks the connector pairs with nothing.
+// connector was not told to trust and checks the connector sends nothing to it: under pull
+// it pairs with nothing, and under push it calls nothing (spec/pairing.md, "https").
 func unacceptedAuthority(t *T) error {
-	if err := pullOnly(t); err != nil {
-		return err
+	if t.Config.Transport == Push {
+		return unacceptedAuthorityPush(t)
 	}
 	code, err := t.Console.NewPullCode()
 	if err != nil {
 		return err
 	}
-	n := t.Console.EventCount()
+	// The connections open now were made under the certificate the console served before,
+	// and are closed by the switch, so that the proof must be sent over a handshake that
+	// meets the certificate of the authority the connector does not accept.
 	t.Console.ServeUntrusted(true)
 	defer t.Console.ServeUntrusted(false)
+	n := t.Console.EventCount()
 	if err := t.Driver.GivePullCode(t.Ctx, code); err != nil {
 		return fmt.Errorf("the connector refused the code: %w", err)
 	}
-	t.Console.Settle(t.Ctx, 1500*time.Millisecond)
-	if got := pairingEvents(t, n); len(got) > 0 {
-		return &Failure{Message: "the connector sent a proof over a connection whose certificate no authority it trusts issued", Sent: got[0].Body}
+	// The connector is watched for as long as the case waits for the call of a code that
+	// is good: a connector on a schedule of its own, or one that sends late, sends then.
+	if t.Console.Await(t.Ctx, t.patienceForArrival(), func([]Event) bool { return len(pairingEvents(t, n)) > 0 }) {
+		// The call is answered and the connector goes on before the next case begins.
+		t.Console.Settle(t.Ctx, 1500*time.Millisecond)
+		return &Failure{Message: "the connector sent a proof over a connection whose certificate no authority it trusts issued", Sent: pairingEvents(t, n)[0].Body}
 	}
 	t.Console.ServeUntrusted(false)
 	return pairPullAgain(t)
+}
+
+// unacceptedAuthorityPush restarts a paired push connector while the console presents a
+// certificate from an authority the connector does not accept, and checks that no request
+// reaches the console, which the connector sends to `console_base` first: a push connector
+// "verifies the certificate of `console_base` on every call it makes there and sends
+// nothing to a base whose certificate it cannot verify" (spec/pairing.md, "https"). The
+// console then serves the certificate it accepts and the connector's call must arrive, so
+// that a connector that sends nothing at all does not pass.
+func unacceptedAuthorityPush(t *T) error {
+	// What the connector has in flight from the cases before is over, so that no request of
+	// it is taken for one made under the certificate that is not accepted.
+	t.Console.AwaitQuiet(t.Ctx, 30*time.Second, 500*time.Millisecond, v0_1.PathFeed)
+	t.Console.ServeUntrusted(true)
+	defer t.Console.ServeUntrusted(false)
+	t.Console.Settle(t.Ctx, 300*time.Millisecond)
+	n := t.Console.EventCount()
+	if err := t.Driver.Restart(t.Ctx); err != nil {
+		return err
+	}
+	// A restarted connector announces its manifest at once: the case waits as long as it
+	// does for the first thing a restarted connector does.
+	if t.Console.Await(t.Ctx, restartPatience, func(events []Event) bool { return len(events) > n }) {
+		got := t.Console.EventsFrom(n)[0]
+		return &Failure{Message: fmt.Sprintf("the restarted connector sent %s to the console over a connection whose certificate no authority it trusts issued", got.Path), Sent: got.Body}
+	}
+	t.Console.ServeUntrusted(false)
+	// The connector sends the call again after the wait of its backoff, at most five minutes.
+	if !t.Console.Await(t.Ctx, retry.MaxWait+restartPatience, func([]Event) bool { return len(announcesAfter(t, n)) > 0 }) {
+		return fmt.Errorf("the connector sent nothing to the console once the certificate was one it accepts: a connector that does not call is not one that checks the certificate")
+	}
+	t.Console.AwaitQuiet(t.Ctx, 30*time.Second, 500*time.Millisecond, v0_1.PathFeed)
+	return nil
 }
 
 var _ = sort.Strings

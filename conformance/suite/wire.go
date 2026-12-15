@@ -309,11 +309,18 @@ func (t *T) ApplyBody(rec *v0_1.Record) ([]byte, error) {
 // Apply delivers a record. A record the connector applied whole is kept in what the
 // full read serves.
 func (t *T) Apply(rec *v0_1.Record) (*Reply, error) {
+	return t.ApplyUnder(newID(), rec)
+}
+
+// ApplyUnder is Apply under the message identifier given: a console sends a record again
+// under the identifier of the first attempt (spec/transports.md, "A push carries one
+// whole record").
+func (t *T) ApplyUnder(id string, rec *v0_1.Record) (*Reply, error) {
 	body, err := t.ApplyBody(rec)
 	if err != nil {
 		return nil, err
 	}
-	rep, err := t.Send(decode.OpApply, body, patience)
+	rep, err := t.SendID(id, decode.OpApply, body, patience)
 	if err != nil {
 		return rep, err
 	}

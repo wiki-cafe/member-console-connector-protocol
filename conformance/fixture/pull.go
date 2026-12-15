@@ -32,6 +32,14 @@ func (c *Connector) GivePullCode(ctx context.Context, code string) error {
 		return errors.New("fixture: a push connector is given no pull code")
 	}
 	pc, err := pairing.ParsePullCode(code)
+	late := false
+	if err != nil && c.opts.Faults.ProvesAMalformedCodeLate {
+		// The form of the secret is not checked: the code is read with a secret that is
+		// well formed, and the proof is made over that.
+		if pc, err = pairing.ParsePullCode(withASecretOfTheRightForm(code)); err == nil {
+			late = true
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -44,9 +52,32 @@ func (c *Connector) GivePullCode(ctx context.Context, code string) error {
 	rt.wg.Add(1)
 	go func() {
 		defer rt.wg.Done()
+		if late {
+			select {
+			case <-time.After(3 * time.Second):
+			case <-rt.ctx.Done():
+				return
+			}
+		}
 		c.pullPair(rt, pc)
 	}()
 	return nil
+}
+
+// withASecretOfTheRightForm gives a code the secret `0123456789`, for the fault that does
+// not check the form of the secret it is given.
+func withASecretOfTheRightForm(code string) string {
+	head, frag, found := strings.Cut(strings.TrimSpace(code), "#")
+	if !found {
+		return code
+	}
+	parts := strings.Split(frag, "&")
+	for i, part := range parts {
+		if strings.HasPrefix(part, "s=") {
+			parts[i] = "s=0123456789"
+		}
+	}
+	return head + "#" + strings.Join(parts, "&")
 }
 
 func (c *Connector) keyNow() ed25519.PrivateKey {
@@ -247,15 +278,34 @@ func (c *Connector) pullRun(rt *runtime, pc pairing.PullCode, paired bool) {
 			return
 		}
 	}
+	// position is the first page's, which has come, unless the read's first request was
+	// refused: the feed is then read from no position until it does.
+	if c.opts.Faults.StopsReadingTheFeedDuringARead && reader != nil && position != "" {
+		select {
+		case <-reader.done:
+		case <-rt.ctx.Done():
+			return
+		}
+	}
 	idle := 0
 	// afterRead is set from the first page of a full read until the poll that follows it
 	// is answered.
 	afterRead := position != "" && (paired || !finished)
+	// lostPosition is the position the feed declared lost, kept by the fault that goes on
+	// polling from it once the read is over.
+	lostPosition := ""
 	for rt.ctx.Err() == nil {
 		select {
 		case p := <-keep.jump:
 			position = p
 		default:
+		}
+		if lostPosition != "" && reader != nil {
+			select {
+			case <-reader.done:
+				position, lostPosition = lostPosition, ""
+			default:
+			}
 		}
 		if c.opts.Faults.SlowPolls {
 			select {
@@ -290,6 +340,9 @@ func (c *Connector) pullRun(rt *runtime, pc pairing.PullCode, paired bool) {
 			// position saved stays as it was until the read succeeds, and a restart before
 			// then polls from it. A read still under way is replaced by the new one.
 			keep.lost()
+			if c.opts.Faults.KeepsTheLostPosition {
+				lostPosition = position
+			}
 			gen := c.supersedeRead(pc.ConnectionID)
 			if reader != nil {
 				reader.cancel()
@@ -329,7 +382,9 @@ func (c *Connector) pullRun(rt *runtime, pc pairing.PullCode, paired bool) {
 			keep.answered(item, answered || c.opts.Faults.CountsEveryItemAnswered)
 		}
 		afterRead = false
-		position = items.Position
+		if len(items.Items) > 0 || !c.opts.Faults.KeepsItsPositionOnAnEmptyAnswer {
+			position = items.Position
+		}
 		keep.afterPage(rt.ctx, position)
 		if len(items.Items) == 0 {
 			select {
@@ -533,6 +588,10 @@ func (c *Connector) answerItem(rt *runtime, pc pairing.PullCode, keys func() sig
 	}
 	switch item.Op {
 	case decode.OpApply:
+		if m, ok := c.storedAnswer(item.Id).(*v0_1.FeedAnswer); ok && c.opts.Faults.AnswersARepeatedIdentifierFromItsStore {
+			_, _, ok := c.exchange(rt, pc.Base, v0_1.PathFeedAnswers, pc.ConnectionID, c.keyNow, keys, decode.OpFeedAnswer, proto.Clone(m), newMessageID("ans_"))
+			return ok
+		}
 		a, err := c.applyRecord(rt.ctx, pc.ConnectionID, loop, item.Record, sawReserved)
 		if err != nil {
 			c.show("the item %s is refused", item.Id)
@@ -541,6 +600,9 @@ func (c *Connector) answerItem(rt *runtime, pc pairing.PullCode, keys func() sig
 		ans.Outcome, ans.NextAction, ans.Recipient = a.Outcome, a.NextAction, a.Recipient
 		ans.AppliedGeneration, ans.BegunGeneration, ans.AppliedContentHash = a.AppliedGeneration, a.BegunGeneration, a.AppliedContentHash
 		ans.Entitlements = a.Entries
+		if c.opts.Faults.AnswersARepeatedIdentifierFromItsStore {
+			c.storeAnswer(item.Id, ans)
+		}
 	case decode.OpReadBack:
 		items, next, err := c.readBack(rt.ctx, pc.ConnectionID, loop, item.Cursor, int(item.Limit), func(items []*v0_1.ReadBackItem, next string) proto.Message {
 			page := proto.Clone(ans).(*v0_1.FeedAnswer)

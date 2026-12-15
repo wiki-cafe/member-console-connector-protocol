@@ -26,11 +26,7 @@ func init() {
 		{ID: "protocol-versions/connector-announces-its-version", Group: ProtocolVersions, Run: announcesItsVersion},
 		{ID: "protocol-versions/other-major-refused", Group: ProtocolVersions, Run: otherMajorRefused},
 		{ID: "protocol-versions/announcement-above-console-version", Group: ProtocolVersions, Run: announcementAboveConsole},
-		{ID: "protocol-versions/unknown-field-discarded", Group: ProtocolVersions, Run: func(t *T) error {
-			return applyWithBody(t, "a_field_of_a_later_minor", func(b []byte) ([]byte, error) {
-				return withMember(b, "a_field_of_a_later_minor", "a value")
-			})
-		}},
+		{ID: "protocol-versions/unknown-field-discarded", Group: ProtocolVersions, Run: unknownFieldDiscarded},
 		{ID: "protocol-versions/reserved-field", Group: ProtocolVersions, Probe: true, Run: func(t *T) error {
 			return applyWithBodyUnder(t, reserved.FieldName, reserved.WithField, recheckID)
 		}},
@@ -315,28 +311,73 @@ func unknownProblemNotAnnouncedAgain(t *T) error {
 	return nil
 }
 
-// withMember adds a member to every object of a JSON body.
+// withMember adds a member to every object of a JSON body, each time with a copy of the
+// value, and leaves the value's own members as they are.
 func withMember(body []byte, name string, value any) ([]byte, error) {
 	var v any
 	if err := json.Unmarshal(body, &v); err != nil {
 		return nil, err
 	}
-	var add func(v any)
-	add = func(v any) {
+	var objects []map[string]any
+	var collect func(v any)
+	collect = func(v any) {
 		switch x := v.(type) {
 		case map[string]any:
-			x[name] = value
+			objects = append(objects, x)
 			for _, e := range x {
-				add(e)
+				collect(e)
 			}
 		case []any:
 			for _, e := range x {
-				add(e)
+				collect(e)
 			}
 		}
 	}
-	add(v)
+	collect(v)
+	for _, o := range objects {
+		o[name] = value
+	}
 	return json.Marshal(v)
+}
+
+// unknownValues are the values a member that the definitions do not hold is written
+// with, one of each JSON type. Every receiver discards the member whatever its value
+// (spec/versions.md, "Every receiver discards unknown fields"), so a decoder that reads
+// only a string past is not one.
+var unknownValues = []struct {
+	what  string
+	value any
+}{
+	{"a string", "a value"},
+	{"a number", 7},
+	{"a boolean", true},
+	{"null", nil},
+	{"an object", map[string]any{"key": "value", "list": []any{1, "two", map[string]any{"three": nil}}}},
+	{"an array", []any{1, "two", true, nil, map[string]any{"three": []any{}}}},
+}
+
+// unknownFieldDiscarded sends a record whose every object carries a member of a later
+// minor version, once for each JSON type the member's value has, and checks that each
+// record is carried out: the answer and a read-back after it show the switch on.
+func unknownFieldDiscarded(t *T) error {
+	const name = "a_field_of_a_later_minor"
+	for _, u := range unknownValues {
+		r, key, err := applyWithBodyFor(t, name, func(b []byte) ([]byte, error) { return withMember(b, name, u.value) }, nil)
+		if err != nil {
+			return fmt.Errorf("a member of %s: %w", u.what, err)
+		}
+		item, last, err := readBackOf(t, r)
+		if err != nil {
+			return err
+		}
+		if item == nil {
+			return t.fail(last, "the read-back does not list %s, whose record carried a member that is %s", bookKey(r), u.what)
+		}
+		if err := t.wantSwitch(last, itemEntry(item, key), key, true, "the read-back after a record that carried a member that is "+u.what); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // applyWithBody sends a record with a member the definitions do not hold at every
@@ -356,26 +397,33 @@ func recheckID(rec *v0_1.Record) string { return recordID(rec) + "-recheck" }
 // of the answer fails one that names another, and under pull the console takes no
 // answer for an item it did not serve under that identifier, which counts as no answer.
 func applyWithBodyUnder(t *T, name string, add func([]byte) ([]byte, error), id func(*v0_1.Record) string) error {
+	_, _, err := applyWithBodyFor(t, name, add, id)
+	return err
+}
+
+// applyWithBodyFor is applyWithBodyUnder that returns the recipient the record is for and
+// the key of its switch.
+func applyWithBodyFor(t *T, name string, add func([]byte) ([]byte, error), id func(*v0_1.Record) string) (*v0_1.Recipient, string, error) {
 	km, _, err := t.manifestKeys()
 	if err != nil {
-		return err
+		return nil, "", err
 	}
 	kind, key := decode.RecipientWorkspace, km.workspace
 	if key == "" {
 		kind, key = decode.RecipientPerson, km.person
 	}
 	if key == "" {
-		return ErrNotApplicable
+		return nil, "", ErrNotApplicable
 	}
 	r := t.recipient(kind)
 	rec := t.record(r, 1, onSwitch(key))
 	body, err := t.ApplyBody(rec)
 	if err != nil {
-		return err
+		return nil, "", err
 	}
 	body, err = add(body)
 	if err != nil {
-		return err
+		return nil, "", err
 	}
 	sent := newID()
 	if id != nil {
@@ -383,17 +431,17 @@ func applyWithBodyUnder(t *T, name string, add func([]byte) ([]byte, error), id 
 	}
 	rep, err := t.SendID(sent, decode.OpApply, body, patience)
 	if err != nil {
-		return err
+		return nil, "", err
 	}
 	if !rep.Answered || rep.Outcome != decode.OutcomeApplied {
-		return t.fail(rep, "a message with the member %s at every level, sent under the identifier %q, was not applied: outcome %q, status %d (an answer that names another identifier than %q is no answer)", name, sent, rep.Outcome, rep.Status, sent)
+		return nil, "", t.fail(rep, "a message with the member %s at every level, sent under the identifier %q, was not applied: outcome %q, status %d (an answer that names another identifier than %q is no answer)", name, sent, rep.Outcome, rep.Status, sent)
 	}
 	for _, e := range rep.Entitlements {
 		if e.Key == key && e.Granted != nil && *e.Granted {
-			return nil
+			return r, key, nil
 		}
 	}
-	return t.fail(rep, "the switch %s of a message with the member %s is not reported on", key, name)
+	return nil, "", t.fail(rep, "the switch %s of a message with the member %s is not reported on", key, name)
 }
 
 // messagesNameTheirVersion checks the messages the connector sends: each names the

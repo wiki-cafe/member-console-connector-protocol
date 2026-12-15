@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"sort"
@@ -52,6 +53,9 @@ type Script struct {
 	FirstPageFeedPosition func(head string) string
 	// FeedLost is how many feed polls are answered `position_lost`.
 	FeedLost int
+	// FeedEmptyAt answers the next feed poll with no item and this position, which the
+	// console gave and which is later than the one the poll asked from, once.
+	FeedEmptyAt string
 	// FeedHold makes the feed answer no item, and give back the position it was asked
 	// from, so that items stay kept in it.
 	FeedHold bool
@@ -466,6 +470,21 @@ func (c *Console) Withdraw(id string) {
 	c.poke()
 }
 
+// PassUnserved moves the head of the feed on by one item that is withdrawn before any
+// connector can be served it, and returns the position the feed has then. A connector
+// that is polling from the position before it is served nothing and is given that
+// position again.
+func (c *Console) PassUnserved() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.feed.seq++
+	id := fmt.Sprintf("withdrawn-%d", c.feed.seq)
+	c.feed.entries = append(c.feed.entries, &feedEntry{
+		seq: c.feed.seq, id: id, item: &v0_1.FeedItem{Id: id, Op: decode.OpApply}, answered: true, reply: make(chan FeedReply, 1),
+	})
+	return strconv.Itoa(c.feed.seq)
+}
+
 // PolledAfterServing says whether the connector polled the feed again after the item
 // was first served to it: it has then read what the answer held, whatever it made of
 // the item.
@@ -514,10 +533,14 @@ func (s consoleService) Feed(ctx context.Context, req *connect.Request[v0_1.Feed
 	if lost {
 		c.script.FeedLost--
 	}
-	hold := c.script.FeedHold
+	emptyAt := c.script.FeedEmptyAt
+	c.script.FeedEmptyAt = ""
 	c.mu.Unlock()
 	if lost {
 		return connect.NewResponse(&v0_1.FeedItems{Op: decode.OpPositionLost}), nil
+	}
+	if emptyAt != "" {
+		return connect.NewResponse(&v0_1.FeedItems{Position: emptyAt}), nil
 	}
 	if p := req.Msg.Position; p != "" {
 		n, err := strconv.Atoi(p)
@@ -533,6 +556,9 @@ func (s consoleService) Feed(ctx context.Context, req *connect.Request[v0_1.Feed
 		c.mu.Lock()
 		due := c.feedDue(after)
 		wake := c.wake
+		// The hold is read at each wake, not once: a poll that was waiting when a case
+		// began to hold the feed must not serve the item the case offers next.
+		hold := c.script.FeedHold
 		c.mu.Unlock()
 		if len(due) > 0 && !hold {
 			out := &v0_1.FeedItems{Position: strconv.Itoa(due[len(due)-1].seq)}

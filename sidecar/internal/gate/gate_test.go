@@ -425,7 +425,10 @@ func runGate(t *testing.T, transport, sidecarBin, suiteBin string) {
 		suiteEnv = append(suiteEnv, "SSL_CERT_FILE="+authFile)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Minute)
+	// The run under pull takes about half an hour: besides two Retry-After waits of five
+	// minutes, two cases wait five and a half minutes each for a call a correct connector
+	// never makes.
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, suiteBin, suiteArgs...)
 	cmd.Env = suiteEnv

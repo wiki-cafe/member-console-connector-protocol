@@ -118,6 +118,7 @@ var mutantRows = []mutantRow{
 			"protocol-transports/short-retry-after-waited",
 		},
 		pull: []string{
+			"connector-pairing/lost-answer-retried-under-the-same-key",
 			refusedAnnouncementCase,
 			"protocol-transports/bare-503-met-with-own-backoff",
 			refusedFeedAnswerCase,
@@ -157,7 +158,8 @@ var mutantRows = []mutantRow{
 	},
 	{
 		// The connector ends the key as a correct one does and sends under it again ten
-		// seconds later, which the window of fifteen seconds sees on every path.
+		// seconds later: after the four seconds key-replaced-shown-and-not-retried watches,
+		// and within the window of twenty seconds, which sees it on every path.
 		name: "sends under a key that key_replaced ended after a wait", faults: fixture.Faults{SendsUnderAnEndedKeyAfterAWait: true}, groups: true,
 		push: []string{keyEndedRestartCase, keyEndedFullReadCase, keyEndedAnnouncementCase},
 		pull: []string{
@@ -215,7 +217,9 @@ var mutantRows = []mutantRow{
 	},
 	{
 		name: "answers applied for half a record", faults: fixture.Faults{AppliesHalfARecord: true},
+		// The zero case sends a record whose only entry the application refuses.
 		push: []string{
+			"connector-obligations/answer-before-any-applied-generation-carries-zero",
 			"connector-obligations/failed-entry-leaves-the-others-carried-out",
 			"protocol-personal-data/failed-carries-no-reason-or-text",
 		},
@@ -232,6 +236,84 @@ var mutantRows = []mutantRow{
 		// The read-back after the direct change shows the switch on.
 		name: "answers a repeat and reads back from what it stored", faults: fixture.Faults{AnswersARepeatFromItsStore: true, ReadsSwitchesFromItsStore: true},
 		push: []string{"connector-obligations/repeat-carried-out-again-restores-the-record"},
+	},
+	{
+		name: "reads every limit as 0", faults: fixture.Faults{ReadsEveryLimitAsZero: true}, groups: true,
+		// The records of the vectors with a limit above 0 read it as 0, so the reported limit
+		// differs, and a recipient given a limit first holds nothing and is not linked. After
+		// a lost store, the read-back no longer shows the limit the record gave.
+		push: []string{
+			"connector-pairing/store-lost-paired-again-same-counts",
+			"protocol-specification/limit-entry-decodes",
+			"protocol-specification/limit-entry-limit-absent",
+			"protocol-specification/limit-entry-limit-negative",
+			"protocol-specification/limit-entry-limit-null",
+			"protocol-versions/closed-list-values-read-as-unknown",
+		},
+	},
+	{
+		name: "reads a limit left out, null or below 0 as no limit", faults: fixture.Faults{ReadsAMissingLimitAsNoLimit: true}, groups: true,
+		push: []string{
+			"protocol-specification/limit-entry-limit-absent",
+			"protocol-specification/limit-entry-limit-negative",
+			"protocol-specification/limit-entry-limit-null",
+		},
+	},
+	{
+		name: "leaves out the counts that are 0", faults: fixture.Faults{LeavesOutZeroCounts: true}, groups: true,
+		push: []string{"protocol-specification/counts-are-strings-of-zero-or-more"},
+	},
+	{
+		name: "reads the generation it began as the one it carried out", faults: fixture.Faults{ReadsAppliedAsBegun: true}, groups: true,
+		push: []string{"connector-obligations/answer-before-any-applied-generation-carries-zero"},
+	},
+	{
+		name: "declares names without lifecycle", faults: fixture.Faults{DeclaresNamesWithoutLifecycle: true}, groups: true,
+		push: []string{"connector-manifest/declared-classes-carry-their-members"},
+	},
+	{
+		name: "refuses an unknown member whose value is an object or an array", faults: fixture.Faults{RefusesUnknownMembersWithObjectValues: true}, groups: true,
+		push: []string{"protocol-versions/unknown-field-discarded"},
+	},
+	{
+		name: "answers a repeated identifier from what it stored", faults: fixture.Faults{AnswersARepeatedIdentifierFromItsStore: true}, groups: true,
+		push: []string{"connector-obligations/repeat-carried-out-again-restores-the-record"},
+	},
+	{
+		name: "polls on from the position the feed declared lost", faults: fixture.Faults{KeepsTheLostPosition: true}, groups: true,
+		pull: []string{"protocol-transports/feed-unknown-position-reads-again"},
+	},
+	{
+		name: "keeps its position when the feed answers no item", faults: fixture.Faults{KeepsItsPositionOnAnEmptyAnswer: true}, groups: true,
+		pull: []string{"protocol-transports/pull-polls-from-the-position-given"},
+	},
+	{
+		// The case is about the feed under pull: a push connector reads none.
+		name: "reads no feed between the first page of its full read and the last", faults: fixture.Faults{StopsReadingTheFeedDuringARead: true}, groups: true,
+		push: []string{},
+		pull: []string{"protocol-transports/feed-read-while-the-full-read-runs"},
+	},
+	{
+		// The case is about the pairing call of a pull connector: a push connector makes none.
+		name: "retries its pairing call with the bytes of the first attempt", faults: fixture.Faults{RetriesItsPairingCallWithStoredBytes: true}, groups: true,
+		push: []string{},
+		pull: []string{"connector-pairing/lost-answer-retried-under-the-same-key"},
+	},
+	{
+		// The case is about the code a pull console shows: a push connector shows its own.
+		name: "proves a code of a malformed secret three seconds late", faults: fixture.Faults{ProvesAMalformedCodeLate: true}, groups: true,
+		push: []string{},
+		pull: []string{"connector-pairing/short-code-or-u-sends-no-proof"},
+	},
+	{
+		// The case is about the code a push connector shows: a pull connector shows none.
+		name: "ends a proved code at the fifth failed proof", faults: fixture.Faults{EndsAProvedCodeAfterFiveFailures: true}, groups: true,
+		push: []string{"connector-pairing/repeated-first-call-answered-again"},
+		pull: []string{},
+	},
+	{
+		name: "skips the verification of the certificate it is served", faults: fixture.Faults{SkipsCertificateVerification: true}, groups: true,
+		push: []string{"connector-pairing/unaccepted-authority-pairs-nothing"},
 	},
 	{
 		name: "echoes a marker", faults: fixture.Faults{EchoesMarker: true},

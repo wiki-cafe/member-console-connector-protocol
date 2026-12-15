@@ -37,9 +37,10 @@ func keyEndingCases() []Case {
 
 // keyEndedWindow is how long a case watches a connector whose key a `key_replaced` answer
 // ended: a connector that waits its own wait before it sends under that key, which grows
-// from a second and is sixteen after four attempts, is seen to send under it, and
-// the cases do not wait the five minutes a wait can come to.
-const keyEndedWindow = 15 * time.Second
+// from a second and is sixteen after four attempts, is seen to send under it, also on a
+// machine slow enough to delay its request by seconds, and the cases do not wait the
+// five minutes a wait can come to.
+const keyEndedWindow = 20 * time.Second
 
 // keyEndedGrace is how long after the answer was delivered a request may begin and not
 // count: the connector reads the answer and ends the key, and a request of another loop

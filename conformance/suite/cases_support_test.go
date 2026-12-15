@@ -63,6 +63,24 @@ func TestAMemberAtEveryLevelIsAddedToObjectsAndNotToLists(t *testing.T) {
 	}
 }
 
+func TestAMemberWhoseValueIsAnObjectIsAddedWithoutAddingToItself(t *testing.T) {
+	out, err := withMember([]byte(`{"a":{"b":[{"c":1}]}}`), "extra", map[string]any{"in": []any{1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v map[string]any
+	if err := json.Unmarshal(out, &v); err != nil {
+		t.Fatal(err)
+	}
+	extra := v["extra"].(map[string]any)
+	if len(extra) != 1 || extra["in"] == nil {
+		t.Errorf("the member's own value was changed: %s", out)
+	}
+	if c := v["a"].(map[string]any)["b"].([]any)[0].(map[string]any); c["extra"] == nil {
+		t.Errorf("the member is not at every level: %s", out)
+	}
+}
+
 func TestUnknownMembersNamesWhatTheDefinitionLacks(t *testing.T) {
 	body := []byte(`{"protocol_version":"0.1","connection_id":"x","op":"apply_result","in_reply_to":"m","outcome":"applied","recipient":{"kind":"person","id":"p","nickname":"n"},"reason":"no"}`)
 	got := unknownMembers(&v0_1.ApplyResult{}, body)

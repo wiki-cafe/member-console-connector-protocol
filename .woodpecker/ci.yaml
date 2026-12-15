@@ -86,7 +86,10 @@ steps:
     environment:
       # The sidecar's tests run the conformance suite's core against it under each
       # transport, and the suite waits out a Retry-After of five minutes in two cases.
-      GOFLAGS: "-timeout=30m"
+      # Under pull it also waits five and a half minutes in each of two cases for a call
+      # the sidecar rightly never makes, so the run under pull takes about half an hour
+      # on a contributor's machine and longer on the runner.
+      GOFLAGS: "-timeout=75m"
     commands:
       - cd sidecar
       - go test ./...

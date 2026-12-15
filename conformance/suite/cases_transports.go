@@ -201,7 +201,41 @@ func pullPollsFromPosition(t *T) error {
 	if got != head {
 		return fmt.Errorf("after an item the connector polled the feed from the position %q, not the position %q the console gave", got, head)
 	}
-	return nil
+	return emptyAnswerGivesAPosition(t)
+}
+
+// emptyAnswerGivesAPosition answers one poll with no item and a position later than the
+// one it asked from, which the console gave: an item the console withdrew before any
+// connector was served it left the head of the feed past the connector's position. An
+// empty answer carries "a position the connector sends next" (spec/transports.md, "The
+// feed"), so the next poll names it, and not the position the connector asked from.
+func emptyAnswerGivesAPosition(t *T) error {
+	next := t.Console.PassUnserved()
+	n := t.Console.EventCount()
+	t.Console.SetScript(Script{FeedEmptyAt: next})
+	defer t.Console.SetScript(Script{})
+	var polled []Event
+	ok := t.Console.Await(t.Ctx, 20*time.Second, func(events []Event) bool {
+		polled = polled[:0]
+		for _, e := range events[min(n, len(events)):] {
+			if strings.HasSuffix(e.Path, v0_1.PathFeed) && !strings.HasSuffix(e.Path, v0_1.PathFeedAnswers) {
+				if p, _ := bodyMember(e.Body, "position"); p == next {
+					return true
+				}
+				polled = append(polled, e)
+			}
+		}
+		return false
+	})
+	if ok {
+		return nil
+	}
+	if len(polled) == 0 {
+		return fmt.Errorf("the connector did not poll the feed again")
+	}
+	last := polled[len(polled)-1]
+	got, _ := bodyMember(last.Body, "position")
+	return &Failure{Message: fmt.Sprintf("after an empty answer that gave the position %q the connector polled the feed from %q", next, got), Sent: last.Body}
 }
 
 // pullFirstKeptItem restarts the connector while the feed holds an item for it and checks
@@ -1044,32 +1078,53 @@ func feedUnknownPosition(t *T) error {
 	if _, _, err := appliedRecord(t); err != nil {
 		return err
 	}
+	// The feed's head moves past the position the connector polls from, by an item
+	// withdrawn before anything was served, so that the position the first page gives
+	// is not the position that is lost: a connector that polls on from the lost position
+	// would be told apart from one that polls from the first page's.
+	t.Console.PassUnserved()
 	n := t.Console.EventCount()
 	t.Console.SetScript(Script{FeedLost: 1})
 	defer t.Console.SetScript(Script{})
 	var failure error
 	ok := t.Console.Await(t.Ctx, 30*time.Second, func(events []Event) bool {
 		fresh := events[min(n, len(events)):]
+		first := -1
 		for i, e := range fresh {
-			if !strings.HasSuffix(e.Path, v0_1.PathRecords) {
-				continue
+			if strings.HasSuffix(e.Path, v0_1.PathRecords) {
+				if c, _ := bodyMember(e.Body, "cursor"); c == "" {
+					first = i
+					break
+				}
 			}
-			if c, _ := bodyMember(e.Body, "cursor"); c != "" {
-				continue
+		}
+		if first < 0 {
+			return false
+		}
+		// The read began without a cursor, and it ends with its last request for a page.
+		// While it runs the connector reads the feed from the position the first page
+		// gave, and when it is over it goes on from there: a connector that returns to
+		// the position that was lost polls from it, and the console answers it
+		// position_lost again. Two polls after the last page are the first one that began
+		// after the read and one more.
+		last := first
+		for i := first; i < len(fresh); i++ {
+			if strings.HasSuffix(fresh[i].Path, v0_1.PathRecords) {
+				last = i
 			}
-			// The read began without a cursor; afterwards the connector polls the feed from
-			// the position the first page gave.
-			head := t.Console.FeedHead()
-			for _, f := range fresh[i+1:] {
-				if strings.HasSuffix(f.Path, v0_1.PathFeed) {
-					if p, _ := bodyMember(f.Body, "position"); p != head {
-						failure = &Failure{Message: fmt.Sprintf("after it read every record again the connector polled the feed from %q, not from the position %q of the first page", p, head), Sent: f.Body}
-					}
+		}
+		head := t.Console.FeedHead()
+		polls := 0
+		for _, f := range fresh[last+1:] {
+			if strings.HasSuffix(f.Path, v0_1.PathFeed) && !strings.HasSuffix(f.Path, v0_1.PathFeedAnswers) {
+				polls++
+				if p, _ := bodyMember(f.Body, "position"); p != head {
+					failure = &Failure{Message: fmt.Sprintf("after it read every record again the connector polled the feed from %q, not from the position %q of the first page", p, head), Sent: f.Body}
 					return true
 				}
 			}
 		}
-		return false
+		return polls >= 2
 	})
 	if failure != nil {
 		return failure
@@ -1080,6 +1135,12 @@ func feedUnknownPosition(t *T) error {
 	return nil
 }
 
+// feedWhileFullRead offers an item through the feed while the connector reads the pages of
+// a full read, and holds every request for a later page until the item has been answered,
+// so that only a connector that reads the feed while the read runs is given its next
+// page: a connector that stops reading the feed once the first page arrives, and gives a
+// page a short time to come, is never answered the page it asks for (spec/transports.md,
+// "The paged full read").
 func feedWhileFullRead(t *T) error {
 	if err := only(t, Pull); err != nil {
 		return err
@@ -1094,34 +1155,40 @@ func feedWhileFullRead(t *T) error {
 	book.mu.Unlock()
 	restore := withPageSize(t, 1)
 	defer restore()
-	var served, landed bool
+	var landed bool
 	var item *v0_1.Record
+	var itemBody []byte
+	var offer sync.Once
 	done := make(chan struct{})
 	t.Console.SetScript(Script{FullReadPage: func(page int, cursor string) {
-		if page != 2 || served {
+		if page < 2 {
 			return
 		}
-		served = true
-		defer close(done)
-		// The first page was served, and its record lowers now: it reaches the connector
-		// through the feed before the connector is given the last page.
-		rec := t.record(first.Recipient, first.Generation+1, first.Entitlements...)
-		body, err := t.ApplyBody(rec)
-		if err != nil {
-			return
-		}
-		raw, _, err := pullItem(decode.OpApply, recordID(rec), body)
-		if err != nil {
-			return
-		}
-		item = rec
-		reply := t.Console.Offer(&v0_1.FeedItem{Id: recordID(rec), Op: decode.OpApply}, raw, "")
-		select {
-		case <-reply:
-			landed = true
-		case <-time.After(patience):
-			t.Console.Withdraw(recordID(rec))
-		}
+		// The first request for a page after the first offers the item; every request for a
+		// later page, that one and the ones that follow it, waits here until the item was
+		// answered, or until the case gave up waiting for it.
+		offer.Do(func() {
+			defer close(done)
+			// The first page was served, and its record lowers now: it reaches the connector
+			// through the feed before the connector is given the last page.
+			rec := t.record(first.Recipient, first.Generation+1, first.Entitlements...)
+			body, err := t.ApplyBody(rec)
+			if err != nil {
+				return
+			}
+			raw, _, err := pullItem(decode.OpApply, recordID(rec), body)
+			if err != nil {
+				return
+			}
+			item, itemBody = rec, raw
+			reply := t.Console.Offer(&v0_1.FeedItem{Id: recordID(rec), Op: decode.OpApply}, raw, "")
+			select {
+			case <-reply:
+				landed = true
+			case <-time.After(patience):
+				t.Console.Withdraw(recordID(rec))
+			}
+		})
 	}})
 	if _, err := readAgain(t); err != nil {
 		return err
@@ -1134,7 +1201,7 @@ func feedWhileFullRead(t *T) error {
 		return t.Ctx.Err()
 	}
 	if !landed {
-		return fmt.Errorf("the connector, while it read the full read's pages, did not carry out the record %s the feed gave it before the last page", recordID(item))
+		return &Failure{Message: fmt.Sprintf("the connector, while it read the full read's pages, did not carry out the record %s the feed gave it before the last page", recordID(item)), Sent: itemBody}
 	}
 	t.Console.Book(item)
 	return nil
