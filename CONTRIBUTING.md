@@ -59,6 +59,24 @@ with `git commit -s`.
 - A pull request whose commits, merge commits excepted, lack a `Signed-off-by` that
   names the commit's author is refused by the repository's check.
 
+## How the suite's own tests work
+
+The conformance suite is tested in three ways, and a change to a case keeps all three
+true.
+
+- A correct connector passes every case. `conformance/fixture/` holds the reference
+  connector, under push and under pull, and the tests in
+  `conformance/suite/reference_test.go` run the cases against it.
+- A broken connector fails the cases for the rule it breaks, and no other case. Each
+  fault in `conformance/fixture/` breaks one rule, and the table in
+  `conformance/suite/mutants_test.go` names the cases each fault fails. A case that no
+  fault fails is listed in `conformance/suite/testdata/no-failing-fixture.txt`, and
+  `TestEveryCaseHasAFixtureThatFailsItOrIsListed` fails when a case is neither.
+- The sidecar passes the suite. The gate in `sidecar/internal/gate/` runs the suite's
+  core against the sidecar under each transport.
+
+A new case comes with a fault that fails it, or with a line in that list.
+
 ## Before you open a pull request
 
 - Run `GOWORK=off go tool -modfile=tools.mod buf lint` and
