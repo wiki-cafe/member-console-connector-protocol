@@ -642,6 +642,25 @@ func TestTheFirstKeptItemCasePassesAConnectorThatIsRestartedSlowly(t *testing.T)
 	}
 }
 
+// A connector that reads the pages of its full read and the feed on one worker in turn,
+// polling the feed once after each page, passes the case of the feed read while the full
+// read runs: the console offers the item when the second page is asked for, and the
+// connector reads it after that page, before it asks for the last.
+func TestTheFeedWhileTheFullReadCasePassesAConnectorOfOneWorker(t *testing.T) {
+	const id = "protocol-transports/feed-read-while-the-full-read-runs"
+	cfg, o, _ := startReference(t, Pull, func(c string) bool { return c == id }, fixture.Faults{},
+		func(fo *fixture.Options) { fo.OneWorker = true })
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	rep, err := Run(ctx, cfg, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Results) != 1 || rep.Results[0].Outcome != Passed {
+		t.Fatalf("results = %+v, want the case passed", rep.Results)
+	}
+}
+
 // lateReturn is a driver whose Restart returns a while after the connector was restarted,
 // as it does when an author restarts the connector by hand and presses Enter later.
 type lateReturn struct {
