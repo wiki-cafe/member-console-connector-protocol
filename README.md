@@ -9,7 +9,35 @@ in an application. A connector can be written from this repository alone.
 The module path is `membcons.dev/connector`. "Licences" says which licence each file
 is under.
 
-## What is here
+## How the pieces fit
+
+```
+console  ─── the protocol ───►  connector  ───►  application
+```
+
+- A **console** decides what each member may use in an application: a switch that is
+  on or off, such as whether a person may publish, and a limit, such as how many sites
+  a person may run. It sends these to the application's connector as records.
+- A **connector** sits beside one application. It carries out the records there: it
+  makes and links accounts, turns uses on and off and keeps to limits, and it reports
+  what the application holds.
+- The **protocol** is how the two talk: pairing, the records, how they travel (the
+  console calls the connector, or the connector reads a feed from the console), and
+  what a connector must and must never do in the application. Its text is in `spec/`.
+
+## What this repository gives you
+
+| Part | What it is | Who uses it |
+| --- | --- | --- |
+| The specification, `spec/` | the protocol's rules, in prose | anyone who writes a connector or a console |
+| Definitions, generated code and helpers | the messages in machine-readable form, and Go code for the parts that are easy to get wrong: signing, pairing, the wait before a retry | connector authors who write Go, and anyone who generates code in another language |
+| Vectors, `vectors/` | fixed worked examples: the exact bytes of each message, its signature, the proofs of a pairing code, and the bodies a receiver refuses | connector and console authors, to test their own code against |
+| The conformance suite, `conformance/` | a stand-in console. Point a connector at it and it runs a case for each rule, then writes a report; exit status 0 means the connector passes | connector authors, before a console uses their connector |
+| The sidecar, `sidecar/` | a ready-made connector that speaks the protocol; its author writes only the part that calls the application | authors who would rather not write the protocol's side |
+| The checks, `cmd/membcons-check/` | the repository's own checks of its definitions | contributors |
+| The licence files | the Community Specification License 1.0, its notices and its policies | anyone who implements the specification |
+
+## Where things are
 
 | Path | What it holds |
 | --- | --- |
