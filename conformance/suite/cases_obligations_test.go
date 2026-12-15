@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"membcons.dev/connector/conformance/fixture"
 	"membcons.dev/connector/protocol/v0_1"
 )
 
@@ -119,9 +120,10 @@ func TestAnAuthorWhoCannotDoWhatACaseAsksFailsIt(t *testing.T) {
 	}
 }
 
-// A driver that cannot make the application refuse an entry or change it fails the
-// cases that need it, never skips them: the specification skips a case only for a class
-// the manifest does not declare.
+// A driver that cannot make the connector's calls that change a key fail or change the application
+// fails the cases that need it, never skips them: the specification skips a case only for
+// a class the manifest does not declare. The manifest is the reference connector's, which
+// declares a second key for a workspace, so that the cases of a failed record apply.
 type plainDriver struct{ Driver }
 
 func TestACaseThatNeedsWhatTheDriverLacksFails(t *testing.T) {
@@ -135,7 +137,7 @@ func TestACaseThatNeedsWhatTheDriverLacksFails(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s is not registered", id)
 		}
-		err := c.Run(&T{Driver: plainDriver{}, Console: &Console{manifest: &v0_1.Manifest{}}})
+		err := c.Run(&T{Driver: plainDriver{}, Console: &Console{manifest: fixture.Manifest()}})
 		if err == nil || errors.Is(err, ErrNotApplicable) {
 			t.Errorf("%s: %v, want a failure that is no skip", id, err)
 		}

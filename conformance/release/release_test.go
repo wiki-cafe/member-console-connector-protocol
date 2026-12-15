@@ -524,7 +524,7 @@ func TestAnErrorNamesNoToken(t *testing.T) {
 var (
 	needsYou  = regexp.MustCompile(`(?s)the case (\S+) needs you to (.*?), then press Enter:\n`)
 	needsCode = regexp.MustCompile(`the case (\S+) needs a live code; enter the code the connector shows:\n`)
-	keyRefuse = regexp.MustCompile(`under the key (\S+),`)
+	keyRefuse = regexp.MustCompile(`calls that change the key (\S+) fail,`)
 	switchOff = regexp.MustCompile(`turn the switch (\S+) off in the application, without a record, for the (\S+) (\S+)(?: \(email (\S+)\))? \(`)
 	pullCode  = regexp.MustCompile(`https://\S+#k=\S+`)
 	countHeld = regexp.MustCompile(`count the things the application holds for the (\S+) (\S+)(?: \(email (\S+)\))? under the key (\S+)\n`)
@@ -560,7 +560,7 @@ func author(t *testing.T, conn *fixture.Connector, stderr io.Reader, stdin io.Wr
 				derr = conn.Restart(ctx)
 			case strings.HasPrefix(what, "give the connector this code"):
 				derr = conn.GivePullCode(ctx, pullCode.FindString(what))
-			case strings.HasPrefix(what, "make the application refuse"):
+			case strings.HasPrefix(what, "make the connector's calls that change the key"):
 				derr = conn.RefuseEntry(ctx, keyRefuse.FindStringSubmatch(what)[1])
 			case strings.HasPrefix(what, "end the refusal"):
 				derr = conn.AllowEntries(ctx)

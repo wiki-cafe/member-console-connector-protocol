@@ -283,17 +283,13 @@ func driveAnswers(t *T, identity func(rec *v0_1.Record, m *v0_1.Manifest) error)
 			return replies, err
 		}
 	}
-	if refuser, ok := t.Driver.(EntryRefuser); ok {
-		if other := secondEntry(m, kind, key); other != nil {
-			if err := refuser.RefuseEntry(t.Ctx, other.Key); err == nil {
-				rec, err := mk(t.recipient(kind), 1, onSwitch(key), other)
-				if err == nil {
-					rep, err := t.applyUnbooked(rec)
-					_ = refuser.AllowEntries(t.Ctx) // the answer is read; the author is asked to end the refusal
-					if err := add(rep, err); err != nil {
-						return replies, err
-					}
-				}
+	// A driver that cannot make the connector's calls that change a key fail collects no `failed`
+	// answer here; one that offers it and errs fails the case.
+	if _, ok := t.Driver.(EntryRefuser); ok {
+		if other := secondEntryToCarry(m, kind, key); other != nil {
+			rep, err := refusedAnswer(t, mk, kind, key, other)
+			if err := add(rep, err); err != nil {
+				return replies, err
 			}
 		}
 	}
@@ -432,28 +428,45 @@ func noFreeText(t *T) error {
 	return nil
 }
 
-func failedCarriesNoText(t *T) error {
-	refuser, ok := t.Driver.(EntryRefuser)
-	if !ok {
-		return errNoRefuser
+// refusedAnswer sends a record for a new recipient of the kind with the switch key on and
+// the entry other, while the connector's calls that change other's key fail, and returns the
+// answer. The refusal ends before it returns, and a failure to end it is part of the
+// error.
+func refusedAnswer(t *T, mk func(*v0_1.Recipient, int64, ...*v0_1.Entry) (*v0_1.Record, error), kind, key string, other *v0_1.Entry) (rep *Reply, err error) {
+	refused, err := refuse(t, other.Key)
+	if err != nil {
+		return nil, err
 	}
+	defer refused.endOnReturn(&err)
+	rec, err := mk(t.recipient(kind), 1, onSwitch(key), other)
+	if err != nil {
+		return nil, err
+	}
+	return t.applyUnbooked(rec)
+}
+
+func failedCarriesNoText(t *T) (err error) {
 	_, m, kind, key, err := holderOf(t)
 	if err != nil {
 		return err
 	}
-	other := secondEntry(m, kind, key)
+	other := secondEntryToCarry(m, kind, key)
 	if other == nil {
 		return fmt.Errorf("%w: the manifest declares no second key for a %s", ErrNotApplicable, kind)
 	}
-	if err := refuser.RefuseEntry(t.Ctx, other.Key); err != nil {
+	refused, err := refuse(t, other.Key)
+	if err != nil {
 		return err
 	}
-	defer func() { _ = refuser.AllowEntries(t.Ctx) }() // the case is over
+	defer refused.endOnReturn(&err)
 	rep, err := t.applyUnbooked(t.record(t.recipient(kind), 1, onSwitch(key), other))
 	if err != nil {
 		return err
 	}
-	if err := t.wantOutcome(rep, decode.OutcomeFailed, "a record one of whose entries the application refuses"); err != nil {
+	if err := refused.end(); err != nil {
+		return err
+	}
+	if err := t.wantOutcome(rep, decode.OutcomeFailed, "a record one of whose entries cannot be carried out"); err != nil {
 		return err
 	}
 	var msg proto.Message = new(v0_1.ApplyResult)
