@@ -114,7 +114,7 @@ func TestAnAuthorWhoCannotDoWhatACaseAsksFailsIt(t *testing.T) {
 		t.Fatalf("RefuseEntry = %v, want an error that is no skip", err)
 	}
 	d = stdinDriver{in: bufio.NewReader(strings.NewReader("\n")), caseID: "x/y"}
-	if err := d.SwitchOffDirectly(context.Background(), &v0_1.Recipient{Kind: "person", Id: "p"}, "k"); err != nil {
+	if err := d.SwitchOffDirectly(context.Background(), &v0_1.Recipient{Kind: "person", Id: "p"}, "p@x.invalid", "k"); err != nil {
 		t.Fatalf("SwitchOffDirectly after the author did it: %v", err)
 	}
 }
@@ -181,7 +181,7 @@ func TestTheCountOfHeldThingsIsAWholeNumberOnOneLine(t *testing.T) {
 		{"two\n", 0, false}, {"-1\n", 0, false}, {"1.5\n", 0, false}, {"\n", 0, false}, {"1 2\n", 0, false},
 	} {
 		d := stdinDriver{in: bufio.NewReader(strings.NewReader(tc.line)), caseID: "x/y"}
-		got, err := d.CountHeld(context.Background(), r, "k")
+		got, err := d.CountHeld(context.Background(), r, "p@x.invalid", "k")
 		if (err == nil) != tc.ok || got != tc.want {
 			t.Errorf("%q: %d, %v", tc.line, got, err)
 		}

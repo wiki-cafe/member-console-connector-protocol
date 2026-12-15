@@ -3,7 +3,6 @@
 package gate
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -16,7 +15,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,9 +24,12 @@ import (
 )
 
 // This test and the stub are test doubles for the sidecar's own gate, and not a starting
-// point for a connector: the stub stands for an application, and the test does what the
-// suite asks of the author from the stub's memory, which a connector's author does in
-// the real application.
+// point for a connector: the stub stands for an application, and the driver the suite
+// runs does what the suite asks of the author from the stub's memory, which a connector's
+// author does in the real application. The driver is this test binary run again (TestMain
+// below); it asks a small control server of the test, on 127.0.0.1, to do each thing to the
+// stub and the sidecar. The template a connector's author copies is
+// conformance/driver/driver.sh.
 //
 // The sidecar is held to the conformance suite's core: the suite is built from the
 // repository's source and run against the sidecar program, built from its source, in
@@ -247,81 +248,132 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 	return l.w.Write(p)
 }
 
-var (
-	needsYou  = regexp.MustCompile(`(?s)the case (\S+) needs you to (.*?), then press Enter:\n`)
-	needsCode = regexp.MustCompile(`the case (\S+) needs a live code; enter the code the connector shows:\n`)
-	keyRefuse = regexp.MustCompile(`under the key (\S+),`)
-	switchOff = regexp.MustCompile(`turn the switch (\S+) off in the application, without a record, for the (\S+) (\S+) \(`)
-	// The first pull code is printed when the run begins, and the run waits for the
-	// connector to pair.
-	firstCode = regexp.MustCompile(`the pull code, for the connector's author to give it:\n(\S+)\n`)
-	countHeld = regexp.MustCompile(`count the things the application holds for the (\S+) (\S+) under the key (\S+)\n`)
-)
+// driverEnv names, in the environment of the test binary run as the driver, the address of
+// the test's control server.
+const driverEnv = "GATE_DRIVER_URL"
 
-// author does for the connector what the suite asks of its author on standard error and
-// answers each request on standard input.
-func (s *sidecarRun) author(stub *Stub, stderr io.Reader, stdin io.Writer, log *bytes.Buffer) {
-	t := s.t
-	var pending strings.Builder
-	rd := bufio.NewReader(stderr)
-	for {
-		line, err := rd.ReadString('\n')
-		pending.WriteString(line)
-		log.WriteString(line)
-		text := pending.String()
-		switch {
-		case firstCode.MatchString(text):
-			s.stop()
-			s.start(firstCode.FindStringSubmatch(text)[1])
-			pending.Reset()
-		case needsCode.MatchString(text):
-			code, cerr := s.code()
-			if cerr != nil {
-				t.Errorf("a new code: %v", cerr)
-			}
-			fmt.Fprintln(stdin, code)
-			pending.Reset()
-		case needsYou.MatchString(text):
-			what := needsYou.FindStringSubmatch(text)[2]
-			answer := ""
-			switch {
-			case strings.HasPrefix(what, "restart the connector with its key"):
-				s.stop()
-				s.deleteStore()
-				s.corrected()
-				if s.transport == "push" {
-					s.start("")
-				}
-			case strings.HasPrefix(what, "restart the connector"):
-				s.stop()
-				s.corrected()
-				s.start("")
-			case strings.HasPrefix(what, "give the connector this code"):
-				s.stop()
-				s.corrected()
-				// The code stands on the line after the request, and may hold a space.
-				lines := strings.Split(what, "\n")
-				s.start(lines[1])
-			case strings.HasPrefix(what, "make the application refuse"):
-				stub.RefuseEntry(keyRefuse.FindStringSubmatch(what)[1])
-			case strings.HasPrefix(what, "end the refusal"):
-				stub.AllowEntries()
-			case strings.HasPrefix(what, "turn the switch"):
-				m := switchOff.FindStringSubmatch(what)
-				stub.SwitchOff(m[2], m[3], m[1])
-			case strings.HasPrefix(what, "count the things"):
-				m := countHeld.FindStringSubmatch(what + "\n")
-				answer = strconv.FormatInt(stub.Held(m[1], m[2], m[3]), 10)
-			default:
-				t.Errorf("the suite asked for something the gate cannot do: %q", what)
-			}
-			fmt.Fprintln(stdin, answer)
-			pending.Reset()
+// TestMain makes the test binary the suite's driver program when driverEnv is set: the suite
+// runs it once for each request, as `VERB [-- VALUE...]`, and it asks the control server of
+// the test to do the request.
+func TestMain(m *testing.M) {
+	if url := os.Getenv(driverEnv); url != "" {
+		os.Exit(driverMain(url))
+	}
+	os.Exit(m.Run())
+}
+
+// The exit statuses the suite reads from a driver program.
+const exitUnknown = 64
+
+type controlRequest struct {
+	Verb   string   `json:"verb"`
+	Values []string `json:"values"`
+	Stdin  string   `json:"stdin"`
+}
+
+type controlAnswer struct {
+	Out  string `json:"out"`
+	Err  string `json:"err"`
+	Exit int    `json:"exit"`
+}
+
+func driverMain(url string) int {
+	args := os.Args[1:]
+	if len(args) == 0 {
+		fmt.Fprintln(os.Stderr, "no request")
+		return exitUnknown
+	}
+	req := controlRequest{Verb: args[0]}
+	if len(args) > 1 {
+		if args[1] != "--" {
+			fmt.Fprintln(os.Stderr, "the values do not follow --")
+			return exitUnknown
 		}
-		if err != nil {
+		req.Values = args[2:]
+	}
+	in, _ := io.ReadAll(os.Stdin)
+	req.Stdin = string(in)
+	body, _ := json.Marshal(req)
+	resp, err := http.Post(url, "application/json", bytes.NewReader(body))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer resp.Body.Close()
+	var ans controlAnswer
+	if err := json.NewDecoder(resp.Body).Decode(&ans); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	fmt.Fprint(os.Stdout, ans.Out)
+	fmt.Fprint(os.Stderr, ans.Err)
+	return ans.Exit
+}
+
+// control is what the driver reaches: it starts and stops the sidecar and changes the stub,
+// for each request the suite sends.
+func (s *sidecarRun) control(stub *Stub) http.Handler {
+	var serial sync.Mutex
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req controlRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-	}
+		serial.Lock()
+		defer serial.Unlock()
+		var ans controlAnswer
+		v := req.Values
+		want := func(n int) bool {
+			if len(v) != n {
+				ans.Exit, ans.Err = exitUnknown, fmt.Sprintf("%s takes %d values, not %d\n", req.Verb, n, len(v))
+				return false
+			}
+			return true
+		}
+		switch req.Verb {
+		case "restart":
+			s.stop()
+			s.corrected()
+			s.start("")
+		case "lose-store":
+			s.stop()
+			s.deleteStore()
+			s.corrected()
+			if s.transport == "push" {
+				s.start("")
+			}
+		case "give-code":
+			// The code is the one line on standard input, and may hold a space.
+			s.stop()
+			s.corrected()
+			s.start(strings.TrimRight(req.Stdin, "\r\n"))
+		case "show-code":
+			code, err := s.code()
+			if err != nil {
+				ans.Exit, ans.Err = 1, err.Error()
+				break
+			}
+			ans.Out = code + "\n"
+		case "refuse-entry":
+			if want(1) {
+				stub.RefuseEntry(v[0])
+			}
+		case "allow-entries":
+			stub.AllowEntries()
+		case "switch-off":
+			if want(4) {
+				stub.SwitchOff(v[0], v[1], v[2], v[3])
+			}
+		case "count-held":
+			if want(4) {
+				ans.Out = strconv.FormatInt(stub.Held(v[0], v[1], v[2], v[3]), 10) + "\n"
+			}
+		default:
+			ans.Exit, ans.Err = exitUnknown, "no request named "+req.Verb+"\n"
+		}
+		_ = json.NewEncoder(w).Encode(ans)
+	})
 }
 
 // stamp is a file of the sidecar's module that the test opens as its last act, at a
@@ -407,7 +459,15 @@ func runGate(t *testing.T, transport, sidecarBin, suiteBin string) {
 	consoleAddr := freeAddr(t)
 	suiteArgs := []string{"-transport", transport, "-public-url", "https://" + consoleAddr + "/console",
 		"-ca-dir", filepath.Join(work, "authority"), "-ca-out", consoleCA, "-report", filepath.Join(work, "report.json")}
-	suiteEnv := os.Environ()
+	control := httptest.NewServer(sc.control(stub))
+	t.Cleanup(control.Close)
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The suite sends every request to this test binary, run again as the driver.
+	suiteArgs = append(suiteArgs, "-driver", self)
+	suiteEnv := append(os.Environ(), driverEnv+"="+control.URL)
 	if transport == "push" {
 		auth := newAuthority(t)
 		authFile := filepath.Join(work, "sidecar-ca.pem")
@@ -432,22 +492,9 @@ func runGate(t *testing.T, transport, sidecarBin, suiteBin string) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, suiteBin, suiteArgs...)
 	cmd.Env = suiteEnv
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
 	var log bytes.Buffer
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan struct{})
-	go func() { defer close(done); sc.author(stub, stderr, stdin, &log) }()
-	waitErr := cmd.Wait()
-	<-done
+	cmd.Stderr = &log
+	waitErr := cmd.Run()
 
 	report := readReport(filepath.Join(work, "report.json"))
 	var exitErr *exec.ExitError

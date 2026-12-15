@@ -680,14 +680,15 @@ func (c *Connector) AllowEntries(ctx context.Context) error {
 }
 
 // SwitchOffDirectly turns a switch off in the application for a recipient the
-// connector linked, without a record.
-func (c *Connector) SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, key string) error {
-	return c.app.SwitchOff(c.ConnectionID(), r, key)
+// connector linked, without a record. The application finds the account by the email
+// the record carried, as a person with access would.
+func (c *Connector) SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, email, key string) error {
+	return c.app.SwitchOff(c.ConnectionID(), r, email, key)
 }
 
 // CountHeld says how many things the application holds for a recipient under a key.
-func (c *Connector) CountHeld(ctx context.Context, r *v0_1.Recipient, key string) (int64, error) {
-	return c.app.Held(c.ConnectionID(), r, key), nil
+func (c *Connector) CountHeld(ctx context.Context, r *v0_1.Recipient, email, key string) (int64, error) {
+	return c.app.Held(c.ConnectionID(), r, email, key), nil
 }
 
 // PublicKey is the connector's key: the `answer_key` a push connector answers with.

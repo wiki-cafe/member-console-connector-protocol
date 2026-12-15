@@ -525,9 +525,9 @@ var (
 	needsYou  = regexp.MustCompile(`(?s)the case (\S+) needs you to (.*?), then press Enter:\n`)
 	needsCode = regexp.MustCompile(`the case (\S+) needs a live code; enter the code the connector shows:\n`)
 	keyRefuse = regexp.MustCompile(`under the key (\S+),`)
-	switchOff = regexp.MustCompile(`turn the switch (\S+) off in the application, without a record, for the (\S+) (\S+) \(`)
+	switchOff = regexp.MustCompile(`turn the switch (\S+) off in the application, without a record, for the (\S+) (\S+)(?: \(email (\S+)\))? \(`)
 	pullCode  = regexp.MustCompile(`https://\S+#k=\S+`)
-	countHeld = regexp.MustCompile(`count the things the application holds for the (\S+) (\S+) under the key (\S+)\n`)
+	countHeld = regexp.MustCompile(`count the things the application holds for the (\S+) (\S+)(?: \(email (\S+)\))? under the key (\S+)\n`)
 )
 
 // author does for the connector what the program asks of its author on standard error,
@@ -566,11 +566,11 @@ func author(t *testing.T, conn *fixture.Connector, stderr io.Reader, stdin io.Wr
 				derr = conn.AllowEntries(ctx)
 			case strings.HasPrefix(what, "turn the switch"):
 				m := switchOff.FindStringSubmatch(what)
-				derr = conn.SwitchOffDirectly(ctx, &v0_1.Recipient{Kind: m[2], Id: m[3]}, m[1])
+				derr = conn.SwitchOffDirectly(ctx, &v0_1.Recipient{Kind: m[2], Id: m[3]}, m[4], m[1])
 			case strings.HasPrefix(what, "count the things"):
 				m := countHeld.FindStringSubmatch(what + "\n")
 				var n int64
-				n, derr = conn.CountHeld(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3])
+				n, derr = conn.CountHeld(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3], m[4])
 				answer = strconv.FormatInt(n, 10)
 			default:
 				t.Errorf("the program asked for something the test cannot do: %q", what)

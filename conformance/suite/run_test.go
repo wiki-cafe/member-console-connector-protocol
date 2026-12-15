@@ -42,6 +42,10 @@ import (
 var trustedAuthority *Authority
 
 func TestMain(m *testing.M) {
+	if url := os.Getenv(helperDriverEnv); url != "" {
+		// The test binary run again as the driver program of a test of --driver.
+		os.Exit(helperDriver(url))
+	}
 	dir, err := os.MkdirTemp("", "membcons-suite-test")
 	if err != nil {
 		log.Fatal(err)

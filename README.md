@@ -163,7 +163,8 @@ membcons-conformance --transport push --public-url https://localhost:8443 \
 ```
 
 A case that needs a new code names itself on standard error, and the suite reads the
-code from standard input. `membcons-conformance --help` lists the other flags.
+code from standard input; with `--driver` (see below) the driver's `show-code` gives it.
+`membcons-conformance --help` lists the other flags.
 
 ### What the suite asks of the author
 
@@ -171,21 +172,87 @@ While it runs, the suite writes to standard error each thing it asks the author 
 in the form `the case <identifier> needs you to ...`, and waits for a line on standard
 input; press Enter when it is done. A line that begins with `skip` says the application
 cannot be made to, and fails the case; under pull, a line that begins with `refused`
-says the connector refused the code. The requests are:
+says the connector refused the code. "Running unattended with --driver", below, has a
+program answer in place of a person. The requests are:
 
 - make the application refuse to hold any entry under a key, and later end the refusal;
 - turn a switch off in the application, without a record, for a recipient;
 - count the things the application holds for a recipient under a key, and type the
-  number;
+  number (the suite asks for these counts after a restart with the store deleted, while
+  the connector's first request for its records waits);
 - restart the connector, keeping its key and its store, or restart it with its key, its
   pairing and its store deleted and the application left as it is;
 - under pull, give the connector a pull code.
+
+A request that names a recipient also names the email address the recipient's record
+carried, when it carried one. Find the account in the application by that address, and not
+through a table the connector keeps.
 
 Carry out each request in the application the connector is for, and read the count from
 that application. A request answered from a test double, a script's memory or the
 connector's own store checks that, and not the connector. Restarting the connector
 means restarting every process that belongs to it: its own code as well as a program it
 runs behind, such as the sidecar.
+
+### Running unattended with --driver
+
+`--driver PROGRAM` sends every request above to a program, so that a run needs no one at
+the keyboard and the suite reads no standard input. `PROGRAM` is a path such as
+`./driver.sh`; a bare name is looked up on `PATH`. The suite runs the program once for
+each request, without a shell:
+
+```
+PROGRAM VERB [-- VALUE...]
+```
+
+The environment variable `MEMBCONS_CASE` holds the identifier of the case that asks, and
+`pairing` for the first pull code, which the suite gives before any case runs. The
+verbs and their values are:
+
+| Verb | Values | What the program does |
+| --- | --- | --- |
+| `restart` | | restart the connector, keeping its key and its store |
+| `lose-store` | | restart it with its key, its pairing and its store deleted |
+| `give-code` | | give the connector the code on standard input |
+| `show-code` | | push: print the code the connector shows now, on one line |
+| `refuse-entry` | `KEY` | make the application refuse to hold any entry under `KEY` |
+| `allow-entries` | | end every refusal |
+| `switch-off` | `KIND ID EMAIL KEY` | turn the switch `KEY` off in the application, for the recipient |
+| `count-held` | `KIND ID EMAIL KEY` | print how many things the application holds for the recipient under `KEY` |
+
+`give-code` is sent for the first pull code too, at the start of the run, when the suite
+prints no code. The code is on the program's standard input, on one line, and never in its
+arguments; standard input is empty for every other verb. `EMAIL` is the email address the
+record for the recipient carried, empty for a workspace: find the account in the
+application by it, and not through anything the connector keeps. `count-held` prints one
+line that holds a whole number, 0 or more, and nothing else.
+
+The program's exit status says what happened:
+
+| Status | Meaning |
+| --- | --- |
+| 0 | done |
+| 3 | the program cannot do what was asked: the case fails and says so |
+| 4 | `give-code` only: the connector refused the code before it made any call |
+| 64 | the program does not know the verb: the case fails and names it |
+
+Any other status, output that is not what the verb needs, and a request that takes longer
+than `--driver-timeout` (five minutes by default) fail the case. A request that times out
+kills the program and not what the program started, so a command it ran may still finish
+after the case has failed. Only `show-code` and `count-held` need standard output, and it
+is read for those two alone. What
+the program wrote on standard error, the last two kilobytes of it, is part of the failure,
+with every code the suite gave it left out. A program that starts the connector must leave
+it detached, with its output in a file: a connector still holding the program's output is cut
+off from it two seconds after the program exits.
+
+`conformance/driver/driver.sh` is a template in POSIX sh, with one branch for each verb, each
+saying in its comments what the verb does in the application. Every branch of the template
+says it is not written and exits 3, so a template left unfinished fails every case that needs
+it. Copy it and write the branches for your application; the test doubles in this
+repository's tests (the sidecar's gate, and the reference connector's driver in the suite's
+tests) answer from their own memory and are not a template. As above, every request is carried out in the real application: a
+branch that answers from a variable, a stub or the connector's own store checks nothing.
 
 ### Trusting the suite's certificates
 

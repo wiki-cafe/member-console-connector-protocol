@@ -4,6 +4,7 @@ package fixture
 
 import (
 	"context"
+	"strings"
 	"sync"
 
 	"membcons.dev/connector/protocol/v0_1"
@@ -65,13 +66,27 @@ func (a *Application) Holds(connection string, r *v0_1.Recipient, key string) (d
 	return e, ok
 }
 
+// byEmailOrRecipient returns the account a person with access to the application finds: the
+// one that carries the email, and for a recipient whose record carried none, the one made
+// for the recipient. The caller holds the lock.
+func (a *Application) byEmailOrRecipient(connection string, r *v0_1.Recipient, email string) *account {
+	if email != "" {
+		if k, ok := a.emails[email]; ok && strings.HasPrefix(k, connection+"/") {
+			return a.accounts[k]
+		}
+		return nil
+	}
+	return a.accounts[accountKey(connection, r)]
+}
+
 // Held counts the things the application holds for a recipient under a key: one for a
 // switch that is on, and one more for each time something was made again under it. The
-// application holds no things behind a limit.
-func (a *Application) Held(connection string, r *v0_1.Recipient, key string) int64 {
+// application holds no things behind a limit. The account is the one that carries the
+// email, and for a recipient whose record carried none, the one made for the recipient.
+func (a *Application) Held(connection string, r *v0_1.Recipient, email, key string) int64 {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	acc := a.accounts[accountKey(connection, r)]
+	acc := a.byEmailOrRecipient(connection, r, email)
 	if acc == nil {
 		return 0
 	}
@@ -218,10 +233,10 @@ func (a *Application) AllowEntries() {
 
 // SwitchOff turns a switch off in the application, as a person with access to it can,
 // without a record: the connector's own store is not told.
-func (a *Application) SwitchOff(connection string, r *v0_1.Recipient, key string) error {
+func (a *Application) SwitchOff(connection string, r *v0_1.Recipient, email, key string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	acc := a.accounts[accountKey(connection, r)]
+	acc := a.byEmailOrRecipient(connection, r, email)
 	if acc == nil {
 		return errNoAccount
 	}

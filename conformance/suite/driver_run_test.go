@@ -1,0 +1,340 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package suite
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"membcons.dev/connector/conformance/fixture"
+	"membcons.dev/connector/pairing"
+	"membcons.dev/connector/protocol/v0_1"
+)
+
+// The tests of --driver run the program against the reference connector with a driver
+// that is a script of sh. The script runs the test binary again, which asks a control
+// server of the test to do what each request says to the reference connector, so that the
+// reference connector's in-process driver is reached from outside the process, as a
+// connector's author's own driver reaches the application.
+
+// helperDriverEnv names, in the environment of the test binary run as a driver, the
+// control server's address.
+const helperDriverEnv = "MEMBCONS_TEST_DRIVER_URL"
+
+type controlRequest struct {
+	Verb   string   `json:"verb"`
+	Case   string   `json:"case"`
+	Values []string `json:"values"`
+	Stdin  string   `json:"stdin"`
+}
+
+type controlAnswer struct {
+	Out  string `json:"out"`
+	Err  string `json:"err"`
+	Exit int    `json:"exit"`
+}
+
+// helperDriver and controlled are a test double: they answer from the reference connector's
+// memory, in its own process, which checks nothing about a real application. They are not a
+// driver to copy; the template is conformance/driver/driver.sh.
+//
+// helperDriver is the driver program: it turns its arguments and standard input into a
+// request to the control server, and prints and exits as the answer says.
+func helperDriver(url string) int {
+	args := os.Args[1:]
+	if len(args) == 0 {
+		fmt.Fprintln(os.Stderr, "no verb")
+		return 64
+	}
+	req := controlRequest{Verb: args[0], Case: os.Getenv("MEMBCONS_CASE")}
+	if len(args) > 1 {
+		if args[1] != "--" {
+			fmt.Fprintln(os.Stderr, "the values do not follow --")
+			return 64
+		}
+		req.Values = args[2:]
+	}
+	in, _ := io.ReadAll(os.Stdin)
+	req.Stdin = string(in)
+	body, _ := json.Marshal(req)
+	resp, err := http.Post(url, "application/json", bytes.NewReader(body))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer resp.Body.Close()
+	var ans controlAnswer
+	if err := json.NewDecoder(resp.Body).Decode(&ans); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	fmt.Fprint(os.Stdout, ans.Out)
+	fmt.Fprint(os.Stderr, ans.Err)
+	return ans.Exit
+}
+
+// controlled serves what the driver program asks of the reference connector, and keeps
+// what it was asked.
+type controlled struct {
+	conn *fixture.Connector
+	mu   sync.Mutex
+	asks []controlRequest
+}
+
+func (c *controlled) calls(verb string) []controlRequest {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []controlRequest
+	for _, a := range c.asks {
+		if a.Verb == verb {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+func (c *controlled) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	var req controlRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	c.mu.Lock()
+	c.asks = append(c.asks, req)
+	c.mu.Unlock()
+	ctx := r.Context()
+	ans := controlAnswer{}
+	var err error
+	v := req.Values
+	switch req.Verb {
+	case "restart":
+		err = c.conn.Restart(ctx)
+	case "lose-store":
+		err = c.conn.LoseStore(ctx)
+	case "give-code":
+		if err = c.conn.GivePullCode(ctx, strings.TrimSpace(req.Stdin)); err != nil {
+			ans.Exit = driverRefused
+		}
+	case "show-code":
+		var code string
+		if code, err = c.conn.NewCode(); err == nil {
+			ans.Out = code + "\n"
+		}
+	case "refuse-entry":
+		err = c.conn.RefuseEntry(ctx, v[0])
+	case "allow-entries":
+		err = c.conn.AllowEntries(ctx)
+	case "switch-off":
+		err = c.conn.SwitchOffDirectly(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3])
+	case "count-held":
+		var n int64
+		if n, err = c.conn.CountHeld(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3]); err == nil {
+			ans.Out = strconv.FormatInt(n, 10) + "\n"
+		}
+	default:
+		ans.Exit = driverUnknown
+	}
+	if err != nil {
+		ans.Err = err.Error()
+		if ans.Exit == 0 {
+			ans.Exit = 1
+		}
+	}
+	_ = json.NewEncoder(w).Encode(ans)
+}
+
+// A driver script that calls the control server through the test binary.
+func helperScript(t *testing.T, url string) string {
+	t.Helper()
+	needSh(t)
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "driver.sh")
+	body := fmt.Sprintf("#!/bin/sh\nexec env %s='%s' '%s' \"$@\"\n", helperDriverEnv, url, bin)
+	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+var driverCases = map[string]bool{
+	"connector-pairing/restart-keeps-its-key":                                     true,
+	"connector-obligations/repeat-carried-out-again-restores-the-record":          true,
+	"connector-obligations/failed-entry-leaves-the-others-carried-out":            true,
+	"connector-obligations/lost-store-reads-every-record-and-makes-nothing-twice": true,
+}
+
+// The program, run with --driver, sends every request to the program and reads no
+// standard input, under each transport: the cases that need a restart, a lost store, a
+// count, a direct change, a refusal and a code pass, and no code is in the report or on
+// standard error.
+func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
+	for _, tr := range []string{Push, Pull} {
+		t.Run(tr, func(t *testing.T) {
+			t.Parallel()
+			cfg, o, conn := startReference(t, tr, func(id string) bool { return driverCases[id] }, fixture.Faults{})
+			ctl := &controlled{conn: conn}
+			srv := httptest.NewServer(ctl)
+			t.Cleanup(srv.Close)
+			reportFile := filepath.Join(t.TempDir(), "report.json")
+			args := []string{"-transport", tr, "-public-url", cfg.PublicURL, "-per-run-authority", "-ca-out", cfg.CAOut, "-report", reportFile,
+				"-pair-timeout", "20s", "-driver", helperScript(t, srv.URL), "-driver-timeout", "2m"}
+			if tr == Push {
+				args = append(args, "-address", cfg.Address, "-code", cfg.Code)
+			}
+			var stdout, stderr bytes.Buffer
+			o.Stdout, o.Stderr, o.Driver = &stdout, &stderr, nil
+			o.Stdin = failingReader{t}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+			defer cancel()
+			if status := runMain(ctx, args, o); status != 0 {
+				t.Fatalf("exit status %d:\n%s\n%s", status, stdout.String(), stderr.String())
+			}
+			var rep Report
+			if err := json.Unmarshal(stdout.Bytes(), &rep); err != nil {
+				t.Fatal(err)
+			}
+			if len(rep.Results) != len(driverCases) {
+				t.Errorf("%d cases ran, want %d", len(rep.Results), len(driverCases))
+			}
+			for _, r := range rep.Results {
+				if r.Outcome != Passed {
+					t.Errorf("%s: %s %s", r.ID, r.Outcome, r.Message)
+				}
+			}
+			// Each kind of request reached the program, as its case.
+			caseOf := func(verb string) string {
+				calls := ctl.calls(verb)
+				if len(calls) == 0 {
+					t.Errorf("the driver was never sent %s", verb)
+					return ""
+				}
+				return calls[0].Case
+			}
+			if got := caseOf("restart"); got != "connector-pairing/restart-keeps-its-key" {
+				t.Errorf("restart came for %q", got)
+			}
+			if got := caseOf("lose-store"); !strings.HasPrefix(got, "connector-obligations/") {
+				t.Errorf("lose-store came for %q", got)
+			}
+			if got := caseOf("switch-off"); got != "connector-obligations/repeat-carried-out-again-restores-the-record" {
+				t.Errorf("switch-off came for %q", got)
+			}
+			caseOf("refuse-entry")
+			caseOf("allow-entries")
+			counts := ctl.calls("count-held")
+			if len(counts) < 4 {
+				t.Errorf("the lost-store case counted %d times: before the loss, while the read was held, and after it, for two recipients each", len(counts))
+			}
+			for _, c := range counts {
+				if len(c.Values) != 4 || c.Values[3] == "" {
+					t.Errorf("count-held was sent %q", c.Values)
+				}
+			}
+			var shown []string
+			if tr == Push {
+				if got := caseOf("show-code"); !strings.HasPrefix(got, "connector-obligations/") {
+					t.Errorf("show-code came for %q", got)
+				}
+				for _, code := range conn.Codes() {
+					shown = append(shown, code, strings.ReplaceAll(code, "-", ""))
+				}
+			} else {
+				gives := ctl.calls("give-code")
+				if len(gives) < 2 || gives[0].Case != "pairing" {
+					t.Fatalf("give-code was sent %d times, the first for %q", len(gives), caseOf("give-code"))
+				}
+				for _, g := range gives {
+					pc, err := pairing.ParsePullCode(strings.TrimSpace(g.Stdin))
+					if err != nil {
+						t.Fatalf("a code given to the driver: %v", err)
+					}
+					shown = append(shown, pc.Secret, pairing.ShowSecret(pc.Secret))
+				}
+			}
+			text := strings.ToLower(stdout.String() + stderr.String())
+			for _, form := range shown {
+				if strings.Contains(text, strings.ToLower(form)) {
+					t.Errorf("the report or standard error holds the code %q", form)
+				}
+			}
+			if strings.Contains(stderr.String(), "#k=") {
+				t.Errorf("standard error shows a pull code:\n%s", stderr.String())
+			}
+		})
+	}
+}
+
+// failingReader fails a test that reads it: a run with --driver reads no standard input.
+type failingReader struct{ t *testing.T }
+
+func (r failingReader) Read([]byte) (int, error) {
+	r.t.Error("the run read standard input with --driver")
+	return 0, io.EOF
+}
+
+// memoryCounter is a driver whose count comes from the connector's memory: it is lost with
+// the store, as a count read from a connector's own table would be.
+type memoryCounter struct {
+	*fixture.Connector
+	mu   sync.Mutex
+	lost bool
+}
+
+func (m *memoryCounter) LoseStore(ctx context.Context) error {
+	m.mu.Lock()
+	m.lost = true
+	m.mu.Unlock()
+	return m.Connector.LoseStore(ctx)
+}
+
+func (m *memoryCounter) CountHeld(ctx context.Context, r *v0_1.Recipient, email, key string) (int64, error) {
+	m.mu.Lock()
+	lost := m.lost
+	m.mu.Unlock()
+	if lost {
+		return 0, nil
+	}
+	return m.Connector.CountHeld(ctx, r, email, key)
+}
+
+// The count asked for while the first page of the read after the loss is held is what the
+// application held before the loss: a count that comes from what the connector remembers
+// is 0 then, and fails the case.
+func TestACountFromTheLostStoreFailsTheLostStoreCase(t *testing.T) {
+	const id = "connector-obligations/lost-store-reads-every-record-and-makes-nothing-twice"
+	for _, tr := range []string{Push, Pull} {
+		t.Run(tr, func(t *testing.T) {
+			t.Parallel()
+			cfg, o, conn := startReference(t, tr, func(c string) bool { return c == id }, fixture.Faults{})
+			o.Driver = &memoryCounter{Connector: conn}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+			defer cancel()
+			rep, err := Run(ctx, cfg, o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(rep.Results) != 1 || rep.Results[0].Outcome != Failed ||
+				!strings.Contains(rep.Results[0].Message, "held 0 things") || !strings.Contains(rep.Results[0].Message, "where it held 1 before") {
+				t.Errorf("%+v", rep.Results)
+			}
+			if rep.Results[0].MessageSent == "" {
+				t.Error("the failure holds no exchange")
+			}
+		})
+	}
+}
