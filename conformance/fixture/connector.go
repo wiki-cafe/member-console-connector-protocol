@@ -85,6 +85,12 @@ type Options struct {
 	// FeedIdle is how long a pull connector waits after an empty feed answer before it
 	// asks again; it defaults to 50 ms.
 	FeedIdle time.Duration
+	// OneWorker, under pull, makes the connector read the pages of its first full read and
+	// the feed on one worker in turn: after each page it polls the feed once, carries out
+	// and answers what it is served, and asks for the next page. A correct connector may
+	// work so, as one that has a single thread does, and a page it asks for may take as
+	// long as its deadline, which is the client's 30 seconds.
+	OneWorker bool
 }
 
 // Faults are rules a connector under test is made to break.
@@ -287,6 +293,11 @@ type Faults struct {
 	// reads the feed while the read runs, so that a record that lowers after its page was
 	// served reaches it before the last page (spec/transports.md, "The paged full read").
 	StopsReadingTheFeedDuringARead bool
+	// NeverAnswersAnItemServedDuringARead, under pull, takes the `apply` items the feed
+	// serves while its full read runs and answers none of them, where a correct
+	// connector carries out an `apply` item it is served and answers it, during the read or
+	// after it.
+	NeverAnswersAnItemServedDuringARead bool
 	// RetriesItsPairingCallWithStoredBytes, under pull, sends its pairing call again with the
 	// timestamp and signature of its first attempt, and signs every other request afresh,
 	// where a correct connector signs every retry afresh, with a new timestamp
@@ -1222,9 +1233,10 @@ func (c *Connector) announce(rt *runtime, base, connection string, keys func() s
 // It takes nothing out for lack of a record: the reference connector never takes out
 // an account because no record covers it. It returns the feed position the first page
 // gave. onFirst, when set, is told the feed position the first page of each read gives,
-// and onRefused, when set, is told each time the console answers the first request of a
-// read, the one without a cursor, with 503.
-func (c *Connector) fullRead(rt *runtime, base, connection string, keys func() sign.Keys, onFirst func(feedPosition string), onRefused func()) (feedPosition string, ok bool) {
+// onRefused, when set, is told each time the console answers the first request of a
+// read, the one without a cursor, with 503, and afterPage, when set, is called after each
+// page but the last has been carried out.
+func (c *Connector) fullRead(rt *runtime, base, connection string, keys func() sign.Keys, onFirst func(feedPosition string), onRefused func(), afterPage func()) (feedPosition string, ok bool) {
 	key := c.keyNow
 	loop := c.loopFor(connection)
 	c.mu.Lock()
@@ -1281,6 +1293,9 @@ func (c *Connector) fullRead(rt *runtime, base, connection string, keys func() s
 			if page.Last {
 				// A read the connector was stopped in did not carry out every record.
 				return feedPosition, rt.ctx.Err() == nil
+			}
+			if afterPage != nil {
+				afterPage()
 			}
 			cursor = page.NextCursor
 		}
@@ -1511,7 +1526,7 @@ func (s pushService) Pair(_ context.Context, req *connect.Request[v0_1.Pair]) (*
 func (c *Connector) afterPush(rt *runtime, base, connection string) {
 	keys := func() sign.Keys { return c.verifier(rt).PinnedKeys() }
 	c.announce(rt, base, connection, keys)
-	c.fullRead(rt, base, connection, keys, nil, nil)
+	c.fullRead(rt, base, connection, keys, nil, nil, nil)
 }
 
 func (s pushService) Apply(ctx context.Context, req *connect.Request[v0_1.Apply]) (*connect.Response[v0_1.ApplyResult], error) {

@@ -1135,17 +1135,20 @@ func feedUnknownPosition(t *T) error {
 	return nil
 }
 
-// feedWhileFullRead offers an item through the feed while the connector reads the pages of
-// a full read, and holds every request for a later page until the item has been answered,
-// so that only a connector that reads the feed while the read runs is given its next
-// page: a connector that stops reading the feed once the first page arrives, and gives a
-// page a short time to come, is never answered the page it asks for (spec/transports.md,
-// "The paged full read").
+// feedWhileFullRead offers an item through the feed when the connector asks for the second
+// page of a full read of three pages or more, and holds every request for the last page until the
+// item has been served to the connector, so that only a connector that reads the feed
+// while it reads the pages is given the last page: a record that changed after its page
+// was served reaches the connector before the last page is asked for (spec/transports.md,
+// "The paged full read"). The case sets no time at which the connector answers the item:
+// it requires an answer, `applied` at the item's generation, within the time a case waits
+// for an answer after the item was served, during the read or after it. The item is a new
+// generation of the first record with the same entitlements.
 func feedWhileFullRead(t *T) error {
 	if err := only(t, Pull); err != nil {
 		return err
 	}
-	if err := bookRecipients(t, 2); err != nil {
+	if err := bookRecipients(t, 3); err != nil {
 		return err
 	}
 	book := t.Console
@@ -1155,55 +1158,133 @@ func feedWhileFullRead(t *T) error {
 	book.mu.Unlock()
 	restore := withPageSize(t, 1)
 	defer restore()
-	var landed bool
-	var item *v0_1.Record
-	var itemBody []byte
-	var offer sync.Once
-	done := make(chan struct{})
-	t.Console.SetScript(Script{FullReadPage: func(page int, cursor string) {
-		if page < 2 {
-			return
+	// The requests for the second and for the last page, named by their cursors. The book
+	// holds the records of the cases that ran before this one, so the read has three pages
+	// or more.
+	cursors := t.Console.PageCursors(1)
+	if len(cursors) < 2 {
+		return fmt.Errorf("the case reads %d pages of one record, not 3 or more", len(cursors)+1)
+	}
+	lastPage := cursors[len(cursors)-1]
+	var (
+		mu        sync.Mutex
+		item      *v0_1.Record
+		itemBody  []byte
+		reply     <-chan FeedReply
+		offeredAt time.Time
+		lastAsked bool
+		over      bool
+		offer     sync.Once
+	)
+	offered := make(chan struct{})
+	state := func() (*v0_1.Record, []byte, <-chan FeedReply, time.Time) {
+		mu.Lock()
+		defer mu.Unlock()
+		return item, itemBody, reply, offeredAt
+	}
+	// Whatever was offered and not answered is taken out when the case ends, which also
+	// releases a request for the last page that is still held.
+	defer func() {
+		mu.Lock()
+		over = true
+		rec := item
+		mu.Unlock()
+		if rec != nil {
+			t.Console.Withdraw(recordID(rec))
 		}
-		// The first request for a page after the first offers the item; every request for a
-		// later page, that one and the ones that follow it, waits here until the item was
-		// answered, or until the case gave up waiting for it.
-		offer.Do(func() {
-			defer close(done)
-			// The first page was served, and its record lowers now: it reaches the connector
-			// through the feed before the connector is given the last page.
-			rec := t.record(first.Recipient, first.Generation+1, first.Entitlements...)
-			body, err := t.ApplyBody(rec)
-			if err != nil {
+	}()
+	t.Console.SetScript(Script{FullReadPage: func(_ int, cursor string) {
+		switch cursor {
+		case cursors[0]:
+			// The first page was served: the record of its recipient changes now, and the
+			// request for the second page is answered as it is asked.
+			offer.Do(func() {
+				defer close(offered)
+				rec := t.record(first.Recipient, first.Generation+1, first.Entitlements...)
+				body, err := t.ApplyBody(rec)
+				if err != nil {
+					return
+				}
+				raw, _, err := pullItem(decode.OpApply, recordID(rec), body)
+				if err != nil {
+					return
+				}
+				ch := t.Console.Offer(&v0_1.FeedItem{Id: recordID(rec), Op: decode.OpApply}, raw, "")
+				mu.Lock()
+				item, itemBody, reply, offeredAt = rec, raw, ch, time.Now()
+				mu.Unlock()
+			})
+		case lastPage:
+			// Every request for the last page waits here until the item has been served,
+			// or until the case gave up waiting for it.
+			mu.Lock()
+			lastAsked = true
+			rec, at := item, offeredAt
+			mu.Unlock()
+			if rec == nil {
 				return
 			}
-			raw, _, err := pullItem(decode.OpApply, recordID(rec), body)
-			if err != nil {
-				return
+			id := recordID(rec)
+			t.Console.Await(t.Ctx, time.Until(at.Add(patience)), func([]Event) bool {
+				mu.Lock()
+				defer mu.Unlock()
+				return over || !t.Console.ServedAt(id).IsZero()
+			})
+			if t.Console.ServedAt(id).IsZero() {
+				t.Console.Withdraw(id)
 			}
-			item, itemBody = rec, raw
-			reply := t.Console.Offer(&v0_1.FeedItem{Id: recordID(rec), Op: decode.OpApply}, raw, "")
-			select {
-			case <-reply:
-				landed = true
-			case <-time.After(patience):
-				t.Console.Withdraw(recordID(rec))
-			}
-		})
+		}
 	}})
-	if _, err := readAgain(t); err != nil {
+	n, err := readAgain(t)
+	if err != nil {
 		return err
 	}
 	select {
-	case <-done:
+	case <-offered:
 	case <-time.After(patience + 20*time.Second):
 		return fmt.Errorf("the connector did not ask for the second page of the full read")
 	case <-t.Ctx.Done():
 		return t.Ctx.Err()
 	}
-	if !landed {
-		return &Failure{Message: fmt.Sprintf("the connector, while it read the full read's pages, did not carry out the record %s the feed gave it before the last page", recordID(item)), Sent: itemBody}
+	rec, raw, ch, at := state()
+	if rec == nil {
+		return fmt.Errorf("the case could not make the item it offers")
 	}
-	t.Console.Book(item)
+	id := recordID(rec)
+	t.Console.Await(t.Ctx, time.Until(at.Add(patience))+2*time.Second, func([]Event) bool { return !t.Console.ServedAt(id).IsZero() })
+	servedAt := t.Console.ServedAt(id)
+	if servedAt.IsZero() {
+		mu.Lock()
+		asked := lastAsked
+		mu.Unlock()
+		if asked {
+			return &Failure{Message: fmt.Sprintf("the record %s, which changed after its page of the full read was served, had not reached the connector when it asked for the last page: the console held the request for %v and the connector had not read the feed", id, patience), Sent: raw}
+		}
+		return &Failure{Message: fmt.Sprintf("the connector had not read the record %s from the feed %v after it was offered, and had not asked for the last page of its full read", id, patience), Sent: raw}
+	}
+	var answer FeedReply
+	select {
+	case answer = <-ch:
+	default:
+		select {
+		case answer = <-ch:
+		case <-time.After(time.Until(servedAt.Add(patience))):
+			return &Failure{Message: fmt.Sprintf("the connector gave no answer to the record %s within %v of being served it", id, patience), Sent: raw}
+		case <-t.Ctx.Done():
+			return t.Ctx.Err()
+		}
+	}
+	if a := answer.Answer; a.GetOutcome() != decode.OutcomeApplied || a.GetAppliedGeneration() != rec.Generation {
+		return &Failure{
+			Message: fmt.Sprintf("the connector answered the record %s %q at generation %d, not applied at generation %d", id, a.GetOutcome(), a.GetAppliedGeneration(), rec.Generation),
+			Sent:    raw, Received: answer.Raw,
+		}
+	}
+	// The read ends with its last page, which the console answers once the item was served.
+	t.Console.Await(t.Ctx, patience, func([]Event) bool {
+		return len(eventsOn(t.Console.EventsFrom(n), v0_1.PathRecords)) >= len(cursors)+1
+	})
+	t.Console.Book(rec)
 	return nil
 }
 

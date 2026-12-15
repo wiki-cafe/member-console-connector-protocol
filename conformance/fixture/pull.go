@@ -280,7 +280,7 @@ func (c *Connector) pullRun(rt *runtime, pc pairing.PullCode, paired bool) {
 	}
 	// position is the first page's, which has come, unless the read's first request was
 	// refused: the feed is then read from no position until it does.
-	if c.opts.Faults.StopsReadingTheFeedDuringARead && reader != nil && position != "" {
+	if (c.opts.Faults.StopsReadingTheFeedDuringARead || c.opts.OneWorker) && reader != nil && position != "" {
 		select {
 		case <-reader.done:
 		case <-rt.ctx.Done():
@@ -375,6 +375,9 @@ func (c *Connector) pullRun(rt *runtime, pc pairing.PullCode, paired bool) {
 			c.saveFeedPosition(pc.ConnectionID, items.Position)
 		}
 		for _, item := range items.Items {
+			if c.opts.Faults.NeverAnswersAnItemServedDuringARead && item.GetOp() == decode.OpApply && reader != nil && !reader.over() {
+				continue
+			}
 			if afterRead && c.opts.Faults.TakesAForgetItsFirstPollGivesForCarriedOut && item.GetOp() == decode.OpForget {
 				continue
 			}
@@ -400,6 +403,16 @@ func (c *Connector) pullRun(rt *runtime, pc pairing.PullCode, paired bool) {
 type fullReader struct {
 	cancel context.CancelFunc
 	done   chan struct{}
+}
+
+// over says whether the read has ended.
+func (r *fullReader) over() bool {
+	select {
+	case <-r.done:
+		return true
+	default:
+		return false
+	}
 }
 
 // wait returns once the read has ended.
@@ -453,7 +466,31 @@ func (c *Connector) readBesideTheFeed(rt *runtime, pc pairing.PullCode, keys fun
 			}
 			begin(p, false)
 		}
-		p, ok := c.fullRead(&runtime{ctx: ctx}, pc.Base, pc.ConnectionID, keys, onFirst, onRefused)
+		rrt := &runtime{ctx: ctx}
+		// A connector of one worker polls the feed once after each page, from the position
+		// the first page gave, and answers what it is served before it asks for the next.
+		var afterPage func()
+		if first && c.opts.OneWorker {
+			var at string
+			var polled bool
+			afterPage = func() {
+				if !polled {
+					at, polled = began, true
+				}
+				body, op, ok := c.exchange(rrt, pc.Base, v0_1.PathFeed, pc.ConnectionID, c.keyNow, keys, decode.OpFeed,
+					&v0_1.Feed{ProtocolVersion: v0_1.Version, ConnectionId: pc.ConnectionID, Op: decode.OpFeed, Position: at}, "")
+				var items v0_1.FeedItems
+				if !ok || op == decode.OpPositionLost || decode.Unmarshal(body, &items) != nil {
+					return
+				}
+				seen := bytes.Contains(body, reservedMember)
+				for _, item := range items.Items {
+					keep.answered(item, c.answerItem(rrt, pc, keys, item, seen))
+				}
+				at = items.Position
+			}
+		}
+		p, ok := c.fullRead(rrt, pc.Base, pc.ConnectionID, keys, onFirst, onRefused, afterPage)
 		if ok {
 			keep.finishFirstRead(gen, p, began, fromNone)
 		}

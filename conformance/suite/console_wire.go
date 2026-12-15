@@ -508,6 +508,19 @@ func (c *Console) PolledAfterServing(id string) bool {
 	return false
 }
 
+// ServedAt is when the item was first put into an answer to a poll: the zero time when it
+// has not been.
+func (c *Console) ServedAt(id string) time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, e := range c.feed.entries {
+		if e.id == id {
+			return e.servedAt
+		}
+	}
+	return time.Time{}
+}
+
 // FeedHead is the position after the last item offered.
 func (c *Console) FeedHead() string {
 	c.mu.Lock()
@@ -567,6 +580,8 @@ func (s consoleService) Feed(ctx context.Context, req *connect.Request[v0_1.Feed
 				out.Items = append(out.Items, e.item)
 				if e.servedAt.IsZero() {
 					e.servedAt = time.Now()
+					// What waits for the item to be served is woken.
+					c.poke()
 				}
 			}
 			c.mu.Unlock()

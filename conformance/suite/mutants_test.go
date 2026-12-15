@@ -294,6 +294,17 @@ var mutantRows = []mutantRow{
 		pull: []string{"protocol-transports/feed-read-while-the-full-read-runs"},
 	},
 	{
+		// The case is about the feed under pull: a push connector reads none. The two cases
+		// that offer a record while the connector reads every record require its answer too.
+		name: "answers no item the feed serves while its full read runs", faults: fixture.Faults{NeverAnswersAnItemServedDuringARead: true}, groups: true,
+		push: []string{},
+		pull: []string{
+			"protocol-transports/feed-read-while-the-full-read-runs",
+			readsTheFeedWhileReadingAgain,
+			readsTheFeedWhileRefused,
+		},
+	},
+	{
 		// The case is about the pairing call of a pull connector: a push connector makes none.
 		name: "retries its pairing call with the bytes of the first attempt", faults: fixture.Faults{RetriesItsPairingCallWithStoredBytes: true}, groups: true,
 		push: []string{},
