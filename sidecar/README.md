@@ -35,13 +35,14 @@ application does not know is left out, never `0`.
 | the code or an operator reads it | `GET /pairing` on `--listen` | none | the live code or why the last one ended |
 
 A record reaches the code whole, one recipient at a time, in one call. The same generation
-is posted again when the console pushes it again, after the code answered `failed`, and
-when the read after a lost store returns it, so the code makes nothing twice. No field of
-the signed envelope reaches it, and the sidecar stores a generation as carried out only when
-the code answered `applied`. A record for one of the two recipients the specification
-reserves for tests, a person and a workspace (`spec/reservations.md`), is carried out in the
-sidecar's own store and never posted. The sidecar never asks for
-an optional class the manifest does not declare.
+is posted again whenever the console sends the record again: when it pushes it again, after
+the code answered `failed`, and in every full read, which follows each pairing (the one
+after a lost store included) and, under pull, a `position_lost`. The code must make nothing
+twice. No field of the signed envelope reaches it, and the sidecar stores a generation as
+carried out only when the code answered `applied`. A record for one of the two recipients
+the specification reserves for tests, a person and a workspace (`spec/reservations.md`), is
+carried out in the sidecar's own store and never posted. The sidecar never asks for an
+optional class the manifest does not declare.
 
 `spec/obligations.md`, "What `applied` covers, and the other answers", says when the
 code may answer `applied` and when it gives each other answer.
@@ -116,9 +117,9 @@ before destruction, a duration.
 The answer is an `ApplyResult` (`operations.proto`), and the code writes only `outcome`,
 `next_action` and `entitlements`. It writes no `applied_generation`, `begun_generation`,
 `applied_content_hash`, `recipient`, `in_reply_to` or other envelope member: the sidecar
-decides the generations from its own store and ignores any it is given. A key the record
-did not list is not in the answer, and a key it listed or the sidecar added as an off entry
-is.
+decides the generations from its own store and ignores any it is given. The answer holds
+an entry for each key of the record as it was posted, the off entries the sidecar added
+included, and for no other key.
 
 - `outcome` is `applied`, `failed`, `unlinked` or `linked_elsewhere`. Any other value,
   `stale`, `conflict` and `forgotten` included, is not believed: the sidecar answers the

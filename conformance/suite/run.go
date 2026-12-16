@@ -330,7 +330,7 @@ func runCase(t *T, c Case, ps pairingState) (res Result) {
 		// A manifest the console lost to a connection no connector announced on hides every
 		// class: say so, so that the skip is not read as a connector that declares none.
 		if cause := t.Console.NoManifestCause(); cause != "" {
-			res.Message = "the connector holds no manifest here, because " + cause
+			res.Message = "the console holds no manifest, because " + cause
 		}
 		return res
 	}
