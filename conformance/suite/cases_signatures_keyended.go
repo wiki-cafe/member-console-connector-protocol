@@ -143,7 +143,29 @@ func (k keyEnding) run(t *T) error {
 // flight end before it answers, and counts as sent after the answer only a request that
 // began after the answer was delivered: written and flushed to the connection, which is the
 // earliest the connector can have read it. The script stays until the case sets another.
+//
+// The case first waits, under push, until the connector has announced since it was paired,
+// and then until its requests end. A pull connector announces in the call that pairs it, which
+// is the first request since the pairing, so that it has announced when the case begins. A
+// push connector announces once it is paired, and a case that begins before
+// that first announcement has reached the console finds nothing in flight to wait for, so
+// that the announcement is the first request to the path and the script answers it
+// key_replaced. A provoke that restarts the connector ends the process that sent it in the
+// same moment, and a process ended with the answer in flight has read nothing: the key is
+// not ended, the connector sends nothing under it, and a connector that would send under
+// it after a wait is not seen to. The wait is one of events, not of time, so that how long
+// the connector takes to announce does not decide it.
 func answerKeyReplaced(t *T, path, op, what string, provoke func(t *T) error) (n int, at time.Time, err error) {
+	if t.Config.Transport == Push {
+		t.Console.Await(t.Ctx, restartPatience, func([]Event) bool {
+			for _, e := range t.Console.SinceLastPairing() {
+				if strings.HasSuffix(e.Path, v0_1.PathManifest) {
+					return true
+				}
+			}
+			return false
+		})
+	}
 	if !t.Console.AwaitQuiet(t.Ctx, 30*time.Second, 500*time.Millisecond, v0_1.PathFeed) {
 		return 0, at, fmt.Errorf("the connector's requests did not end within 30 seconds, so that the case could answer its %s key_replaced with nothing else in flight", what)
 	}
