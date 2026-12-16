@@ -68,9 +68,13 @@ restart)
 
 lose-store)
 	# Stop every process that belongs to the connector. Delete its key, its pairing and
-	# its store, which is everything it keeps and the application does not. Start it
-	# again unpaired, detached as above. Leave everything the application holds as it
-	# is: the accounts, instances and objects the connector made there stay.
+	# its store: with the sidecar, its --store file, and for the connector's own code
+	# every file or table it keeps outside the application, such as a link from a
+	# recipient to an account or a copy of counts. Not its configuration, the address
+	# and credentials it reaches the application with. This is the lost store of
+	# spec/obligations.md, "The store, and a loss of it". Start it again unpaired,
+	# detached as above. Leave everything the application holds as it is: the accounts,
+	# instances and objects the connector made there stay.
 	not_written lose-store
 	;;
 
