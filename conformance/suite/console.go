@@ -83,6 +83,7 @@ type Console struct {
 	announceLog  []string // the outcome of each announcement the console answered itself
 	fullPages    int
 	seq          int
+	noManifest   string               // why the connector holds no manifest, when a case left it unpaired
 	identities   map[string][2]string // a person's identifier to the email address and subject made for it
 	secrets      []string             // every secret a code of this run carried, in the forms shown or entered
 	retired      []ed25519.PrivateKey // keys of connections the console played before
@@ -260,6 +261,26 @@ func (c *Console) Tag() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.ID[:8]
+}
+
+// NoteNoManifest records that the console is on a connection the connector was not paired to,
+// so that it announced no manifest, because of err in the case caseID. A later Reconnect
+// clears it.
+func (c *Console) NoteNoManifest(caseID string, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.noManifest = fmt.Sprintf("the case %s could not pair the connector to the console's second connection: %v", caseID, err)
+}
+
+// NoManifestCause is what NoteNoManifest recorded, and "" when the console holds a manifest or
+// nothing was recorded.
+func (c *Console) NoManifestCause() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.manifest != nil {
+		return ""
+	}
+	return c.noManifest
 }
 
 // Token returns a string of random characters that no earlier call returned and no other

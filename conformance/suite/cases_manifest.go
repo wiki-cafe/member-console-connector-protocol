@@ -41,7 +41,7 @@ func init() {
 func manifestRawMembers(t *T) (map[string]json.RawMessage, []byte, error) {
 	raw := t.Console.ManifestRaw()
 	if raw == nil {
-		return nil, nil, errors.New("the connector announced no manifest")
+		return nil, nil, t.noManifest()
 	}
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &top); err != nil {
@@ -324,7 +324,7 @@ func announcesAfterRestart(t *T) error {
 func manifestUnchangedAfterRestart(t *T) error {
 	before := t.Console.Manifest()
 	if before == nil {
-		return errors.New("the connector announced no manifest")
+		return t.noManifest()
 	}
 	outcomes := len(t.Console.AnnounceOutcomes())
 	e, err := restartAnnouncement(t)

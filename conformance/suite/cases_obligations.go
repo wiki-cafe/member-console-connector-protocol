@@ -353,14 +353,13 @@ func unlistedKeyNotReported(t *T) error {
 	}
 	// A connection no record has been sent on: what an earlier record listed for a kind of
 	// holder is declared for good.
-	if err := t.Console.Reconnect(); err != nil {
-		return err
-	}
-	if err := pairAgain(t); err != nil {
+	if err := t.reconnect(); err != nil {
 		return err
 	}
 	if !t.Console.Await(t.Ctx, 15*time.Second, func([]Event) bool { return t.Console.Manifest() != nil }) {
-		return fmt.Errorf("the connector announced no manifest to the connection it was paired to again")
+		err := fmt.Errorf("the connector announced no manifest to the connection it was paired to again")
+		t.Console.NoteNoManifest(t.ID, err)
+		return err
 	}
 	for _, k := range []struct{ kind, own string }{
 		{decode.RecipientWorkspace, km.workspace},

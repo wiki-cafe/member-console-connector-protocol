@@ -316,7 +316,7 @@ func errorsIsNotApplicable(err error) bool { return errors.Is(err, ErrNotApplica
 func noMarkerEchoed(t *T) error {
 	m := t.Console.Manifest()
 	if m == nil {
-		return fmt.Errorf("the connector announced no manifest")
+		return t.noManifest()
 	}
 	if len(m.GetIdentity()) == 0 {
 		return fmt.Errorf("%w: the manifest declares no identity item", ErrNotApplicable)
@@ -400,7 +400,7 @@ func decodedForms(token string) []string {
 func noFreeText(t *T) error {
 	m := t.Console.Manifest()
 	if m == nil {
-		return fmt.Errorf("the connector announced no manifest")
+		return t.noManifest()
 	}
 	n := t.Console.EventCount()
 	replies, err := driveAnswers(t, nil)
