@@ -3,8 +3,8 @@
 `membcons-sidecar` carries the connector protocol for an application that cannot
 serve it itself. It pairs with the console, signs and verifies every message, speaks
 both transports, keeps the generation store, answers the read-back and carries out the
-full read. The application's own code, in any language, exchanges plain JSON with it on
-the loopback interface and imports no signing or Protobuf code.
+full read. The connector's own code, a program the author writes in any language, exchanges
+plain JSON with it on the loopback interface and imports no signing or Protobuf code.
 
 An author needs no Go toolchain: each `sidecar/vX.Y.Z` release attaches the program for
 Linux and macOS on amd64 and arm64 and for Windows on amd64, named
@@ -16,26 +16,31 @@ are not a template for a connector's code (see "The gate's test doubles").
 
 ## What the connector's code does
 
-The code writes a manifest file in the version the sidecar's build supports, replaces it
+The code writes a manifest file in the version the sidecar's build supports, as
+`spec/manifest.md` says (`spec/sample-manifest.json` is a complete one), and replaces it
 by writing a new file beside it and renaming that over it (a file written in place can be
-read while it is empty), serves
-three paths on the loopback address given by `--connector`, and calls the sidecar's
-local interface on `--listen` for a push code. Every request and answer is JSON, every
-64-bit number in it is a JSON string, as on the wire, and a count the application does
-not know is left out, never `0`.
+read while it is empty). It serves three paths on the loopback address given by
+`--connector`. Under push it also calls the sidecar's local interface on `--listen` for a
+push code, which the operator enters in the console. The author chooses the transport as
+`spec/transports.md` says, and passes it to the sidecar as `--transport`. Every request and
+answer is JSON, every 64-bit number in it is a JSON string, as on the wire, and a count the
+application does not know is left out, never `0`.
 
 | Call | Path | Body | Answer |
 | --- | --- | --- | --- |
-| the sidecar posts a record | `POST <connector>/records` | `recipient` (`kind`, `id` and, for a workspace, `organization_id`), `generation`, `entitlements` with every declared key listed, and for a person the identity items the manifest declares (`email`; `oidc_subject` as `iss` and `sub`) | `outcome` (`applied`, `failed`, `unlinked` with `next_action: "sign_in"`, or `linked_elsewhere`) and, per entry, the counts the code knows |
+| the sidecar posts a record | `POST <connector>/records` | `recipient` (`kind`, `id` and, for a workspace, `organization_id`), `generation`, `entitlements` with an entry for each key the record lists and an off entry for each key an earlier record for that kind of holder listed and this one omits, and for a person the identity items the manifest declares (`email`; `oidc_subject` as `iss` and `sub`) | `outcome` (`applied`, `failed`, `unlinked` with `next_action: "sign_in"`, or `linked_elsewhere`) and, per entry, the counts the code knows |
 | the sidecar asks what is held | `POST <connector>/counts` | `recipient` and `entitlements` naming the keys | the same shape with the counts the code knows |
 | the sidecar forgets a recipient | `POST <connector>/forget` | `recipient` | `{"outcome": "forgotten"}` once the code has finished |
 | the code asks for a push code | `POST /pairing` on `--listen` | none | the code, see below |
 | the code or an operator reads it | `GET /pairing` on `--listen` | none | the live code or why the last one ended |
 
-A record reaches the code once, whole, one recipient at a time. No field of the signed
-envelope reaches it, and the sidecar stores a generation as carried out only when the
-code answered `applied`. A record for a recipient the specification reserves for tests
-is carried out in the sidecar's own store and never posted. The sidecar never asks for
+A record reaches the code whole, one recipient at a time, in one call. The same generation
+is posted again when the console pushes it again, after the code answered `failed`, and
+when the read after a lost store returns it, so the code makes nothing twice. No field of
+the signed envelope reaches it, and the sidecar stores a generation as carried out only when
+the code answered `applied`. A record for one of the two recipients the specification
+reserves for tests, a person and a workspace (`spec/reservations.md`), is carried out in the
+sidecar's own store and never posted. The sidecar never asks for
 an optional class the manifest does not declare.
 
 `spec/obligations.md`, "What `applied` covers, and the other answers", says when the
@@ -47,8 +52,15 @@ refuse any address that is not a loopback address.
 ## The three calls to the connector's code
 
 Each call is a `POST` with `Content-Type: application/json`, and the code answers HTTP
-status 200 with `Content-Type: application/json` and a body of at most 1 MiB, within 30
-seconds, with no redirect. Each body is a message of the protocol, written as
+status 200 with `Content-Type: application/json` and a body of at most 1 MiB. The sidecar
+follows no redirect and gives up on a call after 30 seconds. Under push the console's own
+bound is shorter: each call the console makes to the sidecar, an `apply` or a `read_back`
+page, is bounded by the push timeout, ten seconds unless an operator set another
+(`spec/transports.md`, "Under push, the console calls a path per operation"), and the
+sidecar's calls to the code happen inside that one call. A read-back page calls `/counts`
+once for each recipient it lists, one after another, so the code keeps `/counts` fast, or
+declares a small `max_read_back_page` in its manifest (`spec/manifest.md`), so that a page
+of calls fits in the push timeout. Each body is a message of the protocol, written as
 `spec/json-spelling.md` says: snake_case names, every 64-bit integer (a `generation`, a
 `limit`, a count) a JSON string, a time as `"2027-03-01T00:00:00Z"`, a duration as
 `"2592000s"`, and a `granted` written `false` and a count written `"0"` whenever they
@@ -60,31 +72,43 @@ The definitions are in `proto/membcons/connector/v0_1/`.
 
 The body is a `Record` (`shared.proto`): `recipient`, `generation`, `entitlements` and,
 for a person, the identity items the approved manifest declares, `email` and `oidc_subject`
-(as `iss` and `sub`). It carries no `content_hash`. An entry of `entitlements` is an
+(as `iss` and `sub`). It carries no `content_hash`. In the examples that follow, the
+manifest is `spec/sample-manifest.json` with the key `wikifarm_sites` of `spec/manifest.md`
+added; that key is declared for a workspace, so a person's record never lists it. An entry of `entitlements` is an
 `Entry`:
 
 | Entry | Members |
 | --- | --- |
 | a switch | `kind` `"switch"`, `key`, `granted` |
-| a limit | `kind` `"limit"`, `key`, `limit`, `over_limit` (`"keep"` or `"step"`), `step` and `delete_after` only when a step applies, `coming_steps` (each with `id` and, unless the clock is paused, `starts_at`) while the holder's clock counts or is paused |
+| a limit | `kind` `"limit"`, `key`, `limit`, `over_limit` (`"keep"` or `"step"`), `step` only when a step applies, `delete_after` with it when the key's steps end in a `reclaim`, `coming_steps` (each with `id` and, unless the clock is paused, `starts_at`) while the holder's clock counts or is paused |
 
-The sidecar has read the entry as `spec/limit-entry.md` says, so the code applies what it
-reads and no rule of the wire. A limit that was absent or below 0 arrives as `"limit":
-"0"` with `"over_limit": "keep"`, and a switch always carries `granted`. `over_limit` is
-`"step"`, with `step` naming the step, only when the key's manifest declares that step
-and, for a `reclaim`, `delete_after` is above 0; otherwise it is `"keep"` and no step is
-named. `delete_after` is the console's length before destruction, a duration.
+The sidecar has already read each entry as `spec/limit-entry.md` says, so the code does not
+repeat that reading: it applies what it is given. A limit that was absent or below 0 in the
+console's record arrives as `"limit": "0"` with `"over_limit": "keep"`, and a switch always
+carries `granted`. `over_limit` is `"step"`, with `step` naming the step, only when the
+key's manifest declares that step and, for a `reclaim`, `delete_after` is above 0;
+otherwise it is `"keep"` and no step is named. `delete_after` is the console's length
+before destruction, a duration.
 
-<!-- decodes-as: Record; requires: recipient, generation, entitlements -->
+<!-- example: records-person -->
 ```json
 {
   "recipient": {"kind": "person", "id": "pr-4"},
   "generation": "7",
   "email": "member@example.org",
   "entitlements": [
-    {"kind": "switch", "key": "wikifarm_editing", "granted": true},
-    {"kind": "limit", "key": "wikifarm_sites", "limit": "3", "over_limit": "step", "step": "read_only", "delete_after": "2592000s", "coming_steps": [{"id": "archived", "starts_at": "2027-03-01T00:00:00Z"}]},
-    {"kind": "switch", "key": "wikifarm_publishing", "granted": false}
+    {"kind": "switch", "key": "wikifarm_editing", "granted": true}
+  ]
+}
+```
+
+<!-- example: records-workspace -->
+```json
+{
+  "recipient": {"kind": "workspace", "id": "ws-9", "organization_id": "org-2"},
+  "generation": "3",
+  "entitlements": [
+    {"kind": "limit", "key": "wikifarm_sites", "limit": "3", "over_limit": "step", "step": "read_only", "delete_after": "2592000s", "coming_steps": [{"id": "archived", "starts_at": "2027-03-01T00:00:00Z"}]}
   ]
 }
 ```
@@ -92,34 +116,44 @@ named. `delete_after` is the console's length before destruction, a duration.
 The answer is an `ApplyResult` (`operations.proto`), and the code writes only `outcome`,
 `next_action` and `entitlements`. It writes no `applied_generation`, `begun_generation`,
 `applied_content_hash`, `recipient`, `in_reply_to` or other envelope member: the sidecar
-decides the generations from its own store and ignores any it is given.
+decides the generations from its own store and ignores any it is given. A key the record
+did not list is not in the answer, and a key it listed or the sidecar added as an off entry
+is.
 
 - `outcome` is `applied`, `failed`, `unlinked` or `linked_elsewhere`. Any other value,
   `stale`, `conflict` and `forgotten` included, is not believed: the sidecar answers the
   console `failed`.
 - `next_action` is `"sign_in"` on an `unlinked` answer when the member signs in to the
   application with the identity the record carries, and is read for no other outcome.
-- `entitlements` has one `ReportedEntry` for each key of the record, the omitted keys
-  included. Its members are `key`; for a switch `granted`; for a limit `limit`, `held`,
+- `entitlements` has one `ReportedEntry` for each entry of the posted record, the off
+  entries the sidecar added included. Its members are `key`; for a switch `granted`; for a limit `limit`, `held`,
   `restricted`, `locked`, `before_delete` and `moved`. `moved` counts what the code moved
   while carrying this record out, and only this answer carries it. The counts and what
   each one counts are in `spec/obligations.md`, "The counts every answer and read-back
   carries". A member the code does not know is left out and never written `"0"` or
   `false`: the sidecar passes on an absent count as absent.
 
-<!-- decodes-as: ApplyResult; requires: outcome, entitlements -->
+<!-- example: applied-person -->
 ```json
 {
   "outcome": "applied",
   "entitlements": [
-    {"key": "wikifarm_editing", "granted": true},
-    {"key": "wikifarm_sites", "limit": "3", "held": "5", "restricted": "2", "locked": "0", "before_delete": "0", "moved": "2"},
-    {"key": "wikifarm_publishing", "granted": false}
+    {"key": "wikifarm_editing", "granted": true}
   ]
 }
 ```
 
-<!-- decodes-as: ApplyResult; requires: outcome -->
+<!-- example: applied-workspace -->
+```json
+{
+  "outcome": "applied",
+  "entitlements": [
+    {"key": "wikifarm_sites", "limit": "3", "held": "5", "restricted": "2", "locked": "0", "before_delete": "0", "moved": "2"}
+  ]
+}
+```
+
+<!-- example: unlinked -->
 ```json
 {"outcome": "unlinked", "next_action": "sign_in"}
 ```
@@ -135,22 +169,22 @@ arrives next is answered `stale`.
 
 The body is a `ReadBackItem` (`operations.proto`) with the `recipient` and, in
 `entitlements`, one object for each key the sidecar holds for it, each naming only `key`.
+The sidecar sends no `applied_generation` or `begun_generation` in it.
 The answer is a `ReadBackItem` too, and the code writes only `entitlements`, in the form of
 the answer above without `moved`, which the sidecar drops from a read-back.
 
-<!-- decodes-as: ReadBackItem; requires: recipient, entitlements -->
+<!-- example: counts-request -->
 ```json
 {
-  "recipient": {"kind": "person", "id": "pr-4"},
-  "entitlements": [{"key": "wikifarm_editing"}, {"key": "wikifarm_sites"}]
+  "recipient": {"kind": "workspace", "id": "ws-9", "organization_id": "org-2"},
+  "entitlements": [{"key": "wikifarm_sites"}]
 }
 ```
 
-<!-- decodes-as: ReadBackItem; requires: entitlements -->
+<!-- example: counts-answer -->
 ```json
 {
   "entitlements": [
-    {"key": "wikifarm_editing", "granted": true},
     {"key": "wikifarm_sites", "limit": "3", "held": "5", "restricted": "2", "locked": "0", "before_delete": "0"}
   ]
 }
@@ -165,12 +199,12 @@ the code has done what the manifest's `on_forget` value requires
 error, leaves the forget unanswered and the console sends it again, so the code carries
 it out again each time.
 
-<!-- decodes-as: Forget; requires: recipient -->
+<!-- example: forget-request -->
 ```json
 {"recipient": {"kind": "person", "id": "pr-4"}}
 ```
 
-<!-- decodes-as: ForgetResult; requires: outcome -->
+<!-- example: forget-answer -->
 ```json
 {"outcome": "forgotten"}
 ```
@@ -178,7 +212,8 @@ it out again each time.
 ## What the sidecar does without the code
 
 The loop that carries records out is the repository's `applyloop`, and the sidecar gives it
-the three calls above and its store. So the code needs no rule of these:
+the three calls above and its store. The code therefore does none of the following, and
+needs no code for it:
 
 - A recipient is forgotten once the sidecar has begun the forget: it keeps the identifier in
   its store, and from then on answers every record for it `forgotten` itself and posts
@@ -195,8 +230,9 @@ the three calls above and its store. So the code needs no rule of these:
   person or workspace, listed and this one omits, so that the code treats the key as not
   held (`spec/obligations.md`, "A key a record does not list is not held"). A key no record
   has listed is not posted.
-- A record for the recipient the specification reserves for tests is carried out in the
-  sidecar's store and never posted, and a forget of it posts nothing.
+- A record for either recipient the specification reserves for tests, the person and the
+  workspace, is carried out in the sidecar's store and never posted, and a forget of one
+  posts nothing.
 
 ## How the code finds the account for a recipient
 
@@ -214,11 +250,14 @@ specification rules about that link:
   identifier written into a field, a note or a label the application keeps beside the account
   is the link that survives a lost store (`spec/obligations.md`, "The store, and a loss of
   it"; `spec/pairing.md`, "The identifiers a connector keeps for good").
-- Whatever the application has no place for, the code keeps in its own store, which a
+- Whatever the application has no place for, the code keeps in a store of its own, which a
   lost store takes with it. The sidecar then reads every record of the connection again
   and posts each to `/records`, where the code resolves the account by the identity again
-  and makes nothing twice. Until the last page of that read, it takes no account out because
-  no record covers it.
+  and makes nothing twice.
+- The code takes no account out because no record covers it, except one an operator named
+  in a confirmed request, and never the application's administrators or its own
+  credentials (`spec/obligations.md`, "Linking an account to a recipient"). That holds
+  before and after a lost store alike.
 - A link ends with a forget, when the application no longer has the account, or when an
   operator ends or moves it.
 
@@ -388,13 +427,15 @@ The root README's "What the suite asks of the author" lists what the suite asks 
 runs. Each request is carried out in the application, by the connector's code and the
 sidecar together. When the suite asks to restart the connector, stop and start the
 connector's own code as well as the sidecar. When it asks to restart with its key, its
-pairing and its store deleted, delete the sidecar's `--store` file, which holds the
-sidecar's key, its pairing and its generations, and every file or table the connector's own
-code keeps outside the application, such as a link from a recipient to an account or a copy
-of counts, and leave what the application holds as it is. The code's configuration, the
-address and credentials it reaches the application with, is not a store and stays. This is
-the loss `spec/obligations.md` rules in "The store, and a loss of it": the connector then
-reads every record of its connection again.
+pairing and its store deleted, delete whatever the connector's own programs made to keep
+their own state, wherever it lives: the sidecar's `--store` file, which holds the sidecar's
+key, its pairing and its generations, and every file or table the connector's code made,
+such as a link from a recipient to an account or a copy of counts, including a table the
+code made in the application's own database. The address and credentials the code reaches
+the application with are its configuration, and stay. Leave everything else the
+application holds as it is: the accounts, instances and objects the connector made for
+recipients stay. This is the loss `spec/obligations.md` rules in "The store, and a loss of
+it": the connector then reads every record of its connection again.
 
 ## The gate's test doubles
 

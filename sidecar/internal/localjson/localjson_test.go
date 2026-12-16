@@ -105,3 +105,23 @@ func TestErrorsAreJSON(t *testing.T) {
 		t.Errorf("%d %q %q", w.Code, w.Header().Get("Content-Type"), w.Body.String())
 	}
 }
+
+func TestTheGenerationsOfTheStoreAreNotWrittenForTheCode(t *testing.T) {
+	item := &v0_1.ReadBackItem{Recipient: &v0_1.Recipient{Kind: "person", Id: "p1"}, Entitlements: []*v0_1.ReportedEntry{{Key: "refapp_editing"}}}
+	body, err := localjson.Marshal(item)
+	if err != nil || !strings.Contains(string(body), "applied_generation") {
+		t.Fatalf("the writer is expected to write both generations: %s %v", body, err)
+	}
+	got, err := localjson.WithoutGenerations(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := string(got); strings.Contains(s, "generation") || !strings.Contains(s, `"recipient":{"kind":"person","id":"p1"}`) || !strings.Contains(s, `"key":"refapp_editing"`) {
+		t.Errorf("%s", s)
+	}
+	// A body with none is returned as it is.
+	same := []byte(`{"recipient":{"kind":"person","id":"p1"}}`)
+	if out, err := localjson.WithoutGenerations(same); err != nil || string(out) != string(same) {
+		t.Errorf("%s %v", out, err)
+	}
+}

@@ -47,12 +47,16 @@ func (c *Client) http() *http.Client {
 	}
 }
 
-// Post sends in, without the members of the signed envelope, to the connector's code at
+// Post sends in, without the members of the signed envelope and the generations of the
+// sidecar's store, to the connector's code at
 // path, and reads the JSON answer into out. A status other than 200, an answer that is
 // not JSON and an answer that does not read are errors, and none of them carries the
 // body, which may hold what the code answered about a person.
 func (c *Client) Post(ctx context.Context, path string, in, out proto.Message) error {
 	body, err := localjson.Marshal(localjson.WithoutEnvelope(in))
+	if err == nil {
+		body, err = localjson.WithoutGenerations(body)
+	}
 	if err != nil {
 		return err
 	}

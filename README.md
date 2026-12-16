@@ -110,12 +110,13 @@ first send them publish them, and a connector that declares the class `usage` or
 ## Writing a connector
 
 Everything a connector's author needs is in this repository. Choose first how the
-connector speaks the protocol. For an application whose own code can exchange plain JSON
-on the loopback interface, use the sidecar in `sidecar/` (`sidecar/README.md`): it signs,
-pairs, keeps the generations and answers the read-back, and the author writes the manifest
-and three local calls, with no signing, Protobuf or pairing code. Otherwise the connector
-speaks the protocol itself, on the helpers, and steps 1 to 5 below are for that; step 6
-is for either. In order:
+connector speaks the protocol. A connector whose own code, written in any language,
+serves three JSON endpoints on the loopback interface (and, under push, calls one more on
+the sidecar to read the pairing code) can use the sidecar in `sidecar/`
+(`sidecar/README.md`): it signs, pairs, keeps the generations and answers the read-back,
+so the code needs no signing, Protobuf or pairing code. Otherwise the connector speaks the
+protocol itself, on the helpers. Steps 1, 2 and 6 below are for either; steps 3 to 5 are
+for the connector that speaks the protocol itself. In order:
 
 1. Choose a transport (`spec/transports.md`). Under push the connector serves an
    address and the console calls it; under pull the connector calls the console and
