@@ -203,7 +203,24 @@ cannot be made to, and fails the case; under pull, a line that begins with `refu
 says the connector refused the code. "Running unattended with --driver", below, has a
 program answer in place of a person. The requests are:
 
-- make the application refuse to hold any entry under a key, and later end the refusal;
+- make the connector's calls that change a key fail, by something outside the connector,
+  until the refusal ends, and later end the refusal, which returns only once the
+  application answers again. The application still answers what it holds, as one that
+  refuses to hold something still shows what it does hold. For any application this can
+  be done by a setting, a permission or a quota of the application; by a trigger or a
+  constraint in the application's database on what the key writes; by a proxy; or by
+  stopping the application, which blocks reads too and so serves only when the manifest
+  declares no other key (switch or limit) for the same kind of recipient. The refusal is
+  never kept in the connector. A proxy between the connector and the application can fail
+  the calls that change the key. The connector reaches it through its configured address,
+  or through `HTTPS_PROXY`, a hosts entry and a certificate authority added to the trust
+  store its runtime already reads. Do not edit the connector's code or dependencies, and
+  do not replace a certificate it pins. Fail only the requests that change this key, once
+  the account exists, and answer each with the status and body the application gives when
+  it refuses; do not drop the connection or answer 5xx, and let the requests that read
+  pass. A proxy cannot fail a call the connector never makes, and cannot split one key
+  out of a request that carries several; there, use a permission, a scoped credential or
+  a setting of the application;
 - turn a switch off in the application, without a record, for a recipient;
 - count the things the application holds for a recipient under a key, and type the
   number (the suite asks for these counts after a restart with the store deleted, while
@@ -243,8 +260,8 @@ verbs and their values are:
 | `lose-store` | | restart it with its key, its pairing and its store deleted |
 | `give-code` | | give the connector the code on standard input |
 | `show-code` | | push: print the code the connector shows now, on one line |
-| `refuse-entry` | `KEY` | make the application refuse to hold any entry under `KEY` |
-| `allow-entries` | | end every refusal |
+| `refuse-entry` | `KEY` | make the connector's calls that change `KEY` fail, by something outside the connector |
+| `allow-entries` | | end every refusal, and return once the application answers again |
 | `switch-off` | `KIND ID EMAIL KEY` | turn the switch `KEY` off in the application, for the recipient |
 | `count-held` | `KIND ID EMAIL KEY` | print how many things the application holds for the recipient under `KEY` |
 

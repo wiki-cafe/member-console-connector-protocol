@@ -217,7 +217,7 @@ var mutantRows = []mutantRow{
 	},
 	{
 		name: "answers applied for half a record", faults: fixture.Faults{AppliesHalfARecord: true},
-		// The zero case sends a record whose only entry the application refuses.
+		// The zero case sends a record whose only entry cannot be carried out.
 		push: []string{
 			"connector-obligations/answer-before-any-applied-generation-carries-zero",
 			"connector-obligations/failed-entry-leaves-the-others-carried-out",
@@ -265,7 +265,12 @@ var mutantRows = []mutantRow{
 	},
 	{
 		name: "reads the generation it began as the one it carried out", faults: fixture.Faults{ReadsAppliedAsBegun: true}, groups: true,
-		push: []string{"connector-obligations/answer-before-any-applied-generation-carries-zero"},
+		// The read-back while the refusal holds names the generation of a record that carried
+		// out nothing, or not the whole of it, as carried out.
+		push: []string{
+			"connector-obligations/answer-before-any-applied-generation-carries-zero",
+			"connector-obligations/failed-entry-leaves-the-others-carried-out",
+		},
 	},
 	{
 		name: "declares names without lifecycle", faults: fixture.Faults{DeclaresNamesWithoutLifecycle: true}, groups: true,

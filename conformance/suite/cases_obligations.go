@@ -74,6 +74,18 @@ func holderOf(t *T) (km keyMap, m *v0_1.Manifest, kind, key string, err error) {
 // switch the manifest declares for it, off, or else the kind's limit key, only as an
 // entry the record carries. It returns nil when the manifest declares neither.
 func secondEntry(m *v0_1.Manifest, kind, key string) *v0_1.Entry {
+	return secondEntryGranted(m, kind, key, false)
+}
+
+// secondEntryToCarry returns another entry for a holder of the kind than the switch key,
+// as secondEntry does, but with the switch on: a connector may make no call at all for
+// a switch that is off on an account it has just made, so only an entry the connector
+// must write can be refused from outside the connector.
+func secondEntryToCarry(m *v0_1.Manifest, kind, key string) *v0_1.Entry {
+	return secondEntryGranted(m, kind, key, true)
+}
+
+func secondEntryGranted(m *v0_1.Manifest, kind, key string, granted bool) *v0_1.Entry {
 	var limit *v0_1.Entry
 	for _, k := range m.GetKeys() {
 		if k.Recipient != kind || k.Key == key {
@@ -81,6 +93,9 @@ func secondEntry(m *v0_1.Manifest, kind, key string) *v0_1.Entry {
 		}
 		switch k.Kind {
 		case decode.KindSwitch:
+			if granted {
+				return onSwitch(k.Key)
+			}
 			return offSwitch(k.Key)
 		case decode.KindLimit:
 			if limit == nil {
@@ -602,7 +617,7 @@ func unlinkedRecord(t *T, kind, key string, gen int64) (*v0_1.Recipient, *Reply,
 // noGenerationCarriedOutCarriesZero checks that every answer and read-back item names 0 as
 // `applied_generation` while the connector has carried out no generation whole: the
 // answer to a record for a recipient with no account, and the answer to a record for a
-// new recipient that failed, which the connector began, and its read-back item when the
+// new recipient that failed with nothing carried out, and its read-back item when the
 // read-back lists one
 // (spec/obligations.md, "The counts every answer and read-back carries").
 func noGenerationCarriedOutCarriesZero(t *T) error {
@@ -636,25 +651,31 @@ func noGenerationCarriedOutCarriesZero(t *T) error {
 	return failedCarriesZero(t, kind, key)
 }
 
-// failedCarriesZero sends a record for a new recipient whose only entry the application
-// refuses to hold. The connector links the recipient, begins the generation and carries
-// out nothing, so the answer, and the read-back item when there is one, name the
-// generation as begun and 0 as applied, written.
-func failedCarriesZero(t *T, kind, key string) error {
-	refuser, ok := t.Driver.(EntryRefuser)
-	if !ok {
-		return errNoRefuser
-	}
-	if err := refuser.RefuseEntry(t.Ctx, key); err != nil {
+// failedCarriesZero sends a record for a new recipient whose only entry the connector's
+// calls that change its key fail, and checks the answer to it: the outcome is `failed`, both
+// generations are written, and 0 is written as applied. The generation is begun as the
+// record names it when the connector got as far as beginning it, and unchanged, 0 for a
+// recipient that is new, when the failure came before: the protocol requires a begun
+// generation only of a record the connector began (spec/obligations.md, "The counts
+// every answer and read-back carries"), and the suite cannot tell where a failure that
+// something outside the connector caused landed. The case reads back twice. While the
+// refusal holds, a read-back the connector answers does not name the pushed generation
+// as carried out whole. The refusal then ends, and the second read-back, which the
+// application must answer, may find the record carried out, by a read of the
+// connector's own or a retry: its item, when there is one, names either nothing carried
+// out or the pushed generation carried out whole.
+func failedCarriesZero(t *T, kind, key string) (err error) {
+	refused, err := refuse(t, key)
+	if err != nil {
 		return err
 	}
-	defer func() { _ = refuser.AllowEntries(t.Ctx) }() // the case is over; the author is asked again only if this fails
+	defer refused.endOnReturn(&err)
 	r := t.recipient(kind)
 	rep, err := t.Apply(t.record(r, 4, onSwitch(key)))
 	if err != nil {
 		return err
 	}
-	if err := t.wantOutcome(rep, decode.OutcomeFailed, "a record for a new recipient whose only entry the application refuses"); err != nil {
+	if err := t.wantOutcome(rep, decode.OutcomeFailed, "a record for a new recipient whose only entry cannot be carried out"); err != nil {
 		return err
 	}
 	var top map[string]json.RawMessage
@@ -664,23 +685,51 @@ func failedCarriesZero(t *T, kind, key string) error {
 	if string(top["applied_generation"]) != `"0"` {
 		return t.fail(rep, "a `failed` answer for a record that carried out nothing has `applied_generation` %s, not \"0\" written", top["applied_generation"])
 	}
-	if rep.BegunGeneration < 4 {
-		return t.fail(rep, "a `failed` answer for a record the connector began carries `begun_generation` %d, not 4 or more", rep.BegunGeneration)
+	if err := t.checkGenerations(rep); err != nil {
+		return err
+	}
+	if !begunOrNotYet(rep.BegunGeneration, 4) {
+		return t.fail(rep, "a `failed` answer for a record that carried out nothing carries `begun_generation` %d, not 4 or more for a record the connector began or 0 for one it did not", rep.BegunGeneration)
+	}
+	if _, err := readBackWhileRefused(t, r, rep, 4); err != nil {
+		return err
+	}
+	if err := refused.end(); err != nil {
+		return err
 	}
 	items, pages, err := t.ReadBackAll()
 	if err != nil {
 		return err
 	}
 	// The specification does not say whether the read-back lists a recipient for whom
-	// nothing was carried out, so a read-back without one passes; an item that is listed
-	// must name 0 as applied.
+	// nothing was carried out, so a read-back without one passes. An item that is listed
+	// names nothing carried out, or the pushed generation carried out whole by the
+	// connector after the refusal ended; it never names a begun generation below the
+	// answer's.
 	item := items[bookKey(r)]
 	if item == nil {
 		return nil
 	}
-	if item.AppliedGeneration != 0 || item.BegunGeneration < 4 {
-		return t.fail(lastPage(pages), "the read-back item of a recipient for whom nothing was carried out names %d as applied and %d as begun, not 0 and 4 or more", item.AppliedGeneration, item.BegunGeneration)
+	last := lastPage(pages)
+	switch {
+	case item.AppliedGeneration == 0 && begunOrNotYet(item.BegunGeneration, 4):
+	case item.AppliedGeneration == 4 && item.BegunGeneration >= 4:
+		// A record carried out whole leaves its switch on, as the read-back shows.
+		if err := t.wantSwitch(last, itemEntry(item, key), key, true, "the read-back item that names the record carried out whole"); err != nil {
+			return err
+		}
+	default:
+		return t.fail(last, "the read-back item of a recipient whose record carried out nothing names %d as applied and %d as begun, not 0 and 4 or more, or 0, nor 4 and 4 or more once the connector carried the record out", item.AppliedGeneration, item.BegunGeneration)
 	}
+	if rep.BegunGeneration >= 4 && item.BegunGeneration < rep.BegunGeneration {
+		return t.fail(last, "the read-back item names %d as begun after the answer named %d: a begun generation never goes down", item.BegunGeneration, rep.BegunGeneration)
+	}
+	return itemGenerationsWritten(t, pages, r)
+}
+
+// itemGenerationsWritten checks that each item of the pages that is the recipient's writes
+// both generations as strings.
+func itemGenerationsWritten(t *T, pages []*Reply, r *v0_1.Recipient) error {
 	for _, page := range pages {
 		var body struct {
 			Items []map[string]json.RawMessage `json:"items"`
@@ -690,12 +739,99 @@ func failedCarriesZero(t *T, kind, key string) error {
 		}
 		for _, it := range body.Items {
 			var who v0_1.Recipient
-			if json.Unmarshal(it["recipient"], &who) == nil && who.Kind == r.Kind && who.Id == r.Id && string(it["applied_generation"]) != `"0"` {
-				return t.fail(page, "a read-back item for which nothing was carried out has `applied_generation` %s, not \"0\" written", it["applied_generation"])
+			if json.Unmarshal(it["recipient"], &who) == nil && who.Kind == r.Kind && who.Id == r.Id {
+				if _, _, err := generationsOf(it); err != nil {
+					return t.fail(page, "a read-back item of a recipient whose record was not carried out whole: %v", err)
+				}
 			}
 		}
 	}
 	return nil
+}
+
+// readBackWhileRefused reads back while the refusal still holds, right after the `failed`
+// answer to a record of the generation pushed. A read-back the connector does not answer,
+// as when the application is stopped and the connector's read fails, is not held against
+// it, and is not asked again; an answer that came and is wrong fails the case as it
+// would anywhere. An answered read-back must write both generations, must not name the
+// pushed generation as carried out whole, and must name a begun generation not below the
+// one the answer named, when that was the pushed one or higher. It says whether the
+// read-back was answered.
+func readBackWhileRefused(t *T, r *v0_1.Recipient, rep *Reply, pushed int64) (answered bool, err error) {
+	items, pages, failing, err := t.readBackPages()
+	if err != nil {
+		if unanswered(failing) {
+			return false, nil
+		}
+		return false, err
+	}
+	if err := itemGenerationsWritten(t, pages, r); err != nil {
+		return true, err
+	}
+	item := items[bookKey(r)]
+	if item == nil {
+		return true, nil
+	}
+	last := lastPage(pages)
+	if item.AppliedGeneration >= pushed {
+		return true, t.fail(last, "the read-back, while the connector's calls that change the key fail, names %d as applied for a record of generation %d that was not carried out whole", item.AppliedGeneration, pushed)
+	}
+	if rep.BegunGeneration >= pushed && item.BegunGeneration < rep.BegunGeneration {
+		return true, t.fail(last, "the read-back, while the connector's calls that change the key fail, names %d as begun after the answer named %d: a begun generation never goes down", item.BegunGeneration, rep.BegunGeneration)
+	}
+	return true, nil
+}
+
+// begunOrNotYet says whether a begun generation is one the connector may name for a record
+// of the generation pushed that failed with nothing carried out for a new recipient: the
+// pushed generation or a higher one, when the connector began it, and 0, when the failure
+// came before the connector began.
+func begunOrNotYet(begun, pushed int64) bool {
+	return begun == 0 || begun >= pushed
+}
+
+// callsRefused is what the author was asked to cause for a key: the connector's calls that
+// change it fail until the refusal ends.
+type callsRefused struct {
+	t    *T
+	by   EntryRefuser
+	open bool
+}
+
+// refuse asks the author to make the connector's calls that change key fail. A driver that
+// offers no EntryRefuser fails the case: the specification skips a case only for a
+// class the manifest does not declare, so a case decides first whether it applies.
+func refuse(t *T, key string) (*callsRefused, error) {
+	by, ok := t.Driver.(EntryRefuser)
+	if !ok {
+		return nil, errNoRefuser
+	}
+	if err := by.RefuseEntry(t.Ctx, key); err != nil {
+		return nil, err
+	}
+	return &callsRefused{t: t, by: by, open: true}, nil
+}
+
+// end asks the author to end the refusal, once, and fails the case when that fails: the
+// application then does not answer as it did, and a later read would blame the connector.
+func (f *callsRefused) end() error {
+	if !f.open {
+		return nil
+	}
+	f.open = false
+	if err := f.by.AllowEntries(f.t.Ctx); err != nil {
+		return fmt.Errorf("the refusal could not be ended, so the application cannot be read: %w", err)
+	}
+	return nil
+}
+
+// endOnReturn ends the refusal, if it still holds, as a case returns: a failure to end it
+// becomes part of the case's failure, whether or not the case failed for another reason,
+// so that the next case does not run against a key that is still refused.
+func (f *callsRefused) endOnReturn(err *error) {
+	if endErr := f.end(); endErr != nil {
+		*err = errors.Join(*err, endErr)
+	}
 }
 
 // lastPage returns the last page of a read-back, nil when there is none.
@@ -706,32 +842,36 @@ func lastPage(pages []*Reply) *Reply {
 	return pages[len(pages)-1]
 }
 
-func failedLeavesOthers(t *T) error {
-	refuser, ok := t.Driver.(EntryRefuser)
-	if !ok {
-		return errNoRefuser
-	}
+// failedLeavesOthers sends a record whose first entry the connector's calls that change it fail and whose
+// second entry is carried out. The answer, which names what was carried out, shows the
+// second entry carried out. The refusal ends before the read-back, and once it has
+// ended the connector may carry the record out, so the second read-back is held only to
+// what survives that: the item is listed and names the generation begun. A first
+// read-back, while the refusal holds, does not name the pushed generation as applied.
+func failedLeavesOthers(t *T) (err error) {
 	_, m, kind, key, err := holderOf(t)
 	if err != nil {
 		return err
 	}
-	other := secondEntry(m, kind, key)
+	other := secondEntryToCarry(m, kind, key)
 	if other == nil {
 		return fmt.Errorf("%w: the manifest declares no second key for a %s", ErrNotApplicable, kind)
 	}
-	if err := refuser.RefuseEntry(t.Ctx, other.Key); err != nil {
+	refused, err := refuse(t, other.Key)
+	if err != nil {
 		return err
 	}
-	defer func() { _ = refuser.AllowEntries(t.Ctx) }() // the case is over; the author is asked again only if this fails
+	defer refused.endOnReturn(&err)
 	r := t.recipient(kind)
-	// The refused entry comes first: a connector that stopped at it would leave the
-	// switch after it undone, and the read-back would show it.
+	// The refused entry is one the connector must write, a switch on or a limit above 0.
+	// It comes first: a connector that stopped at it would leave the switch after it
+	// undone, and the answer would show it.
 	rec := t.record(r, 5, other, onSwitch(key))
 	rep, err := t.Apply(rec)
 	if err != nil {
 		return err
 	}
-	if err := t.wantOutcome(rep, decode.OutcomeFailed, "a record one of whose entries the application refuses"); err != nil {
+	if err := t.wantOutcome(rep, decode.OutcomeFailed, "a record one of whose entries cannot be carried out"); err != nil {
 		return err
 	}
 	if rep.AppliedGeneration >= 5 {
@@ -743,6 +883,27 @@ func failedLeavesOthers(t *T) error {
 	if err := t.checkGenerations(rep); err != nil {
 		return err
 	}
+	readable, err := readBackWhileRefused(t, r, rep, 5)
+	if err != nil {
+		return err
+	}
+	// The answer names what was carried out, by a count for every entry of the record. One
+	// that carries none for the case's key is no fault of the connector when the
+	// application could not be read while the refusal held, and is the connector's when it
+	// could: the read-back is no substitute for the answer's counts.
+	entry := reportedEntry(rep, key)
+	if entry == nil && !readable {
+		return t.fail(rep, "the `failed` answer carries no count for the switch %s, and the read-back while the refusal holds was not answered: the refusal must leave the application readable, so fail only the calls that change the key", key)
+	}
+	if entry == nil {
+		return t.fail(rep, "the `failed` answer carries no count for the switch %s, though the application can be read: it carries the counts of every entry of the record (spec/obligations.md, \"The counts every answer and read-back carries\")", key)
+	}
+	if err := t.wantSwitch(rep, entry, key, true, "a `failed` answer (the record's own entry was carried out)"); err != nil {
+		return err
+	}
+	if err := refused.end(); err != nil {
+		return err
+	}
 	item, last, err := readBackOf(t, r)
 	if err != nil {
 		return err
@@ -750,16 +911,10 @@ func failedLeavesOthers(t *T) error {
 	if item == nil {
 		return t.fail(last, "the read-back does not list %s, whose record the connector began", bookKey(r))
 	}
-	if err := t.wantSwitch(last, itemEntry(item, key), key, true, "the read-back after a `failed` answer (the other entry was carried out)"); err != nil {
-		return err
-	}
 	if item.BegunGeneration < 5 {
 		return t.fail(last, "the read-back item of a record the connector began names %d as begun", item.BegunGeneration)
 	}
 	// The application holds the entry again: the same record is carried out again.
-	if err := refuser.AllowEntries(t.Ctx); err != nil {
-		return err
-	}
 	rep, err = t.Apply(rec)
 	if err != nil {
 		return err

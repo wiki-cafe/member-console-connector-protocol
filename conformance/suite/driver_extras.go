@@ -12,16 +12,26 @@ import (
 	"membcons.dev/connector/protocol/v0_1"
 )
 
-// EntryRefuser is what a Driver offers when it can make the connector's application
-// refuse to hold an entry: the protocol has no message that makes a connector fail to
-// carry out an entry, so a case about a record that cannot be carried out whole asks
-// the connector's author. A Driver that does not offer it fails the case: the
-// specification skips a case only for a class the manifest does not declare.
+// EntryRefuser is what a Driver offers when it can make the connector's calls that change
+// a key fail: the protocol has no message that makes a connector fail to carry out an
+// entry, so a case about a record that cannot be carried out whole asks the connector's
+// author. The failure comes from something outside the connector, never from the
+// connector, and the application still answers what it holds, as one that refuses to
+// hold something still shows what it does hold. The author can cause it for any
+// application: by a setting, a permission or a quota of the application; by a trigger or
+// a constraint in the application's database on what the key writes; by a proxy between
+// the connector and the application that fails the calls that change the key; or by
+// stopping the application, which blocks reads too and so serves only when the manifest
+// declares no other key, switch or limit, for the same kind of recipient. A Driver that
+// does not offer it fails the case: the specification skips a case only for a class the
+// manifest does not declare, and a case decides first whether the manifest declares what
+// it needs.
 type EntryRefuser interface {
-	// RefuseEntry makes the application refuse to hold any entry under key, until
-	// AllowEntries.
+	// RefuseEntry makes the connector's calls that change key fail, by something outside
+	// the connector, until AllowEntries.
 	RefuseEntry(ctx context.Context, key string) error
-	// AllowEntries ends every refusal.
+	// AllowEntries ends every refusal, and returns only once the application answers
+	// again.
 	AllowEntries(ctx context.Context) error
 }
 
@@ -56,16 +66,21 @@ type HeldCounter interface {
 
 var (
 	errNoCounter = errors.New("the case could not be run: the driver cannot say how many things the application holds")
-	errNoRefuser = errors.New("the case could not be run: the driver cannot make the application refuse an entry")
+	errNoRefuser = errors.New("the case could not be run: the driver cannot make the connector's calls that change a key fail")
 	errNoChanger = errors.New("the case could not be run: the driver cannot change the application directly")
 )
 
 func (d stdinDriver) RefuseEntry(ctx context.Context, key string) error {
-	return d.askOrSkip(ctx, fmt.Sprintf("make the application refuse to hold any entry under the key %s, so that a record that lists it cannot be carried out", key))
+	return couldNotRun(d.ask(ctx, fmt.Sprintf("make the connector's calls that change the key %s fail, by something outside the connector, until you end the refusal (a line that starts with skip fails the case). The application must still answer what it holds. Ways to do it:\n"+
+		"  a setting, a permission or a quota of the application;\n"+
+		"  a trigger or a constraint in the application's database on what the key writes;\n"+
+		"  a proxy between the connector and the application that fails the requests that change the key;\n"+
+		"  stopping the application, which blocks reads too, so it serves only when the manifest declares no other key (switch or limit) for the same kind of recipient.\n"+
+		"Do not do it in the connector", key)))
 }
 
 func (d stdinDriver) AllowEntries(ctx context.Context) error {
-	return d.ask(ctx, "end the refusal, so that the application holds every entry again")
+	return d.ask(ctx, "end the refusal and wait until the application answers again, so that the connector's calls for every key work")
 }
 
 func (d stdinDriver) SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, email, key string) error {
@@ -102,7 +117,12 @@ func (d stdinDriver) CountHeld(ctx context.Context, r *v0_1.Recipient, email, ke
 // satisfy, and the specification skips a case only for a class the manifest does not
 // declare.
 func (d stdinDriver) askOrSkip(ctx context.Context, what string) error {
-	err := d.ask(ctx, what+" (type a line that starts with skip if the application cannot be made to; the case then fails)\nand")
+	return couldNotRun(d.ask(ctx, what+" (type a line that starts with skip if the application cannot be made to; the case then fails)\nand"))
+}
+
+// couldNotRun words the error of a request the author skipped as a case that could not
+// be run, and returns any other error as it is.
+func couldNotRun(err error) error {
 	if err != nil && strings.HasPrefix(err.Error(), "the author skipped") {
 		return fmt.Errorf("the case could not be run: %w", err)
 	}

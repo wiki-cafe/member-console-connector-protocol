@@ -91,6 +91,21 @@ type Options struct {
 	// work so, as one that has a single thread does, and a page it asks for may take as
 	// long as its deadline, which is the client's 30 seconds.
 	OneWorker bool
+	// StoppedWhileRefusing makes the application fail the connector's call that looks up or
+	// makes an account, and its read of what an account holds, while any key is refused, as
+	// a stopped application does. A correct connector built on the helpers then answers a
+	// record for a new recipient `failed` before it begins the generation, and cannot
+	// answer a read-back.
+	StoppedWhileRefusing bool
+	// UnreadableWhileRefusing makes the application fail the connector's read of what an
+	// account holds while any key is refused, where the refusal should fail only the calls
+	// that change the key: the `failed` answer then carries no counts and the read-back
+	// cannot be answered.
+	UnreadableWhileRefusing bool
+	// LeavesOffSwitchesAlone makes no call to the application for a switch that is off, on
+	// every account. A connector may make none for an account it has just made, where
+	// nothing is there to turn off.
+	LeavesOffSwitchesAlone bool
 }
 
 // Faults are rules a connector under test is made to break.
@@ -265,6 +280,14 @@ type Faults struct {
 	// one it carried out whole, where a correct connector names the highest it carried
 	// out whole (spec/obligations.md, "The counts every answer and read-back carries").
 	ReadsAppliedAsBegun bool
+	// AnswersAReadBackWithABodyItCannotSignWhileRefused answers a read-back with status 200
+	// and a body that is no signed message while any key is refused: an answer that came
+	// and is wrong, where a read-back that is not answered at all is another matter.
+	AnswersAReadBackWithABodyItCannotSignWhileRefused bool
+	// LeavesOutTheCountsOfAFailedAnswer leaves the counts of every entry out of each
+	// `failed` answer, where a correct connector carries them (spec/obligations.md, "The
+	// counts every answer and read-back carries").
+	LeavesOutTheCountsOfAFailedAnswer bool
 	// DeclaresNamesWithoutLifecycle announces the class names without the class lifecycle,
 	// and a name on its limit, where a console refuses a manifest whose key carries names
 	// while the classes lack either (spec/manifest.md, "The keys").
@@ -1335,6 +1358,15 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	c.mu.Unlock()
 	m := c.opts.Manifest
 	app := c.app.forConnection(connection)
+	if c.opts.LeavesOffSwitchesAlone {
+		app = quietOff{app}
+	}
+	if c.opts.StoppedWhileRefusing {
+		app = stopped{Application: app, a: c.app}
+	}
+	if c.opts.UnreadableWhileRefusing {
+		app = unreadable{Application: app, a: c.app}
+	}
 	if c.opts.Faults.AppliesHalfARecord {
 		app = lenient{app}
 	}

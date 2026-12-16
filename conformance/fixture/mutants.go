@@ -49,7 +49,7 @@ func (f Faults) touchesApply() bool {
 	return f.AnswersTheRecheckUnderTheRecordsIdentifier || f.KeepsMissingKey || f.IgnoresGenerationOrder || f.EchoesMarker ||
 		f.AnswersReservedBeforeReading || f.ActsOnReservedField || f.UnderstatesBegun || f.ExplainsFailure ||
 		f.AppliesWithoutGeneration || f.ReadsEveryLimitAsZero || f.ReadsAMissingLimitAsNoLimit ||
-		f.LeavesOutZeroCounts
+		f.LeavesOutZeroCounts || f.LeavesOutTheCountsOfAFailedAnswer
 }
 
 // attemptsBeforeGivingUp is how many attempts of a request of an operation that got no
@@ -289,7 +289,7 @@ func (c *Connector) faultyRequests(next http.Handler, connection string, pinned 
 	if !f.SkipsSignatureCheck && !f.RefusesReservedField && !f.ActsOnReservedField && !f.PinsKeyOfWrongProof &&
 		!f.rewritesBodies() && !f.relaxesEnvelope() && !f.PairsToAnyConsoleBase &&
 		!f.AcceptsMoreThanEightEntries && !f.TakesABodyPastTheBound && !f.CapsACodedBody && !f.TakesACodedBodyPastTheBound &&
-		!f.RefusesACodedBodyAtTheBound && !f.RefusesABodyPastTheBoundWithAnotherStatus && !f.RefusesABodyPastTheBoundWithoutAConnectBody {
+		!f.RefusesACodedBodyAtTheBound && !f.AnswersAReadBackWithABodyItCannotSignWhileRefused && !f.RefusesABodyPastTheBoundWithAnotherStatus && !f.RefusesABodyPastTheBoundWithoutAConnectBody {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -301,6 +301,12 @@ func (c *Connector) faultyRequests(next http.Handler, connection string, pinned 
 				return
 			}
 			next.ServeHTTP(w, r)
+			return
+		}
+		if f.AnswersAReadBackWithABodyItCannotSignWhileRefused && strings.Contains(r.URL.Path, v0_1.PathReadBack) && c.app.refusing() {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"op":`))
 			return
 		}
 		if f.AcceptsMoreThanEightEntries {
@@ -543,6 +549,9 @@ func (c *Connector) applyRecord(ctx context.Context, connection string, loop *ap
 		if f.UnderstatesBegun {
 			a.BegunGeneration = 0
 		}
+		if f.LeavesOutTheCountsOfAFailedAnswer && a.Outcome == decode.OutcomeFailed {
+			a.Entries = nil
+		}
 		if f.ExplainsFailure && a.Outcome == decode.OutcomeFailed {
 			a.AppliedContentHash = "the disk is full"
 		}
@@ -628,6 +637,52 @@ func (l lenient) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (
 		return 0, nil
 	}
 	return n, nil
+}
+
+// stopped is an application that fails the call that looks up or makes an account, and the
+// read of what an account holds, while any key is refused, as an application does that is
+// not running.
+type stopped struct {
+	applyloop.Application
+	a *Application
+}
+
+func (s stopped) Read(ctx context.Context, r *v0_1.Recipient, keys []applyloop.KeyRef) ([]applyloop.EntryCounts, error) {
+	if s.a.refusing() {
+		return nil, errRefused
+	}
+	return s.Application.Read(ctx, r, keys)
+}
+
+// unreadable is an application that fails the read of what an account holds while any key
+// is refused, and no other call.
+type unreadable struct {
+	applyloop.Application
+	a *Application
+}
+
+func (u unreadable) Read(ctx context.Context, r *v0_1.Recipient, keys []applyloop.KeyRef) ([]applyloop.EntryCounts, error) {
+	if u.a.refusing() {
+		return nil, errRefused
+	}
+	return u.Application.Read(ctx, r, keys)
+}
+
+func (s stopped) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
+	if s.a.refusing() {
+		return applyloop.LinkResult{}, errRefused
+	}
+	return s.Application.Link(ctx, r, id, entries)
+}
+
+// quietOff is an application the connector makes no call to for a switch that is off.
+type quietOff struct{ applyloop.Application }
+
+func (q quietOff) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
+	if e.Kind == decode.KindSwitch && !e.Granted {
+		return 0, nil
+	}
+	return q.Application.Carry(ctx, r, e)
 }
 
 // stopping is an application that, once it refuses an entry of a record, carries out

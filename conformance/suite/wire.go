@@ -352,24 +352,39 @@ func (t *T) ReadBack(cursor string, limit int) (*Reply, error) {
 // ReadBackAll reads every page of the read-back and returns the items by recipient
 // ("kind/id") and the pages' replies.
 func (t *T) ReadBackAll() (map[string]*v0_1.ReadBackItem, []*Reply, error) {
+	items, pages, _, err := t.readBackPages()
+	return items, pages, err
+}
+
+// readBackPages reads every page as ReadBackAll does, and returns the reply of the page
+// that failed, when one did.
+func (t *T) readBackPages() (map[string]*v0_1.ReadBackItem, []*Reply, *Reply, error) {
 	items := map[string]*v0_1.ReadBackItem{}
 	var pages []*Reply
 	cursor := ""
 	for n := 0; n < 1000; n++ {
 		rep, err := t.ReadBack(cursor, t.Console.ReadBackLimit())
 		if err != nil {
-			return nil, pages, err
+			return nil, pages, rep, err
 		}
 		pages = append(pages, rep)
 		for _, it := range rep.Items {
 			items[bookKey(it.GetRecipient())] = it
 		}
 		if rep.NextCursor == "" {
-			return items, pages, nil
+			return items, pages, nil, nil
 		}
 		cursor = rep.NextCursor
 	}
-	return nil, pages, errors.New("the read-back does not end")
+	return nil, pages, nil, errors.New("the read-back does not end")
+}
+
+// unanswered says whether a reply is no answer at all: the connector could not be reached
+// or the request timed out, or it answered with an HTTP 5xx status. An answer that came
+// and is wrong, by a signature that does not verify, a body that does not decode or a
+// protocol error, is an answer.
+func unanswered(rep *Reply) bool {
+	return rep != nil && !rep.Answered && (rep.Status == 0 || rep.Status >= http.StatusInternalServerError)
 }
 
 // Forget delivers a forget request.

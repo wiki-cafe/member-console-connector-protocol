@@ -231,6 +231,13 @@ func (a *Application) AllowEntries() {
 	a.refused = map[string]bool{}
 }
 
+// refusing says whether any key is refused.
+func (a *Application) refusing() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.refused) > 0
+}
+
 // SwitchOff turns a switch off in the application, as a person with access to it can,
 // without a record: the connector's own store is not told.
 func (a *Application) SwitchOff(connection string, r *v0_1.Recipient, email, key string) error {
