@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -126,11 +127,20 @@ func pullForged(t *T, f forgery) error {
 	}
 	connection, key := t.Console.ConnectionID(), t.Console.PrivateKey()
 	deadline := time.Now().Add(forgeWindow)
+	// servedHonestly is set when the console makes an answer that holds the item and the
+	// forgery leaves alone. It is set before that answer reaches the connector, so before
+	// the connector can answer the item from it.
+	var servedHonestly atomic.Bool
 	t.Console.SetScript(Script{Rewrite: func(path string, a *Answer) {
+		if !strings.HasSuffix(path, v0_1.PathFeed) || a.Status != http.StatusOK {
+			return
+		}
 		// A spelling the connector must accept is served until it carries the item out, so
 		// that a connector that refuses it cannot wait for the honest answers.
-		if strings.HasSuffix(path, v0_1.PathFeed) && a.Status == http.StatusOK && (f.accept || time.Now().Before(deadline)) {
+		if f.accept || time.Now().Before(deadline) {
 			forgeAnswer(a, connection, key, f)
+		} else if bytes.Contains(a.Body, []byte(recordID(rec))) {
+			servedHonestly.Store(true)
 		}
 	}})
 	defer t.Console.SetScript(Script{})
@@ -151,6 +161,13 @@ func pullForged(t *T, f forgery) error {
 	}
 	select {
 	case r := <-reply:
+		if servedHonestly.Load() {
+			// The window was over and the connector was given the item in an honest answer
+			// before this goroutine ran again: the answer is the one that is wanted.
+			t.Console.Book(rec)
+			t.Record(body, r.Raw)
+			return nil
+		}
 		t.Record(body, r.Raw)
 		return fmt.Errorf("the connector carried out an item of a feed answer with %s", f.what)
 	case <-time.After(time.Until(deadline)):
