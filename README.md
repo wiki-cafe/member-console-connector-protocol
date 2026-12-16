@@ -109,7 +109,13 @@ first send them publish them, and a connector that declares the class `usage` or
 
 ## Writing a connector
 
-Everything a connector's author needs is in this repository. In order:
+Everything a connector's author needs is in this repository. Choose first how the
+connector speaks the protocol. For an application whose own code can exchange plain JSON
+on the loopback interface, use the sidecar in `sidecar/` (`sidecar/README.md`): it signs,
+pairs, keeps the generations and answers the read-back, and the author writes the manifest
+and three local calls, with no signing, Protobuf or pairing code. Otherwise the connector
+speaks the protocol itself, on the helpers, and steps 1 to 5 below are for that; step 6
+is for either. In order:
 
 1. Choose a transport (`spec/transports.md`). Under push the connector serves an
    address and the console calls it; under pull the connector calls the console and
@@ -137,9 +143,6 @@ Everything a connector's author needs is in this repository. In order:
    conformance suite on your machine" below says: the command line, the pairing code
    and what the suite asks of you while it runs, which you carry out in the real
    application. Its reports are kept in `reports/`.
-
-The sidecar in `sidecar/` carries the protocol's side for an application that cannot
-serve it itself.
 
 ### Accepting the licence
 
