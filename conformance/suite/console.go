@@ -7,6 +7,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/tls"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -82,6 +83,8 @@ type Console struct {
 	announceLog  []string // the outcome of each announcement the console answered itself
 	fullPages    int
 	seq          int
+	noManifest   string               // why the connector holds no manifest, when a case left it unpaired
+	identities   map[string][2]string // a person's identifier to the email address and subject made for it
 	secrets      []string             // every secret a code of this run carried, in the forms shown or entered
 	retired      []ed25519.PrivateKey // keys of connections the console played before
 	pairings     int                  // pull: how many calls were answered `paired`
@@ -258,6 +261,58 @@ func (c *Console) Tag() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.ID[:8]
+}
+
+// NoteNoManifest records that the console holds no manifest since the case caseID made it a
+// new connection, and what happened to the connector on it, in words that follow "and": that
+// it could not be paired to it, or that it paired and announced nothing. A later Reconnect
+// clears it.
+func (c *Console) NoteNoManifest(caseID, what string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.noManifest = fmt.Sprintf("the case %s made the console a new connection and %s", caseID, what)
+}
+
+// NoManifestCause is what NoteNoManifest recorded, and "" when the console holds a manifest or
+// nothing was recorded.
+func (c *Console) NoManifestCause() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.manifest != nil {
+		return ""
+	}
+	return c.noManifest
+}
+
+// Token returns a string of random characters that no earlier call returned and no other
+// call can predict. A case makes an identity from it where the identity must not be
+// readable from anything the connector is told, such as a recipient's identifier.
+func (c *Console) Token() string {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic("suite: no randomness: " + err.Error())
+	}
+	return hex.EncodeToString(b[:])
+}
+
+// IdentityOf returns the email address and the OIDC subject the suite gives the person
+// with the identifier id when a case names no others. Each is made at random from the
+// first call and is the same for that identifier afterwards in this run, so that a
+// connector cannot work either out from the identifier: the address is not
+// `<identifier>@...`, and nothing but the records it was sent tells it which address a
+// recipient has.
+func (c *Console) IdentityOf(id string) (email, sub string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if got, ok := c.identities[id]; ok {
+		return got[0], got[1]
+	}
+	if c.identities == nil {
+		c.identities = map[string][2]string{}
+	}
+	got := [2]string{"m" + c.Token() + "@conformance.invalid", "s" + c.Token()}
+	c.identities[id] = got
+	return got[0], got[1]
 }
 
 // NextSeq returns a number one above the last.

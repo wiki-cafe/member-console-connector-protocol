@@ -86,6 +86,32 @@ func send(w http.ResponseWriter, status int, body []byte) {
 	_, _ = w.Write(body)
 }
 
+// generationMembers are the members of a read-back item and of an answer that say what the
+// sidecar's store holds. The writer puts them on every one, "0" included, and they mean
+// nothing to the connector's code.
+var generationMembers = []string{"applied_generation", "begun_generation"}
+
+// WithoutGenerations writes body, the JSON of a message the sidecar sends the connector's
+// code, without the members that name generations, so that the code is told only what it
+// can act on. A message that has none is returned as it is.
+func WithoutGenerations(body []byte) ([]byte, error) {
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(body, &top); err != nil {
+		return nil, err
+	}
+	found := false
+	for _, name := range generationMembers {
+		if _, ok := top[name]; ok {
+			delete(top, name)
+			found = true
+		}
+	}
+	if !found {
+		return body, nil
+	}
+	return json.Marshal(top)
+}
+
 // envelopeMembers are the members of the protocol's signed envelope. None of them
 // reaches the connector's code.
 var envelopeMembers = []protoreflect.Name{"protocol_version", "connection_id", "op", "in_reply_to"}

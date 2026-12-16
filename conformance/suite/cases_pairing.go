@@ -817,10 +817,7 @@ func secondConnection(t *T) error {
 	if _, err := t.Apply(t.record(r, 1, onSwitch(key))); err != nil {
 		return err
 	}
-	if err := t.Console.Reconnect(); err != nil {
-		return err
-	}
-	if err := pairAgain(t); err != nil {
+	if err := t.reconnect(); err != nil {
 		return err
 	}
 	t.Console.Settle(t.Ctx, 700*time.Millisecond)

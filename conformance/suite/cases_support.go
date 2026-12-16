@@ -5,6 +5,7 @@ package suite
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -232,9 +233,35 @@ func (t *T) record(r *v0_1.Recipient, generation int64, entries ...*v0_1.Entry) 
 		return t.probe.shape(t.Console.Manifest(), rec)
 	}
 	if r.Kind == decode.RecipientPerson {
-		rec.Email = fmt.Sprintf("%s@conformance.invalid", r.Id)
+		rec.Email, _ = t.Console.IdentityOf(r.Id)
 	}
 	return rec
+}
+
+// noManifest is the error of a case that needs the manifest the connector announced when it
+// announced none. When the console is on a connection the connector was not paired to, because
+// an earlier case could not pair it again, it names that case and what failed, so that every
+// case after it reports the cause and not only its effect.
+func (t *T) noManifest() error {
+	if cause := t.Console.NoManifestCause(); cause != "" {
+		return fmt.Errorf("the connector announced no manifest, because %s", cause)
+	}
+	return errors.New("the connector announced no manifest")
+}
+
+// reconnect makes the console another connection and pairs the connector to it. A connector
+// that cannot be paired leaves the console on a connection that has no manifest, which every
+// later case would report as a connector that announced none; the console notes the case and
+// the failure instead (Console.NoteNoManifest).
+func (t *T) reconnect() error {
+	if err := t.Console.Reconnect(); err != nil {
+		return err
+	}
+	if err := pairAgain(t); err != nil {
+		t.Console.NoteNoManifest(t.ID, fmt.Sprintf("the connector could not be paired to it: %v", err))
+		return err
+	}
+	return nil
 }
 
 // manifestKeys returns the manifest the connector announced, or an error naming that
@@ -242,7 +269,7 @@ func (t *T) record(r *v0_1.Recipient, generation int64, entries ...*v0_1.Entry) 
 func (t *T) manifestKeys() (keyMap, *v0_1.Manifest, error) {
 	m := t.Console.Manifest()
 	if m == nil {
-		return keyMap{}, nil, fmt.Errorf("the connector announced no manifest")
+		return keyMap{}, nil, t.noManifest()
 	}
 	return keyMapOf(m), m, nil
 }

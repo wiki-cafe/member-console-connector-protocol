@@ -42,7 +42,7 @@ func init() {
 func announcesItsVersion(t *T) error {
 	m := t.Console.Manifest()
 	if m == nil {
-		return fmt.Errorf("the connector announced no manifest")
+		return t.noManifest()
 	}
 	if m.ProtocolVersion != v0_1.Version {
 		return &Failure{
