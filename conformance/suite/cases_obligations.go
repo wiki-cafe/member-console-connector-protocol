@@ -505,18 +505,27 @@ func switchOffEndsAccess(t *T) error {
 		if err := t.wantOutcome(rep, decode.OutcomeApplied, "the record that turns the switch "+key+" on for a new "+kind); err != nil {
 			return err
 		}
+		// A request the driver could not carry out fails the case with the last exchange, as
+		// any other failure of the case does.
+		driverFailed := func(rep *Reply, what string, err error) error {
+			if t.Ctx.Err() != nil {
+				return err
+			}
+			return t.fail(rep, "the driver could not %s for the %s %s: %v", what, kind, r.Id, err)
+		}
+		onRep := rep
 		heldOn, err := counter.CountHeld(t.Ctx, r, on.Email, key)
 		if err != nil {
-			return err
+			return driverFailed(onRep, "count what the key made", err)
 		}
 		if err := checker.OpenAccess(t.Ctx, r, on.Email, key); err != nil {
-			return err
+			return driverFailed(onRep, "open access", err)
 		}
 		// The tries that must work, so that a later no is no failure of the driver's own.
 		for _, fresh := range []bool{false, true} {
 			worked, err := checker.TryAccess(t.Ctx, r, on.Email, key, fresh)
 			if err != nil {
-				return err
+				return driverFailed(onRep, "try the act "+accessWay(fresh), err)
 			}
 			if !worked {
 				return t.fail(rep, "while the switch %s was on for the %s %s, the driver's try %s answered no: the driver must open a way to act that works, or a no after the switch goes off proves nothing", key, kind, r.Id, accessWay(fresh))
@@ -532,7 +541,7 @@ func switchOffEndsAccess(t *T) error {
 		}
 		heldOff, err := counter.CountHeld(t.Ctx, r, on.Email, key)
 		if err != nil {
-			return err
+			return driverFailed(rep, "count what the key made", err)
 		}
 		if heldOff < heldOn {
 			return t.fail(rep, "the switch %s going off destroyed something the key made for the %s %s: the application held %d under the key with the switch on and holds %d now that the connector answered applied to the record that turns it off, and nothing held is destroyed because a switch went off (spec/obligations.md, \"A switch entry\")", key, kind, r.Id, heldOn, heldOff)
@@ -540,7 +549,7 @@ func switchOffEndsAccess(t *T) error {
 		for _, fresh := range []bool{false, true} {
 			worked, err := checker.TryAccess(t.Ctx, r, on.Email, key, fresh)
 			if err != nil {
-				return err
+				return driverFailed(rep, "try the act "+accessWay(fresh), err)
 			}
 			if worked {
 				return t.fail(rep, "the connector answered applied to the record that turns the switch %s off for the %s %s, and the driver's try %s still worked: when a switch goes off the connector must end the recipient's sign-in, open sessions and every token, key and application password the recipient holds through the switch, without destroying anything held, and a marker the application does not act on ends nothing (spec/obligations.md, \"A switch entry\")", key, kind, r.Id, accessWay(fresh))

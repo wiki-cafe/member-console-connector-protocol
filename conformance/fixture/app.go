@@ -82,14 +82,17 @@ func (a *Application) Holds(connection string, r *v0_1.Recipient, key string) (d
 }
 
 // byEmailOrRecipient returns the account a person with access to the application finds: the
-// one that carries the email, and for a recipient whose record carried none, the one made
+// one that carries the email, and for a recipient whose record carried none, or whose
+// account carries none because the connector linked it without the identity, the one made
 // for the recipient. The caller holds the lock.
 func (a *Application) byEmailOrRecipient(connection string, r *v0_1.Recipient, email string) *account {
 	if email != "" {
-		if k, ok := a.emails[email]; ok && strings.HasPrefix(k, connection+"/") {
-			return a.accounts[k]
+		if k, ok := a.emails[email]; ok {
+			if strings.HasPrefix(k, connection+"/") {
+				return a.accounts[k]
+			}
+			return nil
 		}
-		return nil
 	}
 	return a.accounts[accountKey(connection, r)]
 }

@@ -125,6 +125,9 @@ func TestTheCaseHoldsTheDriverToItsOwnTries(t *testing.T) {
 			if res.Outcome != Failed || !strings.Contains(res.Message, tc.want) {
 				t.Errorf("%s: %s", res.Outcome, res.Message)
 			}
+			if res.MessageSent == "" {
+				t.Error("the failure holds no exchange")
+			}
 		})
 	}
 }

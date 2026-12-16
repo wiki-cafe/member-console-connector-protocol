@@ -112,3 +112,27 @@ func TestAConnectorThatEndsHalfTheAccessLeavesTheOtherHalfWorking(t *testing.T) 
 		})
 	}
 }
+
+// A person with access finds the account by the email the record carried, and, where the
+// connector linked the account without the identity, so that no account carries the email,
+// by the recipient.
+func TestAnAccountLinkedWithoutItsIdentityIsFoundByTheRecipient(t *testing.T) {
+	ctx := context.Background()
+	a := NewApplication()
+	app := a.forConnection("c", false, false)
+	on := decode.Entry{Kind: decode.KindSwitch, Key: PersonSwitch, Granted: true}
+	r1 := &v0_1.Recipient{Kind: decode.RecipientPerson, Id: "p1"}
+	r2 := &v0_1.Recipient{Kind: decode.RecipientPerson, Id: "p2"}
+	if _, err := app.Link(ctx, r1, applyloop.Identity{Email: "p1@x.invalid"}, []decode.Entry{on}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.Link(ctx, r2, applyloop.Identity{}, []decode.Entry{on}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.Carry(ctx, r2, on); err != nil {
+		t.Fatal(err)
+	}
+	if n := a.Held("c", r2, "p2@x.invalid", PersonSwitch); n != 1 {
+		t.Errorf("the account linked without its identity counts %d for its recipient", n)
+	}
+}
