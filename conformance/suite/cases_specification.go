@@ -461,7 +461,8 @@ func switchExtraFields(t *T) error {
 	// (protocol-specification), as every other case's person record does.
 	var identity v0_1.Record
 	if kind == decode.RecipientPerson {
-		if err := identityRecord(m, &identity, r.Id+"@conformance.invalid", "https://issuer.conformance.invalid", r.Id); err != nil && !errors.Is(err, ErrNotApplicable) {
+		email, sub := t.Console.IdentityOf(r.Id)
+		if err := identityRecord(m, &identity, email, "https://issuer.conformance.invalid", sub); err != nil && !errors.Is(err, ErrNotApplicable) {
 			return err
 		}
 	}

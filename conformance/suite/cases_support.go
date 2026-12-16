@@ -232,7 +232,7 @@ func (t *T) record(r *v0_1.Recipient, generation int64, entries ...*v0_1.Entry) 
 		return t.probe.shape(t.Console.Manifest(), rec)
 	}
 	if r.Kind == decode.RecipientPerson {
-		rec.Email = fmt.Sprintf("%s@conformance.invalid", r.Id)
+		rec.Email, _ = t.Console.IdentityOf(r.Id)
 	}
 	return rec
 }

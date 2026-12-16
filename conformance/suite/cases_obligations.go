@@ -1095,9 +1095,9 @@ func linkedElsewhere(t *T) error {
 	if km.person == "" {
 		return fmt.Errorf("%w: the manifest declares no switch for a person", ErrNotApplicable)
 	}
-	tag, n := t.Console.Tag(), t.Console.NextSeq()
-	email := fmt.Sprintf("same-%s-%d@conformance.invalid", tag, n)
-	iss, sub := "https://issuer-"+tag+".conformance.invalid", fmt.Sprintf("sub-%s-%d", tag, n)
+	tok := t.Console.Token()
+	email := "same-" + tok + "@conformance.invalid"
+	iss, sub := "https://issuer-"+tok+".conformance.invalid", "sub-"+tok
 	first := t.record(t.recipient(decode.RecipientPerson), 1, onSwitch(km.person))
 	second := t.record(t.recipient(decode.RecipientPerson), 1, onSwitch(km.person))
 	for _, rec := range []*v0_1.Record{first, second} {
@@ -1508,9 +1508,9 @@ func recordAfterForget(t *T) error {
 		return nil
 	}
 	// A new recipient with the same identity gets an account.
-	tag, n := t.Console.Tag(), t.Console.NextSeq()
+	tok := t.Console.Token()
 	old, fresh := t.record(t.recipient(kind), 1, onSwitch(key)), t.record(t.recipient(kind), 1, onSwitch(key))
-	email, iss, sub := fmt.Sprintf("again-%s-%d@conformance.invalid", tag, n), "https://issuer-"+tag+".conformance.invalid", fmt.Sprintf("sub-%s-%d", tag, n)
+	email, iss, sub := "again-"+tok+"@conformance.invalid", "https://issuer-"+tok+".conformance.invalid", "sub-"+tok
 	for _, rec := range []*v0_1.Record{old, fresh} {
 		if err := identityRecord(m, rec, email, iss, sub); err != nil {
 			return nil
@@ -1638,8 +1638,11 @@ func reservedMatches(t *T) error {
 						if err := identityRecord(m, rec, "reserved-person@reserved.invalid", "https://issuer.reserved.invalid", "reserved-test-subject"); err != nil && !errors.Is(err, ErrNotApplicable) {
 							return err
 						}
-					} else if err := identityRecord(m, rec, rec.Recipient.Id+"@conformance.invalid", "https://issuer.conformance.invalid", rec.Recipient.Id); err != nil && !errors.Is(err, ErrNotApplicable) {
-						return err
+					} else {
+						email, sub := t.Console.IdentityOf(rec.Recipient.Id)
+						if err := identityRecord(m, rec, email, "https://issuer.conformance.invalid", sub); err != nil && !errors.Is(err, ErrNotApplicable) {
+							return err
+						}
 					}
 				}
 				rep, err := t.Apply(rec)
