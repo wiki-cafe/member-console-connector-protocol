@@ -258,7 +258,7 @@ func (t *T) reconnect() error {
 		return err
 	}
 	if err := pairAgain(t); err != nil {
-		t.Console.NoteNoManifest(t.ID, err)
+		t.Console.NoteNoManifest(t.ID, fmt.Sprintf("the connector could not be paired to it: %v", err))
 		return err
 	}
 	return nil

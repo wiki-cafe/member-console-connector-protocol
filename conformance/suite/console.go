@@ -263,13 +263,14 @@ func (c *Console) Tag() string {
 	return c.ID[:8]
 }
 
-// NoteNoManifest records that the console is on a connection the connector was not paired to,
-// so that it announced no manifest, because of err in the case caseID. A later Reconnect
+// NoteNoManifest records that the console holds no manifest since the case caseID made it a
+// new connection, and what happened to the connector on it, in words that follow "and": that
+// it could not be paired to it, or that it paired and announced nothing. A later Reconnect
 // clears it.
-func (c *Console) NoteNoManifest(caseID string, err error) {
+func (c *Console) NoteNoManifest(caseID, what string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.noManifest = fmt.Sprintf("the case %s could not pair the connector to the console's second connection: %v", caseID, err)
+	c.noManifest = fmt.Sprintf("the case %s made the console a new connection and %s", caseID, what)
 }
 
 // NoManifestCause is what NoteNoManifest recorded, and "" when the console holds a manifest or

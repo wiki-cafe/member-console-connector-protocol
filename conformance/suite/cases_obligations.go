@@ -357,9 +357,8 @@ func unlistedKeyNotReported(t *T) error {
 		return err
 	}
 	if !t.Console.Await(t.Ctx, 15*time.Second, func([]Event) bool { return t.Console.Manifest() != nil }) {
-		err := fmt.Errorf("the connector announced no manifest to the connection it was paired to again")
-		t.Console.NoteNoManifest(t.ID, err)
-		return err
+		t.Console.NoteNoManifest(t.ID, "the connector, paired to it, announced no manifest within 15 seconds")
+		return fmt.Errorf("the connector announced no manifest to the connection it was paired to again")
 	}
 	for _, k := range []struct{ kind, own string }{
 		{decode.RecipientWorkspace, km.workspace},

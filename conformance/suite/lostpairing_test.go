@@ -18,7 +18,7 @@ func (refusingDriver) GivePullCode(context.Context, string) error {
 	return errors.New("the connector says the code is not one it can read")
 }
 
-// A case that cannot pair the connector to the console's second connection leaves the console
+// A case that makes the console a new connection and cannot pair the connector to it leaves the console
 // with no manifest; each case after it names that case and its failure where it reports that
 // no manifest was announced, and not the effect alone.
 func TestACaseAfterOneThatCouldNotPairAgainNamesWhyThereIsNoManifest(t *testing.T) {
@@ -42,10 +42,15 @@ func TestACaseAfterOneThatCouldNotPairAgainNamesWhyThereIsNoManifest(t *testing.
 	if res.Outcome != Failed {
 		t.Fatalf("the case after it: %+v", res)
 	}
-	for _, want := range []string{"announced no manifest", pairs.ID, "code is not one it can read"} {
+	for _, want := range []string{"announced no manifest", pairs.ID, "could not be paired", "code is not one it can read"} {
 		if !strings.Contains(res.Message, want) {
 			t.Errorf("the message %q does not say %q", res.Message, want)
 		}
+	}
+	// A case of a class is skipped, and its skip says why the console holds no manifest.
+	classed := Case{ID: "connector-lifecycle/needs-a-class", Group: ConnectorObligations, Class: "lifecycle", Run: func(*T) error { return nil }}
+	if res := runCase(tc, classed, ps); res.Outcome != Skipped || !strings.Contains(res.Message, pairs.ID) {
+		t.Errorf("the case of a class after it: %+v", res)
 	}
 	// Every place that reports the missing manifest says it.
 	if err := tc.noManifest(); !strings.Contains(err.Error(), pairs.ID) {
