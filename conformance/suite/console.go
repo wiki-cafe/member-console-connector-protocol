@@ -309,8 +309,7 @@ func (c *Console) IdentityOf(id string) (email, sub string) {
 	if c.identities == nil {
 		c.identities = map[string][2]string{}
 	}
-	tok := c.Token()
-	got := [2]string{"m" + tok + "@conformance.invalid", "s" + tok}
+	got := [2]string{"m" + c.Token() + "@conformance.invalid", "s" + c.Token()}
 	c.identities[id] = got
 	return got[0], got[1]
 }

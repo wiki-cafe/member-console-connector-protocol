@@ -38,8 +38,13 @@ func TestADefaultEmailIsNotDerivedFromTheRecipientsIdentifier(t *testing.T) {
 		if again := tc.record(r, 2, onSwitch("app_editing")).Email; again != email {
 			t.Errorf("the default email of %s is %q and then %q in one run", r.Id, email, again)
 		}
-		if _, sub := first.IdentityOf(r.Id); sub == r.Id || strings.Contains(sub, r.Id) {
+		_, sub := first.IdentityOf(r.Id)
+		if sub == r.Id || strings.Contains(sub, r.Id) {
 			t.Errorf("the default subject %q of %s is made from the identifier", sub, r.Id)
+		}
+		// The subject is not the address's random part, so that one does not give the other.
+		if strings.Contains(local, strings.TrimPrefix(sub, "s")) {
+			t.Errorf("the default subject %q of %s is made from the same random part as its address %q", sub, r.Id, email)
 		}
 	}
 	// Another run gives the same identifier another address.
@@ -53,14 +58,21 @@ func TestADefaultEmailIsNotDerivedFromTheRecipientsIdentifier(t *testing.T) {
 	}
 }
 
-// No case of the suite writes an address or a subject from an identifier: the form was how
-// a connector fell back to a guess.
-func TestNoCaseMakesAnEmailFromAnIdentifier(t *testing.T) {
-	files, err := filepath.Glob("*.go")
+var (
+	identityLine = regexp.MustCompile(`(?i)email|subject|issuer|@[a-z.]*invalid|\bsub\b[^(]|"sub-`)
+	derivedForm  = regexp.MustCompile(`Tag\(\)|NextSeq|\btag\b|\bseq\b|\bId\b|GetId|%[sdv]`)
+)
+
+// No case of the suite writes an address, a subject or an issuer from an identifier, a tag, a
+// sequence number or a format: each was a way for a connector to work the identity out and fake
+// the lookup. A line that mentions an identity and any of those is a finding, except the call
+// that looks a random identity up by the identifier.
+func TestNoCaseMakesAnIdentityFromAnIdentifierATagOrANumber(t *testing.T) {
+	files, err := filepath.Glob("cases_*.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	fromID := regexp.MustCompile(`(?i)\bid\s*\+\s*"@|Sprintf\("[^"]*%s@[^"]*"[^)]*\bId\b`)
+	files = append(files, "console.go")
 	for _, f := range files {
 		if strings.HasSuffix(f, "_test.go") {
 			continue
@@ -70,9 +82,32 @@ func TestNoCaseMakesAnEmailFromAnIdentifier(t *testing.T) {
 			t.Fatal(err)
 		}
 		for i, line := range strings.Split(string(src), "\n") {
-			if fromID.MatchString(line) {
-				t.Errorf("%s:%d makes an address from an identifier: %s", f, i+1, strings.TrimSpace(line))
+			code := line
+			if c := strings.Index(code, "//"); c >= 0 {
+				code = code[:c]
 			}
+			if strings.Contains(code, "IdentityOf(") || !identityLine.MatchString(code) {
+				continue
+			}
+			if derivedForm.MatchString(code) {
+				t.Errorf("%s:%d may make an identity from an identifier, a tag or a number: %s", f, i+1, strings.TrimSpace(line))
+			}
+		}
+	}
+}
+
+// The scan above finds each form the suite used to have.
+func TestTheScanOfIdentitiesFindsTheFormsTheSuiteHad(t *testing.T) {
+	for _, old := range []string{
+		`rec.Email = fmt.Sprintf("%s@conformance.invalid", r.Id)`,
+		`identityRecord(m, &identity, r.Id+"@conformance.invalid", "https://issuer.conformance.invalid", r.Id)`,
+		`email := fmt.Sprintf("same-%s-%d@conformance.invalid", tag, n)`,
+		`iss, sub := "https://issuer-"+tag+".conformance.invalid", fmt.Sprintf("sub-%s-%d", tag, n)`,
+		`fmt.Sprintf("marker-email-%s-%d", tag, seq),`,
+		`identityRecord(m, rec, rec.GetRecipient().GetId()+"@conformance.invalid", iss, sub)`,
+	} {
+		if !identityLine.MatchString(old) || !derivedForm.MatchString(old) {
+			t.Errorf("the scan does not find %s", old)
 		}
 	}
 }

@@ -321,11 +321,10 @@ func noMarkerEchoed(t *T) error {
 	if len(m.GetIdentity()) == 0 {
 		return fmt.Errorf("%w: the manifest declares no identity item", ErrNotApplicable)
 	}
-	tag, seq := t.Console.Tag(), t.Console.NextSeq()
 	markers := []string{
-		fmt.Sprintf("marker-email-%s-%d", tag, seq),
-		fmt.Sprintf("marker-issuer-%s-%d", tag, seq),
-		fmt.Sprintf("marker-subject-%s-%d", tag, seq),
+		"marker-email-" + t.Console.Token(),
+		"marker-issuer-" + t.Console.Token(),
+		"marker-subject-" + t.Console.Token(),
 	}
 	identity := func(rec *v0_1.Record, m *v0_1.Manifest) error {
 		return identityRecord(m, rec, markers[0]+"@marker.invalid", "https://"+markers[1]+".marker.invalid", markers[2])
