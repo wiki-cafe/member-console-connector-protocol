@@ -290,7 +290,10 @@ var breakRows = []struct {
 	{"declares a key of 101 characters", Pull,
 		"connector-manifest/keys-declare-prefix-holder-and-kind", fixture.Faults{KeyPastItsLength: true}},
 	{"declares a key with a character outside its set", Push,
-		"connector-manifest/keys-declare-prefix-holder-and-kind", fixture.Faults{KeyCharacterOutsideItsSet: true}},
+		"connector-manifest/keys-declare-prefix-holder-and-kind", fixture.Faults{KeyCharacterOutsideItsSet: true}}, {"ends only the sessions of a switch that is off", Push, accessCase, fixture.Faults{EndsOnlyTheSessionsOfASwitchThatIsOff: true}},
+	{"ends only the sessions of a switch that is off", Pull, accessCase, fixture.Faults{EndsOnlyTheSessionsOfASwitchThatIsOff: true}},
+	{"ends only the sign-in of a switch that is off", Push, accessCase, fixture.Faults{EndsOnlyTheSignInOfASwitchThatIsOff: true}},
+	{"ends only the sign-in of a switch that is off", Pull, accessCase, fixture.Faults{EndsOnlyTheSignInOfASwitchThatIsOff: true}},
 }
 
 // A manifest whose names are each at its length, written in characters of two bytes, is

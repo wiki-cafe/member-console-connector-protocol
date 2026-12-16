@@ -28,7 +28,8 @@
 # by default), fails the case. A request that times out kills this program and not what it
 # started, so a command it ran may still finish after the case has failed. Whatever the
 # program writes on standard error is part of the failure, so say there what went wrong;
-# never write a code there. Only show-code and count-held write on standard output.
+# never write a code, a secret or a credential there. Only show-code, count-held and
+# try-access write on standard output.
 #
 # MEMBCONS_CASE is the identifier of the case that asks; for the first pull code, which
 # the suite gives before any case runs, it is "pairing".
@@ -144,10 +145,39 @@ count-held)
 	# $1, $2, $3 and $4 are as for switch-off. Print on standard output one line holding a
 	# whole number, 0 or more, and nothing else: how many things the application holds for
 	# that recipient because of that key, however it counts them. They are the accounts,
-	# instances or objects the connector made, a second one made behind a switch that
-	# reads as on included. Count them in the application, finding the account by the
-	# email address, and not in the connector's store or in a copy of it.
+	# instances or objects the key made, a second one made behind a switch that reads as
+	# on included, and they are held whether the switch is on or off: for a sign-in switch,
+	# the account. Never print whether the switch is on; a recipient whose switch is on
+	# has at least 1. Count them in the application, finding the account by the email
+	# address, and not in the connector's store or in a copy of it.
 	not_written count-held
+	;;
+
+open-access)
+	# $1, $2, $3 and $4 are as for switch-off; the switch $4 is on for the recipient. Open
+	# in the application the longest-lived way to act through that key that it issues, as
+	# the recipient would hold it: a secret to sign in with (a password or an application
+	# password) and a credential in use (a session or a token). Keep both yourself, in a
+	# file only you can read or in the application's own records, found again by $1 $2 $4;
+	# never in the connector, and never on standard output or error. Where the application
+	# signs in only through the console's OIDC, mint the credential as its administrator or
+	# write a session. Exit 3 when the application issues no way to act through the key.
+	not_written open-access
+	;;
+
+try-access)
+	# $1 to $4 are as for open-access, and $5 is kept or fresh. Try the act the switch
+	# allows (its own use: reading for a sign-in switch, publishing for a publishing
+	# switch), as the recipient:
+	#   kept   with the credential in use that open-access kept;
+	#   fresh  by signing in anew with the secret that open-access kept, and nothing from
+	#          an earlier session.
+	# Print one line on standard output and nothing else: yes when the act worked, no when
+	# the application refused it. Print a secret or a credential nowhere. Exit 3 when you
+	# cannot try, which fails the case. A switch that went off must have ended sign-in,
+	# sessions, tokens and passwords without destroying anything held, so both must say no
+	# then; a marker the application does not act on ends nothing.
+	not_written try-access
 	;;
 
 *)

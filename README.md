@@ -223,8 +223,26 @@ program answer in place of a person. The requests are:
   a setting of the application;
 - turn a switch off in the application, without a record, for a recipient;
 - count the things the application holds for a recipient under a key, and type the
-  number (the suite asks for these counts after a restart with the store deleted, while
-  the connector's first request for its records waits);
+  number. They are the accounts, instances or objects the key made, whether the switch is
+  on or off; the number never shows whether the switch is on, and a recipient whose switch
+  is on has at least 1. The suite asks for these counts after a restart with the store
+  deleted, while the connector's first request for its records waits;
+- while a switch is on for a recipient, open in the application the longest-lived way to
+  act through it that the application issues: a secret to sign in with (a password or an
+  application password) and a credential in use (a session or a token). Keep both
+  yourself, in the driver or in your head, never in the connector, and never on standard
+  output, standard error or in a file the report reads. Later, after a record has turned
+  the switch off, try the act the switch allows (reading for a sign-in switch, publishing
+  for a publishing switch) twice, once with the credential you kept and once by signing in
+  anew with the secret you kept and nothing from an earlier session, and say for each
+  whether it worked. Both must fail once the switch is off, and both must work while it
+  is on, or a failure afterwards proves nothing. Ending access means ending sign-in,
+  sessions, tokens and passwords, without destroying anything the account holds; a marker
+  the connector keeps and the application does not act on ends nothing, and the case fails
+  it. Where the application's own interface cannot end a person's access, the connector
+  ends it in the application's database or through a sign-in gate in front of it. Where
+  sign-in goes only through the console's OIDC, mint the credential as the application's
+  administrator or write a session;
 - restart the connector, keeping its key and its store, or restart it with its key, its
   pairing and its store deleted and the application left as it is;
 - under pull, give the connector a pull code.
@@ -263,14 +281,20 @@ verbs and their values are:
 | `refuse-entry` | `KEY` | make the connector's calls that change `KEY` fail, by something outside the connector |
 | `allow-entries` | | end every refusal, and return once the application answers again |
 | `switch-off` | `KIND ID EMAIL KEY` | turn the switch `KEY` off in the application, for the recipient |
-| `count-held` | `KIND ID EMAIL KEY` | print how many things the application holds for the recipient under `KEY` |
+| `count-held` | `KIND ID EMAIL KEY` | print how many things the application holds for the recipient under `KEY`, the accounts, instances or objects the key made, on or off |
+| `open-access` | `KIND ID EMAIL KEY` | while the switch `KEY` is on for the recipient, open and keep a secret to sign in with and a credential in use |
+| `try-access` | `KIND ID EMAIL KEY MODE` | try the act `KEY` allows, with the kept credential (`MODE` `kept`) or by signing in anew with the kept secret (`fresh`); print `yes` or `no` |
 
 `give-code` is sent for the first pull code too, at the start of the run, when the suite
 prints no code. The code is on the program's standard input, on one line, and never in its
 arguments; standard input is empty for every other verb. `EMAIL` is the email address the
 record for the recipient carried, empty for a workspace: find the account in the
 application by it, and not through anything the connector keeps. `count-held` prints one
-line that holds a whole number, 0 or more, and nothing else.
+line that holds a whole number, 0 or more, and nothing else. `open-access` keeps the secret
+and the credential in the program, found again by `KIND ID KEY`, and prints neither;
+it exits 3 when the application issues no way to act through the key. `try-access` prints
+one line, `yes` when the act worked and `no` when the application refused it, and nothing
+else; it exits 3 when it cannot try, which fails the case.
 
 The program's exit status says what happened:
 
@@ -284,8 +308,8 @@ The program's exit status says what happened:
 Any other status, output that is not what the verb needs, and a request that takes longer
 than `--driver-timeout` (five minutes by default) fail the case. A request that times out
 kills the program and not what the program started, so a command it ran may still finish
-after the case has failed. Only `show-code` and `count-held` need standard output, and it
-is read for those two alone. What
+after the case has failed. Only `show-code`, `count-held` and `try-access` need standard
+output, and it is read for those three alone. What
 the program wrote on standard error, the last two kilobytes of it, is part of the failure,
 with every code the suite gave it left out. A program that starts the connector must leave
 it detached, with its output in a file: a connector still holding the program's output is cut

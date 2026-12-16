@@ -27,6 +27,7 @@ func init() {
 		{ID: "connector-obligations/absent-key-reads-as-not-held", Group: ConnectorObligations, Probe: true, Run: absentKeyReadsOff},
 		{ID: "connector-obligations/granted-absent-and-null", Group: ConnectorObligations, Probe: true, Run: grantedAbsentAndNull},
 		{ID: "connector-obligations/switch-off-ends-use-and-on-restores-it", Group: ConnectorObligations, Run: switchOffThenOn},
+		{ID: "connector-obligations/switch-off-ends-the-recipients-access", Group: ConnectorObligations, Run: switchOffEndsAccess},
 		{ID: "connector-obligations/generation-zero-or-absent-refused", Group: ConnectorObligations, Run: generationZeroRefused},
 		{ID: "connector-obligations/repeat-of-a-record-moves-nothing", Group: ConnectorObligations, Run: repeatMovesNothing},
 
@@ -442,6 +443,99 @@ func grantedAbsentAndNull(t *T) error {
 		}
 	}
 	return nil
+}
+
+// switchOffEndsAccess checks that a switch going off ends the recipient's access, by
+// trying what the switch gates. The connector reports only what it carried out, and a
+// connector that keeps a marker for a switch it reports off, which the application does not
+// act on, answers every record as a correct one does. While the switch is on, the driver
+// opens the longest-lived way to act through the key and keeps it: a secret to sign in
+// with and a credential in use. After the record that turns the switch off is answered
+// `applied`, the driver tries the act with the credential it kept and by signing in anew
+// with the secret, and both must fail. The same tries must work first, or the later
+// failure proves nothing. A record that turns the switch on again is carried out and
+// nothing more is asked of it.
+func switchOffEndsAccess(t *T) error {
+	km, _, err := t.manifestKeys()
+	if err != nil {
+		return err
+	}
+	kinds := map[string]string{}
+	for _, kind := range []string{decode.RecipientPerson, decode.RecipientWorkspace} {
+		if key := switchKeyFor(km, kind); key != "" {
+			kinds[kind] = key
+		}
+	}
+	if len(kinds) == 0 {
+		return fmt.Errorf("%w: the manifest declares no switch", ErrNotApplicable)
+	}
+	checker, ok := t.Driver.(AccessChecker)
+	if !ok {
+		return errNoAccessChecker
+	}
+	for _, kind := range []string{decode.RecipientPerson, decode.RecipientWorkspace} {
+		key := kinds[kind]
+		if key == "" {
+			continue
+		}
+		r := t.recipient(kind)
+		on := t.record(r, 1, onSwitch(key))
+		rep, err := t.Apply(on)
+		if err != nil {
+			return err
+		}
+		if err := t.wantOutcome(rep, decode.OutcomeApplied, "the record that turns the switch "+key+" on for a new "+kind); err != nil {
+			return err
+		}
+		if err := checker.OpenAccess(t.Ctx, r, on.Email, key); err != nil {
+			return err
+		}
+		// The tries that must work, so that a later no is no failure of the driver's own.
+		for _, fresh := range []bool{false, true} {
+			worked, err := checker.TryAccess(t.Ctx, r, on.Email, key, fresh)
+			if err != nil {
+				return err
+			}
+			if !worked {
+				return t.fail(rep, "while the switch %s was on for the %s %s, the driver's try %s answered no: the driver must open a way to act that works, or a no after the switch goes off proves nothing", key, kind, r.Id, accessWay(fresh))
+			}
+		}
+		off := t.record(r, 2, offSwitch(key))
+		rep, err = t.Apply(off)
+		if err != nil {
+			return err
+		}
+		if err := t.wantOutcome(rep, decode.OutcomeApplied, "the record that turns the switch "+key+" off for a "+kind); err != nil {
+			return err
+		}
+		for _, fresh := range []bool{false, true} {
+			worked, err := checker.TryAccess(t.Ctx, r, on.Email, key, fresh)
+			if err != nil {
+				return err
+			}
+			if worked {
+				return t.fail(rep, "the connector answered applied to the record that turns the switch %s off for the %s %s, and the driver's try %s still worked: the connector must end the recipient's sign-in, sessions, tokens and passwords through the switch, without destroying anything held, and not keep a marker the application does not act on", key, kind, r.Id, accessWay(fresh))
+			}
+		}
+		// The record that turns the switch on again: carried out, and nothing more is checked
+		// of it.
+		rep, err = t.Apply(t.record(r, 3, onSwitch(key)))
+		if err != nil {
+			return err
+		}
+		if err := t.wantOutcome(rep, decode.OutcomeApplied, "the record that turns the switch "+key+" on again for a "+kind); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// accessWay words one of the two tries of the act a switch allows.
+func accessWay(fresh bool) string {
+	if fresh {
+		return "by a fresh sign-in with the secret it kept"
+	}
+	return "with the credential it kept"
 }
 
 func switchOffThenOn(t *T) error {
@@ -1302,6 +1396,14 @@ func lostStoreMakesNothingTwice(t *T) error {
 	counts, err := countAll()
 	if err != nil {
 		return err
+	}
+	// Each switch is on, so the application holds at least the account the key made. A count
+	// below 1 is the switch's state read the wrong way, or a count that comes from nowhere in
+	// the application, and a driver that always counts 0 would pass every check after it.
+	for _, rec := range recs {
+		if k := bookKey(rec.Recipient); counts[k] < 1 {
+			return t.fail(beforePages[len(beforePages)-1], "the application holds nothing for %s under %s, where its switch is on: count the account the key made, not the switch's state", k, key)
+		}
 	}
 	// Every request for the first page of the connector's read after the loss is held,
 	// before the console answers it, until the counts are taken, so that a connector that

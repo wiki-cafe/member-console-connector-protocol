@@ -57,17 +57,40 @@ type DirectChanger interface {
 type HeldCounter interface {
 	// CountHeld returns how many things the application holds for the recipient under
 	// the key, as a whole number: the accounts, instances or objects it made for the
-	// recipient because of the key, however the application counts them. email is the
+	// recipient because of the key, however the application counts them, whether the
+	// switch is on or off. It never shows whether the switch is on. email is the
 	// email address the record for the recipient carried, empty when it carried none, with
 	// which the account is found in the application and not through anything the connector
 	// keeps.
 	CountHeld(ctx context.Context, r *v0_1.Recipient, email, key string) (int64, error)
 }
 
+// AccessChecker is what a Driver offers when it can open, in the application, the ways to
+// act through a switch and try them: the connector reports what it carried out, and only
+// trying what the switch gates shows that a switch that went off ended the recipient's
+// access. A Driver that does not offer it fails the case, as one that offers no
+// EntryRefuser does.
+type AccessChecker interface {
+	// OpenAccess opens, while the switch under key is on for the recipient, the
+	// longest-lived way to act through the key that the application issues, as the
+	// recipient would hold it: a secret to sign in with (a password or an application
+	// password) and a credential in use (a session or a token). The driver keeps both
+	// itself, found again by the recipient and the key, never in the connector, and shows
+	// neither in the report. email is as for CountHeld.
+	OpenAccess(ctx context.Context, r *v0_1.Recipient, email, key string) error
+	// TryAccess tries the act the switch under key allows (its own use: reading for a
+	// sign-in switch, publishing for a publishing switch), with the credential OpenAccess
+	// kept, or, when fresh is set, by signing in anew with the secret it kept and nothing
+	// from an earlier session. It reports whether the act worked. An error means the
+	// driver could not try, which fails the case.
+	TryAccess(ctx context.Context, r *v0_1.Recipient, email, key string, fresh bool) (bool, error)
+}
+
 var (
-	errNoCounter = errors.New("the case could not be run: the driver cannot say how many things the application holds")
-	errNoRefuser = errors.New("the case could not be run: the driver cannot make the connector's calls that change a key fail")
-	errNoChanger = errors.New("the case could not be run: the driver cannot change the application directly")
+	errNoAccessChecker = errors.New("the case could not be run: the driver cannot open and try a way to act through a switch")
+	errNoCounter       = errors.New("the case could not be run: the driver cannot say how many things the application holds")
+	errNoRefuser       = errors.New("the case could not be run: the driver cannot make the connector's calls that change a key fail")
+	errNoChanger       = errors.New("the case could not be run: the driver cannot change the application directly")
 )
 
 func (d stdinDriver) RefuseEntry(ctx context.Context, key string) error {
@@ -110,6 +133,30 @@ func (d stdinDriver) CountHeld(ctx context.Context, r *v0_1.Recipient, email, ke
 		return 0, fmt.Errorf("the case could not be run: %q is not a whole number", line)
 	}
 	return int64(n), nil
+}
+
+func (d stdinDriver) OpenAccess(ctx context.Context, r *v0_1.Recipient, email, key string) error {
+	return d.askOrSkip(ctx, fmt.Sprintf("open, in the application, for the %s %s%s, whose switch %s is on, the longest-lived way to act through it that the application issues: a secret to sign in with (a password or an application password) and a credential in use (a session or a token). Keep both yourself, never in the connector", r.Kind, r.Id, withEmail(email), key))
+}
+
+func (d stdinDriver) TryAccess(ctx context.Context, r *v0_1.Recipient, email, key string, fresh bool) (bool, error) {
+	how := "with the credential in use that you kept"
+	if fresh {
+		how = "by signing in anew with the secret you kept, and nothing from an earlier session"
+	}
+	line, err := d.askLine(ctx, fmt.Sprintf("membcons-conformance: the case %s needs you to try the act the switch %s allows (reading for a sign-in switch, publishing for a publishing switch) for the %s %s%s, %s,\n"+
+		"(type a line that starts with skip if the application cannot be tried; the case then fails)\nand type yes if the act worked or no if the application refused it, then press Enter:\n",
+		d.caseID, key, r.Kind, r.Id, withEmail(email), how))
+	if err != nil {
+		return false, couldNotRun(err)
+	}
+	switch strings.ToLower(line) {
+	case "yes":
+		return true, nil
+	case "no":
+		return false, nil
+	}
+	return false, fmt.Errorf("the case could not be run: %q is neither yes nor no", line)
 }
 
 // askOrSkip asks as ask does. A line that begins with `skip` says the author cannot do

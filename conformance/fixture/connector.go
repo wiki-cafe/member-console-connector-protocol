@@ -240,6 +240,17 @@ type Faults struct {
 	// KeepsMissingKey keeps what an earlier record gave for a declared key that a record
 	// omits, where a correct connector reads the key as not held.
 	KeepsMissingKey bool
+	// KeepsAMarkerForASwitchThatIsOff reports a switch that is off, and reads it back off,
+	// from the entry it keeps, and ends nothing in the application: the person's sessions
+	// stay open and the secret still signs in, where a correct connector ends the access
+	// the switch gives (spec/obligations.md, "A switch entry").
+	KeepsAMarkerForASwitchThatIsOff bool
+	// EndsOnlyTheSessionsOfASwitchThatIsOff ends the sessions in use when a switch goes off
+	// and leaves the secret signing in, so that a person signs in anew.
+	EndsOnlyTheSessionsOfASwitchThatIsOff bool
+	// EndsOnlyTheSignInOfASwitchThatIsOff closes the sign-in when a switch goes off and
+	// leaves the sessions in use working.
+	EndsOnlyTheSignInOfASwitchThatIsOff bool
 	// IgnoresGenerationOrder carries out a record whose generation is below one it has
 	// begun, as if the generation were above it.
 	IgnoresGenerationOrder bool
@@ -559,6 +570,7 @@ type Connector struct {
 	answers        map[string]proto.Message        // AnswersARepeatedIdentifierFromItsStore: each answer to a record, by the identifier of the message
 	provedFailures map[*pairing.Verifier]int       // EndsAProvedCodeAfterFiveFailures: the failed proofs of each proved code
 	carried        *carriedEntries                 // AnswersARepeatFromItsStore, ReadsSwitchesFromItsStore: the entries the connector carried out
+	kept           map[string]keptAccess           // the access the driver opened, by recipient and key
 
 	// push
 	code  string
@@ -712,6 +724,46 @@ func (c *Connector) SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, em
 // CountHeld says how many things the application holds for a recipient under a key.
 func (c *Connector) CountHeld(ctx context.Context, r *v0_1.Recipient, email, key string) (int64, error) {
 	return c.app.Held(c.ConnectionID(), r, email, key), nil
+}
+
+// keptAccess is what the driver keeps of the access it opened for a recipient: the secret
+// to sign in with and the session in use. It lives with the driver and not in the
+// connector's store, so a connector that loses its store loses none of it.
+type keptAccess struct{ secret, session string }
+
+func keptKey(r *v0_1.Recipient, key string) string { return r.GetKind() + "/" + r.GetId() + "/" + key }
+
+// OpenAccess opens, in the application, a secret and a session for the recipient through
+// the key, which is on, and keeps both.
+func (c *Connector) OpenAccess(ctx context.Context, r *v0_1.Recipient, email, key string) error {
+	secret, session, err := c.app.OpenAccess(c.ConnectionID(), r, email, key)
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.kept == nil {
+		c.kept = map[string]keptAccess{}
+	}
+	c.kept[keptKey(r, key)] = keptAccess{secret: secret, session: session}
+	return nil
+}
+
+// TryAccess tries the act the switch under key allows: with the kept session, or, when
+// fresh is set, by signing in anew with the kept secret and nothing from an earlier session.
+func (c *Connector) TryAccess(ctx context.Context, r *v0_1.Recipient, email, key string, fresh bool) (bool, error) {
+	c.mu.Lock()
+	k, ok := c.kept[keptKey(r, key)]
+	c.mu.Unlock()
+	if !ok {
+		return false, errors.New("the driver holds no access opened for the recipient under the key")
+	}
+	connection := c.ConnectionID()
+	if !fresh {
+		return c.app.Act(connection, r, email, key, k.session), nil
+	}
+	session, ok := c.app.SignIn(connection, r, email, key, k.secret)
+	return ok && c.app.Act(connection, r, email, key, session), nil
 }
 
 // PublicKey is the connector's key: the `answer_key` a push connector answers with.
@@ -1357,7 +1409,7 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	lost := c.lost
 	c.mu.Unlock()
 	m := c.opts.Manifest
-	app := c.app.forConnection(connection)
+	app := c.app.forConnection(connection, c.opts.Faults.KeepsAMarkerForASwitchThatIsOff || c.opts.Faults.EndsOnlyTheSignInOfASwitchThatIsOff, c.opts.Faults.KeepsAMarkerForASwitchThatIsOff || c.opts.Faults.EndsOnlyTheSessionsOfASwitchThatIsOff)
 	if c.opts.LeavesOffSwitchesAlone {
 		app = quietOff{app}
 	}

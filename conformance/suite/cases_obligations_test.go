@@ -131,6 +131,7 @@ func TestACaseThatNeedsWhatTheDriverLacksFails(t *testing.T) {
 		"connector-obligations/failed-entry-leaves-the-others-carried-out",
 		"connector-obligations/repeat-carried-out-again-restores-the-record",
 		"connector-obligations/lost-store-reads-every-record-and-makes-nothing-twice",
+		"connector-obligations/switch-off-ends-the-recipients-access",
 		"protocol-personal-data/failed-carries-no-reason-or-text",
 	} {
 		c, ok := Default.Lookup(id)

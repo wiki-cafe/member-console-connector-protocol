@@ -528,6 +528,8 @@ var (
 	switchOff = regexp.MustCompile(`turn the switch (\S+) off in the application, without a record, for the (\S+) (\S+)(?: \(email (\S+)\))? \(`)
 	pullCode  = regexp.MustCompile(`https://\S+#k=\S+`)
 	countHeld = regexp.MustCompile(`count the things the application holds for the (\S+) (\S+)(?: \(email (\S+)\))? under the key (\S+)\n`)
+	openAcc   = regexp.MustCompile(`^open, in the application, for the (\S+) (\S+?)(?: \(email (\S+)\))?, whose switch (\S+) is on`)
+	tryAcc    = regexp.MustCompile(`^try the act the switch (\S+) allows \([^)]*\) for the (\S+) (\S+?)(?: \(email (\S+)\))?, (with the credential|by signing in anew)`)
 )
 
 // author does for the connector what the program asks of its author on standard error,
@@ -572,6 +574,14 @@ func author(t *testing.T, conn *fixture.Connector, stderr io.Reader, stdin io.Wr
 				var n int64
 				n, derr = conn.CountHeld(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3], m[4])
 				answer = strconv.FormatInt(n, 10)
+			case strings.HasPrefix(what, "open, in the application"):
+				m := openAcc.FindStringSubmatch(what)
+				derr = conn.OpenAccess(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3], m[4])
+			case strings.HasPrefix(what, "try the act"):
+				m := tryAcc.FindStringSubmatch(what)
+				var worked bool
+				worked, derr = conn.TryAccess(ctx, &v0_1.Recipient{Kind: m[2], Id: m[3]}, m[4], m[1], strings.HasPrefix(m[5], "by signing"))
+				answer = map[bool]string{true: "yes", false: "no"}[worked]
 			default:
 				t.Errorf("the program asked for something the test cannot do: %q", what)
 			}
