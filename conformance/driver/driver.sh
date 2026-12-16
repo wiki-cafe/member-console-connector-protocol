@@ -152,7 +152,10 @@ count-held)
 	# address, and not in the connector's store or in a copy of it. The suite counts once
 	# while the switch is on and once after the record that turns it off was answered
 	# applied, and fails a lower second count: a switch going off destroys nothing the key
-	# made.
+	# made. Count as the application's administrator or in its database, everything the key
+	# made wherever the switch going off put it (a stopped instance, a locked site, a
+	# disabled account a listing hides), and never sessions, tokens or application
+	# passwords.
 	not_written count-held
 	;;
 
@@ -187,7 +190,7 @@ try-access)
 	# it (spec/obligations.md, "A switch entry"): the sign-in, open sessions and every
 	# token, key and application password held through the switch, scheduled jobs, use to
 	# publish or share, and links the recipient made to what is not otherwise public. It
-	# ends application passwords, not the person's own password, and destroys nothing held.
+	# destroys nothing held.
 	# It answers applied only once the application has ended these, so both tries say no
 	# then; a marker the application does not act on ends nothing.
 	not_written try-access

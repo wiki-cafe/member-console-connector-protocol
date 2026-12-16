@@ -229,7 +229,10 @@ program answer in place of a person. The requests are:
   deleted, while the connector's first request for its records waits. The access case
   below also counts, for the tested key, once while the switch is on and once the record
   that turns it off is answered `applied`; a lower count fails the case, since a switch
-  going off destroys nothing the key made;
+  going off destroys nothing the key made. Count as the application's administrator or in
+  its database, everything the key made wherever the switch going off put it (a stopped
+  instance, a locked site, a disabled account a listing hides), and never sessions, tokens
+  or application passwords;
 - while a switch is on for a recipient, open in the application the longest-lived way to
   act through it that the application issues: a secret to sign in with (a password or an
   application password) and a credential in use (a session or a token). Keep both in a
@@ -254,16 +257,15 @@ program answer in place of a person. The requests are:
   and nothing else (`spec/obligations.md`, "A switch entry"): the recipient's sign-in, open
   sessions and every token, key and application password held through the switch; anything
   that would act later in the recipient's name through it, such as a scheduled post or job;
-  use to publish or share, where that is the switch's own use; and links the recipient
-  made to what is not otherwise public, where the application can turn them off and
-  restore them. It ends application passwords, not the person's own password, and takes or
-  destroys nothing that is held. The connector answers `applied` only once the application
-  has ended these, so a connector that ends sessions after a delay waits before it
-  answers. A marker the connector keeps and the application does not act on ends nothing,
-  and the case fails it. Where the application's own interface cannot end a person's
-  access, the connector ends it in the application's database or through a sign-in gate in
-  front of it. Where sign-in goes only through the console's OIDC, mint the credential as
-  the application's administrator or write a session;
+  use to publish or share, where that is the switch's own use; and links the recipient made
+  to what is not otherwise public, where the application can turn them off and restore them.
+  It takes or destroys nothing that is held. The connector answers `applied` only once the
+  application has ended these, so a connector that ends sessions after a delay waits before
+  it answers. A marker the connector keeps and the application does not act on ends nothing,
+  and the case fails it. Where the application's own interface cannot end a person's access,
+  the connector ends it in the application's database or through a sign-in gate in front of
+  it. Where sign-in goes only through the console's OIDC, mint the credential as the
+  application's administrator or write a session;
 - restart the connector, keeping its key and its store, or restart it with its key, its
   pairing and its store deleted and the application left as it is;
 - under pull, give the connector a pull code.

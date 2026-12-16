@@ -142,26 +142,24 @@ func (d stdinDriver) OpenAccess(ctx context.Context, r *v0_1.Recipient, email, k
 func (d stdinDriver) TryAccess(ctx context.Context, r *v0_1.Recipient, email, key string, fresh bool) (bool, error) {
 	how := "with the credential in use that you kept"
 	if fresh {
-		how = "by signing in anew with the application password you kept, and nothing from an earlier session"
+		how = "by signing in anew with the secret you kept, and nothing from an earlier session"
 	}
 	prompt := fmt.Sprintf("membcons-conformance: the case %s needs you to try the act the switch %s allows (reading for a sign-in switch, publishing for a publishing switch) for the %s %s%s, %s,\n"+
 		"as the recipient's own request, and never from the switch's state or anything the connector made\n"+
 		"(type a line that starts with skip if the application cannot be tried; the case then fails; a server error, a timeout or a throttled sign-in is no answer)\nand type yes if the act worked or no if the application refused it, then press Enter:\n",
 		d.caseID, key, r.Kind, r.Id, withEmail(email), how)
 	for {
-		// Any line but yes, no or skip asks again: a word that is neither, such as
+		// Any line but yes, no or one that starts with skip, which readLine fails, asks again: a word that is neither, such as
 		// "refused", is not an answer to be read as one.
 		line, err := d.readLine(ctx, prompt, false)
 		if err != nil {
 			return false, fmt.Errorf("the case could not be run: %w", err)
 		}
-		switch word := strings.ToLower(line); {
-		case word == "yes":
+		switch strings.ToLower(line) {
+		case "yes":
 			return true, nil
-		case word == "no":
+		case "no":
 			return false, nil
-		case strings.HasPrefix(word, "skip"):
-			return false, fmt.Errorf("the case could not be run: the author skipped what the case asked")
 		}
 		prompt = "membcons-conformance: type yes if the act worked, no if the application refused it, or a line that starts with skip:\n"
 	}

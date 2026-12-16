@@ -266,8 +266,18 @@ func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
 				}
 			}
 			counts := ctl.calls("count-held")
-			if len(counts) < 4 {
-				t.Errorf("the lost-store case counted %d times: before the loss, while the read was held, and after it, for two recipients each", len(counts))
+			const lostStoreCase = "connector-obligations/lost-store-reads-every-record-and-makes-nothing-twice"
+			byCase := map[string]int{}
+			for _, c := range counts {
+				byCase[c.Case]++
+			}
+			if byCase[lostStoreCase] < 4 {
+				t.Errorf("the lost-store case counted %d times: before the loss, while the read was held, and after it, for two recipients each", byCase[lostStoreCase])
+			}
+			// The access case counts the tested key once with the switch on and once after it
+			// went off, for each of the two kinds of recipient.
+			if byCase[accessCase] != 4 {
+				t.Errorf("the access case counted %d times, want 4", byCase[accessCase])
 			}
 			for _, c := range counts {
 				if len(c.Values) != 4 || c.Values[3] == "" {

@@ -194,7 +194,7 @@ func TestTheAuthorAnswersWhetherTheActWorkedWithYesOrNo(t *testing.T) {
 		if n := strings.Count(out.String(), "membcons-conformance: "); n != tc.asked {
 			t.Errorf("%q: asked %d times, want %d:\n%s", tc.lines, n, tc.asked, out.String())
 		}
-		if !strings.Contains(out.String(), "signing in anew with the application password you kept") {
+		if !strings.Contains(out.String(), "signing in anew with the secret you kept") {
 			t.Errorf("the prompt does not say which try is asked: %q", out.String())
 		}
 	}

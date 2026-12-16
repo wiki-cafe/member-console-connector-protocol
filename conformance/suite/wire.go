@@ -62,9 +62,10 @@ func (d stdinDriver) askLine(ctx context.Context, prompt string) (string, error)
 	return d.readLine(ctx, prompt, true)
 }
 
-// readLine is askLine; special says whether a line that begins with `refused` or `skip`
-// is an error, as it is for a request for a code. An answer that is a word of its own, as
-// yes and no are, keeps `refused` for itself and reads `skip` as the author's own.
+// readLine is askLine; special says whether a line that begins with `refused` is an error,
+// as it is for a request for a code. A line that begins with `skip` is an error whatever
+// special says, and an answer that is a word of its own, as yes and no are, keeps
+// `refused` for itself.
 func (d stdinDriver) readLine(ctx context.Context, prompt string, special bool) (string, error) {
 	if d.in == nil {
 		return "", errors.New("no answer can be read: standard input is closed")

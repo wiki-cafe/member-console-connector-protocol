@@ -38,8 +38,8 @@ type account struct {
 // access is what the application issued for acting through one key: an application
 // password, the sessions in use, and whether the application still accepts the password.
 // A switch going off ends the sessions and the application password, which are what the
-// person holds through the switch (spec/obligations.md, "A switch entry"); the person's own
-// password and every other thing the account holds stay.
+// person holds through the switch (spec/obligations.md, "A switch entry"); every other
+// thing the account holds stays.
 type access struct {
 	secret        string
 	sessions      map[string]bool
