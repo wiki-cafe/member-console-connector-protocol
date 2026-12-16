@@ -93,6 +93,8 @@ func TestEachRequestIsOneRunOfTheProgramWithItsVerbAndValues(t *testing.T) {
 		{"allow-entries", func(d *commandDriver) error { return d.AllowEntries(ctx) }, "arg=allow-entries\n", ""},
 		{"switch-off", func(d *commandDriver) error { return d.SwitchOffDirectly(ctx, r, "", "app_editing") },
 			"arg=switch-off\narg=--\narg=person\narg=a person\narg=\narg=app_editing\n", ""},
+		{"open-access", func(d *commandDriver) error { return d.OpenAccess(ctx, r, "p@x.invalid", "app_editing") },
+			"arg=open-access\narg=--\narg=person\narg=a person\narg=p@x.invalid\narg=app_editing\n", ""},
 	} {
 		t.Run(tc.verb, func(t *testing.T) {
 			d, dir := recorded(t)
@@ -116,6 +118,47 @@ func TestEachRequestIsOneRunOfTheProgramWithItsVerbAndValues(t *testing.T) {
 		}
 		if got, want := read(t, dir, "argv-count-held"), "case=some-group/some-case\narg=count-held\narg=--\narg=person\narg=a person\narg=p@x.invalid\narg=app_editing\n"; got != want {
 			t.Errorf("the program was run with\n%s\nwant\n%s", got, want)
+		}
+	})
+	for _, tc := range []struct {
+		fresh bool
+		mode  string
+		out   string
+		want  bool
+	}{{false, "kept", "yes\n", true}, {true, "fresh", "no\n", false}} {
+		t.Run("try-access "+tc.mode, func(t *testing.T) {
+			d, dir := recorded(t)
+			put(t, dir, "out", tc.out)
+			got, err := d.TryAccess(ctx, r, "p@x.invalid", "app_editing", tc.fresh)
+			if err != nil || got != tc.want {
+				t.Fatalf("TryAccess = %v, %v", got, err)
+			}
+			if got, want := read(t, dir, "argv-try-access"), "case=some-group/some-case\narg=try-access\narg=--\narg=person\narg=a person\narg=p@x.invalid\narg=app_editing\narg="+tc.mode+"\n"; got != want {
+				t.Errorf("the program was run with\n%s\nwant\n%s", got, want)
+			}
+		})
+	}
+	t.Run("try-access prints something else", func(t *testing.T) {
+		for _, out := range []string{"", "maybe\n", "yes\nno\n", "YES\n", "1\n"} {
+			d, dir := recorded(t)
+			put(t, dir, "out", out)
+			_, err := d.TryAccess(ctx, r, "e", "k", false)
+			if err == nil || !strings.Contains(err.Error(), "could not be run") || errors.Is(err, ErrNotApplicable) {
+				t.Errorf("%q: TryAccess = %v", out, err)
+			}
+		}
+	})
+	// What the program printed may be the credential it kept: the report holds how much it
+	// printed and never what.
+	t.Run("try-access shows none of what it printed", func(t *testing.T) {
+		d, dir := recorded(t)
+		put(t, dir, "out", "session-4f9ac0e1d2b3\nsecret-77aa\n")
+		_, err := d.TryAccess(ctx, r, "e", "k", false)
+		if err == nil || strings.Contains(err.Error(), "session-") || strings.Contains(err.Error(), "secret-") || strings.Contains(err.Error(), "4f9ac0e1") {
+			t.Fatalf("TryAccess = %v", err)
+		}
+		if !strings.Contains(err.Error(), "printed 33 bytes on 2 lines") {
+			t.Errorf("the failure does not say how much was printed: %v", err)
 		}
 	})
 	t.Run("show-code", func(t *testing.T) {
@@ -146,12 +189,14 @@ func TestTheProgramsExitStatusSaysWhatHappened(t *testing.T) {
 		"allow-entries": func(d *commandDriver) error { return d.AllowEntries(ctx) },
 		"switch-off":    func(d *commandDriver) error { return d.SwitchOffDirectly(ctx, r, "e", "k") },
 		"count-held":    func(d *commandDriver) error { _, err := d.CountHeld(ctx, r, "e", "k"); return err },
+		"open-access":   func(d *commandDriver) error { return d.OpenAccess(ctx, r, "e", "k") },
+		"try-access":    func(d *commandDriver) error { _, err := d.TryAccess(ctx, r, "e", "k", true); return err },
 		"show-code":     func(d *commandDriver) error { _, err := d.ShowCode(ctx); return err },
 	}
 	for verb, run := range requests {
 		t.Run(verb, func(t *testing.T) {
 			d, dir := recorded(t)
-			put(t, dir, "out", "1\n")
+			put(t, dir, "out", map[bool]string{true: "yes\n", false: "1\n"}[verb == "try-access"])
 			if err := run(d); err != nil {
 				t.Fatalf("exit 0: %v", err)
 			}
@@ -386,6 +431,9 @@ func TestTheTemplateDriverExitsThreeForEveryVerbAndSixtyFourForOthers(t *testing
 		{"refuse-entry", "--", "app_sites"},
 		{"switch-off", "--", "person", "p1", "p1@example.invalid", "app_editing"},
 		{"count-held", "--", "person", "p1", "p1@example.invalid", "app_editing"},
+		{"open-access", "--", "person", "p1", "p1@example.invalid", "app_editing"},
+		{"try-access", "--", "person", "p1", "p1@example.invalid", "app_editing", "kept"},
+		{"try-access", "--", "workspace", "w1", "", "app_hosting", "fresh"},
 		{"switch-off", "--", "workspace", "w1", "", "app_hosting"},
 	} {
 		if code, out := run(args...); code != 3 || !strings.Contains(out, "not written") {
@@ -407,7 +455,7 @@ func TestTheTemplateNamesEveryVerbTheSuiteSends(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, verb := range []string{"restart", "lose-store", "give-code", "show-code", "refuse-entry", "allow-entries", "switch-off", "count-held"} {
+	for _, verb := range []string{"restart", "lose-store", "give-code", "show-code", "refuse-entry", "allow-entries", "switch-off", "count-held", "open-access", "try-access"} {
 		if !strings.Contains(string(raw), "\n"+verb+")\n") {
 			t.Errorf("the template has no branch for %s", verb)
 		}
@@ -459,9 +507,9 @@ func TestACodeAcrossTheCutOfStandardErrorIsLeftOut(t *testing.T) {
 	}
 }
 
-// Standard output is read for show-code and count-held alone, and held to 4096 bytes there:
-// any other verb may print as much as it likes.
-func TestStandardOutputIsReadForTwoVerbsAlone(t *testing.T) {
+// Standard output is read for show-code, count-held and try-access alone, and held to 4096
+// bytes there: any other verb may print as much as it likes.
+func TestStandardOutputIsReadForThreeVerbsAlone(t *testing.T) {
 	ctx := context.Background()
 	big := strings.Repeat("x", 20000) + "\n"
 	d, dir := recorded(t)
@@ -477,6 +525,12 @@ func TestStandardOutputIsReadForTwoVerbsAlone(t *testing.T) {
 	}
 	if _, err := d.CountHeld(ctx, &v0_1.Recipient{Kind: "person", Id: "p"}, "e", "k"); err == nil || !strings.Contains(err.Error(), "more than 4096 bytes") {
 		t.Errorf("CountHeld = %v", err)
+	}
+	if err := d.OpenAccess(ctx, &v0_1.Recipient{Kind: "person", Id: "p"}, "e", "k"); err != nil {
+		t.Errorf("OpenAccess with a long standard output: %v", err)
+	}
+	if _, err := d.TryAccess(ctx, &v0_1.Recipient{Kind: "person", Id: "p"}, "e", "k", false); err == nil || !strings.Contains(err.Error(), "more than 4096 bytes") {
+		t.Errorf("TryAccess = %v", err)
 	}
 }
 

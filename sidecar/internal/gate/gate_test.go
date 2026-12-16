@@ -263,7 +263,10 @@ func TestMain(m *testing.M) {
 }
 
 // The exit statuses the suite reads from a driver program.
-const exitUnknown = 64
+const (
+	exitCannot  = 3
+	exitUnknown = 64
+)
 
 type controlRequest struct {
 	Verb   string   `json:"verb"`
@@ -314,6 +317,7 @@ func driverMain(url string) int {
 // for each request the suite sends.
 func (s *sidecarRun) control(stub *Stub) http.Handler {
 	var serial sync.Mutex
+	kept := map[string][2]string{} // secret and session of the access the driver opened
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req controlRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -368,6 +372,31 @@ func (s *sidecarRun) control(stub *Stub) http.Handler {
 		case "count-held":
 			if want(4) {
 				ans.Out = strconv.FormatInt(stub.Held(v[0], v[1], v[2], v[3]), 10) + "\n"
+			}
+		case "open-access":
+			// The driver keeps the secret and the session here, by recipient and key, and
+			// never prints them.
+			if want(4) {
+				secret, session, ok := stub.OpenAccess(v[0], v[1], v[2], v[3])
+				if !ok {
+					ans.Exit, ans.Err = exitCannot, "no switch is on for the recipient\n"
+					break
+				}
+				kept[v[0]+"/"+v[1]+"/"+v[3]] = [2]string{secret, session}
+			}
+		case "try-access":
+			if want(5) {
+				k, ok := kept[v[0]+"/"+v[1]+"/"+v[3]]
+				if !ok {
+					ans.Exit, ans.Err = exitCannot, "no access was opened for the recipient\n"
+					break
+				}
+				session, worked := k[1], true
+				if v[4] == "fresh" {
+					session, worked = stub.SignIn(v[0], v[1], v[2], v[3], k[0])
+				}
+				worked = worked && stub.Act(v[0], v[1], v[2], v[3], session)
+				ans.Out = map[bool]string{true: "yes\n", false: "no\n"}[worked]
 			}
 		default:
 			ans.Exit, ans.Err = exitUnknown, "no request named "+req.Verb+"\n"

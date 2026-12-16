@@ -143,6 +143,13 @@ func (c *controlled) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if n, err = c.conn.CountHeld(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3]); err == nil {
 			ans.Out = strconv.FormatInt(n, 10) + "\n"
 		}
+	case "open-access":
+		err = c.conn.OpenAccess(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3])
+	case "try-access":
+		var worked bool
+		if worked, err = c.conn.TryAccess(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3], v[4] == "fresh"); err == nil {
+			ans.Out = map[bool]string{true: "yes\n", false: "no\n"}[worked]
+		}
 	default:
 		ans.Exit = driverUnknown
 	}
@@ -175,6 +182,7 @@ var driverCases = map[string]bool{
 	"connector-pairing/restart-keeps-its-key":                                     true,
 	"connector-obligations/repeat-carried-out-again-restores-the-record":          true,
 	"connector-obligations/failed-entry-leaves-the-others-carried-out":            true,
+	"connector-obligations/switch-off-ends-the-recipients-access":                 true,
 	"connector-obligations/lost-store-reads-every-record-and-makes-nothing-twice": true,
 }
 
@@ -236,9 +244,40 @@ func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
 			}
 			caseOf("refuse-entry")
 			caseOf("allow-entries")
+			const accessCase = "connector-obligations/switch-off-ends-the-recipients-access"
+			if got := caseOf("open-access"); got != accessCase {
+				t.Errorf("open-access came for %q", got)
+			}
+			if got := caseOf("try-access"); got != accessCase {
+				t.Errorf("try-access came for %q", got)
+			}
+			// For each of the two kinds of recipient that hold a switch: one open, then the kept
+			// credential and a fresh sign-in tried twice, while the switch is on and once it is off.
+			if n := len(ctl.calls("open-access")); n != 2 {
+				t.Errorf("open-access was sent %d times, want 2", n)
+			}
+			tries := ctl.calls("try-access")
+			if len(tries) != 8 {
+				t.Errorf("try-access was sent %d times, want 8", len(tries))
+			}
+			for _, c := range tries {
+				if len(c.Values) != 5 || (c.Values[4] != "kept" && c.Values[4] != "fresh") {
+					t.Errorf("try-access was sent %q", c.Values)
+				}
+			}
 			counts := ctl.calls("count-held")
-			if len(counts) < 4 {
-				t.Errorf("the lost-store case counted %d times: before the loss, while the read was held, and after it, for two recipients each", len(counts))
+			const lostStoreCase = "connector-obligations/lost-store-reads-every-record-and-makes-nothing-twice"
+			byCase := map[string]int{}
+			for _, c := range counts {
+				byCase[c.Case]++
+			}
+			if byCase[lostStoreCase] < 4 {
+				t.Errorf("the lost-store case counted %d times: before the loss, while the read was held, and after it, for two recipients each", byCase[lostStoreCase])
+			}
+			// The access case counts the tested key once with the switch on and once after it
+			// went off, for each of the two kinds of recipient.
+			if byCase[accessCase] != 4 {
+				t.Errorf("the access case counted %d times, want 4", byCase[accessCase])
 			}
 			for _, c := range counts {
 				if len(c.Values) != 4 || c.Values[3] == "" {
@@ -270,6 +309,15 @@ func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
 			for _, form := range shown {
 				if strings.Contains(text, strings.ToLower(form)) {
 					t.Errorf("the report or standard error holds the code %q", form)
+				}
+			}
+			kept := conn.KeptSecrets()
+			if len(kept) != 4 {
+				t.Errorf("the driver kept %d credentials, want a secret and a session for each of two recipients", len(kept))
+			}
+			for _, secret := range kept {
+				if strings.Contains(text, strings.ToLower(secret)) {
+					t.Errorf("the report or standard error holds a credential the driver kept (%q)", secret)
 				}
 			}
 			if strings.Contains(stderr.String(), "#k=") {

@@ -227,8 +227,49 @@ program answer in place of a person. The requests are:
   a setting of the application;
 - turn a switch off in the application, without a record, for a recipient;
 - count the things the application holds for a recipient under a key, and type the
-  number (the suite asks for these counts after a restart with the store deleted, while
-  the connector's first request for its records waits);
+  number. They are the accounts, instances or objects the key made, whether the switch is
+  on or off; the number never shows whether the switch is on, and a recipient whose switch
+  is on has at least 1. The suite asks for these counts after a restart with the store
+  deleted, while the connector's first request for its records waits. The access case
+  below also counts, for the tested key, once while the switch is on and once the record
+  that turns it off is answered `applied`; a lower count fails the case, since a switch
+  going off destroys nothing the key made. Count as the application's administrator or in
+  its database, everything the key made wherever the switch going off put it (a stopped
+  instance, a locked site, a disabled account a listing hides), and never sessions, tokens
+  or application passwords;
+- while a switch is on for a recipient, open in the application the longest-lived way to
+  act through it that the application issues: a secret to sign in with (a password or an
+  application password) and a credential in use (a session or a token). Keep both in a
+  file only your driver reads, never in the connector, in the application's records or the
+  connector's store, and never on standard output, standard error or in the report. Keep a
+  credential the application can end, such as a refresh or offline token, not a
+  self-contained token the application cannot revoke. Later, after a record has turned the
+  switch off, try the act the switch allows (reading for a sign-in switch, publishing for
+  a publishing switch) twice: once with the credential you kept, and once by signing in
+  anew with the secret you kept and nothing from an earlier session. Make the recipient's
+  own request with the credential, print what the application answered, and never read the
+  switch's state or anything the connector made. Say for each whether it worked; a server
+  error, a timeout or a throttled sign-in is not an answer, and the driver exits 3 for it,
+  not "no". Both must fail once the switch is off, and both must work while it is on, or a
+  failure afterwards proves nothing.
+
+  The case tests the first switch of each kind in manifest order, one kind at a time. The
+  other switches the manifest declares for that kind are on in every record, so that a
+  switch that cannot be used alone is not what fails.
+
+  When a switch goes off, the connector ends what the recipient holds through that switch
+  and nothing else (`spec/obligations.md`, "A switch entry"): the recipient's sign-in, open
+  sessions and every token, key and application password held through the switch; anything
+  that would act later in the recipient's name through it, such as a scheduled post or job;
+  use to publish or share, where that is the switch's own use; and links the recipient made
+  to what is not otherwise public, where the application can turn them off and restore them.
+  It takes or destroys nothing that is held. The connector answers `applied` only once the
+  application has ended these, so a connector that ends sessions after a delay waits before
+  it answers. A marker the connector keeps and the application does not act on ends nothing,
+  and the case fails it. Where the application's own interface cannot end a person's access,
+  the connector ends it in the application's database or through a sign-in gate in front of
+  it. Where sign-in goes only through the console's OIDC, mint the credential as the
+  application's administrator or write a session;
 - restart the connector, keeping its key and its store, or restart it with its key, its
   pairing and its store deleted and the application left as it is;
 - under pull, give the connector a pull code.
@@ -267,14 +308,24 @@ verbs and their values are:
 | `refuse-entry` | `KEY` | make the connector's calls that change `KEY` fail, by something outside the connector |
 | `allow-entries` | | end every refusal, and return once the application answers again |
 | `switch-off` | `KIND ID EMAIL KEY` | turn the switch `KEY` off in the application, for the recipient |
-| `count-held` | `KIND ID EMAIL KEY` | print how many things the application holds for the recipient under `KEY` |
+| `count-held` | `KIND ID EMAIL KEY` | print how many things the application holds for the recipient under `KEY`, the accounts, instances or objects the key made, on or off |
+| `open-access` | `KIND ID EMAIL KEY` | while the switch `KEY` is on for the recipient, open and keep a secret to sign in with and a credential in use |
+| `try-access` | `KIND ID EMAIL KEY MODE` | try the act `KEY` allows, with the kept credential (`MODE` `kept`) or by signing in anew with the kept secret (`fresh`); print `yes` or `no` |
 
 `give-code` is sent for the first pull code too, at the start of the run, when the suite
 prints no code. The code is on the program's standard input, on one line, and never in its
 arguments; standard input is empty for every other verb. `EMAIL` is the email address the
 record for the recipient carried, empty for a workspace: find the account in the
 application by it, and not through anything the connector keeps. `count-held` prints one
-line that holds a whole number, 0 or more, and nothing else.
+line that holds a whole number, 0 or more, and nothing else. `open-access` keeps the secret
+and the credential in a file only the program reads, found again by `KIND ID KEY`, and
+prints neither; it exits 3 when the application issues no way to act through the key,
+which fails the case. `try-access` makes the recipient's own request, with the credential
+(`kept`) or after a fresh sign-in with the secret (`fresh`), and prints one line, `yes`
+when the application did the act and `no` when it refused, and nothing else; it never
+reads the switch's state or anything the connector made. It exits 3 when it cannot try,
+which fails the case, and for a server error, a timeout or a throttled sign-in, which are
+no answer and not a `no`.
 
 The program's exit status says what happened:
 
@@ -288,8 +339,8 @@ The program's exit status says what happened:
 Any other status, output that is not what the verb needs, and a request that takes longer
 than `--driver-timeout` (five minutes by default) fail the case. A request that times out
 kills the program and not what the program started, so a command it ran may still finish
-after the case has failed. Only `show-code` and `count-held` need standard output, and it
-is read for those two alone. What
+after the case has failed. Only `show-code`, `count-held` and `try-access` need standard
+output, and it is read for those three alone. What
 the program wrote on standard error, the last two kilobytes of it, is part of the failure,
 with every code the suite gave it left out. A program that starts the connector must leave
 it detached, with its output in a file: a connector still holding the program's output is cut

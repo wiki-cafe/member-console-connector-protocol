@@ -131,6 +131,7 @@ func TestACaseThatNeedsWhatTheDriverLacksFails(t *testing.T) {
 		"connector-obligations/failed-entry-leaves-the-others-carried-out",
 		"connector-obligations/repeat-carried-out-again-restores-the-record",
 		"connector-obligations/lost-store-reads-every-record-and-makes-nothing-twice",
+		"connector-obligations/switch-off-ends-the-recipients-access",
 		"protocol-personal-data/failed-carries-no-reason-or-text",
 	} {
 		c, ok := Default.Lookup(id)
@@ -189,6 +190,22 @@ func TestTheCountOfHeldThingsIsAWholeNumberOnOneLine(t *testing.T) {
 		}
 		if err != nil && errors.Is(err, ErrNotApplicable) {
 			t.Errorf("%q: the case was skipped", tc.line)
+		}
+	}
+}
+
+// A request for a code reads a line that starts with `refused` as the connector's refusal,
+// and one that starts with `skip` as the author's, while the answer to a yes-or-no request
+// keeps both words for itself.
+func TestARequestForACodeReadsRefusedAsTheConnectorsRefusal(t *testing.T) {
+	for line, want := range map[string]string{
+		"refused\n": "the connector refused the code",
+		"skip\n":    "the author skipped what the case asked",
+	} {
+		d := stdinDriver{in: bufio.NewReader(strings.NewReader(line)), caseID: "x/y"}
+		err := d.GivePullCode(context.Background(), "https://h#k=AB&s=0CD1G-HJK2")
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: GivePullCode = %v, want %q", line, err, want)
 		}
 	}
 }

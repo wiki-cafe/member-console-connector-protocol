@@ -359,6 +359,10 @@ var mutantRows = []mutantRow{
 		push: []string{"connector-obligations/lost-store-reads-every-record-and-makes-nothing-twice"},
 	},
 	{
+		name: "keeps a marker for a switch that is off", faults: fixture.Faults{KeepsAMarkerForASwitchThatIsOff: true}, groups: true,
+		push: []string{"connector-obligations/switch-off-ends-the-recipients-access"},
+	},
+	{
 		name: "ignores the timestamp tolerance", faults: fixture.Faults{IgnoresTimestampTolerance: true}, groups: true,
 		push: []string{
 			"protocol-signatures/future-timestamp-refused",

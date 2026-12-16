@@ -240,6 +240,23 @@ type Faults struct {
 	// KeepsMissingKey keeps what an earlier record gave for a declared key that a record
 	// omits, where a correct connector reads the key as not held.
 	KeepsMissingKey bool
+	// KeepsAMarkerForASwitchThatIsOff reports a switch that is off, and reads it back off,
+	// from the entry it keeps, and ends nothing in the application: the person's sessions
+	// stay open and the application password still signs in, where a correct connector ends
+	// the access the person holds through the switch (spec/obligations.md, "A switch
+	// entry").
+	KeepsAMarkerForASwitchThatIsOff bool
+	// DeletesTheAccountWhenItsSwitchGoesOff deletes the account the key made when a switch
+	// goes off, which ends every way in, and makes a new one when the switch comes on,
+	// where a correct connector destroys nothing held (spec/obligations.md, "A switch
+	// entry").
+	DeletesTheAccountWhenItsSwitchGoesOff bool
+	// EndsOnlyTheSessionsOfASwitchThatIsOff ends the sessions in use when a switch goes off
+	// and leaves the application password working, so that a person signs in anew.
+	EndsOnlyTheSessionsOfASwitchThatIsOff bool
+	// EndsOnlyThePasswordOfASwitchThatIsOff ends the application password when a switch
+	// goes off and leaves the sessions in use working.
+	EndsOnlyThePasswordOfASwitchThatIsOff bool
 	// IgnoresGenerationOrder carries out a record whose generation is below one it has
 	// begun, as if the generation were above it.
 	IgnoresGenerationOrder bool
@@ -559,6 +576,7 @@ type Connector struct {
 	answers        map[string]proto.Message        // AnswersARepeatedIdentifierFromItsStore: each answer to a record, by the identifier of the message
 	provedFailures map[*pairing.Verifier]int       // EndsAProvedCodeAfterFiveFailures: the failed proofs of each proved code
 	carried        *carriedEntries                 // AnswersARepeatFromItsStore, ReadsSwitchesFromItsStore: the entries the connector carried out
+	kept           map[string]keptAccess           // the access the driver opened, by recipient and key
 
 	// push
 	code  string
@@ -712,6 +730,58 @@ func (c *Connector) SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, em
 // CountHeld says how many things the application holds for a recipient under a key.
 func (c *Connector) CountHeld(ctx context.Context, r *v0_1.Recipient, email, key string) (int64, error) {
 	return c.app.Held(c.ConnectionID(), r, email, key), nil
+}
+
+// keptAccess is what the driver keeps of the access it opened for a recipient: the
+// application password to sign in with and the session in use. It lives with the driver and not in the
+// connector's store, so a connector that loses its store loses none of it.
+type keptAccess struct{ secret, session string }
+
+func keptKey(r *v0_1.Recipient, key string) string { return r.GetKind() + "/" + r.GetId() + "/" + key }
+
+// OpenAccess opens, in the application, an application password and a session for the
+// recipient through the key, which is on, and keeps both.
+func (c *Connector) OpenAccess(ctx context.Context, r *v0_1.Recipient, email, key string) error {
+	secret, session, err := c.app.OpenAccess(c.ConnectionID(), r, email, key)
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.kept == nil {
+		c.kept = map[string]keptAccess{}
+	}
+	c.kept[keptKey(r, key)] = keptAccess{secret: secret, session: session}
+	return nil
+}
+
+// KeptSecrets returns every application password and session the driver kept, so that a
+// test can look for them in what the suite wrote.
+func (c *Connector) KeptSecrets() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []string
+	for _, k := range c.kept {
+		out = append(out, k.secret, k.session)
+	}
+	return out
+}
+
+// TryAccess tries the act the switch under key allows: with the kept session, or, when
+// fresh is set, by signing in anew with the kept secret and nothing from an earlier session.
+func (c *Connector) TryAccess(ctx context.Context, r *v0_1.Recipient, email, key string, fresh bool) (bool, error) {
+	c.mu.Lock()
+	k, ok := c.kept[keptKey(r, key)]
+	c.mu.Unlock()
+	if !ok {
+		return false, errors.New("the driver holds no access opened for the recipient under the key")
+	}
+	connection := c.ConnectionID()
+	if !fresh {
+		return c.app.Act(connection, r, email, key, k.session), nil
+	}
+	session, ok := c.app.SignIn(connection, r, email, key, k.secret)
+	return ok && c.app.Act(connection, r, email, key, session), nil
 }
 
 // PublicKey is the connector's key: the `answer_key` a push connector answers with.
@@ -1357,7 +1427,7 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	lost := c.lost
 	c.mu.Unlock()
 	m := c.opts.Manifest
-	app := c.app.forConnection(connection)
+	app := c.app.forConnection(connection, c.opts.Faults.KeepsAMarkerForASwitchThatIsOff || c.opts.Faults.EndsOnlyThePasswordOfASwitchThatIsOff, c.opts.Faults.KeepsAMarkerForASwitchThatIsOff || c.opts.Faults.EndsOnlyTheSessionsOfASwitchThatIsOff)
 	if c.opts.LeavesOffSwitchesAlone {
 		app = quietOff{app}
 	}
@@ -1366,6 +1436,9 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	}
 	if c.opts.UnreadableWhileRefusing {
 		app = unreadable{Application: app, a: c.app}
+	}
+	if c.opts.Faults.DeletesTheAccountWhenItsSwitchGoesOff {
+		app = deletingOff{app}
 	}
 	if c.opts.Faults.AppliesHalfARecord {
 		app = lenient{app}

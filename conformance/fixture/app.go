@@ -4,6 +4,8 @@ package fixture
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"strings"
 	"sync"
 
@@ -26,9 +28,22 @@ type Application struct {
 type account struct {
 	email string
 	holds map[string]decode.Entry
-	// extra counts the things made again under a key, beyond the one a switch that is on
-	// stands for.
+	// extra counts the things made again under a key, beyond the account itself.
 	extra map[string]int64
+	// access holds, for each key, the ways to act through it that the application has
+	// issued to the person.
+	access map[string]*access
+}
+
+// access is what the application issued for acting through one key: an application
+// password, the sessions in use, and whether the application still accepts the password.
+// A switch going off ends the sessions and the application password, which are what the
+// person holds through the switch (spec/obligations.md, "A switch entry"); every other
+// thing the account holds stays.
+type access struct {
+	secret        string
+	sessions      map[string]bool
+	passwordWorks bool
 }
 
 // NewApplication returns an application with no account.
@@ -67,22 +82,27 @@ func (a *Application) Holds(connection string, r *v0_1.Recipient, key string) (d
 }
 
 // byEmailOrRecipient returns the account a person with access to the application finds: the
-// one that carries the email, and for a recipient whose record carried none, the one made
+// one that carries the email, and for a recipient whose record carried none, or whose
+// account carries none because the connector linked it without the identity, the one made
 // for the recipient. The caller holds the lock.
 func (a *Application) byEmailOrRecipient(connection string, r *v0_1.Recipient, email string) *account {
 	if email != "" {
-		if k, ok := a.emails[email]; ok && strings.HasPrefix(k, connection+"/") {
-			return a.accounts[k]
+		if k, ok := a.emails[email]; ok {
+			if strings.HasPrefix(k, connection+"/") {
+				return a.accounts[k]
+			}
+			return nil
 		}
-		return nil
 	}
 	return a.accounts[accountKey(connection, r)]
 }
 
-// Held counts the things the application holds for a recipient under a key: one for a
-// switch that is on, and one more for each time something was made again under it. The
-// application holds no things behind a limit. The account is the one that carries the
-// email, and for a recipient whose record carried none, the one made for the recipient.
+// Held counts the things the application holds for a recipient under a key: the account
+// the key made, which is held whether the switch is on or off, and one more for each time
+// something was made again under the key. A key the account holds no switch for, and a
+// limit, made nothing, so they count what was made again and nothing else. It never shows
+// whether the switch is on. The account is the one that carries the email, and for a
+// recipient whose record carried none, the one made for the recipient.
 func (a *Application) Held(connection string, r *v0_1.Recipient, email, key string) int64 {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -91,10 +111,96 @@ func (a *Application) Held(connection string, r *v0_1.Recipient, email, key stri
 		return 0
 	}
 	n := acc.extra[key]
-	if e, ok := acc.holds[key]; ok && e.Kind == decode.KindSwitch && e.Granted {
+	if e, ok := acc.holds[key]; ok && e.Kind == decode.KindSwitch {
 		n++
 	}
 	return n
+}
+
+// OpenAccess issues, for the recipient's account, an application password and a session,
+// as the application does for a person it lets act through the key. It fails when the
+// application holds no account for the recipient or the switch under key is not on.
+func (a *Application) OpenAccess(connection string, r *v0_1.Recipient, email, key string) (secret, session string, err error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	acc := a.byEmailOrRecipient(connection, r, email)
+	if acc == nil {
+		return "", "", errNoAccount
+	}
+	if e, ok := acc.holds[key]; !ok || e.Kind != decode.KindSwitch || !e.Granted {
+		return "", "", errSwitchNotOn
+	}
+	if acc.access == nil {
+		acc.access = map[string]*access{}
+	}
+	ac := acc.access[key]
+	if ac == nil {
+		ac = &access{secret: token("secret"), sessions: map[string]bool{}, passwordWorks: true}
+		acc.access[key] = ac
+	}
+	session = token("session")
+	ac.sessions[session] = true
+	return ac.secret, session, nil
+}
+
+// Act is the act the switch under key allows, done with a session: it works while the
+// application accepts the session. The application does not read the switch's entry
+// here, as a real one does not read a marker: it reads what it issued and has not ended.
+func (a *Application) Act(connection string, r *v0_1.Recipient, email, key, session string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	acc := a.byEmailOrRecipient(connection, r, email)
+	if acc == nil || acc.access[key] == nil {
+		return false
+	}
+	return acc.access[key].sessions[session]
+}
+
+// SignIn signs in anew through the key with the application password and returns a new
+// session, or nothing when the application refuses the password.
+func (a *Application) SignIn(connection string, r *v0_1.Recipient, email, key, secret string) (string, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	acc := a.byEmailOrRecipient(connection, r, email)
+	if acc == nil || acc.access[key] == nil {
+		return "", false
+	}
+	ac := acc.access[key]
+	if !ac.passwordWorks || secret == "" || secret != ac.secret {
+		return "", false
+	}
+	session := token("session")
+	ac.sessions[session] = true
+	return session, true
+}
+
+// endAccess ends, under key, every session when sessions is set and the application
+// password when password is, and destroys nothing the account holds. The caller holds the
+// lock.
+func (acc *account) endAccess(key string, sessions, password bool) {
+	if ac := acc.access[key]; ac != nil {
+		if sessions {
+			ac.sessions = map[string]bool{}
+		}
+		if password {
+			ac.passwordWorks = false
+		}
+	}
+}
+
+// allowAccess lets the application password work again; the sessions it ended stay ended.
+// The caller holds the lock.
+func (acc *account) allowAccess(key string) {
+	if ac := acc.access[key]; ac != nil {
+		ac.passwordWorks = true
+	}
+}
+
+// token returns a name followed by a random string.
+func token(name string) string {
+	b := make([]byte, 12)
+	_, _ = rand.Read(b)
+	return name + "-" + hex.EncodeToString(b)
 }
 
 // makeAgain makes one more thing under a key for a recipient that has an account.
@@ -121,13 +227,18 @@ func (a *Application) TakeOutAll(connection string) {
 }
 
 // forConnection returns the application as the apply loop of one connection sees it.
-func (a *Application) forConnection(connection string) applyloop.Application {
-	return connected{a: a, connection: connection}
+// The connector ends the access a switch gives when it turns the switch off: the sessions
+// in use and the application password. keepsSessions and keepsPassword make it end one of
+// the two or neither, as a connector does that keeps a marker the application does not act
+// on.
+func (a *Application) forConnection(connection string, keepsSessions, keepsPassword bool) applyloop.Application {
+	return connected{a: a, connection: connection, keepsSessions: keepsSessions, keepsPassword: keepsPassword}
 }
 
 type connected struct {
-	a          *Application
-	connection string
+	a                            *Application
+	connection                   string
+	keepsSessions, keepsPassword bool
 }
 
 // holdsSomething says whether a record gives the recipient anything to hold: a
@@ -182,6 +293,13 @@ func (c connected) Carry(_ context.Context, r *v0_1.Recipient, e decode.Entry) (
 		moved = 1
 	}
 	acc.holds[e.Key] = e
+	if e.Kind == decode.KindSwitch {
+		if e.Granted {
+			acc.allowAccess(e.Key)
+		} else {
+			acc.endAccess(e.Key, !c.keepsSessions, !c.keepsPassword)
+		}
+	}
 	return moved, nil
 }
 
@@ -256,6 +374,7 @@ type fixtureError string
 func (e fixtureError) Error() string { return string(e) }
 
 const (
-	errNoAccount = fixtureError("the application holds no account for the recipient")
-	errRefused   = fixtureError("the application refuses to hold the entry")
+	errNoAccount   = fixtureError("the application holds no account for the recipient")
+	errRefused     = fixtureError("the application refuses to hold the entry")
+	errSwitchNotOn = fixtureError("the switch is not on for the recipient")
 )

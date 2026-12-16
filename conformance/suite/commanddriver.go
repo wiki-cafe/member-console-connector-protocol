@@ -53,7 +53,7 @@ const DefaultDriverTimeout = 5 * time.Minute
 //	program VERB [-- VALUE...]
 //
 // The verbs are restart, lose-store, give-code, show-code, refuse-entry, allow-entries,
-// switch-off and count-held. A code goes to the program on its standard input, one line,
+// switch-off, count-held, open-access and try-access. A code goes to the program on its standard input, one line,
 // and never in its arguments, which other processes can read. The program exits 0 when
 // it did what was asked, 3 when it cannot, 4 when the connector refused the code (give-code
 // alone) and 64 when it does not know the verb; any other status is a failure of the
@@ -177,10 +177,10 @@ func (w *headWriter) Write(p []byte) (int, error) {
 // call runs the program for one request and returns what it printed on standard output.
 // stdin is the program's standard input, which is empty for every verb but give-code.
 func (d *commandDriver) call(ctx context.Context, stdin, verb string, values ...string) (string, error) {
-	// Only show-code and count-held print anything the suite reads; for every other verb
-	// standard output goes to the null device, so that a program that prints, and a
-	// connector it started that still holds the output, cost nothing.
-	reads := verb == "show-code" || verb == "count-held"
+	// Only show-code, count-held and try-access print anything the suite reads; for every
+	// other verb standard output goes to the null device, so that a program that prints,
+	// and a connector it started that still holds the output, cost nothing.
+	reads := verb == "show-code" || verb == "count-held" || verb == "try-access"
 	argv := []string{verb}
 	if len(values) > 0 {
 		argv = append(argv, "--")
@@ -349,4 +349,36 @@ func (d *commandDriver) CountHeld(ctx context.Context, r *v0_1.Recipient, email,
 		return 0, errors.New(d.secrets.cut(fmt.Sprintf("the case could not be run: the driver program printed %q for count-held, which asks for one line holding a whole number", shown)))
 	}
 	return int64(n), nil
+}
+
+func (d *commandDriver) OpenAccess(ctx context.Context, r *v0_1.Recipient, email, key string) error {
+	_, err := d.call(ctx, "", "open-access", r.GetKind(), r.GetId(), email, key)
+	return cannotRun(err)
+}
+
+// TryAccess asks the program to try the act the key allows, with the credential it kept
+// (mode kept) or by a fresh sign-in with the secret it kept (mode fresh), and reads one
+// line, yes or no.
+func (d *commandDriver) TryAccess(ctx context.Context, r *v0_1.Recipient, email, key string, fresh bool) (bool, error) {
+	mode := "kept"
+	if fresh {
+		mode = "fresh"
+	}
+	out, err := d.call(ctx, "", "try-access", r.GetKind(), r.GetId(), email, key, mode)
+	if err != nil {
+		return false, cannotRun(err)
+	}
+	switch strings.TrimSuffix(strings.TrimSuffix(out, "\n"), "\r") {
+	case "yes":
+		return true, nil
+	case "no":
+		return false, nil
+	}
+	// What the program printed instead may be the credential it kept, so the report says
+	// how much it printed and not what.
+	lines := strings.Count(out, "\n")
+	if out != "" && !strings.HasSuffix(out, "\n") {
+		lines++
+	}
+	return false, fmt.Errorf("the case could not be run: the driver program printed %d bytes on %d lines for try-access, which asks for one line, yes or no", len(out), lines)
 }

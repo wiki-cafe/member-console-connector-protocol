@@ -45,7 +45,9 @@ carried out in the sidecar's own store and never posted. The sidecar never asks 
 optional class the manifest does not declare.
 
 `spec/obligations.md`, "What `applied` covers, and the other answers", says when the
-code may answer `applied` and when it gives each other answer.
+code may answer `applied` and when it gives each other answer. A record that turns a
+switch off must end what the recipient holds through it ("A switch entry"), and the
+conformance suite tries it.
 
 The local interface listens on `127.0.0.1` and `::1` only. `--listen` and `--connector`
 refuse any address that is not a loopback address.
