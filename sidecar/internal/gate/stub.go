@@ -37,13 +37,13 @@ type account struct {
 	access map[string]*access
 }
 
-// access is a secret to sign in with, the sessions in use, and whether the stub lets a
-// person sign in through the key. A switch going off ends the sessions and closes the
-// sign-in, and destroys nothing the account holds.
+// access is an application password, the sessions in use, and whether the stub still
+// accepts the password. A switch going off ends the sessions and the password, which are
+// what the person holds through the switch, and destroys nothing the account holds.
 type access struct {
-	secret   string
-	sessions map[string]bool
-	signIn   bool
+	secret        string
+	sessions      map[string]bool
+	passwordWorks bool
 }
 
 type entry struct {
@@ -208,9 +208,9 @@ func (s *Stub) records(rec recordJSON) resultJSON {
 		if x.kind == "switch" {
 			if ac := acc.access[e.Key]; ac != nil {
 				if x.granted {
-					ac.signIn = true
+					ac.passwordWorks = true
 				} else {
-					ac.sessions, ac.signIn = map[string]bool{}, false
+					ac.sessions, ac.passwordWorks = map[string]bool{}, false
 				}
 			}
 		}
@@ -312,14 +312,17 @@ func (s *Stub) SwitchOff(kind, id, email, key string) {
 	}
 }
 
-// Held counts the things the application holds for a recipient under a key: the account,
-// whether the switch is on or off. It never shows whether the switch is on. The application
-// holds no things behind a limit.
+// Held counts the things the application holds for a recipient under a key: the account
+// the key made, whether its switch is on or off. It never shows whether the switch is on.
+// The application holds no things behind a limit, and a key the account holds nothing for
+// made nothing.
 func (s *Stub) Held(kind, id, email, key string) int64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.find(kind, id, email) != nil {
-		return 1
+	if acc := s.find(kind, id, email); acc != nil {
+		if e, ok := acc.holds[key]; ok && e.kind == "switch" {
+			return 1
+		}
 	}
 	return 0
 }
@@ -330,7 +333,7 @@ func token(name string) string {
 	return name + "-" + hex.EncodeToString(b)
 }
 
-// OpenAccess issues a secret and a session for the recipient's account through the key,
+// OpenAccess issues an application password and a session for the recipient's account through the key,
 // while the switch is on. It returns nothing when the stub holds no such account or the
 // switch is not on.
 func (s *Stub) OpenAccess(kind, id, email, key string) (secret, session string, ok bool) {
@@ -348,7 +351,7 @@ func (s *Stub) OpenAccess(kind, id, email, key string) (secret, session string, 
 	}
 	ac := acc.access[key]
 	if ac == nil {
-		ac = &access{secret: token("secret"), sessions: map[string]bool{}, signIn: true}
+		ac = &access{secret: token("secret"), sessions: map[string]bool{}, passwordWorks: true}
 		acc.access[key] = ac
 	}
 	session = token("session")
@@ -364,8 +367,8 @@ func (s *Stub) Act(kind, id, email, key, session string) bool {
 	return acc != nil && acc.access[key] != nil && acc.access[key].sessions[session]
 }
 
-// SignIn signs in through the key with a secret, and returns a new session, or nothing when
-// the stub refuses.
+// SignIn signs in anew through the key with the application password, and returns a new
+// session, or nothing when the stub refuses it.
 func (s *Stub) SignIn(kind, id, email, key, secret string) (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -374,7 +377,7 @@ func (s *Stub) SignIn(kind, id, email, key, secret string) (string, bool) {
 		return "", false
 	}
 	ac := acc.access[key]
-	if !ac.signIn || secret == "" || secret != ac.secret {
+	if !ac.passwordWorks || secret == "" || secret != ac.secret {
 		return "", false
 	}
 	session := token("session")

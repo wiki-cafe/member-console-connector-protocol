@@ -148,6 +148,19 @@ func TestEachRequestIsOneRunOfTheProgramWithItsVerbAndValues(t *testing.T) {
 			}
 		}
 	})
+	// What the program printed may be the credential it kept: the report holds how much it
+	// printed and never what.
+	t.Run("try-access shows none of what it printed", func(t *testing.T) {
+		d, dir := recorded(t)
+		put(t, dir, "out", "session-4f9ac0e1d2b3\nsecret-77aa\n")
+		_, err := d.TryAccess(ctx, r, "e", "k", false)
+		if err == nil || strings.Contains(err.Error(), "session-") || strings.Contains(err.Error(), "secret-") || strings.Contains(err.Error(), "4f9ac0e1") {
+			t.Fatalf("TryAccess = %v", err)
+		}
+		if !strings.Contains(err.Error(), "printed 33 bytes on 2 lines") {
+			t.Errorf("the failure does not say how much was printed: %v", err)
+		}
+	})
 	t.Run("show-code", func(t *testing.T) {
 		d, dir := recorded(t)
 		put(t, dir, "out", "AB0CD-1GHJK\n")

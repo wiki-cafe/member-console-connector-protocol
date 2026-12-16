@@ -149,33 +149,46 @@ count-held)
 	# on included, and they are held whether the switch is on or off: for a sign-in switch,
 	# the account. Never print whether the switch is on; a recipient whose switch is on
 	# has at least 1. Count them in the application, finding the account by the email
-	# address, and not in the connector's store or in a copy of it.
+	# address, and not in the connector's store or in a copy of it. The suite counts once
+	# while the switch is on and once after the record that turns it off was answered
+	# applied, and fails a lower second count: a switch going off destroys nothing the key
+	# made.
 	not_written count-held
 	;;
 
 open-access)
-	# $1, $2, $3 and $4 are as for switch-off; the switch $4 is on for the recipient. Open
-	# in the application the longest-lived way to act through that key that it issues, as
-	# the recipient would hold it: a secret to sign in with (a password or an application
-	# password) and a credential in use (a session or a token). Keep both yourself, in a
-	# file only you can read or in the application's own records, found again by $1 $2 $4;
-	# never in the connector, and never on standard output or error. Where the application
+	# $1, $2, $3 and $4 are as for switch-off; the switch $4 is on for the recipient, and
+	# it is the first switch of its kind in the manifest, the one the case tests (the
+	# others of the kind are on). Open in the application the longest-lived way to act
+	# through that key that it issues, as the recipient would hold it: a secret to sign in
+	# with (a password or an application password) and a credential in use (a session or a
+	# token). Keep a credential the application can end, such as a refresh or offline token,
+	# not a self-contained token it cannot revoke. Keep both in a file only this program
+	# reads, found again by $1 $2 $4; never in the connector, the application's records or
+	# the connector's store, and never on standard output or error. Where the application
 	# signs in only through the console's OIDC, mint the credential as its administrator or
-	# write a session. Exit 3 when the application issues no way to act through the key.
+	# write a session. Exit 3 when the application issues no way to act through the key,
+	# which fails the case.
 	not_written open-access
 	;;
 
 try-access)
 	# $1 to $4 are as for open-access, and $5 is kept or fresh. Try the act the switch
 	# allows (its own use: reading for a sign-in switch, publishing for a publishing
-	# switch), as the recipient:
+	# switch), by making the recipient's own request to the application:
 	#   kept   with the credential in use that open-access kept;
 	#   fresh  by signing in anew with the secret that open-access kept, and nothing from
 	#          an earlier session.
-	# Print one line on standard output and nothing else: yes when the act worked, no when
-	# the application refused it. Print a secret or a credential nowhere. Exit 3 when you
-	# cannot try, which fails the case. A switch that went off must have ended sign-in,
-	# sessions, tokens and passwords without destroying anything held, so both must say no
+	# Print what the application answered as one line on standard output and nothing else:
+	# yes when it did the act, no when it refused. Never read the switch's state or
+	# anything the connector made, and print a secret or a credential nowhere. A server
+	# error, a timeout or a throttled sign-in is no answer: exit 3, not "no". Exit 3 fails
+	# the case. When a switch goes off the connector ends what the recipient holds through
+	# it (spec/obligations.md, "A switch entry"): the sign-in, open sessions and every
+	# token, key and application password held through the switch, scheduled jobs, use to
+	# publish or share, and links the recipient made to what is not otherwise public. It
+	# ends application passwords, not the person's own password, and destroys nothing held.
+	# It answers applied only once the application has ended these, so both tries say no
 	# then; a marker the application does not act on ends nothing.
 	not_written try-access
 	;;

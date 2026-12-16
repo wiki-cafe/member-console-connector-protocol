@@ -51,9 +51,9 @@ func (countsNothing) CountHeld(context.Context, *v0_1.Recipient, string, string)
 	return 0, nil
 }
 
-func runCaseWith(t *testing.T, transport, id string, faults fixture.Faults, driver func(*fixture.Connector) Driver) Result {
+func runCaseWith(t *testing.T, transport, id string, faults fixture.Faults, driver func(*fixture.Connector) Driver, edits ...func(*fixture.Options)) Result {
 	t.Helper()
-	cfg, o, conn := startReference(t, transport, func(got string) bool { return got == id }, faults)
+	cfg, o, conn := startReference(t, transport, func(got string) bool { return got == id }, faults, edits...)
 	if driver != nil {
 		o.Driver = driver(conn)
 	}
@@ -82,7 +82,7 @@ func TestASwitchThatWentOffMustEndTheAccessItGave(t *testing.T) {
 			{"a correct connector", fixture.Faults{}, ""},
 			{"a marker", fixture.Faults{KeepsAMarkerForASwitchThatIsOff: true}, "with the credential it kept"},
 			{"only the sessions ended", fixture.Faults{EndsOnlyTheSessionsOfASwitchThatIsOff: true}, "by a fresh sign-in with the secret it kept"},
-			{"only the sign-in ended", fixture.Faults{EndsOnlyTheSignInOfASwitchThatIsOff: true}, "with the credential it kept"},
+			{"only the password ended", fixture.Faults{EndsOnlyThePasswordOfASwitchThatIsOff: true}, "with the credential it kept"},
 		} {
 			t.Run(tr+" "+tc.name, func(t *testing.T) {
 				t.Parallel()
@@ -98,9 +98,6 @@ func TestASwitchThatWentOffMustEndTheAccessItGave(t *testing.T) {
 				}
 				if res.MessageSent == "" {
 					t.Error("the failure holds no exchange")
-				}
-				if strings.Contains(res.Message, "secret-") || strings.Contains(res.Message, "session-") {
-					t.Errorf("the failure shows a credential: %s", res.Message)
 				}
 			})
 		}
@@ -137,8 +134,8 @@ func TestTheCaseHoldsTheDriverToItsOwnTries(t *testing.T) {
 func TestACountThatIsNotTheAccountFailsTheLostStoreCaseBeforeTheLoss(t *testing.T) {
 	const id = "connector-obligations/lost-store-reads-every-record-and-makes-nothing-twice"
 	res := runCaseWith(t, Push, id, fixture.Faults{}, func(c *fixture.Connector) Driver { return countsNothing{c} })
-	if res.Outcome != Failed || !strings.Contains(res.Message, "the application holds nothing for") ||
-		!strings.Contains(res.Message, "count the account the key made, not the switch's state") {
+	if res.Outcome != Failed || !strings.Contains(res.Message, "which leaves out the account the key made") ||
+		!strings.Contains(res.Message, "whether the switch is on or off") {
 		t.Errorf("%s: %s", res.Outcome, res.Message)
 	}
 }
@@ -169,28 +166,35 @@ func TestTheAccessCaseAppliesOnlyToAManifestWithASwitch(t *testing.T) {
 	}
 }
 
-// The author answers whether the act worked with yes or no; a line that starts with skip,
-// or any other, fails the case, and never skips it.
+// The author answers whether the act worked with yes or no; any other line asks again, and
+// "refused", which a request for a code reads as the connector's refusal, is one of them. A
+// line that starts with skip fails the case and never skips it, and so does an input that
+// ends before an answer.
 func TestTheAuthorAnswersWhetherTheActWorkedWithYesOrNo(t *testing.T) {
 	r := &v0_1.Recipient{Kind: "person", Id: "p"}
 	for _, tc := range []struct {
-		line string
-		want bool
-		ok   bool
+		lines string
+		want  bool
+		ok    bool
+		asked int
 	}{
-		{"yes\n", true, true}, {" No \n", false, true}, {"YES\n", true, true},
-		{"skip\n", false, false}, {"maybe\n", false, false}, {"\n", false, false}, {"yes please\n", false, false},
+		{"yes\n", true, true, 1}, {" No \n", false, true, 1}, {"YES\n", true, true, 1},
+		{"maybe\nyes\n", true, true, 2}, {"refused\nno\n", false, true, 2}, {"\n\nyes\n", true, true, 3}, {"yes please\nno\n", false, true, 2},
+		{"skip\n", false, false, 1}, {"maybe\nskip it\n", false, false, 2}, {"maybe\n", false, false, 2}, {"", false, false, 1},
 	} {
 		var out strings.Builder
-		d := stdinDriver{in: bufio.NewReader(strings.NewReader(tc.line)), out: &out, caseID: "x/y"}
+		d := stdinDriver{in: bufio.NewReader(strings.NewReader(tc.lines)), out: &out, caseID: "x/y"}
 		got, err := d.TryAccess(context.Background(), r, "p@x.invalid", "k", true)
 		if (err == nil) != tc.ok || got != tc.want {
-			t.Errorf("%q: %v, %v", tc.line, got, err)
+			t.Errorf("%q: %v, %v", tc.lines, got, err)
 		}
 		if err != nil && (errors.Is(err, ErrNotApplicable) || !strings.HasPrefix(err.Error(), "the case could not be run")) {
-			t.Errorf("%q: %v", tc.line, err)
+			t.Errorf("%q: %v", tc.lines, err)
 		}
-		if !strings.Contains(out.String(), "signing in anew with the secret you kept") {
+		if n := strings.Count(out.String(), "membcons-conformance: "); n != tc.asked {
+			t.Errorf("%q: asked %d times, want %d:\n%s", tc.lines, n, tc.asked, out.String())
+		}
+		if !strings.Contains(out.String(), "signing in anew with the application password you kept") {
 			t.Errorf("the prompt does not say which try is asked: %q", out.String())
 		}
 	}
@@ -201,5 +205,85 @@ func TestTheAuthorAnswersWhetherTheActWorkedWithYesOrNo(t *testing.T) {
 	d = stdinDriver{in: bufio.NewReader(strings.NewReader("skip\n")), caseID: "x/y"}
 	if err := d.OpenAccess(context.Background(), r, "p@x.invalid", "k"); err == nil || errors.Is(err, ErrNotApplicable) {
 		t.Errorf("OpenAccess after a skip: %v", err)
+	}
+}
+
+// onTooWhileTheTestedSwitchGoesOff is a driver that looks, at each try, whether the other
+// switch the manifest declares for the person is on in the application.
+type onTooWhileTheTestedSwitchGoesOff struct {
+	*fixture.Connector
+	t     *testing.T
+	other string
+	tries int
+}
+
+func (d *onTooWhileTheTestedSwitchGoesOff) TryAccess(ctx context.Context, r *v0_1.Recipient, email, key string, fresh bool) (bool, error) {
+	d.tries++
+	if e, ok := d.Application().Holds(d.ConnectionID(), r, d.other); !ok || !e.Granted {
+		d.t.Errorf("try %d: the other switch %s is not on in the application: %+v, %v", d.tries, d.other, e, ok)
+	}
+	return d.Connector.TryAccess(ctx, r, email, key, fresh)
+}
+
+// A kind whose first switch cannot be used alone, as a posting switch that needs the
+// access switch declared after it, gets records that carry every other switch of the kind
+// on, in all three: only the first switch goes off.
+func TestTheAccessCaseKeepsTheOtherSwitchesOfTheKindOn(t *testing.T) {
+	m, err := decode.Manifest([]byte(`{"protocol_version":"0.1","provider":"twoapp","display_name":"Two","classes":[],
+		"max_read_back_page":50,"identity":["email"],
+		"keys":[{"key":"twoapp_posting","display_name":"Posting","recipient":"person","kind":"switch","while_off":"Read only."},
+		{"key":"twoapp_access","display_name":"Access","recipient":"person","kind":"switch","while_off":"Nothing."}],
+		"on_forget":{"value":"detach","sentence":"The account stays."}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var watch *onTooWhileTheTestedSwitchGoesOff
+	res := runCaseWith(t, Push, accessCase, fixture.Faults{}, func(c *fixture.Connector) Driver {
+		watch = &onTooWhileTheTestedSwitchGoesOff{Connector: c, t: t, other: "twoapp_access"}
+		return watch
+	}, func(o *fixture.Options) { o.Manifest = m })
+	if res.Outcome != Passed {
+		t.Fatalf("%s: %s", res.Outcome, res.Message)
+	}
+	if watch.tries != 4 {
+		t.Errorf("%d tries, want 4", watch.tries)
+	}
+}
+
+// The driver counts what the key made while the switch is on and once the record that turns
+// it off is answered, and a lower count fails the case with the cause: a connector that
+// deletes the account when the switch goes off ends every way in, which the tries reward.
+func TestACountThatFallsWhenTheSwitchGoesOffFailsTheAccessCase(t *testing.T) {
+	for _, tr := range []string{Push, Pull} {
+		t.Run(tr, func(t *testing.T) {
+			t.Parallel()
+			res := runCaseWith(t, tr, accessCase, fixture.Faults{DeletesTheAccountWhenItsSwitchGoesOff: true}, nil)
+			if res.Outcome != Failed || !strings.Contains(res.Message, "going off destroyed something the key made") ||
+				!strings.Contains(res.Message, "held 1 under the key with the switch on and holds 0") || res.MessageSent == "" {
+				t.Errorf("%s: %s", res.Outcome, res.Message)
+			}
+		})
+	}
+}
+
+// accessOnly offers the driver's access requests and nothing to count with.
+type accessOnly struct {
+	Driver
+	checker AccessChecker
+}
+
+func (d accessOnly) OpenAccess(ctx context.Context, r *v0_1.Recipient, email, key string) error {
+	return d.checker.OpenAccess(ctx, r, email, key)
+}
+
+func (d accessOnly) TryAccess(ctx context.Context, r *v0_1.Recipient, email, key string, fresh bool) (bool, error) {
+	return d.checker.TryAccess(ctx, r, email, key, fresh)
+}
+
+// A driver that can open and try access but cannot count fails the case, never skips it.
+func TestADriverThatCannotCountFailsTheAccessCase(t *testing.T) {
+	res := runCaseWith(t, Push, accessCase, fixture.Faults{}, func(c *fixture.Connector) Driver { return accessOnly{Driver: c, checker: c} })
+	if res.Outcome != Failed || !strings.Contains(res.Message, "cannot say how many things the application holds") {
+		t.Errorf("%s: %s", res.Outcome, res.Message)
 	}
 }

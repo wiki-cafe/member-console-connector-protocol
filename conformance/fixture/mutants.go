@@ -675,6 +675,18 @@ func (s stopped) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Ident
 	return s.Application.Link(ctx, r, id, entries)
 }
 
+// deletingOff is an application that deletes the account when a switch goes off: the
+// next record that turns a switch on makes a new one.
+type deletingOff struct{ applyloop.Application }
+
+func (d deletingOff) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
+	n, err := d.Application.Carry(ctx, r, e)
+	if err == nil && e.Kind == decode.KindSwitch && !e.Granted {
+		err = d.Application.Forget(ctx, r)
+	}
+	return n, err
+}
+
 // quietOff is an application the connector makes no call to for a switch that is off.
 type quietOff struct{ applyloop.Application }
 

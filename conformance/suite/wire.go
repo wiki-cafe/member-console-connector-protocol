@@ -59,6 +59,13 @@ func (d stdinDriver) ask(ctx context.Context, what string) error {
 // askLine prints the prompt and waits for a line on in, which it returns. A line that
 // begins with `refused` or `skip` is an error.
 func (d stdinDriver) askLine(ctx context.Context, prompt string) (string, error) {
+	return d.readLine(ctx, prompt, true)
+}
+
+// readLine is askLine; special says whether a line that begins with `refused` or `skip`
+// is an error, as it is for a request for a code. An answer that is a word of its own, as
+// yes and no are, keeps `refused` for itself and reads `skip` as the author's own.
+func (d stdinDriver) readLine(ctx context.Context, prompt string, special bool) (string, error) {
 	if d.in == nil {
 		return "", errors.New("no answer can be read: standard input is closed")
 	}
@@ -72,7 +79,7 @@ func (d stdinDriver) askLine(ctx context.Context, prompt string) (string, error)
 	got := make(chan reading, 1)
 	go func() {
 		line, err := d.in.ReadString('\n')
-		if err == nil && strings.HasPrefix(strings.TrimSpace(line), "refused") {
+		if special && err == nil && strings.HasPrefix(strings.TrimSpace(line), "refused") {
 			err = errors.New("the connector refused the code")
 		}
 		if err == nil && strings.HasPrefix(strings.TrimSpace(line), "skip") {

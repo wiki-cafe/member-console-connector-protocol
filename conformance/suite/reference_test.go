@@ -290,10 +290,11 @@ var breakRows = []struct {
 	{"declares a key of 101 characters", Pull,
 		"connector-manifest/keys-declare-prefix-holder-and-kind", fixture.Faults{KeyPastItsLength: true}},
 	{"declares a key with a character outside its set", Push,
-		"connector-manifest/keys-declare-prefix-holder-and-kind", fixture.Faults{KeyCharacterOutsideItsSet: true}}, {"ends only the sessions of a switch that is off", Push, accessCase, fixture.Faults{EndsOnlyTheSessionsOfASwitchThatIsOff: true}},
-	{"ends only the sessions of a switch that is off", Pull, accessCase, fixture.Faults{EndsOnlyTheSessionsOfASwitchThatIsOff: true}},
-	{"ends only the sign-in of a switch that is off", Push, accessCase, fixture.Faults{EndsOnlyTheSignInOfASwitchThatIsOff: true}},
-	{"ends only the sign-in of a switch that is off", Pull, accessCase, fixture.Faults{EndsOnlyTheSignInOfASwitchThatIsOff: true}},
+		"connector-manifest/keys-declare-prefix-holder-and-kind", fixture.Faults{KeyCharacterOutsideItsSet: true}},
+	// The account it deletes when the switch goes off is one the other cases of the group
+	// need, so the row runs the access case alone.
+	{"deletes the account when its switch goes off", Push, accessCase, fixture.Faults{DeletesTheAccountWhenItsSwitchGoesOff: true}},
+	{"deletes the account when its switch goes off", Pull, accessCase, fixture.Faults{DeletesTheAccountWhenItsSwitchGoesOff: true}},
 }
 
 // A manifest whose names are each at its length, written in characters of two bytes, is

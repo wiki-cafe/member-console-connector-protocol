@@ -35,14 +35,15 @@ type account struct {
 	access map[string]*access
 }
 
-// access is what the application issued for acting through one key: a secret to sign in
-// with, the sessions in use, and whether the application lets a person sign in through the
-// key at all. A switch going off ends the sessions and closes the sign-in; the secret and
-// every other thing the account holds stay.
+// access is what the application issued for acting through one key: an application
+// password, the sessions in use, and whether the application still accepts the password.
+// A switch going off ends the sessions and the application password, which are what the
+// person holds through the switch (spec/obligations.md, "A switch entry"); the person's own
+// password and every other thing the account holds stay.
 type access struct {
-	secret   string
-	sessions map[string]bool
-	signIn   bool
+	secret        string
+	sessions      map[string]bool
+	passwordWorks bool
 }
 
 // NewApplication returns an application with no account.
@@ -93,10 +94,11 @@ func (a *Application) byEmailOrRecipient(connection string, r *v0_1.Recipient, e
 	return a.accounts[accountKey(connection, r)]
 }
 
-// Held counts the things the application holds for a recipient under a key: the account,
-// which is held whether the switch is on or off, and one more for each time something was
-// made again under the key. It never shows whether the switch is on. The application
-// holds no things behind a limit. The account is the one that carries the email, and for a
+// Held counts the things the application holds for a recipient under a key: the account
+// the key made, which is held whether the switch is on or off, and one more for each time
+// something was made again under the key. A key the account holds no switch for, and a
+// limit, made nothing, so they count what was made again and nothing else. It never shows
+// whether the switch is on. The account is the one that carries the email, and for a
 // recipient whose record carried none, the one made for the recipient.
 func (a *Application) Held(connection string, r *v0_1.Recipient, email, key string) int64 {
 	a.mu.Lock()
@@ -105,10 +107,14 @@ func (a *Application) Held(connection string, r *v0_1.Recipient, email, key stri
 	if acc == nil {
 		return 0
 	}
-	return 1 + acc.extra[key]
+	n := acc.extra[key]
+	if e, ok := acc.holds[key]; ok && e.Kind == decode.KindSwitch {
+		n++
+	}
+	return n
 }
 
-// OpenAccess issues, for the recipient's account, a secret to sign in with and a session,
+// OpenAccess issues, for the recipient's account, an application password and a session,
 // as the application does for a person it lets act through the key. It fails when the
 // application holds no account for the recipient or the switch under key is not on.
 func (a *Application) OpenAccess(connection string, r *v0_1.Recipient, email, key string) (secret, session string, err error) {
@@ -126,7 +132,7 @@ func (a *Application) OpenAccess(connection string, r *v0_1.Recipient, email, ke
 	}
 	ac := acc.access[key]
 	if ac == nil {
-		ac = &access{secret: token("secret"), sessions: map[string]bool{}, signIn: true}
+		ac = &access{secret: token("secret"), sessions: map[string]bool{}, passwordWorks: true}
 		acc.access[key] = ac
 	}
 	session = token("session")
@@ -147,8 +153,8 @@ func (a *Application) Act(connection string, r *v0_1.Recipient, email, key, sess
 	return acc.access[key].sessions[session]
 }
 
-// SignIn signs in through the key with a secret and returns a new session, or nothing when
-// the application refuses the sign-in.
+// SignIn signs in anew through the key with the application password and returns a new
+// session, or nothing when the application refuses the password.
 func (a *Application) SignIn(connection string, r *v0_1.Recipient, email, key, secret string) (string, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -157,7 +163,7 @@ func (a *Application) SignIn(connection string, r *v0_1.Recipient, email, key, s
 		return "", false
 	}
 	ac := acc.access[key]
-	if !ac.signIn || secret == "" || secret != ac.secret {
+	if !ac.passwordWorks || secret == "" || secret != ac.secret {
 		return "", false
 	}
 	session := token("session")
@@ -165,24 +171,25 @@ func (a *Application) SignIn(connection string, r *v0_1.Recipient, email, key, s
 	return session, true
 }
 
-// endAccess ends, under key, every session when sessions is set and the sign-in when
-// signIn is, and destroys nothing the account holds. The caller holds the lock.
-func (acc *account) endAccess(key string, sessions, signIn bool) {
+// endAccess ends, under key, every session when sessions is set and the application
+// password when password is, and destroys nothing the account holds. The caller holds the
+// lock.
+func (acc *account) endAccess(key string, sessions, password bool) {
 	if ac := acc.access[key]; ac != nil {
 		if sessions {
 			ac.sessions = map[string]bool{}
 		}
-		if signIn {
-			ac.signIn = false
+		if password {
+			ac.passwordWorks = false
 		}
 	}
 }
 
-// allowAccess lets the person sign in through key again; the sessions it ended stay ended.
+// allowAccess lets the application password work again; the sessions it ended stay ended.
 // The caller holds the lock.
 func (acc *account) allowAccess(key string) {
 	if ac := acc.access[key]; ac != nil {
-		ac.signIn = true
+		ac.passwordWorks = true
 	}
 }
 
@@ -218,16 +225,17 @@ func (a *Application) TakeOutAll(connection string) {
 
 // forConnection returns the application as the apply loop of one connection sees it.
 // The connector ends the access a switch gives when it turns the switch off: the sessions
-// in use and the sign-in. keepsSessions and keepsSignIn make it end one of the two or
-// neither, as a connector does that keeps a marker the application does not act on.
-func (a *Application) forConnection(connection string, keepsSessions, keepsSignIn bool) applyloop.Application {
-	return connected{a: a, connection: connection, keepsSessions: keepsSessions, keepsSignIn: keepsSignIn}
+// in use and the application password. keepsSessions and keepsPassword make it end one of
+// the two or neither, as a connector does that keeps a marker the application does not act
+// on.
+func (a *Application) forConnection(connection string, keepsSessions, keepsPassword bool) applyloop.Application {
+	return connected{a: a, connection: connection, keepsSessions: keepsSessions, keepsPassword: keepsPassword}
 }
 
 type connected struct {
-	a                          *Application
-	connection                 string
-	keepsSessions, keepsSignIn bool
+	a                            *Application
+	connection                   string
+	keepsSessions, keepsPassword bool
 }
 
 // holdsSomething says whether a record gives the recipient anything to hold: a
@@ -286,7 +294,7 @@ func (c connected) Carry(_ context.Context, r *v0_1.Recipient, e decode.Entry) (
 		if e.Granted {
 			acc.allowAccess(e.Key)
 		} else {
-			acc.endAccess(e.Key, !c.keepsSessions, !c.keepsSignIn)
+			acc.endAccess(e.Key, !c.keepsSessions, !c.keepsPassword)
 		}
 	}
 	return moved, nil

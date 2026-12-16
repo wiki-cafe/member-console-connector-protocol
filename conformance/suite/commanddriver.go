@@ -374,9 +374,11 @@ func (d *commandDriver) TryAccess(ctx context.Context, r *v0_1.Recipient, email,
 	case "no":
 		return false, nil
 	}
-	shown := strings.TrimSpace(out)
-	if len(shown) > 80 {
-		shown = shown[:80] + "..."
+	// What the program printed instead may be the credential it kept, so the report says
+	// how much it printed and not what.
+	lines := strings.Count(out, "\n")
+	if out != "" && !strings.HasSuffix(out, "\n") {
+		lines++
 	}
-	return false, errors.New(d.secrets.cut(fmt.Sprintf("the case could not be run: the driver program printed %q for try-access, which asks for one line, yes or no", shown)))
+	return false, fmt.Errorf("the case could not be run: the driver program printed %d bytes on %d lines for try-access, which asks for one line, yes or no", len(out), lines)
 }

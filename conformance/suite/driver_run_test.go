@@ -301,8 +301,12 @@ func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
 					t.Errorf("the report or standard error holds the code %q", form)
 				}
 			}
-			for _, secret := range []string{"secret-", "session-"} {
-				if strings.Contains(text, secret) {
+			kept := conn.KeptSecrets()
+			if len(kept) != 4 {
+				t.Errorf("the driver kept %d credentials, want a secret and a session for each of two recipients", len(kept))
+			}
+			for _, secret := range kept {
+				if strings.Contains(text, strings.ToLower(secret)) {
 					t.Errorf("the report or standard error holds a credential the driver kept (%q)", secret)
 				}
 			}

@@ -11,12 +11,13 @@ import (
 	"membcons.dev/connector/protocol/v0_1/decode"
 )
 
-// The application the reference connector stands in front of issues a secret and a session
-// for a switch that is on. A connector that turns the switch off ends the session and the
-// sign-in, and one that turns it on again lets the person sign in again, with the secret
-// that was kept and not with the session that was ended. The held count is the account,
-// and shows neither state.
-func TestASwitchGoingOffEndsTheSessionAndTheSignInAndOnAgainOpensTheSignIn(t *testing.T) {
+// The application the reference connector stands in front of issues an application
+// password and a session for a switch that is on. A connector that turns the switch off
+// ends the session and the password, and one that turns it on again lets the person sign
+// in again with the password that was kept and not with the session that was ended. The
+// held count is the account the key made, and shows neither state; a key that made nothing
+// counts nothing.
+func TestASwitchGoingOffEndsTheSessionAndThePasswordAndOnAgainLetsThePasswordWork(t *testing.T) {
 	ctx := context.Background()
 	a := NewApplication()
 	r := &v0_1.Recipient{Kind: decode.RecipientPerson, Id: "p1"}
@@ -45,6 +46,9 @@ func TestASwitchGoingOffEndsTheSessionAndTheSignInAndOnAgainOpensTheSignIn(t *te
 	held := func() int64 { return a.Held("c", r, "p1@x.invalid", PersonSwitch) }
 	if held() != 1 {
 		t.Errorf("the account counts %d with the switch on", held())
+	}
+	if n := a.Held("c", r, "p1@x.invalid", WorkspaceLimit); n != 0 {
+		t.Errorf("a key the account holds nothing for counts %d", n)
 	}
 	if _, err := app.Carry(ctx, r, off); err != nil {
 		t.Fatal(err)
@@ -77,14 +81,14 @@ func TestASwitchGoingOffEndsTheSessionAndTheSignInAndOnAgainOpensTheSignIn(t *te
 func TestAConnectorThatEndsHalfTheAccessLeavesTheOtherHalfWorking(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct {
-		name                       string
-		keepsSessions, keepsSignIn bool
-	}{{"marker", true, true}, {"only the sessions", false, true}, {"only the sign-in", true, false}} {
+		name                         string
+		keepsSessions, keepsPassword bool
+	}{{"marker", true, true}, {"only the sessions", false, true}, {"only the password", true, false}} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := NewApplication()
 			r := &v0_1.Recipient{Kind: decode.RecipientPerson, Id: "p1"}
 			on := decode.Entry{Kind: decode.KindSwitch, Key: PersonSwitch, Granted: true}
-			app := a.forConnection("c", tc.keepsSessions, tc.keepsSignIn)
+			app := a.forConnection("c", tc.keepsSessions, tc.keepsPassword)
 			if _, err := app.Link(ctx, r, applyloop.Identity{}, []decode.Entry{on}); err != nil {
 				t.Fatal(err)
 			}
@@ -102,8 +106,8 @@ func TestAConnectorThatEndsHalfTheAccessLeavesTheOtherHalfWorking(t *testing.T) 
 				t.Errorf("the session works = %v, want %v", got, tc.keepsSessions)
 			}
 			_, signedIn := a.SignIn("c", r, "", PersonSwitch, secret)
-			if signedIn != tc.keepsSignIn {
-				t.Errorf("a fresh sign-in works = %v, want %v", signedIn, tc.keepsSignIn)
+			if signedIn != tc.keepsPassword {
+				t.Errorf("a fresh sign-in with the password works = %v, want %v", signedIn, tc.keepsPassword)
 			}
 		})
 	}
