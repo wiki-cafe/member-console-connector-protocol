@@ -238,10 +238,10 @@ needs no code for it:
   posts nothing.
 - A record whose generation is absent or below 1, whose recipient's kind is not `person` or
   `workspace`, or that holds an entry whose kind is not `switch` or `limit`, is refused and
-  posted to nothing. Under push the console is answered HTTP status 400 with the Connect
-  error code `invalid_argument`. Under pull the sidecar posts no answer to the feed item,
-  which stays unanswered, and writes the refusal to standard error; a record of a full read
-  that is refused is written there the same way.
+  never posted to `/records`. Under push the console is answered HTTP status 400 with the
+  Connect error code `invalid_argument`. Under pull the sidecar leaves the feed item
+  unanswered and writes the refusal to standard error; a record of a full read that is
+  refused is written there the same way.
 
 ## How the code finds the account for a recipient
 
@@ -273,7 +273,7 @@ specification rules about that link:
 ## Flags
 
 ```
-membcons-sidecar --transport push|pull --manifest FILE --store FILE [flags] [PULL-CODE]
+membcons-sidecar --transport push|pull --manifest FILE --store FILE [flags] [PULL-CODE | -]
 membcons-sidecar code [--listen HOST:PORT]
 ```
 
@@ -311,9 +311,9 @@ printf '%s\n' "$code" | membcons-sidecar --transport pull --manifest manifest.js
 The sidecar parses the console's address, the connection identifier and the console's
 key from the code, pairs, and then polls the console's feed. A malformed code, and an empty
 line on standard input, are refused before any request is sent, and the sidecar exits with
-status 2. After that, start it without the code. To pair again, start it with `--repair` and
-the new code, in either form; a sidecar that holds a pairing and is given a code without
-`--repair` refuses to start.
+status 2. Once it has paired, start it without the code. To pair again, start it with
+`--repair` and the new code, in either form; a sidecar that holds a pairing and is given a
+code without `--repair` refuses to start.
 
 ## Running under push
 
@@ -459,23 +459,33 @@ it": the connector then reads every record of its connection again.
 Under push, the driver's `show-code` runs `membcons-sidecar code` against the running
 sidecar (with `--listen` when the sidecar does not listen on the default). The command
 prints the code as two groups of five on its first line and `lapses at <time>` on its
-second, and exits 0. When no code is live it prints one line saying why and exits 1, and it
-exits 1 too when no sidecar answers. `show-code` prints the first line when the command
-exits 0, and exits 3 otherwise. A sidecar that has paired makes no new code until it is
-started again with `--repair`: when the command says the sidecar is paired, `show-code`
-stops the sidecar, starts it again with its flags and `--repair`, and runs the command
-again. A sidecar started after `lose-store` is unpaired and needs no `--repair`.
+second, and exits 0. When the sidecar answers and makes no code, it prints one line on
+standard output saying why and exits 1; when no sidecar answers, it prints nothing there
+and exits 1. `show-code` prints the first line when the command exits 0. A sidecar that
+has paired makes no code until it is started again with `--repair` (a proof under a second
+key also ends its pairing). The suite asks for a further code after the pairing it made, so
+the command then says that the last code ended because it was `proved`, or later `lapsed`,
+and exits 1. When the command exits 1 after printing a line, `show-code` stops the sidecar,
+waits for it to exit, starts it again with its flags and `--repair`, and runs the command
+again until a sidecar answers. The wait is needed because the store's lock refuses a second
+sidecar at once, and the repeat because a sidecar started detached may not listen yet.
+`show-code` exits 3 when the command still prints nothing and exits 1. A sidecar started
+after `lose-store` is unpaired and needs no `--repair`.
 
 Under pull, the driver's `give-code` reads the code from its standard input and starts the
-sidecar with `-` as the code and the code written to the sidecar's standard input, as
-"Running under pull" shows. A sidecar whose store holds a pairing refuses a code unless it
-is started with `--repair`, so `give-code` stops the running sidecar and starts it with
-`--repair -`; at the first start and after `lose-store` the store holds none, and the
-sidecar starts with `-` alone.
-A code the sidecar cannot read makes it exit with status 2 and write `the pull code is
-malformed` on standard error before it sends anything, and `give-code` then exits 4. The
-sidecar exits with status 2 for other refusals at start as well, and `give-code` exits 4
-only for this message. `restart` starts the sidecar without a code and without `--repair`.
+sidecar, detached, with `-` as the code and the code written to the sidecar's standard
+input, as "Running under pull" shows. It always starts it with `--repair`, which a store
+with no pairing accepts too, because a store kept from an earlier run holds a pairing and
+the sidecar refuses a code for it without `--repair`. A running sidecar is stopped first,
+and `give-code` waits for it to exit. A code the sidecar cannot read makes it exit with
+status 2 and write `the pull code is malformed` on standard error, before it binds an
+address or sends anything. `give-code` therefore waits until the process exits or
+`--listen` accepts a connection, and exits 4 when the process exited with status 2 and
+that message. The sidecar exits with status 2 for other refusals at start as well, and
+`give-code` exits 4 only for this message. `restart` starts the sidecar without a code and
+without `--repair`. A pull sidecar with no pairing and no code refuses to start, so under
+pull `lose-store` stops the sidecar and deletes its store, and the next `give-code` starts
+the sidecar.
 
 ## The gate's test doubles
 
