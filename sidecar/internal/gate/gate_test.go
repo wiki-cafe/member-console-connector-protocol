@@ -369,6 +369,10 @@ func (s *sidecarRun) control(stub *Stub) http.Handler {
 			if want(4) {
 				stub.SwitchOff(v[0], v[1], v[2], v[3])
 			}
+		case "make-account":
+			if want(4) && !stub.MakeAccount(v[2], v[3]) {
+				ans.Exit, ans.Err = exitCannot, "the stub holds an account under the email already\n"
+			}
 		case "count-held":
 			if want(4) {
 				ans.Out = strconv.FormatInt(stub.Held(v[0], v[1], v[2], v[3]), 10) + "\n"

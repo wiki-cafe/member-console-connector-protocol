@@ -27,6 +27,8 @@ type Stub struct {
 	mu       sync.Mutex
 	accounts map[string]*account
 	emails   map[string]string // email -> account key
+	// handmade holds the accounts made by hand, by email, which no record linked.
+	handmade map[string]*account
 	refused  map[string]bool
 }
 
@@ -54,7 +56,7 @@ type entry struct {
 
 // NewStub returns a stub with no account.
 func NewStub() *Stub {
-	return &Stub{accounts: map[string]*account{}, emails: map[string]string{}, refused: map[string]bool{}}
+	return &Stub{accounts: map[string]*account{}, emails: map[string]string{}, handmade: map[string]*account{}, refused: map[string]bool{}}
 }
 
 // The JSON the local interface carries, as much of it as the stub reads and writes. A
@@ -183,7 +185,14 @@ func (s *Stub) records(rec recordJSON) resultJSON {
 		if !holdsSomething(rec.Entitlements) {
 			return resultJSON{Outcome: "unlinked", NextAction: "sign_in"}
 		}
-		acc = &account{email: rec.Email, holds: map[string]entry{}}
+		// A record that gives something to hold links an account made by hand under the
+		// identity it carries.
+		if made := s.handmade[rec.Email]; rec.Email != "" && made != nil {
+			delete(s.handmade, rec.Email)
+			acc = made
+		} else {
+			acc = &account{email: rec.Email, holds: map[string]entry{}}
+		}
 		s.accounts[key] = acc
 		if rec.Email != "" {
 			s.emails[rec.Email] = key
@@ -297,9 +306,22 @@ func (s *Stub) find(kind, id, email string) *account {
 		if k, ok := s.emails[email]; ok {
 			return s.accounts[k]
 		}
-		return nil
+		return s.handmade[email]
 	}
 	return s.accounts[kind+"/"+id]
+}
+
+// MakeAccount makes an account by hand under the email, as the application's
+// administrator would, with the switch under key on, and links it to no recipient. It
+// returns false when the stub already holds an account under the email.
+func (s *Stub) MakeAccount(email, key string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.emails[email]; ok || email == "" || s.handmade[email] != nil {
+		return false
+	}
+	s.handmade[email] = &account{email: email, holds: map[string]entry{key: {kind: "switch", granted: true}}}
+	return true
 }
 
 // SwitchOff turns a switch off in the application, as a person with access to it can,
