@@ -484,7 +484,14 @@ status 2 and write `the pull code is malformed` on standard error, before it bin
 address or sends anything. `give-code` therefore waits until the process exits or
 `--listen` accepts a connection, and exits 4 when the process exited with status 2 and
 that message. The sidecar exits with status 2 for other refusals at start as well, and
-`give-code` exits 4 only for this message. `restart` starts the sidecar without a code and
+`give-code` exits 4 only for this message. A sidecar whose pairing call the console
+answers without pairing it (`proof_failed`, `no_code`, `code_proved_twice`, an answer the
+sidecar does not know, or a 400) writes `the pairing was not made` on standard error and
+exits with status 1; a call refused for the manifest waits for the file to change, and one
+answered 401 or 413 is sent again. That sidecar took the code and made its call, so
+`give-code` exits 0 and not 3: a check of readiness made after the process has exited for
+this reason does not fail the request, and the case reads from the console what the
+connector did. `restart` starts the sidecar without a code and
 without `--repair`. A pull sidecar with no pairing and no code refuses to start, so under
 pull `lose-store` stops the sidecar and deletes its store, and the next `give-code` starts
 the sidecar.

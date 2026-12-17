@@ -22,7 +22,8 @@
 # Exit status:
 #   0   done
 #   3   this driver cannot do what was asked: the case fails and says so
-#   4   give-code only: the connector refused the code before it made any call
+#   4   give-code only: the connector refused the code before it made any call (a
+#       connector that made its call and was not paired is not that: give-code exits 0)
 #   64  the verb is not one of these
 # Any other status, and a request that takes longer than --driver-timeout (five minutes
 # by default), fails the case. A request that times out kills this program and not what it
@@ -92,8 +93,13 @@ give-code)
 	#     IFS= read -r code
 	#
 	# Exit 4 when the connector refuses the code before it makes any call to the console,
-	# as it does for a code it cannot read. For the sidecar, see sidecar/README.md,
-	# "Running the conformance suite against a connector behind the sidecar".
+	# as it does for a code it cannot read. Exit 0, not 3, when the connector took the
+	# code and made its call and the console did not pair it, so that the connector then
+	# stopped: the code was given, a check that the connector is ready must not run after
+	# that and fail the request, and the case reads from the console what happened. The
+	# sidecar exits with status 1 for this and writes "the pairing was not made" on
+	# standard error. For the sidecar, see sidecar/README.md, "Running the conformance
+	# suite against a connector behind the sidecar".
 	not_written give-code
 	;;
 
