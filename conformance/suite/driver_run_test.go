@@ -258,7 +258,8 @@ func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
 			// credential and a fresh sign-in tried twice, while the switch is on and once it is off.
 			// The access case tries once more for each of the two kinds, by a fresh sign-in after
 			// the switch came back on. The case of an account made by hand opens access once, and
-			// tries it twice before the record and twice after.
+			// tries it twice before the first record and twice after each of the two records that
+			// hold only a switch that is off.
 			const offOnlyCase = "connector-obligations/off-only-record-links-no-account"
 			if got := caseOf("make-account"); got != offOnlyCase {
 				t.Errorf("make-account came for %q", got)
@@ -267,8 +268,8 @@ func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
 				t.Errorf("open-access was sent %d times, want 3", n)
 			}
 			tries := ctl.calls("try-access")
-			if len(tries) != 14 {
-				t.Errorf("try-access was sent %d times, want 14", len(tries))
+			if len(tries) != 16 {
+				t.Errorf("try-access was sent %d times, want 16", len(tries))
 			}
 			for _, c := range tries {
 				if len(c.Values) != 5 || (c.Values[4] != "kept" && c.Values[4] != "fresh") {
@@ -289,10 +290,10 @@ func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
 			if byCase[accessCase] != 4 {
 				t.Errorf("the access case counted %d times, want 4", byCase[accessCase])
 			}
-			// The case of an account made by hand counts before the record, after it, and after the
-			// record that turns the switch on.
-			if byCase[offOnlyCase] != 3 {
-				t.Errorf("the case of an account made by hand counted %d times, want 3", byCase[offOnlyCase])
+			// The case of an account made by hand counts before the records, after each of the two
+			// that hold only a switch that is off, and after the record that turns the switch on.
+			if byCase[offOnlyCase] != 4 {
+				t.Errorf("the case of an account made by hand counted %d times, want 4", byCase[offOnlyCase])
 			}
 			for _, c := range counts {
 				if len(c.Values) != 4 || c.Values[3] == "" {
