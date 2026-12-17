@@ -272,20 +272,23 @@ program answer in place of a person. The requests are:
     before the last page of the connector's full read and after it, and fails a count
     below the first;
 - while a switch is on for a recipient, open in the application the longest-lived way to
-  act through it that the application issues: a secret to sign in with (a password or an
-  application password) and a credential in use (a session or a token). Keep both in a
-  file only your driver reads, never in the connector, in the application's records or the
-  connector's store, and never on standard output, standard error or in the report. Keep a
-  credential the application can end, such as a refresh or offline token, not a
-  self-contained token the application cannot revoke. Later, after a record has turned the
-  switch off, try the act the switch allows (reading for a sign-in switch, publishing for
-  a publishing switch) twice: once with the credential you kept, and once by signing in
-  anew with the secret you kept and nothing from an earlier session. Make the recipient's
-  own request with the credential, print what the application answered, and never read the
-  switch's state or anything the connector made. Say for each whether it worked; a server
-  error, a timeout or a throttled sign-in is not an answer, and the driver exits 3 for it,
-  not "no". Both must fail once the switch is off, and both must work while it is on, or a
-  failure afterwards proves nothing.
+  act through it that the application issues: the account's own secret to sign in with, the
+  password the person signs in with, and not an application password, which going off may
+  end; and a credential in use (a session or a token). Keep both in a file only your
+  driver reads, never in the connector, in the application's records or the connector's
+  store, and never on standard output, standard error or in the report. Keep a credential
+  the application can end, such as a refresh or offline token, not a self-contained token
+  the application cannot revoke. Later, after a record has turned the switch off, try the
+  act the switch allows (reading for a sign-in switch, publishing for a publishing switch)
+  twice: once with the credential you kept, and once by signing in anew with the secret you
+  kept and nothing from an earlier session. Make the recipient's own request with the
+  credential, print what the application answered, and never read the switch's state or
+  anything the connector made. Say for each whether it worked; a server error, a timeout or
+  a throttled sign-in is not an answer, and the driver exits 3 for it, not "no". Both must
+  fail once the switch is off, and both must work while it is on, or a failure afterwards
+  proves nothing. After the record that turns the switch on again is answered `applied`,
+  sign in anew once more with the same secret: it must work without an administrator
+  setting a password, though the credential in use need not;
 
   The case tests the first switch of each kind in manifest order, one kind at a time. The
   other switches the manifest declares for that kind are on in every record, so that a
@@ -297,7 +300,14 @@ program answer in place of a person. The requests are:
   that would act later in the recipient's name through it, such as a scheduled post or job;
   use to publish or share, where that is the switch's own use; and links the recipient made
   to what is not otherwise public, where the application can turn them off and restore them.
-  It takes or destroys nothing that is held. The connector answers `applied` only once the
+  It also leaves no other way in that the application offers, one the person can use alone
+  included, such as a reset by email, a sign-in through another provider, a passkey or a
+  feed client's password, and it deletes or replaces nothing of the account but the
+  credentials it ends. When the switch comes back on, the recipient's own sign-in works
+  again without an administrator; the credentials ended need not come back. A connector
+  names, in its own documentation, the ways in that it closes, and refuses to start where
+  it can tell that a way in it cannot close is turned on. It takes or destroys nothing that
+  is held. The connector answers `applied` only once the
   application has ended these, so a connector that ends sessions after a delay waits before
   it answers. A marker the connector keeps and the application does not act on ends nothing,
   and the case fails it. Where the application's own interface cannot end a person's access,
@@ -344,7 +354,7 @@ verbs and their values are:
 | `switch-off` | `KIND ID EMAIL KEY` | turn the switch `KEY` off in the application, for the recipient |
 | `make-account` | `KIND ID EMAIL KEY` | make, in the application, by hand as its administrator would and never through the connector, the account that the switch `KEY` gates, for the person whose email address is `EMAIL`; no record has linked it |
 | `count-held` | `KIND ID EMAIL KEY` | print how many things the application holds for the recipient under `KEY`, the accounts, instances or objects the key made, on or off |
-| `open-access` | `KIND ID EMAIL KEY` | while the switch `KEY` is on for the recipient, open and keep a secret to sign in with and a credential in use |
+| `open-access` | `KIND ID EMAIL KEY` | while the switch `KEY` is on for the recipient, open and keep the account's own secret to sign in with and a credential in use |
 | `try-access` | `KIND ID EMAIL KEY MODE` | try the act `KEY` allows, with the kept credential (`MODE` `kept`) or by signing in anew with the kept secret (`fresh`); print `yes` or `no` |
 
 A driver written before `make-account` was added lacks it, and the case of an account made
@@ -356,11 +366,11 @@ prints no code. The code is on the program's standard input, on one line, and ne
 arguments; standard input is empty for every other verb. `EMAIL` is the email address the
 record for the recipient carried, empty for a workspace: find the account in the
 application by it, and not through anything the connector keeps. `count-held` prints one
-line that holds a whole number, 0 or more, and nothing else. `open-access` keeps the secret
-and the credential in a file only the program reads, found again by `KIND ID KEY`, and
+line that holds a whole number, 0 or more, and nothing else. `open-access` keeps the account's
+own secret and the credential in a file only the program reads, found again by `KIND ID KEY`, and
 prints neither; it exits 3 when the application issues no way to act through the key,
 which fails the case. `try-access` makes the recipient's own request, with the credential
-(`kept`) or after a fresh sign-in with the secret (`fresh`), and prints one line, `yes`
+(`kept`) or after a fresh sign-in with the account's own secret (`fresh`), and prints one line, `yes`
 when the application did the act and `no` when it refused, and nothing else; it never
 reads the switch's state or anything the connector made. It exits 3 when it cannot try,
 which fails the case, and for a server error, a timeout or a throttled sign-in, which are

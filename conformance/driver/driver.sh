@@ -214,10 +214,11 @@ open-access)
 	# $1, $2, $3 and $4 are as for switch-off; the switch $4 is on for the recipient, and
 	# it is the first switch of its kind in the manifest, the one the case tests (the
 	# others of the kind are on). Open in the application the longest-lived way to act
-	# through that key that it issues, as the recipient would hold it: a secret to sign in
-	# with (a password or an application password) and a credential in use (a session or a
-	# token). Keep a credential the application can end, such as a refresh or offline token,
-	# not a self-contained token it cannot revoke. Keep both in a file only this program
+	# through that key that it issues, as the recipient would hold it: the account's own
+	# secret to sign in with, the password the person signs in with, and not an application
+	# password, which going off may end; and a credential in use (a session or a token).
+	# Keep a credential the application can end, such as a refresh or offline token, not a
+	# self-contained token it cannot revoke. Keep both in a file only this program
 	# reads, found again by $1 $2 $4; never in the connector, the application's records or
 	# the connector's store, and never on standard output or error. Where the application
 	# signs in only through the console's OIDC, mint the credential as its administrator or
@@ -231,8 +232,8 @@ try-access)
 	# allows (its own use: reading for a sign-in switch, publishing for a publishing
 	# switch), by making the recipient's own request to the application:
 	#   kept   with the credential in use that open-access kept;
-	#   fresh  by signing in anew with the secret that open-access kept, and nothing from
-	#          an earlier session.
+	#   fresh  by signing in anew with the account's own secret that open-access kept, and
+	#          nothing from an earlier session.
 	# Print what the application answered as one line on standard output and nothing else:
 	# yes when it did the act, no when it refused. Never read the switch's state or
 	# anything the connector made, and print a secret or a credential nowhere. A server
@@ -243,7 +244,11 @@ try-access)
 	# publish or share, and links the recipient made to what is not otherwise public. It
 	# destroys nothing held.
 	# It answers applied only once the application has ended these, so both tries say no
-	# then; a marker the application does not act on ends nothing.
+	# then; a marker the application does not act on ends nothing. After the record that
+	# turns the switch on again is answered applied, the suite asks for a fresh try once
+	# more: it must say yes, because coming back on lifts what going off put in place and
+	# the person signs in with their own secret without an administrator. The credential in
+	# use need not work again.
 	not_written try-access
 	;;
 

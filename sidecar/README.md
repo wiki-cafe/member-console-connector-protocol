@@ -48,8 +48,11 @@ optional class the manifest does not declare.
 
 `spec/obligations.md`, "What `applied` covers, and the other answers", says when the
 code may answer `applied` and when it gives each other answer. A record that turns a
-switch off must end what the recipient holds through it ("A switch entry"), and the
-conformance suite tries it.
+switch off must end what the recipient holds through it and leave no other way in, and one
+that turns it on again must give the recipient's own sign-in back without an administrator
+("A switch entry"); the conformance suite tries both. The code's own documentation names
+the ways in it closes, and the code refuses to start where it can tell that one it cannot
+close is turned on.
 
 The local interface listens on `127.0.0.1` and `::1` only. `--listen` and `--connector`
 refuse any address that is not a loopback address.
