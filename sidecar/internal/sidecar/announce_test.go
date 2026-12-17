@@ -97,7 +97,7 @@ func TestACertificateAndKeyThatDoNotMatchRefuseTheStartAndBindNothing(t *testing
 	conn.Close()
 }
 
-func TestAManifestRefusedForAKnownClassIsShownAndAnnouncedAgainOnlyAfterTheFileChanges(t *testing.T) {
+func TestAManifestRefusedForAKnownClassIsShownAndAnnouncedAgainOnlyByARestartOrAChangeOfTheFile(t *testing.T) {
 	testRefusal(t, decode.ProblemNotAllowed, "/provider")
 }
 
