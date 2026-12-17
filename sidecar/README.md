@@ -209,7 +209,9 @@ workspace. The answer is a `ForgetResult` whose `outcome` is `"forgotten"`, writ
 the code has done what the manifest's `on_forget` value requires
 (`spec/obligations.md`, "A forget, and what each side keeps"). Any other answer, and any
 error, leaves the forget unanswered and the console sends it again, so the code carries
-it out again each time.
+it out again each time. After a lost store the code answers `forgotten` for a recipient it
+can no longer resolve, as for one it never held, though the account that link named stays
+in the application until someone deletes it there.
 
 <!-- example: forget-request -->
 ```json

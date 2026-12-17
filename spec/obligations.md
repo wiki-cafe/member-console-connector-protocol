@@ -386,7 +386,8 @@ answers the reserved person before it reads the record fails the case
 Every connector carries out a forget for a recipient identifier whatever it holds for
 it, nothing included, and answers `forgotten` to the forget and to every repeat,
 carrying it out again each time. A forget of an identifier the connector never held is
-answered `forgotten`.
+answered `forgotten`, and so is one for an identifier it no longer holds because it lost
+its store.
 
 - It answers `forgotten` only once what its `on_forget` value requires is done. Where
   the application offers no call for part of it, the connector answers once a person has
