@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -139,33 +140,67 @@ func quoted(s string) string { b, _ := json.Marshal(s); return string(b) }
 // of its own is made for each call. ok is false when the manifest declares nothing
 // that stands in for a key or step the body uses.
 func (km keyMap) adapt(text, connection, tag string, n int) (string, bool) {
+	text, lacks := km.adaptOrLack(text, connection, tag, n)
+	return text, lacks == ""
+}
+
+// adaptOrLack is adapt, and when the manifest declares nothing that stands in for a key or
+// step the body uses, it says what the manifest lacks: a switch or a limit it declares none
+// of, in the words a skipped case gives, such as "switch for a workspace".
+func (km keyMap) adaptOrLack(text, connection, tag string, n int) (adapted, lacks string) {
 	// A vector's switch is the connector's switch of the kind of holder the record is
 	// for, so that no record lists a key of the other kind of holder.
 	kind, _ := recipientOf([]byte(text))
-	sw := switchKeyFor(km, kind)
-	rules := []struct{ from, to string }{
-		{`"wikifarm_editing"`, sw},
-		{`"wikifarm_hosting"`, sw},
-		{`"wikifarm_sites"`, km.limit},
-		{`"read_only"`, km.restrictStep},
-		{`"archived"`, km.reclaimStep},
+	sw, holder := switchKeyFor(km, kind), decode.RecipientWorkspace
+	if kind == decode.RecipientPerson {
+		holder = decode.RecipientPerson
+	}
+	rules := []struct{ from, to, lacks string }{
+		{`"wikifarm_editing"`, sw, "switch for a " + holder},
+		{`"wikifarm_hosting"`, sw, "switch for a " + holder},
+		{`"wikifarm_sites"`, km.limit, "limit for a workspace"},
+		{`"read_only"`, km.restrictStep, "limit step that restricts"},
+		{`"archived"`, km.reclaimStep, "limit step that reclaims"},
 	}
 	for _, r := range rules {
 		if !strings.Contains(text, r.from) {
 			continue
 		}
 		if r.to == "" {
-			return "", false
+			return "", r.lacks
 		}
 		text = strings.ReplaceAll(text, r.from, quoted(r.to))
 	}
 	if strings.Contains(text, "wikifarm_") {
-		return "", false
+		return "", "key the vector names"
 	}
 	text = strings.ReplaceAll(text, "0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12", connection)
 	text = strings.ReplaceAll(text, `"ws-2c19"`, quoted(fmt.Sprintf("ws-%s-%d", tag, n)))
 	text = strings.ReplaceAll(text, `"person-7f3a"`, quoted(fmt.Sprintf("pr-%s-%d", tag, n)))
-	return text, true
+	return text, ""
+}
+
+// errNoSwitch is the skip of a case whose records each hold a switch, on a manifest that
+// declares none.
+var errNoSwitch = fmt.Errorf("%w: the manifest declares no switch", ErrNotApplicable)
+
+// lackingError says a vector's records cannot be made for the manifest, for want of what
+// it declares none of. It is ErrNotApplicable, as the skipped case reports.
+type lackingError struct{ what string }
+
+func (e lackingError) Error() string        { return "not applicable: the manifest declares no " + e.what }
+func (e lackingError) Is(target error) bool { return target == ErrNotApplicable }
+
+// noneOf words what the manifest lacks, each once and in the order it was first lacked,
+// as a skipped case says it: "no switch for a workspace and no limit for a workspace".
+func noneOf(lacks []string) string {
+	var seen []string
+	for _, l := range lacks {
+		if !slices.Contains(seen, l) {
+			seen = append(seen, l)
+		}
+	}
+	return "no " + strings.Join(seen, " and no ")
 }
 
 // recipientOf reads the recipient a body of an `apply` names.

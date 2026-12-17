@@ -158,7 +158,7 @@ func Start(ctx context.Context, o Options) (sc *Sidecar, err error) {
 		s.push = &pair.Push{
 			Log: o.Log, Store: s.store, Now: o.Now, Secret: o.Secret,
 			Manifest: func() *v0_1.Manifest { return s.source.Current().Manifest },
-			OnPaired: func(id, _ string) { s.startConnection(id) },
+			OnPaired: func(id, _ string) { s.startConnection(id, false) },
 		}
 		if err := s.push.Start(cfg.Repair); err != nil {
 			s.cancel()
@@ -242,6 +242,8 @@ func (s *Sidecar) closeLocal() {
 // run pairs when a pull code was given, and starts the paired connection.
 func (s *Sidecar) run(pairedID string, paired bool) {
 	defer s.cancel()
+	// A connection paired before this run began is one that restarted.
+	restarted := paired
 	if s.cfg.Transport == flags.Pull && s.cfg.PullParsed != nil {
 		p := &pair.Pull{Log: s.opts.Log, Client: s.client, Store: s.store, Source: s.source, Show: s.show, ManifestChanged: s.changed}
 		if err := p.Run(s.ctx, *s.cfg.PullParsed); err != nil {
@@ -250,10 +252,10 @@ func (s *Sidecar) run(pairedID string, paired bool) {
 			}
 			return
 		}
-		pairedID, paired = s.cfg.PullParsed.ConnectionID, true
+		pairedID, paired, restarted = s.cfg.PullParsed.ConnectionID, true, false
 	}
 	if paired {
-		s.startConnection(pairedID)
+		s.startConnection(pairedID, restarted)
 	}
 	<-s.ctx.Done()
 }
@@ -273,11 +275,12 @@ func (s *Sidecar) manifestChanged(manifestfile.Snapshot) {
 }
 
 // startConnection starts what runs while a connection is paired: it announces the
-// manifest, and again whenever the file changes. A pairing again replaces the running
+// manifest, whatever an earlier refusal of it when the connection restarted, and again
+// whenever the file changes. A pairing again replaces the running
 // announcer with one that signs with the new key. Once the first announcement is
 // answered the stream runner reads every record the console holds for the connection
 // and, under pull, the feed.
-func (s *Sidecar) startConnection(id string) {
+func (s *Sidecar) startConnection(id string, restarted bool) {
 	s.mu.Lock()
 	if s.conn != nil {
 		s.conn()
@@ -285,7 +288,7 @@ func (s *Sidecar) startConnection(id string) {
 	ctx, cancel := context.WithCancel(s.ctx)
 	s.conn = cancel
 	a := &announce.Announcer{
-		Client: s.client, Store: s.store, Source: s.source, Show: s.show, Log: s.opts.Log, ConnectionID: id,
+		Client: s.client, Store: s.store, Source: s.source, Show: s.show, Log: s.opts.Log, ConnectionID: id, AfterRestart: restarted,
 		Peer: func() (console.Peer, error) { return s.peer(id) },
 	}
 	s.announce = a

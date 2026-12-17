@@ -106,6 +106,12 @@ type Options struct {
 	// every account. A connector may make none for an account it has just made, where
 	// nothing is there to turn off.
 	LeavesOffSwitchesAlone bool
+	// KeepsTheLinkOnlyInItsStore makes the connector, once it lost its store, find an
+	// account only by the identity a record carries, as a connector does whose
+	// application has no place for the link: a record that holds only switches that are
+	// off is answered `unlinked` and changes nothing of the account, and a record that
+	// holds something links the account again.
+	KeepsTheLinkOnlyInItsStore bool
 }
 
 // Faults are rules a connector under test is made to break.
@@ -242,7 +248,7 @@ type Faults struct {
 	KeepsMissingKey bool
 	// KeepsAMarkerForASwitchThatIsOff reports a switch that is off, and reads it back off,
 	// from the entry it keeps, and ends nothing in the application: the person's sessions
-	// stay open and the application password still signs in, where a correct connector ends
+	// stay open and the person's own secret still signs in, where a correct connector ends
 	// the access the person holds through the switch (spec/obligations.md, "A switch
 	// entry").
 	KeepsAMarkerForASwitchThatIsOff bool
@@ -251,10 +257,33 @@ type Faults struct {
 	// where a correct connector destroys nothing held (spec/obligations.md, "A switch
 	// entry").
 	DeletesTheAccountWhenItsSwitchGoesOff bool
+	// LinksAnAccountByARecordThatHoldsNothing links an account the application holds under
+	// the identity a record carries when the record holds only switches that are off, and
+	// carries the record out: the account's way in ends, though no record had linked it and
+	// the record holds nothing to link it by (spec/obligations.md, "Linking an account to a
+	// recipient").
+	LinksAnAccountByARecordThatHoldsNothing bool
+	// SwitchesOffTheAccountItAnswersUnlinkedFor answers `unlinked`, once it lost its store,
+	// a record that holds only switches that are off for an account it finds by the
+	// identity, and turns the account's switches off and ends the access they gave, where
+	// a correct connector changes nothing of an account it answers `unlinked` for
+	// (spec/obligations.md, "Linking an account to a recipient").
+	SwitchesOffTheAccountItAnswersUnlinkedFor bool
+	// LinksAnAccountByARecordThatHoldsNothingAfterALostStore does the same only once the
+	// connector lost its store, as a connector does that finds every account by the
+	// identity after a loss and switches it off: a record that holds only switches that are
+	// off is answered `applied` for an account no record linked, and the account's access
+	// ends.
+	LinksAnAccountByARecordThatHoldsNothingAfterALostStore bool
+	// ReplacesTheSecretOfASwitchThatGoesOff replaces the person's own secret to sign in
+	// with when a switch goes off, as a connector does that ends sign-in by setting a random
+	// password, so that coming back on cannot restore it and the person cannot sign in
+	// until an administrator sets one (spec/obligations.md, "A switch entry").
+	ReplacesTheSecretOfASwitchThatGoesOff bool
 	// EndsOnlyTheSessionsOfASwitchThatIsOff ends the sessions in use when a switch goes off
-	// and leaves the application password working, so that a person signs in anew.
+	// and leaves the person's own secret working, so that a person signs in anew.
 	EndsOnlyTheSessionsOfASwitchThatIsOff bool
-	// EndsOnlyThePasswordOfASwitchThatIsOff ends the application password when a switch
+	// EndsOnlyThePasswordOfASwitchThatIsOff ends the person's own secret when a switch
 	// goes off and leaves the sessions in use working.
 	EndsOnlyThePasswordOfASwitchThatIsOff bool
 	// IgnoresGenerationOrder carries out a record whose generation is below one it has
@@ -548,7 +577,8 @@ type runtime struct {
 	// becomes the connector's key when the call pins.
 	codeKey ed25519.PrivateKey // push
 	// refused is set when an announcement was refused with a problem this version does
-	// not define: the connector announces again only after its manifest changes.
+	// not define: the connector announces again only after its manifest changes or after
+	// it restarts.
 	refused bool
 	// loopCancel ends the pull connector's feed loop.
 	loopCancel context.CancelFunc
@@ -572,6 +602,7 @@ type Connector struct {
 	stored         map[string]sign.Headers         // RetriesWithStoredBytes, RetriesItsPairingCallWithStoredBytes: the headers of each request's first attempt
 	callerKeys     []ed25519.PublicKey             // PinsKeyOfWrongProof: the key of every caller of `pair`
 	lost           bool                            // MakesAgainAfterLostStore: the connector lost its store at least once
+	since          *linkedSince                    // the recipients linked since the last lost store
 	forgotten      map[string][]*v0_1.ReadBackItem // ListsForgottenInReadBack: what each connection's read-back held of the recipients forgotten
 	answers        map[string]proto.Message        // AnswersARepeatedIdentifierFromItsStore: each answer to a record, by the identifier of the message
 	provedFailures map[*pairing.Verifier]int       // EndsAProvedCodeAfterFiveFailures: the failed proofs of each proved code
@@ -727,19 +758,26 @@ func (c *Connector) SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, em
 	return c.app.SwitchOff(c.ConnectionID(), r, email, key)
 }
 
+// MakeAccount makes, in the application, an account for a person by hand, as its
+// administrator would and never through the connector: no link or claim names it, and the
+// connector's store holds nothing for it.
+func (c *Connector) MakeAccount(ctx context.Context, r *v0_1.Recipient, email, key string) error {
+	return c.app.MakeAccount(c.ConnectionID(), email, key)
+}
+
 // CountHeld says how many things the application holds for a recipient under a key.
 func (c *Connector) CountHeld(ctx context.Context, r *v0_1.Recipient, email, key string) (int64, error) {
 	return c.app.Held(c.ConnectionID(), r, email, key), nil
 }
 
 // keptAccess is what the driver keeps of the access it opened for a recipient: the
-// application password to sign in with and the session in use. It lives with the driver and not in the
-// connector's store, so a connector that loses its store loses none of it.
+// person's own secret to sign in with and the session in use. It lives with the driver and
+// not in the connector's store, so a connector that loses its store loses none of it.
 type keptAccess struct{ secret, session string }
 
 func keptKey(r *v0_1.Recipient, key string) string { return r.GetKind() + "/" + r.GetId() + "/" + key }
 
-// OpenAccess opens, in the application, an application password and a session for the
+// OpenAccess opens, in the application, the person's own secret and a session for the
 // recipient through the key, which is on, and keeps both.
 func (c *Connector) OpenAccess(ctx context.Context, r *v0_1.Recipient, email, key string) error {
 	secret, session, err := c.app.OpenAccess(c.ConnectionID(), r, email, key)
@@ -755,7 +793,7 @@ func (c *Connector) OpenAccess(ctx context.Context, r *v0_1.Recipient, email, ke
 	return nil
 }
 
-// KeptSecrets returns every application password and session the driver kept, so that a
+// KeptSecrets returns every secret and session the driver kept, so that a
 // test can look for them in what the suite wrote.
 func (c *Connector) KeptSecrets() []string {
 	c.mu.Lock()
@@ -832,6 +870,7 @@ func (c *Connector) LoseStore(ctx context.Context) error {
 	c.stop()
 	c.mu.Lock()
 	c.lost = true
+	c.since = &linkedSince{}
 	c.mu.Unlock()
 	if err := c.newIdentity(); err != nil {
 		return err
@@ -1424,10 +1463,10 @@ func (c *Connector) storeLocked(connection string) *applyloop.MemoryStore {
 func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	c.mu.Lock()
 	store := c.storeLocked(connection)
-	lost := c.lost
+	lost, since := c.lost, c.since
 	c.mu.Unlock()
 	m := c.opts.Manifest
-	app := c.app.forConnection(connection, c.opts.Faults.KeepsAMarkerForASwitchThatIsOff || c.opts.Faults.EndsOnlyThePasswordOfASwitchThatIsOff, c.opts.Faults.KeepsAMarkerForASwitchThatIsOff || c.opts.Faults.EndsOnlyTheSessionsOfASwitchThatIsOff)
+	app := c.app.forConnection(connection, c.opts.Faults.KeepsAMarkerForASwitchThatIsOff || c.opts.Faults.EndsOnlyThePasswordOfASwitchThatIsOff, c.opts.Faults.KeepsAMarkerForASwitchThatIsOff || c.opts.Faults.EndsOnlyTheSessionsOfASwitchThatIsOff, c.opts.Faults.ReplacesTheSecretOfASwitchThatGoesOff)
 	if c.opts.LeavesOffSwitchesAlone {
 		app = quietOff{app}
 	}
@@ -1440,8 +1479,17 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	if c.opts.Faults.DeletesTheAccountWhenItsSwitchGoesOff {
 		app = deletingOff{app}
 	}
+	if c.opts.Faults.LinksAnAccountByARecordThatHoldsNothing || (c.opts.Faults.LinksAnAccountByARecordThatHoldsNothingAfterALostStore && lost) {
+		app = linkingByNothing{Application: app, a: c.app, connection: connection}
+	}
 	if c.opts.Faults.AppliesHalfARecord {
 		app = lenient{app}
+	}
+	if c.opts.KeepsTheLinkOnlyInItsStore && lost {
+		app = identityOnly{Application: app, since: since, connection: connection}
+	}
+	if c.opts.Faults.SwitchesOffTheAccountItAnswersUnlinkedFor && lost {
+		app = unlinkingAndEnding{Application: identityOnly{Application: app, since: since, connection: connection}, a: c.app, since: since, connection: connection}
 	}
 	if c.opts.Faults.MakesAgainAfterLostStore && lost {
 		app = remaking{Application: app, a: c.app, connection: connection}

@@ -249,8 +249,13 @@ request"):
 | --- | --- | --- |
 | 401 | `unauthenticated` | the message was not accepted: its headers, its timestamp, the connection it names or its signature failed; it carries `WWW-Authenticate: Webhook-Signature` |
 | 413 | `resource_exhausted` | the receiver answers it for a body larger than the bound of `transports.md`; anything in front of the receiver, such as a proxy, may answer it for a body larger than its own limit, which can be lower |
-| 400 | `invalid_argument` | the body does not decode or is not one JSON object, or, once its signature verified, names another operation or major than the endpoint's |
+| 400 | `invalid_argument` | the body does not decode or is not one JSON object, or, once its signature verified, names another operation or major than the endpoint's, or holds a record the receiver refuses, such as one whose entry kind or recipient kind it does not know |
 
 A 413 from anything in front of the receiver need not carry a Connect body, and a
 sender acts on the HTTP status alone, whatever the body. What a sender does after each
 is in `transports.md`.
+
+A receiver gives a protocol error under push as the 400 `invalid_argument` answer above,
+and under pull, where a feed item has no error answer, by applying nothing and leaving the
+item unanswered and shown. Either counts as not done, and the console offers a record
+again by the rule of `transports.md`, "A record offered again".

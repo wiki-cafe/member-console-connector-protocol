@@ -86,7 +86,23 @@ type AccessChecker interface {
 	TryAccess(ctx context.Context, r *v0_1.Recipient, email, key string, fresh bool) (bool, error)
 }
 
+// AccountMaker is what a Driver offers when it can make an account in the application by
+// hand, as the application's administrator would: the wire cannot show that a record that
+// holds only switches that are off linked an account that already existed, so the case
+// about such a record asks the connector's author for the account. A Driver that does not
+// offer it fails the case, as one that offers no EntryRefuser does.
+type AccountMaker interface {
+	// MakeAccount makes, in the application, the account that the switch under key gates,
+	// for the person whose record will carry email, and never through the connector: in
+	// the application's administration, through its own interface, or in its database. No
+	// record has linked the account, and the connector keeps no link or claim for it. r is
+	// the recipient the suite sends records for next, which the driver uses to find again
+	// what it keeps for the account; the account itself belongs to no recipient.
+	MakeAccount(ctx context.Context, r *v0_1.Recipient, email, key string) error
+}
+
 var (
+	errNoAccountMaker  = errors.New("the case could not be run: the driver cannot make an account in the application by hand")
 	errNoAccessChecker = errors.New("the case could not be run: the driver cannot open and try a way to act through a switch")
 	errNoCounter       = errors.New("the case could not be run: the driver cannot say how many things the application holds")
 	errNoRefuser       = errors.New("the case could not be run: the driver cannot make the connector's calls that change a key fail")
@@ -135,8 +151,12 @@ func (d stdinDriver) CountHeld(ctx context.Context, r *v0_1.Recipient, email, ke
 	return int64(n), nil
 }
 
+func (d stdinDriver) MakeAccount(ctx context.Context, r *v0_1.Recipient, email, key string) error {
+	return d.askOrSkip(ctx, fmt.Sprintf("make, in the application, by hand as its administrator would and never through the connector, the account that the switch %s gates, for the %s %s%s; no record has linked it", key, r.Kind, r.Id, withEmail(email)))
+}
+
 func (d stdinDriver) OpenAccess(ctx context.Context, r *v0_1.Recipient, email, key string) error {
-	return d.askOrSkip(ctx, fmt.Sprintf("open, in the application, for the %s %s%s, whose switch %s is on, the longest-lived way to act through it that the application issues: a secret to sign in with (a password or an application password) and a credential in use (a session or a token). Keep both yourself, never in the connector", r.Kind, r.Id, withEmail(email), key))
+	return d.askOrSkip(ctx, fmt.Sprintf("open, in the application, for the %s %s%s, whose switch %s is on, the longest-lived way to act through it that the application issues: the account's own secret to sign in with, the password the person signs in with and not an application password, and a credential in use (a session or a token). Keep both yourself, never in the connector", r.Kind, r.Id, withEmail(email), key))
 }
 
 func (d stdinDriver) TryAccess(ctx context.Context, r *v0_1.Recipient, email, key string, fresh bool) (bool, error) {

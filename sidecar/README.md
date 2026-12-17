@@ -21,10 +21,12 @@ The code writes a manifest file in the version the sidecar's build supports, as
 by writing a new file beside it and renaming that over it (a file written in place can be
 read while it is empty). It serves three paths on the loopback address given by
 `--connector`. Under push it also calls the sidecar's local interface on `--listen` for a
-push code, which the operator enters in the console. The author chooses the transport as
-`spec/transports.md` says, and passes it to the sidecar as `--transport`. Every request and
-answer is JSON, every 64-bit number in it is a JSON string, as on the wire, and a count the
-application does not know is left out, never `0`.
+push code, which the operator enters in the console. The author passes the transport as
+`--transport`: start with `pull`, which needs no address or certificate of the connector's
+own, and use `push` only when the console can call an https address of it (the root README's
+"Writing a connector", step 1). Every request and answer is JSON, every 64-bit number in it
+is a JSON string, as on the wire, and a count the application does not know is left out,
+never `0`.
 
 | Call | Path | Body | Answer |
 | --- | --- | --- | --- |
@@ -46,8 +48,11 @@ optional class the manifest does not declare.
 
 `spec/obligations.md`, "What `applied` covers, and the other answers", says when the
 code may answer `applied` and when it gives each other answer. A record that turns a
-switch off must end what the recipient holds through it ("A switch entry"), and the
-conformance suite tries it.
+switch off must end what the recipient holds through it and leave no other way in, and one
+that turns it on again must give the recipient's own sign-in back without an administrator
+("A switch entry"); the conformance suite tries both. The code's own documentation names
+the ways in it closes, and the code refuses to start where it can tell that one it cannot
+close is turned on.
 
 The local interface listens on `127.0.0.1` and `::1` only. `--listen` and `--connector`
 refuse any address that is not a loopback address.
@@ -174,7 +179,11 @@ The body is a `ReadBackItem` (`operations.proto`) with the `recipient` and, in
 `entitlements`, one object for each key the sidecar holds for it, each naming only `key`.
 The sidecar sends no `applied_generation` or `begun_generation` in it.
 The answer is a `ReadBackItem` too, and the code writes only `entitlements`, in the form of
-the answer above without `moved`, which the sidecar drops from a read-back.
+the answer above without `moved`, which the sidecar drops from a read-back. The code
+reports what the application holds for each key at that moment, read from the application
+and never from a marker, a flag or a copy it keeps itself: an answer that comes from the
+code's own state still says a switch is on after an administrator turned it off in the
+application.
 
 <!-- example: counts-request -->
 ```json
@@ -200,7 +209,9 @@ workspace. The answer is a `ForgetResult` whose `outcome` is `"forgotten"`, writ
 the code has done what the manifest's `on_forget` value requires
 (`spec/obligations.md`, "A forget, and what each side keeps"). Any other answer, and any
 error, leaves the forget unanswered and the console sends it again, so the code carries
-it out again each time.
+it out again each time. After a lost store the code answers `forgotten` for a recipient it
+can no longer resolve, as for one it never held, though the account that link named stays
+in the application until someone deletes it there.
 
 <!-- example: forget-request -->
 ```json
@@ -262,13 +273,17 @@ specification rules about that link:
 - Whatever the application has no place for, the code keeps in a store of its own, which a
   lost store takes with it. The sidecar then reads every record of the connection again
   and posts each to `/records`, where the code resolves the account by the identity again
-  and makes nothing twice.
+  and makes nothing twice. A link the code kept only there ends with the loss, and a link
+  kept in a place the application offers survives it. For an account the code finds only by
+  the identity, a record of switches that are all off is then answered `unlinked` and the
+  code changes nothing of that account (`spec/obligations.md`, "Linking an account to a
+  recipient"); a record that holds something links the account again.
 - The code takes no account out because no record covers it, except one an operator named
   in a confirmed request, and never the application's administrators or its own
   credentials (`spec/obligations.md`, "Linking an account to a recipient"). That holds
   before and after a lost store alike.
-- A link ends with a forget, when the application no longer has the account, or when an
-  operator ends or moves it.
+- A link ends with a forget, when the application no longer has the account, when an
+  operator ends or moves it, or when a lost store takes a link the code kept nowhere else.
 
 ## Flags
 
@@ -482,10 +497,21 @@ status 2 and write `the pull code is malformed` on standard error, before it bin
 address or sends anything. `give-code` therefore waits until the process exits or
 `--listen` accepts a connection, and exits 4 when the process exited with status 2 and
 that message. The sidecar exits with status 2 for other refusals at start as well, and
-`give-code` exits 4 only for this message. `restart` starts the sidecar without a code and
-without `--repair`. A pull sidecar with no pairing and no code refuses to start, so under
-pull `lose-store` stops the sidecar and deletes its store, and the next `give-code` starts
-the sidecar.
+`give-code` exits 4 only for this message. A sidecar whose pairing call ends without a
+pairing writes `the pairing was not made` on standard error and exits with status 1. That
+is any outcome but `paired` and a refusal for the manifest (`proof_failed`, `no_code`,
+`code_proved_twice` or one the sidecar does not know), any HTTP status other than 200,
+401, 413, 429 and 503, a 200 answer whose body does not decode, an answer signed by
+another key than the code's, and a `paired` answer whose `answer_proof` does not verify. A
+call refused for the manifest waits for the file to change. One answered 401, 413, 429 or
+503, not answered, answered with an unsigned message or a header or timestamp that fails
+its check, or answered for another request, is sent again. A sidecar that ends without a
+pairing took the code and made its call, so `give-code` exits 0 and not 3: a check of
+readiness made after the process has exited for this reason does not fail the request, and
+the case reads from the console what the connector did. `restart` starts the sidecar
+without a code and without `--repair`. A pull sidecar with no pairing and no code refuses
+to start, so under pull `lose-store` stops the sidecar and deletes its store, and the next
+`give-code` starts the sidecar.
 
 ## The gate's test doubles
 
@@ -504,15 +530,20 @@ beside it (`<store>.lock`). It holds, for each connection identifier, the consol
 the sidecar's own key, the latest refused manifest, under push the console's base, the
 highest generation begun and the highest carried out whole for each recipient, the
 identifiers of forgotten recipients, and under pull the feed position reached. A restart
-keeps all of it, and a pull sidecar's first poll after a restart names that position. The
-sidecar saves a position only once it has answered every item before it, except an item
-whose `op` is outside the list, which it answers nothing for, and an apply item that a
-later apply item of the same record settles. An item that the code refused or did not
-finish, or whose answer the console refused, stays unanswered and holds the position back
-until a later answer settles it, a full read after `position_lost` ends, or the sidecar
-restarts. When the first full read ends while an item is unanswered, the sidecar saves the
-position the feed began from, not the one the read's last first page gave. Keep the file
-private: it holds the sidecar's private key.
+keeps all of it, and a pull sidecar's first poll after a restart names that position. A
+restart announces the manifest again before any other request (`spec/obligations.md`, "The
+store, and a loss of it"), whether or not the store holds the console's refusal of the
+file: the console answers again, and a refusal is shown and kept again. A pairing again
+clears the refusal, and an answer of the console to other content clears or replaces it,
+so it holds back an announcement only when the file returns to the refused bytes before
+the console answered other content. The sidecar saves a position only once it has answered
+every item before it, except an item whose `op` is outside the list, which it answers
+nothing for, and an apply item that a later apply item of the same record settles. An item
+that the code refused or did not finish, or whose answer the console refused, stays
+unanswered and holds the position back until a later answer settles it, a full read after
+`position_lost` ends, or the sidecar restarts. When the first full read ends while an item
+is unanswered, the sidecar saves the position the feed began from, not the one the read's
+last first page gave. Keep the file private: it holds the sidecar's private key.
 
 The sidecar holds an exclusive lock on the store while it runs, and a second sidecar on
 the same store refuses to start. On an update, stop the old process and wait for it to

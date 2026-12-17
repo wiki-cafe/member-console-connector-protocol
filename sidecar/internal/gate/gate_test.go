@@ -146,10 +146,12 @@ func (s *sidecarRun) run(code string, repair bool) {
 }
 
 // corrected does what an operator does once the console refused the manifest: it
-// changes the file. The sidecar announces a refused manifest again only after the file
-// changes, a restart included, and the suite refuses manifests on purpose; a manifest
-// that was not refused since the last call is left as it is. Call it with the sidecar
-// stopped.
+// changes the file. A pairing the console refused for the manifest is made again only
+// once the file changes (a pull sidecar's call waits for it; under push the operator
+// pairs with a new code once it does), and the suite refuses manifests on purpose; a
+// manifest that was not refused since the last call is left as it is. A restart needs no
+// change of the file: the sidecar announces the manifest after each restart. Call it with
+// the sidecar stopped.
 func (s *sidecarRun) corrected() {
 	n := strings.Count(s.output(), "op=announce outcome=refused") + strings.Count(s.output(), "op=pair outcome=refused")
 	if n == s.refusals {
@@ -338,7 +340,6 @@ func (s *sidecarRun) control(stub *Stub) http.Handler {
 		switch req.Verb {
 		case "restart":
 			s.stop()
-			s.corrected()
 			s.start("")
 		case "lose-store":
 			s.stop()
@@ -368,6 +369,10 @@ func (s *sidecarRun) control(stub *Stub) http.Handler {
 		case "switch-off":
 			if want(4) {
 				stub.SwitchOff(v[0], v[1], v[2], v[3])
+			}
+		case "make-account":
+			if want(4) && !stub.MakeAccount(v[2], v[3]) {
+				ans.Exit, ans.Err = exitCannot, "the stub holds an account under the email already\n"
 			}
 		case "count-held":
 			if want(4) {

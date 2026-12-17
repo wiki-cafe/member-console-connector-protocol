@@ -528,6 +528,7 @@ var (
 	switchOff = regexp.MustCompile(`turn the switch (\S+) off in the application, without a record, for the (\S+) (\S+)(?: \(email (\S+)\))? \(`)
 	pullCode  = regexp.MustCompile(`https://\S+#k=\S+`)
 	countHeld = regexp.MustCompile(`count the things the application holds for the (\S+) (\S+)(?: \(email (\S+)\))? under the key (\S+)\n`)
+	makeAcc   = regexp.MustCompile(`^make, in the application, by hand .* the switch (\S+) gates, for the (\S+) (\S+?)(?: \(email (\S+)\))?; no record`)
 	openAcc   = regexp.MustCompile(`^open, in the application, for the (\S+) (\S+?)(?: \(email (\S+)\))?, whose switch (\S+) is on`)
 	tryAcc    = regexp.MustCompile(`^try the act the switch (\S+) allows \([^)]*\) for the (\S+) (\S+?)(?: \(email (\S+)\))?, (with the credential|by signing in anew)`)
 )
@@ -569,6 +570,9 @@ func author(t *testing.T, conn *fixture.Connector, stderr io.Reader, stdin io.Wr
 			case strings.HasPrefix(what, "turn the switch"):
 				m := switchOff.FindStringSubmatch(what)
 				derr = conn.SwitchOffDirectly(ctx, &v0_1.Recipient{Kind: m[2], Id: m[3]}, m[4], m[1])
+			case strings.HasPrefix(what, "make, in the application"):
+				m := makeAcc.FindStringSubmatch(what)
+				derr = conn.MakeAccount(ctx, &v0_1.Recipient{Kind: m[2], Id: m[3]}, m[4], m[1])
 			case strings.HasPrefix(what, "count the things"):
 				m := countHeld.FindStringSubmatch(what + "\n")
 				var n int64

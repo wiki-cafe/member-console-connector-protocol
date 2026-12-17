@@ -50,12 +50,13 @@ the application holds under it.
 
 ## Every entry names its kind
 
-Every entry of a record carries `kind`, `switch` or `limit`. `allowance` and `balance`
-are reserved for later versions. A connector applies nothing of a record whose entry
-kind or recipient kind is absent, empty, `null` or unknown to it, and answers with a
-protocol error and not `applied`. It does not guess a kind from the entry's other
-fields. A record that holds one valid switch entry and one entry whose `kind` is
-`balance` has neither entry applied. The recipient kinds are `person` and `workspace`.
+Every entry of a record carries `kind`, `switch` or `limit`. `allowance` and `balance` are
+reserved for later versions. A connector applies nothing of a record whose entry kind or
+recipient kind is absent, empty, `null` or unknown to it, and answers with a protocol
+error and not `applied` (`json-spelling.md`, "Errors"). It does not guess a kind from the
+entry's other fields. A record that holds one valid switch entry and one entry whose
+`kind` is `balance` has neither entry applied. The recipient kinds are `person` and
+`workspace`.
 
 ## A switch entry
 
@@ -84,6 +85,21 @@ completely, such as a suspension that purges data, or a change of visibility tha
 deletes stars or detaches forks. What the recipient made public stays reachable as the
 key's `while_off` says (`manifest.md`). The connector answers `applied` only once the
 application has ended these.
+
+A switch that goes off leaves the recipient no way in that the instance offers by which to
+act through it, a way the person can use alone included, such as a reset by email, a
+sign-in through another provider, a passkey or a feed client's password. A connector names,
+in its own documentation, the ways in that it closes, and refuses to start where it can
+tell that a way in it cannot close is turned on.
+
+Going off deletes or replaces nothing of the account but the sessions, tokens, keys and
+application passwords it ends: the person's own password, settings and integrations stay.
+
+Coming back on lifts what going off put in place, so that the recipient's own sign-in
+works again without an administrator. The sessions, tokens, keys and application
+passwords going off ended need not come back. What coming back on needs is kept in the
+application wherever the application has a place for it, so that a lost store does not
+leave the recipient locked out.
 
 Nothing held through the switch is taken or destroyed because it went off. A thing its
 holder cannot reach because the access is off, other than one in the state the
@@ -300,7 +316,12 @@ changes the application's permission settings only when an operator asks.
 - An account stays with the recipient it is linked to. Another recipient whose identity
   resolves to it gets nothing through it, and its apply result is `linked_elsewhere`.
 - A link ends with a forget, when the connector finds that the application no longer
-  has the account, or when an operator ends or moves it.
+  has the account, when an operator ends or moves it, or when the connector loses its
+  store and kept the link nowhere else ("The store, and a loss of it", below). After
+  such a loss, a record that holds only switches that are off is answered `unlinked` for
+  an account found only by the recipient's identity, and the connector changes nothing
+  of that account. A record that holds something links the account again under the
+  first rule above.
 - A connector takes no account out because no record covers it, except those an
   operator named in a confirmed request, and never the application's administrators or
   its own credentials. Until it has read the last page of a full read after losing its
@@ -320,12 +341,16 @@ A connector keeps its store under the connection identifier it was paired to and
 it for no other connection. After losing its store, or restoring it from a backup, it
 reads every record of its connection (`transports.md`). As it reads, it applies, by
 generation, what each record it has read or been sent gives or takes away, finding the
-account by the resolution it uses. It finds each thing it made, and that thing's
-holder, by identifiers the console sent, kept in the application where the application
-allows, and makes nothing twice. A connector paired to a second connection identifier
-applies nothing from the first. A connector that restarts keeps its key and its store
-and announces its manifest again before it sends any other request; under pull it also
-keeps its feed position (`transports.md`, "Under pull, the connector reads a feed").
+account by the resolution it uses; a record that holds only switches that are off changes
+nothing of an account found only by the recipient's identity ("Linking an account to a
+recipient"). It finds each thing it made, and that thing's holder, by identifiers the
+console sent, kept in the application where the application allows, and makes nothing
+twice. It keeps the link from a recipient to its account in the application wherever the
+application has a place for it, so that a lost store does not end the link. A connector
+paired to a second connection identifier applies nothing from the first. A connector that
+restarts keeps its key and its store and announces its manifest again before it sends any
+other request; under pull it also keeps its feed position (`transports.md`, "Under pull,
+the connector reads a feed").
 
 ### One connector per connection
 
@@ -362,7 +387,8 @@ answers the reserved person before it reads the record fails the case
 Every connector carries out a forget for a recipient identifier whatever it holds for
 it, nothing included, and answers `forgotten` to the forget and to every repeat,
 carrying it out again each time. A forget of an identifier the connector never held is
-answered `forgotten`.
+answered `forgotten`, and so is one for an identifier it no longer holds because it lost
+its store.
 
 - It answers `forgotten` only once what its `on_forget` value requires is done. Where
   the application offers no call for part of it, the connector answers once a person has

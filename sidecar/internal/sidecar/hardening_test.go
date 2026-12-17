@@ -204,11 +204,12 @@ func TestARestartDuringTheFullReadReadsEveryRecordAgain(t *testing.T) {
 
 // A refusal is kept beside the hash of the file it refused; pairing again clears it, so
 // the same file is announced again, as after a pairing again the console holds no
-// announcement of it.
+// announcement of it. The console refuses the first two announcements, the second being
+// the restart's, so that a pairing that kept the refusal sends nothing a third time.
 func TestPairingAgainClearsARefusalAndTheSameFileIsAnnouncedAgain(t *testing.T) {
 	r := newRig(t)
 	r.console.AnnounceAnswer = func(n int, _ *v0_1.Manifest) *v0_1.AnnounceResult {
-		if n == 1 {
+		if n <= 2 {
 			return &v0_1.AnnounceResult{Outcome: decode.AnnounceRefused, Problem: decode.ProblemNotAllowed, Field: "/provider"}
 		}
 		return &v0_1.AnnounceResult{Outcome: decode.AnnounceStaged}
@@ -220,8 +221,10 @@ func TestPairingAgainClearsARefusalAndTheSameFileIsAnnouncedAgain(t *testing.T) 
 	sc.Close()
 
 	sc = r.start(r.args(flags.Push, "--repair")...)
+	eventually(t, "the restart's announcement, refused again", func() bool { return len(r.console.Announces()) == 2 })
+	time.Sleep(50 * time.Millisecond)
 	r.pairPush(sc)
-	eventually(t, "the announcement after pairing again", func() bool { return len(r.console.Announces()) == 2 })
+	eventually(t, "the announcement after pairing again", func() bool { return len(r.console.Announces()) == 3 })
 }
 
 // The steps of the manifest the console answered `unchanged` are kept, and a manifest it

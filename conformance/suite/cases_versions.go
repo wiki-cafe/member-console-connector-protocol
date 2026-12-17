@@ -65,7 +65,7 @@ func otherMajorRefused(t *T) error {
 		kind, key = decode.RecipientPerson, km.person
 	}
 	if key == "" {
-		return ErrNotApplicable
+		return errNoSwitch
 	}
 	r := t.recipient(kind)
 	body, err := t.ApplyBody(t.record(r, 1, onSwitch(key)))
@@ -413,7 +413,7 @@ func applyWithBodyFor(t *T, name string, add func([]byte) ([]byte, error), id fu
 		kind, key = decode.RecipientPerson, km.person
 	}
 	if key == "" {
-		return nil, "", ErrNotApplicable
+		return nil, "", errNoSwitch
 	}
 	r := t.recipient(kind)
 	rec := t.record(r, 1, onSwitch(key))
@@ -531,7 +531,7 @@ func closedListValues(t *T) error {
 		return refused
 	}
 	if accepted != nil && refused != nil {
-		return ErrNotApplicable
+		return errNoSwitch
 	}
 	return nil
 }
@@ -549,7 +549,7 @@ func reservedKindsRefused(t *T) error {
 		kind, key = decode.RecipientPerson, km.person
 	}
 	if key == "" {
-		return ErrNotApplicable
+		return errNoSwitch
 	}
 	spells := []struct {
 		name   string
@@ -636,7 +636,7 @@ func feedOperationUnknown(t *T) error {
 		kind, key = decode.RecipientPerson, km.person
 	}
 	if key == "" {
-		return ErrNotApplicable
+		return errNoSwitch
 	}
 	sent := map[string]string{}
 	for _, op := range []any{reserved.ListValue, nil} {

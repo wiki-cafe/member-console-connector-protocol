@@ -53,7 +53,7 @@ const DefaultDriverTimeout = 5 * time.Minute
 //	program VERB [-- VALUE...]
 //
 // The verbs are restart, lose-store, give-code, show-code, refuse-entry, allow-entries,
-// switch-off, count-held, open-access and try-access. A code goes to the program on its standard input, one line,
+// switch-off, make-account, count-held, open-access and try-access. A code goes to the program on its standard input, one line,
 // and never in its arguments, which other processes can read. The program exits 0 when
 // it did what was asked, 3 when it cannot, 4 when the connector refused the code (give-code
 // alone) and 64 when it does not know the verb; any other status is a failure of the
@@ -331,6 +331,11 @@ func (d *commandDriver) AllowEntries(ctx context.Context) error {
 
 func (d *commandDriver) SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, email, key string) error {
 	_, err := d.call(ctx, "", "switch-off", r.GetKind(), r.GetId(), email, key)
+	return cannotRun(err)
+}
+
+func (d *commandDriver) MakeAccount(ctx context.Context, r *v0_1.Recipient, email, key string) error {
+	_, err := d.call(ctx, "", "make-account", r.GetKind(), r.GetId(), email, key)
 	return cannotRun(err)
 }
 

@@ -169,7 +169,8 @@ message AnnounceResult {
   //
   // A connector reads a class it does not know as a refusal it cannot correct by
   // itself: it shows problem and field, and announces again only after its
-  // manifest changes. The refusal never carries the value the connector sent.
+  // manifest changes or after it restarts. The refusal never carries the value the
+  // connector sent.
   string problem = 6 [(membcons.connector.closed_list) = {values: ["unsupported_version", "unknown_field", "unknown_value", "missing", "not_allowed", "duplicate", "invalid_value"]}];
 
   // field is, on `refused`, an RFC 6901 JSON Pointer into the manifest built only

@@ -53,7 +53,7 @@ reading:
 | an acquire's answer (a message of the version that first publishes the usage messages) | a refusal |
 | a connector's answer to a push or to a lifecycle request | not done, retried and shown |
 | `next_action` | none |
-| the `problem` of a refused manifest | a refusal the connector cannot correct by itself: it shows `problem` and `field` and announces again only after its manifest changes |
+| the `problem` of a refused manifest | a refusal the connector cannot correct by itself: it shows `problem` and `field` and announces again only after its manifest changes or after it restarts |
 | the `outcome` of a `pair_result` | not paired: the receiver pins nothing, shows it, and makes no further call with that code |
 | a report of whether the console is the only way in | not known |
 | region data (published by the version that first sends it) | the element's declared fallback, or nothing |

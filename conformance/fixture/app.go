@@ -22,7 +22,11 @@ type Application struct {
 	mu       sync.Mutex
 	accounts map[string]*account
 	emails   map[string]string // identity email -> account key
-	refused  map[string]bool   // keys whose entries the application refuses to hold
+	// handmade holds the accounts an administrator made by hand, which no record linked, by
+	// connection and email. A record that gives its recipient something to hold links one
+	// of them, found by the email the record carries.
+	handmade map[string]*account
+	refused  map[string]bool // keys whose entries the application refuses to hold
 }
 
 type account struct {
@@ -35,11 +39,12 @@ type account struct {
 	access map[string]*access
 }
 
-// access is what the application issued for acting through one key: an application
-// password, the sessions in use, and whether the application still accepts the password.
-// A switch going off ends the sessions and the application password, which are what the
-// person holds through the switch (spec/obligations.md, "A switch entry"); every other
-// thing the account holds stays.
+// access is what the application issued for acting through one key: the person's own secret
+// to sign in with, the sessions in use, and whether the application still accepts the
+// secret. A switch going off ends the sessions and closes the sign-in, which are what the
+// person holds through the switch, and replaces nothing of the account; coming back on
+// lets the same secret work again, and the sessions stay ended (spec/obligations.md, "A
+// switch entry"); every other thing the account holds stays.
 type access struct {
 	secret        string
 	sessions      map[string]bool
@@ -48,7 +53,7 @@ type access struct {
 
 // NewApplication returns an application with no account.
 func NewApplication() *Application {
-	return &Application{accounts: map[string]*account{}, emails: map[string]string{}, refused: map[string]bool{}}
+	return &Application{accounts: map[string]*account{}, emails: map[string]string{}, handmade: map[string]*account{}, refused: map[string]bool{}}
 }
 
 func accountKey(connection string, r *v0_1.Recipient) string {
@@ -93,8 +98,38 @@ func (a *Application) byEmailOrRecipient(connection string, r *v0_1.Recipient, e
 			}
 			return nil
 		}
+		if acc := a.handmade[handmadeKey(connection, email)]; acc != nil {
+			return acc
+		}
 	}
 	return a.accounts[accountKey(connection, r)]
+}
+
+func handmadeKey(connection, email string) string { return connection + "/" + email }
+
+// MakeAccount makes, as the application's administrator would, an account under the email
+// for a person, with the switch under key on, and links it to no recipient.
+func (a *Application) MakeAccount(connection, email, key string) error {
+	if email == "" {
+		return errNoEmail
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if _, ok := a.emails[email]; ok || a.handmade[handmadeKey(connection, email)] != nil {
+		return errAccountExists
+	}
+	a.handmade[handmadeKey(connection, email)] = &account{
+		email: email, extra: map[string]int64{},
+		holds: map[string]decode.Entry{key: {Kind: decode.KindSwitch, Key: key, Granted: true}},
+	}
+	return nil
+}
+
+// hasHandmade says whether an account made by hand carries the email.
+func (a *Application) hasHandmade(connection, email string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return email != "" && a.handmade[handmadeKey(connection, email)] != nil
 }
 
 // Held counts the things the application holds for a recipient under a key: the account
@@ -117,7 +152,7 @@ func (a *Application) Held(connection string, r *v0_1.Recipient, email, key stri
 	return n
 }
 
-// OpenAccess issues, for the recipient's account, an application password and a session,
+// OpenAccess issues, for the recipient's account, the person's own secret and a session,
 // as the application does for a person it lets act through the key. It fails when the
 // application holds no account for the recipient or the switch under key is not on.
 func (a *Application) OpenAccess(connection string, r *v0_1.Recipient, email, key string) (secret, session string, err error) {
@@ -156,8 +191,8 @@ func (a *Application) Act(connection string, r *v0_1.Recipient, email, key, sess
 	return acc.access[key].sessions[session]
 }
 
-// SignIn signs in anew through the key with the application password and returns a new
-// session, or nothing when the application refuses the password.
+// SignIn signs in anew through the key with the person's own secret and returns a new
+// session, or nothing when the application refuses the secret.
 func (a *Application) SignIn(connection string, r *v0_1.Recipient, email, key, secret string) (string, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -188,7 +223,14 @@ func (acc *account) endAccess(key string, sessions, password bool) {
 	}
 }
 
-// allowAccess lets the application password work again; the sessions it ended stay ended.
+// replaceSecret sets another secret under key, which nobody holds.
+func (acc *account) replaceSecret(key string) {
+	if ac := acc.access[key]; ac != nil {
+		ac.secret = token("secret")
+	}
+}
+
+// allowAccess lets the person's own secret work again; the sessions it ended stay ended.
 // The caller holds the lock.
 func (acc *account) allowAccess(key string) {
 	if ac := acc.access[key]; ac != nil {
@@ -228,17 +270,21 @@ func (a *Application) TakeOutAll(connection string) {
 
 // forConnection returns the application as the apply loop of one connection sees it.
 // The connector ends the access a switch gives when it turns the switch off: the sessions
-// in use and the application password. keepsSessions and keepsPassword make it end one of
+// in use and the person's own secret. keepsSessions and keepsPassword make it end one of
 // the two or neither, as a connector does that keeps a marker the application does not act
 // on.
-func (a *Application) forConnection(connection string, keepsSessions, keepsPassword bool) applyloop.Application {
-	return connected{a: a, connection: connection, keepsSessions: keepsSessions, keepsPassword: keepsPassword}
+func (a *Application) forConnection(connection string, keepsSessions, keepsPassword, replacesSecret bool) applyloop.Application {
+	return connected{a: a, connection: connection, keepsSessions: keepsSessions, keepsPassword: keepsPassword, replacesSecret: replacesSecret}
 }
 
 type connected struct {
 	a                            *Application
 	connection                   string
 	keepsSessions, keepsPassword bool
+	// replacesSecret replaces the person's own secret when a switch goes off, as a connector
+	// does that ends a sign-in by setting a random password, so that coming back on cannot
+	// restore it.
+	replacesSecret bool
 }
 
 // holdsSomething says whether a record gives the recipient anything to hold: a
@@ -265,9 +311,16 @@ func (c connected) Link(_ context.Context, r *v0_1.Recipient, id applyloop.Ident
 			return applyloop.LinkResult{Link: applyloop.LinkedElsewhere}, nil
 		}
 	}
-	// Nothing is linked without something held.
+	// Nothing is linked without something held, also when an account made by hand carries
+	// the identity.
 	if !holdsSomething(entries) {
 		return applyloop.LinkResult{Link: applyloop.Unlinked, NextAction: decode.NextActionSignIn}, nil
+	}
+	if made := a.handmade[handmadeKey(c.connection, id.Email)]; id.Email != "" && made != nil {
+		delete(a.handmade, handmadeKey(c.connection, id.Email))
+		a.accounts[key] = made
+		a.emails[id.Email] = key
+		return applyloop.LinkResult{Link: applyloop.Linked}, nil
 	}
 	a.accounts[key] = &account{email: id.Email, holds: map[string]decode.Entry{}, extra: map[string]int64{}}
 	if id.Email != "" {
@@ -298,6 +351,9 @@ func (c connected) Carry(_ context.Context, r *v0_1.Recipient, e decode.Entry) (
 			acc.allowAccess(e.Key)
 		} else {
 			acc.endAccess(e.Key, !c.keepsSessions, !c.keepsPassword)
+			if c.replacesSecret {
+				acc.replaceSecret(e.Key)
+			}
 		}
 	}
 	return moved, nil
@@ -332,6 +388,23 @@ func (c connected) Forget(_ context.Context, r *v0_1.Recipient) error {
 		delete(a.accounts, key)
 	}
 	return nil
+}
+
+// switchOffAccount turns off every switch of the account linked to a recipient and ends the
+// access each gave, without a record, and destroys nothing it holds.
+func (a *Application) switchOffAccount(connection string, r *v0_1.Recipient) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	acc := a.accounts[accountKey(connection, r)]
+	if acc == nil {
+		return
+	}
+	for key, e := range acc.holds {
+		if e.Kind == decode.KindSwitch {
+			acc.holds[key] = decode.Entry{Kind: decode.KindSwitch, Key: key}
+			acc.endAccess(key, true, true)
+		}
+	}
 }
 
 // RefuseEntry makes the application refuse to hold an entry under key, as an
@@ -374,7 +447,9 @@ type fixtureError string
 func (e fixtureError) Error() string { return string(e) }
 
 const (
-	errNoAccount   = fixtureError("the application holds no account for the recipient")
-	errRefused     = fixtureError("the application refuses to hold the entry")
-	errSwitchNotOn = fixtureError("the switch is not on for the recipient")
+	errNoAccount     = fixtureError("the application holds no account for the recipient")
+	errRefused       = fixtureError("the application refuses to hold the entry")
+	errSwitchNotOn   = fixtureError("the switch is not on for the recipient")
+	errNoEmail       = fixtureError("an account made by hand needs an email address")
+	errAccountExists = fixtureError("the application already holds an account under the email address")
 )

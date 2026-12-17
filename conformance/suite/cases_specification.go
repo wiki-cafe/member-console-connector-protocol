@@ -106,7 +106,7 @@ func drive(t *T) ([]*Reply, error) {
 		kind, key = decode.RecipientPerson, km.person
 	}
 	if key == "" {
-		return nil, ErrNotApplicable
+		return nil, errNoSwitch
 	}
 	r := t.recipient(kind)
 	entries := []*v0_1.Entry{onSwitch(key)}
@@ -196,12 +196,14 @@ func refusedBodies(t *T, want func(vec) bool) error {
 	}
 	sent := map[string]string{} // recipient key -> vector
 	tested := 0
+	var lacks []string
 	for _, v := range vs.messages.Refusals {
 		if (v.Message != "Apply" && v.Message != "ReadBack") || !want(v) {
 			continue
 		}
-		text, ok := km.adapt(v.text(), t.Console.ConnectionID(), t.Console.Tag(), t.Console.NextSeq())
-		if !ok {
+		text, lack := km.adaptOrLack(v.text(), t.Console.ConnectionID(), t.Console.Tag(), t.Console.NextSeq())
+		if lack != "" {
+			lacks = append(lacks, lack)
 			continue
 		}
 		op := decode.OpApply
@@ -225,7 +227,10 @@ func refusedBodies(t *T, want func(vec) bool) error {
 		}
 	}
 	if tested == 0 {
-		return ErrNotApplicable
+		if len(lacks) == 0 {
+			return fmt.Errorf("%w: the vectors hold no body of the refused spellings this case sends", ErrNotApplicable)
+		}
+		return fmt.Errorf("%w: the manifest declares %s, which the vectors for this case need", ErrNotApplicable, noneOf(lacks))
 	}
 	items, pages, err := t.ReadBackAll()
 	if err != nil {
@@ -256,13 +261,16 @@ func applyAccepted(t *T, names ...string) error {
 		return err
 	}
 	ran := 0
+	var lacks []string
 	for _, name := range names {
 		v, ok := find(vs.messages.Readings, name)
 		if !ok {
 			return fmt.Errorf("the vectors hold no reading named %q", name)
 		}
 		if err := applyOne(t, km, v); err != nil {
-			if err == ErrNotApplicable {
+			var lacking lackingError
+			if errors.As(err, &lacking) {
+				lacks = append(lacks, lacking.what)
 				continue
 			}
 			return err
@@ -270,7 +278,7 @@ func applyAccepted(t *T, names ...string) error {
 		ran++
 	}
 	if ran == 0 {
-		return ErrNotApplicable
+		return fmt.Errorf("%w: the manifest declares %s, which the vectors for this case need", ErrNotApplicable, noneOf(lacks))
 	}
 	return nil
 }
@@ -288,21 +296,26 @@ type readingEntry struct {
 const priorLimit = 5
 
 func applyOne(t *T, km keyMap, v vec) error {
-	text, ok := km.adapt(v.text(), t.Console.ConnectionID(), t.Console.Tag(), t.Console.NextSeq())
-	if !ok {
-		return ErrNotApplicable
+	text, lack := km.adaptOrLack(v.text(), t.Console.ConnectionID(), t.Console.Tag(), t.Console.NextSeq())
+	if lack != "" {
+		return lackingError{lack}
 	}
 	var reading struct {
 		Entries []readingEntry `json:"entries"`
 	}
-	readingText, ok := km.adapt(string(v.Reading), "", "", 0)
-	if !ok || json.Unmarshal([]byte(readingText), &reading) != nil {
-		return ErrNotApplicable
+	readingText, lack := km.adaptOrLack(string(v.Reading), "", "", 0)
+	if lack != "" {
+		return lackingError{lack}
+	}
+	if err := json.Unmarshal([]byte(readingText), &reading); err != nil {
+		return fmt.Errorf("the reading of the vector %q does not decode: %v", v.Name, err)
 	}
 	kind, _ := recipientOf([]byte(text))
 	companion := switchKeyFor(km, kind)
 	if companion == "" {
-		return ErrNotApplicable
+		// The record also holds a switch of the holder it is for, which a limit entry
+		// alone cannot be linked by.
+		return lackingError{"switch for a " + kind}
 	}
 	expect := map[string]bool{}
 	expectLimit := map[string]int64{}
@@ -454,7 +467,7 @@ func switchExtraFields(t *T) error {
 		kind, key = decode.RecipientPerson, km.person
 	}
 	if key == "" {
-		return ErrNotApplicable
+		return errNoSwitch
 	}
 	r := t.recipient(kind)
 	// A person's record carries the identity items the manifest declares
@@ -540,7 +553,7 @@ func countsAreStrings(t *T) error {
 		entries = append(entries, &v0_1.Entry{Kind: decode.KindLimit, Key: km.limit, Limit: &l})
 	}
 	if len(entries) == 0 {
-		return ErrNotApplicable
+		return fmt.Errorf("%w: the manifest declares no switch and no limit for a workspace, which the record for a workspace holds", ErrNotApplicable)
 	}
 	rep, err := t.Apply(t.record(r, 1, entries...))
 	if err != nil {

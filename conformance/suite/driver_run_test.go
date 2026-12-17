@@ -138,6 +138,8 @@ func (c *controlled) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		err = c.conn.AllowEntries(ctx)
 	case "switch-off":
 		err = c.conn.SwitchOffDirectly(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3])
+	case "make-account":
+		err = c.conn.MakeAccount(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3])
 	case "count-held":
 		var n int64
 		if n, err = c.conn.CountHeld(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3]); err == nil {
@@ -183,6 +185,7 @@ var driverCases = map[string]bool{
 	"connector-obligations/repeat-carried-out-again-restores-the-record":          true,
 	"connector-obligations/failed-entry-leaves-the-others-carried-out":            true,
 	"connector-obligations/switch-off-ends-the-recipients-access":                 true,
+	"connector-obligations/off-only-record-links-no-account":                      true,
 	"connector-obligations/lost-store-reads-every-record-and-makes-nothing-twice": true,
 }
 
@@ -253,12 +256,20 @@ func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
 			}
 			// For each of the two kinds of recipient that hold a switch: one open, then the kept
 			// credential and a fresh sign-in tried twice, while the switch is on and once it is off.
-			if n := len(ctl.calls("open-access")); n != 2 {
-				t.Errorf("open-access was sent %d times, want 2", n)
+			// The access case tries once more for each of the two kinds, by a fresh sign-in after
+			// the switch came back on. The case of an account made by hand opens access once, and
+			// tries it twice before the first record and twice after each of the two records that
+			// hold only a switch that is off.
+			const offOnlyCase = "connector-obligations/off-only-record-links-no-account"
+			if got := caseOf("make-account"); got != offOnlyCase {
+				t.Errorf("make-account came for %q", got)
+			}
+			if n := len(ctl.calls("open-access")); n != 3 {
+				t.Errorf("open-access was sent %d times, want 3", n)
 			}
 			tries := ctl.calls("try-access")
-			if len(tries) != 8 {
-				t.Errorf("try-access was sent %d times, want 8", len(tries))
+			if len(tries) != 16 {
+				t.Errorf("try-access was sent %d times, want 16", len(tries))
 			}
 			for _, c := range tries {
 				if len(c.Values) != 5 || (c.Values[4] != "kept" && c.Values[4] != "fresh") {
@@ -278,6 +289,11 @@ func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
 			// went off, for each of the two kinds of recipient.
 			if byCase[accessCase] != 4 {
 				t.Errorf("the access case counted %d times, want 4", byCase[accessCase])
+			}
+			// The case of an account made by hand counts before the records, after each of the two
+			// that hold only a switch that is off, and after the record that turns the switch on.
+			if byCase[offOnlyCase] != 4 {
+				t.Errorf("the case of an account made by hand counted %d times, want 4", byCase[offOnlyCase])
 			}
 			for _, c := range counts {
 				if len(c.Values) != 4 || c.Values[3] == "" {
@@ -312,8 +328,8 @@ func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
 				}
 			}
 			kept := conn.KeptSecrets()
-			if len(kept) != 4 {
-				t.Errorf("the driver kept %d credentials, want a secret and a session for each of two recipients", len(kept))
+			if len(kept) != 6 {
+				t.Errorf("the driver kept %d credentials, want a secret and a session for each of three recipients", len(kept))
 			}
 			for _, secret := range kept {
 				if strings.Contains(text, strings.ToLower(secret)) {

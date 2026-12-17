@@ -2,10 +2,14 @@
 
 // Package announce sends the connector's manifest to the console. The sidecar announces
 // the manifest file after it pairs, after each restart and whenever the file changes. A
-// refused announcement is shown with its `problem` and `field` and the same file is
-// announced again only after it changes, a restart included: the refusal is kept in the
-// store beside the hash of the file it refused, so a restart with the file unchanged
-// announces nothing.
+// refused announcement is shown with its `problem` and `field`, and the same file is not
+// announced again until it changes, except by a restart: the specification has a
+// connector that restarts announce its manifest again before any other request, so the
+// first announcement after a restart is sent though the store holds the refusal of the
+// file. The refusal is kept in the store beside the hash of the file it refused. A pairing
+// again clears it, so the same file is announced again then. Any other answer to a
+// manifest the console gave clears or replaces it, so it holds back an announcement only
+// when the file returns to the refused bytes before the console answered other content.
 package announce
 
 import (
@@ -39,6 +43,9 @@ type Announcer struct {
 	Peer func() (console.Peer, error)
 	// ConnectionID is the identifier of the connection the refusal is kept under.
 	ConnectionID string
+	// AfterRestart is set when the connection was paired before this run began: its first
+	// announcement is sent whatever the store holds of an earlier refusal.
+	AfterRestart bool
 
 	mu       sync.Mutex
 	changed  chan struct{}
@@ -97,7 +104,8 @@ func (a *Announcer) wake() <-chan struct{} {
 }
 
 // Run announces the manifest and then waits for the file to change, until ctx ends. A
-// manifest the store holds a refusal for, with the file unchanged, is not announced.
+// file that changes back to a manifest the store holds a refusal for is not announced;
+// the first announcement after a restart is sent whatever the store holds.
 func (a *Announcer) Run(ctx context.Context) {
 	wake := a.wake()
 	for {
@@ -111,13 +119,16 @@ func (a *Announcer) Run(ctx context.Context) {
 	}
 }
 
-// once announces the current manifest unless the store holds its refusal.
+// once announces the current manifest unless the store holds its refusal, and the first
+// time after a restart whatever the store holds.
 func (a *Announcer) once(ctx context.Context) {
+	ignoreRefusal := a.AfterRestart
+	a.AfterRestart = false
 	// A refusal that names the version the manifest is written in, signed by a key the
 	// sidecar pinned, is announced again in that version, a few times at most; any
 	// other refusal waits for the file to change.
 	for round := 0; round < maxRounds; round++ {
-		if !a.announceOnce(ctx, round == maxRounds-1) {
+		if !a.announceOnce(ctx, round == maxRounds-1, ignoreRefusal) {
 			return
 		}
 	}
@@ -129,12 +140,13 @@ const maxRounds = 3
 
 // announceOnce announces the manifest once and returns true when the console's refusal
 // asks for the same manifest to be announced again. last is true for the final round,
-// which keeps the refusal like any other.
-func (a *Announcer) announceOnce(ctx context.Context, last bool) (again bool) {
+// which keeps the refusal like any other. ignoreRefusal sends the announcement though the
+// store holds a refusal of the file.
+func (a *Announcer) announceOnce(ctx context.Context, last, ignoreRefusal bool) (again bool) {
 	snap := a.Source.Current()
-	if c, ok := a.Store.Connection(a.ConnectionID); ok && c.Refused != nil && c.Refused.ManifestHash == snap.Hash {
+	if c, ok := a.Store.Connection(a.ConnectionID); ok && !ignoreRefusal && c.Refused != nil && c.Refused.ManifestHash == snap.Hash {
 		a.Log.Event(a.ConnectionID, "announce", "not_sent", 0)
-		a.Show("the console refused this manifest earlier: %s at %s; nothing is announced until the file changes",
+		a.Show("the console refused this manifest earlier: %s at %s; it is not announced again until the file holds other content",
 			c.Refused.Problem, c.Refused.Field)
 		return false
 	}
@@ -174,8 +186,8 @@ func (a *Announcer) announceOnce(ctx context.Context, last bool) (again bool) {
 		return false
 	}
 	// A refusal of a known class and of one this version does not know are treated
-	// alike: shown, kept with the file's hash, and not announced again until the file
-	// changes (design.md, ruling 82).
+	// alike: shown, kept with the file's hash, and not announced again within the run
+	// until the file changes (design.md, ruling 82); a restart announces it once.
 	a.Show("the console refused the manifest: %s", describe(res.Problem, res.Field))
 	refusal := decode.ReadManifestRefusal(res.Problem, res.Field, res.Versions)
 	if refusal.Action == decode.AnnounceInLowerVersion && !last && slices.Contains(res.Versions, snap.Manifest.GetProtocolVersion()) {

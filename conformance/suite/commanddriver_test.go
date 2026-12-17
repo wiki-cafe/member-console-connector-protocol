@@ -93,6 +93,8 @@ func TestEachRequestIsOneRunOfTheProgramWithItsVerbAndValues(t *testing.T) {
 		{"allow-entries", func(d *commandDriver) error { return d.AllowEntries(ctx) }, "arg=allow-entries\n", ""},
 		{"switch-off", func(d *commandDriver) error { return d.SwitchOffDirectly(ctx, r, "", "app_editing") },
 			"arg=switch-off\narg=--\narg=person\narg=a person\narg=\narg=app_editing\n", ""},
+		{"make-account", func(d *commandDriver) error { return d.MakeAccount(ctx, r, "p@x.invalid", "app_editing") },
+			"arg=make-account\narg=--\narg=person\narg=a person\narg=p@x.invalid\narg=app_editing\n", ""},
 		{"open-access", func(d *commandDriver) error { return d.OpenAccess(ctx, r, "p@x.invalid", "app_editing") },
 			"arg=open-access\narg=--\narg=person\narg=a person\narg=p@x.invalid\narg=app_editing\n", ""},
 	} {
@@ -188,6 +190,7 @@ func TestTheProgramsExitStatusSaysWhatHappened(t *testing.T) {
 		"refuse-entry":  func(d *commandDriver) error { return d.RefuseEntry(ctx, "k") },
 		"allow-entries": func(d *commandDriver) error { return d.AllowEntries(ctx) },
 		"switch-off":    func(d *commandDriver) error { return d.SwitchOffDirectly(ctx, r, "e", "k") },
+		"make-account":  func(d *commandDriver) error { return d.MakeAccount(ctx, r, "e", "k") },
 		"count-held":    func(d *commandDriver) error { _, err := d.CountHeld(ctx, r, "e", "k"); return err },
 		"open-access":   func(d *commandDriver) error { return d.OpenAccess(ctx, r, "e", "k") },
 		"try-access":    func(d *commandDriver) error { _, err := d.TryAccess(ctx, r, "e", "k", true); return err },
@@ -430,6 +433,7 @@ func TestTheTemplateDriverExitsThreeForEveryVerbAndSixtyFourForOthers(t *testing
 		{"restart"}, {"lose-store"}, {"give-code"}, {"show-code"}, {"allow-entries"},
 		{"refuse-entry", "--", "app_sites"},
 		{"switch-off", "--", "person", "p1", "p1@example.invalid", "app_editing"},
+		{"make-account", "--", "person", "p1", "p1@example.invalid", "app_editing"},
 		{"count-held", "--", "person", "p1", "p1@example.invalid", "app_editing"},
 		{"open-access", "--", "person", "p1", "p1@example.invalid", "app_editing"},
 		{"try-access", "--", "person", "p1", "p1@example.invalid", "app_editing", "kept"},
@@ -455,7 +459,7 @@ func TestTheTemplateNamesEveryVerbTheSuiteSends(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, verb := range []string{"restart", "lose-store", "give-code", "show-code", "refuse-entry", "allow-entries", "switch-off", "count-held", "open-access", "try-access"} {
+	for _, verb := range []string{"restart", "lose-store", "give-code", "show-code", "refuse-entry", "allow-entries", "switch-off", "make-account", "count-held", "open-access", "try-access"} {
 		if !strings.Contains(string(raw), "\n"+verb+")\n") {
 			t.Errorf("the template has no branch for %s", verb)
 		}

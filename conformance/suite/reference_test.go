@@ -291,10 +291,18 @@ var breakRows = []struct {
 		"connector-manifest/keys-declare-prefix-holder-and-kind", fixture.Faults{KeyPastItsLength: true}},
 	{"declares a key with a character outside its set", Push,
 		"connector-manifest/keys-declare-prefix-holder-and-kind", fixture.Faults{KeyCharacterOutsideItsSet: true}},
-	// The account it deletes when the switch goes off is one the other cases of the group
-	// need, so the row runs the access case alone.
+	// Each of the rows below runs one case alone: the fault changes accounts other cases of
+	// the group need, or acts only on an account only that case makes by hand.
+	{"replaces the secret of a switch that goes off", Push, accessCase, fixture.Faults{ReplacesTheSecretOfASwitchThatGoesOff: true}},
+	{"replaces the secret of a switch that goes off", Pull, accessCase, fixture.Faults{ReplacesTheSecretOfASwitchThatGoesOff: true}},
 	{"deletes the account when its switch goes off", Push, accessCase, fixture.Faults{DeletesTheAccountWhenItsSwitchGoesOff: true}},
 	{"deletes the account when its switch goes off", Pull, accessCase, fixture.Faults{DeletesTheAccountWhenItsSwitchGoesOff: true}},
+	{"links an account by a record that holds nothing after a lost store", Push, nothingTakenOutCase, fixture.Faults{LinksAnAccountByARecordThatHoldsNothingAfterALostStore: true}},
+	{"links an account by a record that holds nothing after a lost store", Pull, nothingTakenOutCase, fixture.Faults{LinksAnAccountByARecordThatHoldsNothingAfterALostStore: true}},
+	{"answers unlinked and ends the access of the account", Push, nothingTakenOutCase, fixture.Faults{SwitchesOffTheAccountItAnswersUnlinkedFor: true}},
+	{"answers unlinked and ends the access of the account", Pull, nothingTakenOutCase, fixture.Faults{SwitchesOffTheAccountItAnswersUnlinkedFor: true}},
+	{"links an account by a record that holds nothing", Push, offOnlyCase, fixture.Faults{LinksAnAccountByARecordThatHoldsNothing: true}},
+	{"links an account by a record that holds nothing", Pull, offOnlyCase, fixture.Faults{LinksAnAccountByARecordThatHoldsNothing: true}},
 }
 
 // A manifest whose names are each at its length, written in characters of two bytes, is

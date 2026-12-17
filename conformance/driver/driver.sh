@@ -22,7 +22,8 @@
 # Exit status:
 #   0   done
 #   3   this driver cannot do what was asked: the case fails and says so
-#   4   give-code only: the connector refused the code before it made any call
+#   4   give-code only: the connector refused the code before it made any call (a
+#       connector that made its call and was not paired is not that: give-code exits 0)
 #   64  the verb is not one of these
 # Any other status, and a request that takes longer than --driver-timeout (five minutes
 # by default), fails the case. A request that times out kills this program and not what it
@@ -77,7 +78,9 @@ lose-store)
 	# application with are its configuration, and stay. This is the lost store of
 	# spec/obligations.md, "The store, and a loss of it". Start the connector again
 	# unpaired, detached as above. Leave everything else the application holds as it is:
-	# the accounts, instances and objects the connector made for recipients stay.
+	# the accounts, instances and objects the connector made for recipients stay. A link
+	# the connector kept only in what this branch deletes is gone with it, and count-held
+	# must not fall after a record that holds only a switch that is off.
 	not_written lose-store
 	;;
 
@@ -92,8 +95,11 @@ give-code)
 	#     IFS= read -r code
 	#
 	# Exit 4 when the connector refuses the code before it makes any call to the console,
-	# as it does for a code it cannot read. For the sidecar, see sidecar/README.md,
-	# "Running the conformance suite against a connector behind the sidecar".
+	# as it does for a code it cannot read. Exit 0 when the connector made its pairing
+	# call, paired or not; check no readiness after it exits for a pairing that was not
+	# made. The sidecar exits with status 1 and writes "the pairing was not made" on
+	# standard error then. For the sidecar, see sidecar/README.md, "Running the conformance
+	# suite against a connector behind the sidecar".
 	not_written give-code
 	;;
 
@@ -114,7 +120,11 @@ refuse-entry)
 	# one that refuses to hold something still shows what it does hold. Ways to do it, for
 	# any application:
 	#   - a setting, a permission or a quota of the application;
-	#   - a trigger or a constraint in the application's database on what the key writes;
+	#   - a trigger or a constraint in the application's database on what the key writes
+	#     (in PostgreSQL a trigger's function runs with the privileges of the role that
+	#     writes the row, normally the application's own, unless it is declared SECURITY
+	#     DEFINER, so a function that reads a table that role cannot read makes every write
+	#     that fires the trigger fail, the application's own included);
 	#   - a proxy between the connector and the application that fails the calls that
 	#     change the key (see below);
 	#   - stopping the application, which blocks reads too, so it serves only when the
@@ -143,11 +153,36 @@ switch-off)
 	# $1 is a kind of recipient (person or workspace), $2 its identifier, $3 the email
 	# address the record for it carried (empty when it carried none), and $4 a key of the
 	# manifest that names a switch. Turn that switch off in the application, for the
-	# account the connector made for the recipient, as a person with access to the
-	# application would: in its administration, through its own interface, or in its
-	# database. Find the account in the application by the email address, and not through a
-	# table the connector keeps.
+	# account the connector made for the recipient, through the application's own means as
+	# its administrator would (its administration, its own interface or its database), and
+	# never through state the connector's code keeps (a marker, a flag, a row in a table it
+	# made): the connector's read-back must then show the switch off because the
+	# application holds it off, and a read-back that reports the connector's own marker
+	# would pass the case without testing it. Find the account in the application by the
+	# email address, and not through a table the connector keeps.
 	not_written switch-off
+	;;
+
+make-account)
+	# $1, $2, $3 and $4 are as for switch-off, and $3 is never empty. Make in the
+	# application, by hand, as its administrator would (in its administration, through its
+	# own interface, or in its database) and never through the connector, the account that
+	# the switch $4 gates, for the person whose email address is $3: the account a person
+	# has who signs in, with the switch's use allowed. No record has linked it, and the
+	# connector has no link or claim for it, so make none in the connector's store or in a
+	# table the connector made. $1 and $2 name the recipient the suite sends records for
+	# next, so that open-access can keep what it opens by $1 $2 $4; the account itself
+	# belongs to no recipient. The suite then sends that recipient a record that holds only
+	# switches that are off, and the connector must answer unlinked and leave the account
+	# as it is (spec/obligations.md, "Linking an account to a recipient"). The suite
+	# counts and opens access on the account first, tries access twice and counts again
+	# after the record, and counts once more after the record that turns the switch on, so
+	# open-access, try-access and count-held must work for the account made here. The case
+	# of nothing taken out for lack of a record also asks for a second person made this way
+	# before the connector loses its store, opens access on it and counts it, and requires
+	# the connector to leave it as it is after the loss. Exit 3 when you cannot make the
+	# account by hand.
+	not_written make-account
 	;;
 
 count-held)
@@ -158,24 +193,38 @@ count-held)
 	# on included, and they are held whether the switch is on or off: for a sign-in switch,
 	# the account. Never print whether the switch is on; a recipient whose switch is on
 	# has at least 1. Count them in the application, finding the account by the email
-	# address, and not in the connector's store or in a copy of it. The suite counts once
-	# while the switch is on and once after the record that turns it off was answered
-	# applied, and fails a lower second count: a switch going off destroys nothing the key
-	# made. Count as the application's administrator or in its database, everything the key
-	# made wherever the switch going off put it (a stopped instance, a locked site, a
-	# disabled account a listing hides), and never sessions, tokens or application
-	# passwords.
+	# address, and not in the connector's store or in a copy of it. Count as the
+	# application's administrator or in its database, everything the key made wherever the
+	# switch going off put it (a stopped instance, a locked site, a disabled account a
+	# listing hides), and never sessions, tokens or application passwords. The suite
+	# counts:
+	#   - while the switch is on and after the record that turns it off was answered
+	#     applied, and fails a lower second count, since a switch going off destroys
+	#     nothing the key made;
+	#   - after a restart with the store deleted, while the connector's first request for
+	#     its records waits;
+	#   - for an account made by hand, before and after the record that holds only a
+	#     switch that is off and after the record that turns it on, and fails any
+	#     difference;
+	#   - for an account the connector linked before it lost its store, once with the
+	#     switch on (at least 1) and after each answer to a record that holds only a
+	#     switch that is off, before the last page of the connector's full read and after
+	#     it, and fails a count below the first; and, for an account made by hand before
+	#     the loss, after each answer to such a record, and fails any difference.
 	not_written count-held
 	;;
 
 open-access)
 	# $1, $2, $3 and $4 are as for switch-off; the switch $4 is on for the recipient, and
-	# it is the first switch of its kind in the manifest, the one the case tests (the
-	# others of the kind are on). Open in the application the longest-lived way to act
-	# through that key that it issues, as the recipient would hold it: a secret to sign in
-	# with (a password or an application password) and a credential in use (a session or a
-	# token). Keep a credential the application can end, such as a refresh or offline token,
-	# not a self-contained token it cannot revoke. Keep both in a file only this program
+	# it is the first switch of its kind in the manifest, the one the cases test. Where a
+	# record turned it on, that record turned the kind's other switches on too, so that a
+	# switch that cannot be used alone is not what fails; an account made by hand with
+	# make-account has had no record, and is as that verb left it. Open in the application the longest-lived way to act
+	# through that key that it issues, as the recipient would hold it: the account's own
+	# secret to sign in with, the password the person signs in with, and not an application
+	# password, which going off may end; and a credential in use (a session or a token).
+	# Keep a credential the application can end, such as a refresh or offline token, not a
+	# self-contained token it cannot revoke. Keep both in a file only this program
 	# reads, found again by $1 $2 $4; never in the connector, the application's records or
 	# the connector's store, and never on standard output or error. Where the application
 	# signs in only through the console's OIDC, mint the credential as its administrator or
@@ -189,8 +238,8 @@ try-access)
 	# allows (its own use: reading for a sign-in switch, publishing for a publishing
 	# switch), by making the recipient's own request to the application:
 	#   kept   with the credential in use that open-access kept;
-	#   fresh  by signing in anew with the secret that open-access kept, and nothing from
-	#          an earlier session.
+	#   fresh  by signing in anew with the account's own secret that open-access kept, and
+	#          nothing from an earlier session.
 	# Print what the application answered as one line on standard output and nothing else:
 	# yes when it did the act, no when it refused. Never read the switch's state or
 	# anything the connector made, and print a secret or a credential nowhere. A server
@@ -201,7 +250,11 @@ try-access)
 	# publish or share, and links the recipient made to what is not otherwise public. It
 	# destroys nothing held.
 	# It answers applied only once the application has ended these, so both tries say no
-	# then; a marker the application does not act on ends nothing.
+	# then; a marker the application does not act on ends nothing. After the record that
+	# turns the switch on again is answered applied, the suite asks for a fresh try once
+	# more: it must say yes, because coming back on lifts what going off put in place and
+	# the person signs in with their own secret without an administrator. The credential in
+	# use need not work again.
 	not_written try-access
 	;;
 

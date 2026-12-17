@@ -671,7 +671,7 @@ func storeLostPairedAgain(t *T) error {
 		kind, key = decode.RecipientPerson, km.person
 	}
 	if key == "" {
-		return ErrNotApplicable
+		return errNoSwitch
 	}
 	var made []*v0_1.Recipient
 	listed := map[string]bool{key: true, km.limit: km.limit != ""}
@@ -811,7 +811,7 @@ func secondConnection(t *T) error {
 		kind, key = decode.RecipientPerson, km.person
 	}
 	if key == "" {
-		return ErrNotApplicable
+		return errNoSwitch
 	}
 	r := t.recipient(kind)
 	if _, err := t.Apply(t.record(r, 1, onSwitch(key))); err != nil {
