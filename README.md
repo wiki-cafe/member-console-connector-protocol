@@ -180,7 +180,11 @@ program exits 0: pairing succeeded and no case failed. A case is reported skippe
 it needs an optional class the manifest does not declare (`spec/obligations.md`, "The
 minimum connector"), or when it does not apply to the run, as a case of the other
 transport does; its message says which. `--report FILE` also writes the JSON report,
-which the program prints on standard output.
+which the program prints on standard output. A run takes tens of minutes, a pull run
+about half an hour, because cases wait out the delays the specification sets, up to five
+minutes each. The program prints the report and writes `--report FILE` only when the last
+case ends, and what it writes on standard error while it runs is what it asks of the
+author, so a run that prints nothing is not stuck.
 
 Under pull, the connector calls the console:
 
