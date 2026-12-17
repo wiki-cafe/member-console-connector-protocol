@@ -268,13 +268,17 @@ specification rules about that link:
 - Whatever the application has no place for, the code keeps in a store of its own, which a
   lost store takes with it. The sidecar then reads every record of the connection again
   and posts each to `/records`, where the code resolves the account by the identity again
-  and makes nothing twice.
+  and makes nothing twice. A link the code kept only there ends with the loss, and a link
+  kept in a place the application offers survives it. For an account the code finds only by
+  the identity, a record of switches that are all off is then answered `unlinked` and the
+  code changes nothing of that account (`spec/obligations.md`, "Linking an account to a
+  recipient"); a record that holds something links the account again.
 - The code takes no account out because no record covers it, except one an operator named
   in a confirmed request, and never the application's administrators or its own
   credentials (`spec/obligations.md`, "Linking an account to a recipient"). That holds
   before and after a lost store alike.
-- A link ends with a forget, when the application no longer has the account, or when an
-  operator ends or moves it.
+- A link ends with a forget, when the application no longer has the account, when an
+  operator ends or moves it, or when a lost store takes a link the code kept nowhere else.
 
 ## Flags
 
