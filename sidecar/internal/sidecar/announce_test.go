@@ -108,8 +108,9 @@ func TestAManifestRefusedForAClassThisVersionDoesNotKnowIsTreatedTheSame(t *test
 func testRefusal(t *testing.T, problem, field string) {
 	t.Helper()
 	r := newRig(t)
+	// The console refuses the first two announcements of the file, and stages every later one.
 	r.console.AnnounceAnswer = func(n int, _ *v0_1.Manifest) *v0_1.AnnounceResult {
-		if n == 1 {
+		if n <= 2 {
 			return &v0_1.AnnounceResult{Outcome: decode.AnnounceRefused, Problem: problem, Field: field}
 		}
 		return &v0_1.AnnounceResult{Outcome: decode.AnnounceStaged}
@@ -126,21 +127,26 @@ func testRefusal(t *testing.T, problem, field string) {
 	}
 	sc.Close()
 
-	// A restart with the file unchanged announces nothing and shows the refusal again.
+	// A restart announces the manifest again before any other request, though the store
+	// holds the console's refusal of the file and the file is unchanged
+	// (spec/obligations.md, "The store, and a loss of it"). The console refuses it again,
+	// and the sidecar shows the refusal again and keeps it.
 	r.shown.lines = nil
 	sc = r.start(r.args(flags.Push)...)
+	eventually(t, "the announcement after the restart", func() bool { return len(r.console.Announces()) == 2 })
 	eventually(t, "the refusal shown after the restart", func() bool { return strings.Contains(r.shown.all(), problem) })
+	// Within the run the refused file is not announced again until it changes.
 	time.Sleep(100 * time.Millisecond)
-	if n := len(r.console.Announces()); n != 1 {
-		t.Fatalf("%d announcements after a restart with the file unchanged", n)
+	if n := len(r.console.Announces()); n != 2 {
+		t.Fatalf("%d announcements after the restart: the refused file was announced again within the run", n)
 	}
-	// The file changes: the restart's sidecar announces.
+	// The file changes: the sidecar announces.
 	r.writeManifest(manifestBody("0.1", "corrected"))
-	eventually(t, "the announcement after the change", func() bool { return len(r.console.Announces()) == 2 })
-	// The refusal is gone: a restart announces again.
+	eventually(t, "the announcement after the change", func() bool { return len(r.console.Announces()) == 3 })
+	// The console staged it, so the refusal is gone, and a restart announces again.
 	sc.Close()
 	r.start(r.args(flags.Push)...)
-	eventually(t, "the announcement after the next restart", func() bool { return len(r.console.Announces()) == 3 })
+	eventually(t, "the announcement after the next restart", func() bool { return len(r.console.Announces()) == 4 })
 }
 
 func TestARestartAfterARefusalWithAChangedFileAnnounces(t *testing.T) {

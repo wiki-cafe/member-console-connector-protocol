@@ -506,7 +506,12 @@ beside it (`<store>.lock`). It holds, for each connection identifier, the consol
 the sidecar's own key, the latest refused manifest, under push the console's base, the
 highest generation begun and the highest carried out whole for each recipient, the
 identifiers of forgotten recipients, and under pull the feed position reached. A restart
-keeps all of it, and a pull sidecar's first poll after a restart names that position. The
+keeps all of it, and a pull sidecar's first poll after a restart names that position. A
+restart announces the manifest again before any other request (`spec/obligations.md`, "The
+store, and a loss of it"), whether or not the store holds the console's refusal of the
+file: the console answers again, and a refusal is shown and kept again. Until the file
+changes, the refusal holds back the announcement only of a sidecar that pairs again in the
+same run. The
 sidecar saves a position only once it has answered every item before it, except an item
 whose `op` is outside the list, which it answers nothing for, and an apply item that a
 later apply item of the same record settles. An item that the code refused or did not
