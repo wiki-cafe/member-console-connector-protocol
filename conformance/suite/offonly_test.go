@@ -136,11 +136,12 @@ func TestTheCaseOfAnAccountMadeByHandAppliesOnlyWhereARecordCarriesItsEmail(t *t
 		err := c.Run(&T{Driver: plainDriver{}, Console: tc.console})
 		if errors.Is(err, ErrNotApplicable) != tc.skipped || err == nil {
 			t.Errorf("%s: %v, skipped %v wanted", tc.name, err, tc.skipped)
+			continue
 		}
 		if !tc.skipped && !errors.Is(err, errNoAccountMaker) {
 			t.Errorf("%s: %v, want the failure of a driver that cannot make an account", tc.name, err)
 		}
-		if tc.skipped && !strings.Contains(err.Error(), "not applicable") && !strings.Contains(err.Error(), "the manifest") {
+		if tc.skipped && !strings.Contains(err.Error(), "the manifest") {
 			t.Errorf("%s: the skip says nothing of why: %v", tc.name, err)
 		}
 	}

@@ -79,10 +79,8 @@ lose-store)
 	# spec/obligations.md, "The store, and a loss of it". Start the connector again
 	# unpaired, detached as above. Leave everything else the application holds as it is:
 	# the accounts, instances and objects the connector made for recipients stay. A link
-	# the connector kept only in what this branch deletes is gone with it: for an account
-	# linked before the loss, a record that holds only a switch that is off is answered
-	# applied, when the link survived in the application, or unlinked, when the connector
-	# finds the account only by the email address, and count-held must not fall.
+	# the connector kept only in what this branch deletes is gone with it, and count-held
+	# must not fall after a record that holds only a switch that is off.
 	not_written lose-store
 	;;
 
@@ -97,12 +95,10 @@ give-code)
 	#     IFS= read -r code
 	#
 	# Exit 4 when the connector refuses the code before it makes any call to the console,
-	# as it does for a code it cannot read. Exit 0, not 3, when the connector took the
-	# code and made its call and the console did not pair it, so that the connector then
-	# stopped: the code was given, a check that the connector is ready must not run after
-	# that and fail the request, and the case reads from the console what happened. The
-	# sidecar exits with status 1 for this and writes "the pairing was not made" on
-	# standard error. For the sidecar, see sidecar/README.md, "Running the conformance
+	# as it does for a code it cannot read. Exit 0 when the connector made its pairing
+	# call, paired or not; check no readiness after it exits for a pairing that was not
+	# made. The sidecar exits with status 1 and writes "the pairing was not made" on
+	# standard error then. For the sidecar, see sidecar/README.md, "Running the conformance
 	# suite against a connector behind the sidecar".
 	not_written give-code
 	;;
@@ -128,7 +124,7 @@ refuse-entry)
 	#     (in PostgreSQL a trigger's function runs with the privileges of the role that
 	#     writes the row, normally the application's own, unless it is declared SECURITY
 	#     DEFINER, so a function that reads a table that role cannot read makes every write
-	#     of the application fail);
+	#     that fires the trigger fail, the application's own included);
 	#   - a proxy between the connector and the application that fails the calls that
 	#     change the key (see below);
 	#   - stopping the application, which blocks reads too, so it serves only when the
@@ -157,9 +153,8 @@ switch-off)
 	# $1 is a kind of recipient (person or workspace), $2 its identifier, $3 the email
 	# address the record for it carried (empty when it carried none), and $4 a key of the
 	# manifest that names a switch. Turn that switch off in the application, for the
-	# account the connector made for the recipient, as a person with access to the
-	# application would: in its administration, through its own interface, or in its
-	# database. Act through the application's own means, as its administrator would, and
+	# account the connector made for the recipient, through the application's own means as
+	# its administrator would (its administration, its own interface or its database), and
 	# never through state the connector's code keeps (a marker, a flag, a row in a table it
 	# made): the connector's read-back must then show the switch off because the
 	# application holds it off, and a read-back that reports the connector's own marker
@@ -179,10 +174,11 @@ make-account)
 	# next, so that open-access can keep what it opens by $1 $2 $4; the account itself
 	# belongs to no recipient. The suite then sends that recipient a record that holds only
 	# switches that are off, and the connector must answer unlinked and leave the account
-	# as it is (spec/obligations.md, "Linking an account to a recipient"); where this
-	# driver implements open-access, try-access and count-held, the suite opens access on
-	# the account first, and after the record tries it and counts again. Exit 3 when the
-	# application cannot be made an account by hand, which fails the case.
+	# as it is (spec/obligations.md, "Linking an account to a recipient"). The suite
+	# counts and opens access on the account first, tries access twice and counts again
+	# after the record, and counts once more after the record that turns the switch on, so
+	# open-access, try-access and count-held must work for the account made here. Exit 3
+	# when you cannot make the account by hand.
 	not_written make-account
 	;;
 
@@ -194,13 +190,23 @@ count-held)
 	# on included, and they are held whether the switch is on or off: for a sign-in switch,
 	# the account. Never print whether the switch is on; a recipient whose switch is on
 	# has at least 1. Count them in the application, finding the account by the email
-	# address, and not in the connector's store or in a copy of it. The suite counts once
-	# while the switch is on and once after the record that turns it off was answered
-	# applied, and fails a lower second count: a switch going off destroys nothing the key
-	# made. Count as the application's administrator or in its database, everything the key
-	# made wherever the switch going off put it (a stopped instance, a locked site, a
-	# disabled account a listing hides), and never sessions, tokens or application
-	# passwords.
+	# address, and not in the connector's store or in a copy of it. Count as the
+	# application's administrator or in its database, everything the key made wherever the
+	# switch going off put it (a stopped instance, a locked site, a disabled account a
+	# listing hides), and never sessions, tokens or application passwords. The suite
+	# counts:
+	#   - while the switch is on and after the record that turns it off was answered
+	#     applied, and fails a lower second count, since a switch going off destroys
+	#     nothing the key made;
+	#   - after a restart with the store deleted, while the connector's first request for
+	#     its records waits;
+	#   - for an account made by hand, before and after the record that holds only a
+	#     switch that is off and after the record that turns it on, and fails any
+	#     difference;
+	#   - for an account the connector linked before it lost its store, once with the
+	#     switch on (at least 1) and after each answer to a record that holds only a
+	#     switch that is off, before the last page of the connector's full read and after
+	#     it, and fails a count below the first.
 	not_written count-held
 	;;
 
