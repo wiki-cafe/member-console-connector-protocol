@@ -300,7 +300,12 @@ changes the application's permission settings only when an operator asks.
 - An account stays with the recipient it is linked to. Another recipient whose identity
   resolves to it gets nothing through it, and its apply result is `linked_elsewhere`.
 - A link ends with a forget, when the connector finds that the application no longer
-  has the account, or when an operator ends or moves it.
+  has the account, when an operator ends or moves it, or when the connector loses its
+  store and kept the link nowhere else ("The store, and a loss of it", below). After
+  such a loss, a record that holds only switches that are off is answered `unlinked` for
+  an account found only by the recipient's identity, and the connector changes nothing
+  of that account. A record that holds something links the account again under the
+  first rule above.
 - A connector takes no account out because no record covers it, except those an
   operator named in a confirmed request, and never the application's administrators or
   its own credentials. Until it has read the last page of a full read after losing its
@@ -322,7 +327,9 @@ reads every record of its connection (`transports.md`). As it reads, it applies,
 generation, what each record it has read or been sent gives or takes away, finding the
 account by the resolution it uses. It finds each thing it made, and that thing's
 holder, by identifiers the console sent, kept in the application where the application
-allows, and makes nothing twice. A connector paired to a second connection identifier
+allows, and makes nothing twice. It keeps the link from a recipient to its account in the
+application wherever the application has a place for it, so that a lost store does not
+end the link. A connector paired to a second connection identifier
 applies nothing from the first. A connector that restarts keeps its key and its store
 and announces its manifest again before it sends any other request; under pull it also
 keeps its feed position (`transports.md`, "Under pull, the connector reads a feed").
