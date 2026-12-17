@@ -28,7 +28,7 @@ application does not know is left out, never `0`.
 
 | Call | Path | Body | Answer |
 | --- | --- | --- | --- |
-| the sidecar posts a record | `POST <connector>/records` | `recipient` (`kind`, `id` and, for a workspace, `organization_id`), `generation`, `entitlements` with an entry for each key the record lists and an off entry for each key an earlier record for that kind of holder listed and this one omits, and for a person the identity items the manifest declares (`email`; `oidc_subject` as `iss` and `sub`) | `outcome` (`applied`, `failed`, `unlinked` with `next_action: "sign_in"`, or `linked_elsewhere`) and, per entry, the counts the code knows |
+| the sidecar posts a record | `POST <connector>/records` | `recipient` (`kind`, `id` and, for a workspace, `organization_id`), `generation`, `entitlements` with an entry for each key the record lists and an off entry for each key an earlier record for that kind of holder listed and this one omits, and for a person the identity items the manifest declares (`email`; `oidc_subject` as `iss` and `sub`) | `outcome` (`applied`, `failed`, `unlinked` or `linked_elsewhere`) and, per entry, the counts the code knows |
 | the sidecar asks what is held | `POST <connector>/counts` | `recipient` and `entitlements` naming the keys | the same shape with the counts the code knows |
 | the sidecar forgets a recipient | `POST <connector>/forget` | `recipient` | `{"outcome": "forgotten"}` once the code has finished |
 | the code asks for a push code | `POST /pairing` on `--listen` | none | the code, see below |
@@ -158,7 +158,7 @@ included, and for no other key.
 
 <!-- example: unlinked -->
 ```json
-{"outcome": "unlinked", "next_action": "sign_in"}
+{"outcome": "unlinked"}
 ```
 
 A record whose entries the code did not all carry out is answered `failed`, with the counts
