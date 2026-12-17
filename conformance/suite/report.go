@@ -28,7 +28,7 @@ type Result struct {
 	Capability string `json:"capability,omitempty"`
 	// Message says why the case failed, or why it was skipped when it does not apply to
 	// the run; a case skipped for a class the manifest does not declare names it in Class
-	// and carries no message.
+	// and carries no message, unless the console holds no manifest, when the message says so.
 	Message string `json:"message,omitempty"`
 	// MessageSent and AnswerReceived are the exchange of a failed case, as bytes sent
 	// and received.

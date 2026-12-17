@@ -704,30 +704,63 @@ func (l linkingByNothing) Link(ctx context.Context, r *v0_1.Recipient, id applyl
 	return l.Application.Link(ctx, r, id, entries)
 }
 
-// identityOnly is an application whose account the connector finds only by the identity of
-// a record, as after a lost store it does when the application has no place for the link:
-// a record that holds only switches that are off is answered `unlinked` and the account is
-// left as it is.
-type identityOnly struct{ applyloop.Application }
-
-func (i identityOnly) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
-	if !holdsSomething(entries) {
-		return applyloop.LinkResult{Link: applyloop.Unlinked, NextAction: decode.NextActionSignIn}, nil
-	}
-	return i.Application.Link(ctx, r, id, entries)
+// linkedSince holds the recipients a connector linked since it lost its store, which it
+// finds again whatever it keeps: only a recipient linked before the loss, whose link lived
+// in the store alone, is found by the identity alone.
+type linkedSince struct {
+	mu sync.Mutex
+	by map[string]bool
 }
 
-// unlinkingAndEnding is an application that answers `unlinked` for a record that holds only
-// switches that are off and, though it carries nothing out, turns off the account it finds
-// by the recipient and ends the access it gave.
+func (l *linkedSince) note(connection string, r *v0_1.Recipient) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.by == nil {
+		l.by = map[string]bool{}
+	}
+	l.by[accountKey(connection, r)] = true
+}
+
+func (l *linkedSince) has(connection string, r *v0_1.Recipient) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.by[accountKey(connection, r)]
+}
+
+// identityOnly is an application whose account the connector finds only by the identity of
+// a record for a recipient it linked before it lost its store, as after a lost store it does
+// when the application has no place for the link: a record of such a recipient that holds
+// only switches that are off is answered `unlinked` and the account is left as it is. A
+// recipient linked since the loss is found as before.
+type identityOnly struct {
+	applyloop.Application
+	since      *linkedSince
+	connection string
+}
+
+func (i identityOnly) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
+	if !holdsSomething(entries) && !i.since.has(i.connection, r) {
+		return applyloop.LinkResult{Link: applyloop.Unlinked, NextAction: decode.NextActionSignIn}, nil
+	}
+	res, err := i.Application.Link(ctx, r, id, entries)
+	if err == nil && res.Link == applyloop.Linked {
+		i.since.note(i.connection, r)
+	}
+	return res, err
+}
+
+// unlinkingAndEnding is an application that answers `unlinked` for a record of a recipient
+// linked before the loss that holds only switches that are off and, though it carries
+// nothing out, turns off the account it finds by the recipient and ends the access it gave.
 type unlinkingAndEnding struct {
 	applyloop.Application
 	a          *Application
+	since      *linkedSince
 	connection string
 }
 
 func (u unlinkingAndEnding) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
-	if !holdsSomething(entries) {
+	if !holdsSomething(entries) && !u.since.has(u.connection, r) {
 		u.a.switchOffAccount(u.connection, r)
 	}
 	return u.Application.Link(ctx, r, id, entries)

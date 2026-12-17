@@ -156,7 +156,7 @@ func (d stdinDriver) MakeAccount(ctx context.Context, r *v0_1.Recipient, email, 
 }
 
 func (d stdinDriver) OpenAccess(ctx context.Context, r *v0_1.Recipient, email, key string) error {
-	return d.askOrSkip(ctx, fmt.Sprintf("open, in the application, for the %s %s%s, whose switch %s is on, the longest-lived way to act through it that the application issues: a secret to sign in with (a password or an application password) and a credential in use (a session or a token). Keep both yourself, never in the connector", r.Kind, r.Id, withEmail(email), key))
+	return d.askOrSkip(ctx, fmt.Sprintf("open, in the application, for the %s %s%s, whose switch %s is on, the longest-lived way to act through it that the application issues: the account's own secret to sign in with, the password the person signs in with and not an application password, and a credential in use (a session or a token). Keep both yourself, never in the connector", r.Kind, r.Id, withEmail(email), key))
 }
 
 func (d stdinDriver) TryAccess(ctx context.Context, r *v0_1.Recipient, email, key string, fresh bool) (bool, error) {

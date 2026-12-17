@@ -48,6 +48,8 @@ func TestAnAccountTakenOutAfterALostStoreFailsTheCaseByTheCount(t *testing.T) {
 		{"the account taken out", fixture.Faults{TakesOutUncoveredAccounts: true}, nil, func(*fixture.Options) {}, "the connector took the account out for lack of a record"},
 		{"the account taken out, the link kept only in the store", fixture.Faults{TakesOutUncoveredAccounts: true}, nil,
 			func(o *fixture.Options) { o.KeepsTheLinkOnlyInItsStore = true }, "the connector took the account out for lack of a record"},
+		{"an account made by hand linked by a record that holds nothing", fixture.Faults{LinksAnAccountByARecordThatHoldsNothingAfterALostStore: true}, nil, func(*fixture.Options) {},
+			"whose account the driver made by hand and no record ever linked, was answered \"applied\""},
 		{"the access ended by an unlinked answer", fixture.Faults{SwitchesOffTheAccountItAnswersUnlinkedFor: true}, nil, func(*fixture.Options) {},
 			"no longer worked: after an `unlinked` answer the connector changes nothing of the account"},
 		{"a driver that cannot count", fixture.Faults{}, func(c *fixture.Connector) Driver { return accessOnly{Driver: c, checker: c} }, func(*fixture.Options) {},
@@ -62,5 +64,45 @@ func TestAnAccountTakenOutAfterALostStoreFailsTheCaseByTheCount(t *testing.T) {
 				t.Errorf("%s: %s", res.Outcome, res.Message)
 			}
 		})
+	}
+}
+
+// A connector whose link lives only in its store answers `unlinked` only for a recipient it
+// linked before the loss: the cases of the group that link recipients after an earlier case
+// lost the store pass, and a connector that switches off the account it answers `unlinked`
+// for fails the case of nothing taken out and no other.
+func TestTheObligationsGroupUnderALinkKeptOnlyInTheStore(t *testing.T) {
+	inGroup := func(id string) bool {
+		return strings.HasPrefix(id, "connector-obligations/") && !longCases[id]
+	}
+	for _, tr := range []string{Push, Pull} {
+		for _, tc := range []struct {
+			name   string
+			faults fixture.Faults
+			edit   func(*fixture.Options)
+			failed []string
+		}{
+			{"the link kept only in the store", fixture.Faults{}, func(o *fixture.Options) { o.KeepsTheLinkOnlyInItsStore = true }, nil},
+			{"the access of the account ended", fixture.Faults{SwitchesOffTheAccountItAnswersUnlinkedFor: true}, func(*fixture.Options) {}, []string{nothingTakenOutCase}},
+		} {
+			t.Run(tr+" "+tc.name, func(t *testing.T) {
+				t.Parallel()
+				rep := runWith(t, tr, inGroup, tc.faults, tc.edit)
+				var failed []string
+				for _, r := range rep.Results {
+					if r.Outcome == Failed {
+						failed = append(failed, r.ID)
+					}
+				}
+				if len(failed) != len(tc.failed) || (len(failed) == 1 && failed[0] != tc.failed[0]) {
+					t.Errorf("failed %v, want %v", failed, tc.failed)
+					for _, r := range rep.Results {
+						if r.Outcome == Failed {
+							t.Errorf("%s: %s", r.ID, r.Message)
+						}
+					}
+				}
+			})
+		}
 	}
 }

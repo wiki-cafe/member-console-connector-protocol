@@ -152,7 +152,7 @@ func (a *Application) Held(connection string, r *v0_1.Recipient, email, key stri
 	return n
 }
 
-// OpenAccess issues, for the recipient's account, an application password and a session,
+// OpenAccess issues, for the recipient's account, the person's own secret and a session,
 // as the application does for a person it lets act through the key. It fails when the
 // application holds no account for the recipient or the switch under key is not on.
 func (a *Application) OpenAccess(connection string, r *v0_1.Recipient, email, key string) (secret, session string, err error) {
@@ -191,8 +191,8 @@ func (a *Application) Act(connection string, r *v0_1.Recipient, email, key, sess
 	return acc.access[key].sessions[session]
 }
 
-// SignIn signs in anew through the key with the application password and returns a new
-// session, or nothing when the application refuses the password.
+// SignIn signs in anew through the key with the person's own secret and returns a new
+// session, or nothing when the application refuses the secret.
 func (a *Application) SignIn(connection string, r *v0_1.Recipient, email, key, secret string) (string, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -230,7 +230,7 @@ func (acc *account) replaceSecret(key string) {
 	}
 }
 
-// allowAccess lets the application password work again; the sessions it ended stay ended.
+// allowAccess lets the person's own secret work again; the sessions it ended stay ended.
 // The caller holds the lock.
 func (acc *account) allowAccess(key string) {
 	if ac := acc.access[key]; ac != nil {
@@ -270,7 +270,7 @@ func (a *Application) TakeOutAll(connection string) {
 
 // forConnection returns the application as the apply loop of one connection sees it.
 // The connector ends the access a switch gives when it turns the switch off: the sessions
-// in use and the application password. keepsSessions and keepsPassword make it end one of
+// in use and the person's own secret. keepsSessions and keepsPassword make it end one of
 // the two or neither, as a connector does that keeps a marker the application does not act
 // on.
 func (a *Application) forConnection(connection string, keepsSessions, keepsPassword, replacesSecret bool) applyloop.Application {
