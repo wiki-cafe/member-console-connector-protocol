@@ -497,20 +497,21 @@ status 2 and write `the pull code is malformed` on standard error, before it bin
 address or sends anything. `give-code` therefore waits until the process exits or
 `--listen` accepts a connection, and exits 4 when the process exited with status 2 and
 that message. The sidecar exits with status 2 for other refusals at start as well, and
-`give-code` exits 4 only for this message. A sidecar whose pairing call ends
-without a pairing writes `the pairing was not made` on standard error and exits with
-status 1. That is any outcome but `paired` and a refusal for the manifest (`proof_failed`,
-`no_code`, `code_proved_twice` or one the sidecar does not know), any HTTP status other
-than 200, 401, 413, 429 and 503, an answer signed by another key than the code's, and a
-`paired` answer whose `answer_proof` does not verify. A call refused for the manifest
-waits for the file to change, and one answered 401, 413, 429 or 503, or not answered, is
-sent again. That sidecar took the code and made its call, so
-`give-code` exits 0 and not 3: a check of readiness made after the process has exited for
-this reason does not fail the request, and the case reads from the console what the
-connector did. `restart` starts the sidecar without a code and
-without `--repair`. A pull sidecar with no pairing and no code refuses to start, so under
-pull `lose-store` stops the sidecar and deletes its store, and the next `give-code` starts
-the sidecar.
+`give-code` exits 4 only for this message. A sidecar whose pairing call ends without a
+pairing writes `the pairing was not made` on standard error and exits with status 1. That
+is any outcome but `paired` and a refusal for the manifest (`proof_failed`, `no_code`,
+`code_proved_twice` or one the sidecar does not know), any HTTP status other than 200,
+401, 413, 429 and 503, a 200 answer whose body does not decode, an answer signed by
+another key than the code's, and a `paired` answer whose `answer_proof` does not verify. A
+call refused for the manifest waits for the file to change. One answered 401, 413, 429 or
+503, not answered, answered with an unsigned message or a header or timestamp that fails
+its check, or answered for another request, is sent again. A sidecar that ends without a
+pairing took the code and made its call, so `give-code` exits 0 and not 3: a check of
+readiness made after the process has exited for this reason does not fail the request, and
+the case reads from the console what the connector did. `restart` starts the sidecar
+without a code and without `--repair`. A pull sidecar with no pairing and no code refuses
+to start, so under pull `lose-store` stops the sidecar and deletes its store, and the next
+`give-code` starts the sidecar.
 
 ## The gate's test doubles
 
@@ -533,16 +534,16 @@ keeps all of it, and a pull sidecar's first poll after a restart names that posi
 restart announces the manifest again before any other request (`spec/obligations.md`, "The
 store, and a loss of it"), whether or not the store holds the console's refusal of the
 file: the console answers again, and a refusal is shown and kept again. A pairing again
-clears the refusal. Within a run the refusal holds back the announcement only of a file
-that changes back to the content the console refused. The
-sidecar saves a position only once it has answered every item before it, except an item
-whose `op` is outside the list, which it answers nothing for, and an apply item that a
-later apply item of the same record settles. An item that the code refused or did not
-finish, or whose answer the console refused, stays unanswered and holds the position back
-until a later answer settles it, a full read after `position_lost` ends, or the sidecar
-restarts. When the first full read ends while an item is unanswered, the sidecar saves the
-position the feed began from, not the one the read's last first page gave. Keep the file
-private: it holds the sidecar's private key.
+clears the refusal, and an answer of the console to other content clears or replaces it,
+so it holds back an announcement only when the file returns to the refused bytes before
+the console answered other content. The sidecar saves a position only once it has answered
+every item before it, except an item whose `op` is outside the list, which it answers
+nothing for, and an apply item that a later apply item of the same record settles. An item
+that the code refused or did not finish, or whose answer the console refused, stays
+unanswered and holds the position back until a later answer settles it, a full read after
+`position_lost` ends, or the sidecar restarts. When the first full read ends while an item
+is unanswered, the sidecar saves the position the feed began from, not the one the read's
+last first page gave. Keep the file private: it holds the sidecar's private key.
 
 The sidecar holds an exclusive lock on the store while it runs, and a second sidecar on
 the same store refuses to start. On an update, stop the old process and wait for it to

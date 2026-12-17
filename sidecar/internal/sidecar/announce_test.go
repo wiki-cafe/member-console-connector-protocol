@@ -5,6 +5,8 @@ package sidecar_test
 import (
 	"context"
 	"net"
+	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -147,6 +149,49 @@ func testRefusal(t *testing.T, problem, field string) {
 	sc.Close()
 	r.start(r.args(flags.Push)...)
 	eventually(t, "the announcement after the next restart", func() bool { return len(r.console.Announces()) == 4 })
+}
+
+// The refusal the store keeps still holds back an announcement, once the restart has sent
+// the one it owes: when the file returns to the bytes the console refused before the console
+// answered the other content. The console refuses the file twice, the second time at the
+// restart; the next announcement, of other content, is answered with an HTTP status that is
+// no answer to the manifest, so the store keeps the refusal; the file then returns to the
+// refused bytes, and nothing is sent.
+func TestARefusedFileThatReturnsBeforeTheConsoleAnsweredOtherContentIsNotAnnounced(t *testing.T) {
+	r := newRig(t)
+	refused, err := os.ReadFile(r.manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.console.AnnounceAnswer = func(n int, _ *v0_1.Manifest) *v0_1.AnnounceResult {
+		return &v0_1.AnnounceResult{Outcome: decode.AnnounceRefused, Problem: decode.ProblemNotAllowed, Field: "/provider"}
+	}
+	sc := r.start(r.args(flags.Push)...)
+	r.pairPush(sc)
+	eventually(t, "the refusal", func() bool { return len(r.console.Announces()) == 1 })
+	time.Sleep(50 * time.Millisecond)
+	sc.Close()
+
+	// The restart announces the refused file again, and the console refuses it again.
+	r.start(r.args(flags.Push)...)
+	eventually(t, "the restart's announcement", func() bool { return len(r.console.Announces()) == 2 })
+	time.Sleep(50 * time.Millisecond)
+
+	// Other content is answered with HTTP status 400, which keeps the store's refusal.
+	r.console.RefuseStatus, r.console.RefuseFirst = http.StatusBadRequest, 1
+	r.writeManifest(manifestBody("0.1", "other"))
+	eventually(t, "the announcement of other content shown as not answered", func() bool {
+		return strings.Contains(r.shown.all(), "was not announced")
+	})
+
+	// The file returns to the refused bytes: the store's refusal holds the announcement back.
+	r.shown.lines = nil
+	r.writeManifest(string(refused))
+	eventually(t, "the hold-back shown", func() bool { return strings.Contains(r.shown.all(), "refused this manifest earlier") })
+	time.Sleep(100 * time.Millisecond)
+	if n := len(r.console.Announces()); n != 2 {
+		t.Fatalf("%d announcements: the file that returned to the refused bytes was announced", n)
+	}
 }
 
 func TestARestartAfterARefusalWithAChangedFileAnnounces(t *testing.T) {

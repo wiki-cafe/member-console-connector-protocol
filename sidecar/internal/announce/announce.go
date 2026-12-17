@@ -7,8 +7,9 @@
 // connector that restarts announce its manifest again before any other request, so the
 // first announcement after a restart is sent though the store holds the refusal of the
 // file. The refusal is kept in the store beside the hash of the file it refused. A pairing
-// again clears it, so the same file is announced again then. Within a run it holds back
-// the announcement of a file that changes back to the content the console refused.
+// again clears it, so the same file is announced again then. Any other answer to a
+// manifest the console gave clears or replaces it, so it holds back an announcement only
+// when the file returns to the refused bytes before the console answered other content.
 package announce
 
 import (

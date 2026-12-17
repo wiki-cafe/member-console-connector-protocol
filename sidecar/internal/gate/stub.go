@@ -39,7 +39,7 @@ type account struct {
 	access map[string]*access
 }
 
-// access is an application password, the sessions in use, and whether the stub still
+// access is the person's own secret, the sessions in use, and whether the stub still
 // accepts the password. A switch going off ends the sessions and the password, which are
 // what the person holds through the switch, and destroys nothing the account holds.
 type access struct {
@@ -355,7 +355,7 @@ func token(name string) string {
 	return name + "-" + hex.EncodeToString(b)
 }
 
-// OpenAccess issues an application password and a session for the recipient's account through the key,
+// OpenAccess issues the person's own secret and a session for the recipient's account through the key,
 // while the switch is on. It returns nothing when the stub holds no such account or the
 // switch is not on.
 func (s *Stub) OpenAccess(kind, id, email, key string) (secret, session string, ok bool) {
@@ -389,7 +389,7 @@ func (s *Stub) Act(kind, id, email, key, session string) bool {
 	return acc != nil && acc.access[key] != nil && acc.access[key].sessions[session]
 }
 
-// SignIn signs in anew through the key with the application password, and returns a new
+// SignIn signs in anew through the key with the person's own secret, and returns a new
 // session, or nothing when the stub refuses it.
 func (s *Stub) SignIn(kind, id, email, key, secret string) (string, bool) {
 	s.mu.Lock()
