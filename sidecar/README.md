@@ -456,6 +456,27 @@ application holds as it is: the accounts, instances and objects the connector ma
 recipients stay. This is the loss `spec/obligations.md` rules in "The store, and a loss of
 it": the connector then reads every record of its connection again.
 
+Under push, the driver's `show-code` runs `membcons-sidecar code` against the running
+sidecar (with `--listen` when the sidecar does not listen on the default). The command
+prints the code as two groups of five on its first line and `lapses at <time>` on its
+second, and exits 0. When no code is live it prints one line saying why and exits 1, and it
+exits 1 too when no sidecar answers. `show-code` prints the first line when the command
+exits 0, and exits 3 otherwise. A sidecar that has paired makes no new code until it is
+started again with `--repair`: when the command says the sidecar is paired, `show-code`
+stops the sidecar, starts it again with its flags and `--repair`, and runs the command
+again. A sidecar started after `lose-store` is unpaired and needs no `--repair`.
+
+Under pull, the driver's `give-code` reads the code from its standard input and starts the
+sidecar with `-` as the code and the code written to the sidecar's standard input, as
+"Running under pull" shows. A sidecar whose store holds a pairing refuses a code unless it
+is started with `--repair`, so `give-code` stops the running sidecar and starts it with
+`--repair -`; at the first start and after `lose-store` the store holds none, and the
+sidecar starts with `-` alone.
+A code the sidecar cannot read makes it exit with status 2 and write `the pull code is
+malformed` on standard error before it sends anything, and `give-code` then exits 4. The
+sidecar exits with status 2 for other refusals at start as well, and `give-code` exits 4
+only for this message. `restart` starts the sidecar without a code and without `--repair`.
+
 ## The gate's test doubles
 
 `internal/gate/stub.go` and `internal/gate/gate_test.go` are test doubles for the
