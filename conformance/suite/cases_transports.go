@@ -1353,7 +1353,7 @@ func readBackQuiet(t *T) error {
 		made = append(made, r)
 	}
 	if len(made) == 0 {
-		return ErrNotApplicable
+		return errNoSwitch
 	}
 	var first map[string]*v0_1.ReadBackItem
 	// Ten rounds of the read-back, and the suite sends nothing else.

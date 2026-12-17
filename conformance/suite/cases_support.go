@@ -180,6 +180,10 @@ func (km keyMap) adaptOrLack(text, connection, tag string, n int) (adapted, lack
 	return text, ""
 }
 
+// errNoSwitch is the skip of a case whose records each hold a switch, on a manifest that
+// declares none.
+var errNoSwitch = fmt.Errorf("%w: the manifest declares no switch", ErrNotApplicable)
+
 // lackingError says a vector's records cannot be made for the manifest, for want of what
 // it declares none of. It is ErrNotApplicable, as the skipped case reports.
 type lackingError struct{ what string }

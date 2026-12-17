@@ -106,7 +106,7 @@ func drive(t *T) ([]*Reply, error) {
 		kind, key = decode.RecipientPerson, km.person
 	}
 	if key == "" {
-		return nil, ErrNotApplicable
+		return nil, errNoSwitch
 	}
 	r := t.recipient(kind)
 	entries := []*v0_1.Entry{onSwitch(key)}
@@ -467,7 +467,7 @@ func switchExtraFields(t *T) error {
 		kind, key = decode.RecipientPerson, km.person
 	}
 	if key == "" {
-		return ErrNotApplicable
+		return errNoSwitch
 	}
 	r := t.recipient(kind)
 	// A person's record carries the identity items the manifest declares

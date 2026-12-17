@@ -50,3 +50,37 @@ func TestACaseWhoseVectorsFitNoManifestOfOnePersonSwitchSaysWhatItLacks(t *testi
 		}
 	}
 }
+
+// A case that sends a record that holds a switch says, when the manifest declares no
+// switch, that this is why it is skipped.
+func TestACaseThatNeedsASwitchSaysThatTheManifestDeclaresNone(t *testing.T) {
+	m, err := decode.Manifest([]byte(`{"protocol_version":"0.1","provider":"limitapp","display_name":"Limits","classes":[],
+		"max_read_back_page":50,"identity":["email"],
+		"keys":[{"key":"limitapp_sites","display_name":"Sites","recipient":"workspace","kind":"limit","unit":"sites",
+		"enforced_by":"application","order":"least_recently_used",
+		"steps":[{"id":"read_only","does":"restrict","sentence":"A site stays online and can no longer be edited."}]}],
+		"on_forget":{"value":"detach","sentence":"The account stays."}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{
+		"connector-pairing/store-lost-paired-again-same-counts",
+		"connector-pairing/second-connection-applies-nothing-from-the-first",
+		"protocol-specification/connector-messages-decode",
+		"protocol-specification/switch-extra-fields-read-as-on-or-off",
+		"protocol-transports/read-back-unchanged-without-messages",
+		"protocol-versions/other-major-refused",
+		"protocol-versions/closed-list-values-read-as-unknown",
+		"protocol-versions/feed-operation-reserved-or-null-answers-nothing",
+	} {
+		c, ok := Default.Lookup(id)
+		if !ok {
+			t.Errorf("%s is not registered", id)
+			continue
+		}
+		err := c.Run(&T{Driver: plainDriver{}, Config: Config{Transport: Pull}, Console: &Console{manifest: m, ID: "00000000-0000-4000-8000-000000000000"}})
+		if !errors.Is(err, ErrNotApplicable) || !strings.Contains(err.Error(), "the manifest declares no switch") {
+			t.Errorf("%s: %v, want a skip that says the manifest declares no switch", id, err)
+		}
+	}
+}
