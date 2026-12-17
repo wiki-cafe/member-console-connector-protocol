@@ -263,6 +263,12 @@ type Faults struct {
 	// the record holds nothing to link it by (spec/obligations.md, "Linking an account to a
 	// recipient").
 	LinksAnAccountByARecordThatHoldsNothing bool
+	// SwitchesOffTheAccountItAnswersUnlinkedFor answers `unlinked`, once it lost its store,
+	// a record that holds only switches that are off for an account it finds by the
+	// identity, and turns the account's switches off and ends the access they gave, where
+	// a correct connector changes nothing of an account it answers `unlinked` for
+	// (spec/obligations.md, "Linking an account to a recipient").
+	SwitchesOffTheAccountItAnswersUnlinkedFor bool
 	// EndsOnlyTheSessionsOfASwitchThatIsOff ends the sessions in use when a switch goes off
 	// and leaves the application password working, so that a person signs in anew.
 	EndsOnlyTheSessionsOfASwitchThatIsOff bool
@@ -1468,6 +1474,9 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	}
 	if c.opts.KeepsTheLinkOnlyInItsStore && lost {
 		app = identityOnly{app}
+	}
+	if c.opts.Faults.SwitchesOffTheAccountItAnswersUnlinkedFor && lost {
+		app = unlinkingAndEnding{Application: identityOnly{app}, a: c.app, connection: connection}
 	}
 	if c.opts.Faults.MakesAgainAfterLostStore && lost {
 		app = remaking{Application: app, a: c.app, connection: connection}

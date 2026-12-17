@@ -375,6 +375,23 @@ func (c connected) Forget(_ context.Context, r *v0_1.Recipient) error {
 	return nil
 }
 
+// switchOffAccount turns off every switch of the account linked to a recipient and ends the
+// access each gave, without a record, and destroys nothing it holds.
+func (a *Application) switchOffAccount(connection string, r *v0_1.Recipient) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	acc := a.accounts[accountKey(connection, r)]
+	if acc == nil {
+		return
+	}
+	for key, e := range acc.holds {
+		if e.Kind == decode.KindSwitch {
+			acc.holds[key] = decode.Entry{Kind: decode.KindSwitch, Key: key}
+			acc.endAccess(key, true, true)
+		}
+	}
+}
+
 // RefuseEntry makes the application refuse to hold an entry under key, as an
 // application does that cannot set what the entry asks, until AllowEntries.
 func (a *Application) RefuseEntry(key string) {

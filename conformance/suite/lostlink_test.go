@@ -48,6 +48,8 @@ func TestAnAccountTakenOutAfterALostStoreFailsTheCaseByTheCount(t *testing.T) {
 		{"the account taken out", fixture.Faults{TakesOutUncoveredAccounts: true}, nil, func(*fixture.Options) {}, "the connector took the account out for lack of a record"},
 		{"the account taken out, the link kept only in the store", fixture.Faults{TakesOutUncoveredAccounts: true}, nil,
 			func(o *fixture.Options) { o.KeepsTheLinkOnlyInItsStore = true }, "the connector took the account out for lack of a record"},
+		{"the access ended by an unlinked answer", fixture.Faults{SwitchesOffTheAccountItAnswersUnlinkedFor: true}, nil, func(*fixture.Options) {},
+			"no longer worked: after an `unlinked` answer the connector changes nothing of the account"},
 		{"a driver that cannot count", fixture.Faults{}, func(c *fixture.Connector) Driver { return accessOnly{Driver: c, checker: c} }, func(*fixture.Options) {},
 			"cannot say how many things the application holds"},
 		{"a driver that counts nothing", fixture.Faults{}, func(c *fixture.Connector) Driver { return countsNothing{c} }, func(*fixture.Options) {},

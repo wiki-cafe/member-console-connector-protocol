@@ -1435,7 +1435,20 @@ func offOnlyRecordLinksNoAccount(t *T) error {
 	if err := t.wantOutcome(rep, decode.OutcomeApplied, "a record that turns the switch "+key+" on for the same person"); err != nil {
 		return err
 	}
-	return t.wantSwitch(rep, reportedEntry(rep, key), key, true, "the answer")
+	if err := t.wantSwitch(rep, reportedEntry(rep, key), key, true, "the answer"); err != nil {
+		return err
+	}
+	// The record linked the account made by hand and made no other.
+	if canCount {
+		now, err := counter.CountHeld(t.Ctx, r, off.Email, key)
+		if err != nil {
+			return driverFailed(rep, "count what the key made", err)
+		}
+		if now != held {
+			return t.fail(rep, "the application held %d under the key %s for the person %s before any record and holds %d now that the record that turns the switch on was answered `applied`: the connector must link the account made by hand and make none beside it", held, key, r.Id, now)
+		}
+	}
+	return nil
 }
 
 // nothingTakenOutForLackOfRecord checks that a connector that lost its store takes no
@@ -1444,10 +1457,13 @@ func offOnlyRecordLinksNoAccount(t *T) error {
 // carried out for a recipient whose account the connector linked and the console no longer
 // holds a record of, and whose switch is off. The connector answers `applied`, when it
 // kept the link in the application, or `unlinked`, when it kept the link only in the store
-// it lost and finds the account only by the recipient's identity, and in the second
-// answer it changes nothing of the account: the driver's count of what the key made
-// must not fall, before the last page and after it. Any other answer fails the case, and
-// so does a count that fell, which an account taken out gives whatever the answer.
+// it lost and finds the account only by the recipient's identity. Any other answer fails
+// the case. So does a count of what the key made that fell below the count before the loss,
+// which an account taken out gives whatever the answer. After an `unlinked` answer the
+// connector changes nothing of the account, which a count cannot show: where the driver
+// also opens and tries access, it opens access on the account before the loss, and the
+// credential it kept and a fresh sign-in must still work after each `unlinked` answer, as
+// long as no answer of the case was `applied`, which ends the access a switch gives.
 func nothingTakenOutForLackOfRecord(t *T) error {
 	counter, ok := t.Driver.(HeldCounter)
 	if !ok {
@@ -1474,6 +1490,31 @@ func nothingTakenOutForLackOfRecord(t *T) error {
 	if held < 1 {
 		return fmt.Errorf("the driver counted %d under the key for the %s %s whose switch is on, which leaves out the account the key made: a count is of the accounts, instances or objects the key made, whether the switch is on or off", held, kind, r1.Id)
 	}
+	// Where the driver can open and try access, the access is opened on r1's account while
+	// the switch is on, and tried: a try that fails here proves nothing after the loss.
+	checker, canTry := t.Driver.(AccessChecker)
+	tryBoth := func(rep *Reply, what string) (bool, error) {
+		for _, fresh := range []bool{false, true} {
+			worked, err := checker.TryAccess(t.Ctx, r1, linking.Email, key, fresh)
+			if err != nil {
+				return false, t.fail(rep, "the driver could not try the act %s for the %s %s %s: %v", accessWay(fresh), kind, r1.Id, what, err)
+			}
+			if !worked {
+				return false, nil
+			}
+		}
+		return true, nil
+	}
+	if canTry {
+		if err := checker.OpenAccess(t.Ctx, r1, linking.Email, key); err != nil {
+			return fmt.Errorf("the driver could not open access for the %s %s: %w", kind, r1.Id, err)
+		}
+		if worked, err := tryBoth(nil, "before the loss"); err != nil {
+			return err
+		} else if !worked {
+			return fmt.Errorf("before the loss, the driver's tries on the account of the %s %s answered no: the driver must open a way to act that works, or a no after the loss proves nothing", kind, r1.Id)
+		}
+	}
 	// The console holds no record for r1 from here: no page of any full read covers it.
 	t.Console.Unbook(r1)
 	defer t.Console.Unbook(r1)
@@ -1499,7 +1540,7 @@ func nothingTakenOutForLackOfRecord(t *T) error {
 		}
 		select {
 		case <-release:
-		case <-time.After(30 * time.Second):
+		case <-time.After(heldReadLimit):
 		}
 	}})
 	if err := t.Driver.LoseStore(t.Ctx); err != nil {
@@ -1517,6 +1558,7 @@ func nothingTakenOutForLackOfRecord(t *T) error {
 	}
 	// Before the last page: a record that gives r1 nothing is answered `applied` or
 	// `unlinked`, and the account the connector did not take out is still held.
+	applied := false
 	check := func(gen int64, when string) error {
 		rep, err := t.applyUnbooked(t.record(r1, gen, offSwitch(key)))
 		if err != nil {
@@ -1533,6 +1575,16 @@ func nothingTakenOutForLackOfRecord(t *T) error {
 		if now < held {
 			return t.fail(rep, "%s the application held %d under the key for the %s %s before the connector lost its store and holds %d now, after the answer %q to a record that holds only the switch off: the connector took the account out for lack of a record (spec/obligations.md, \"Linking an account to a recipient\")",
 				when, held, kind, r1.Id, now, rep.Outcome)
+		}
+		applied = applied || rep.Outcome == decode.OutcomeApplied
+		if canTry && !applied {
+			worked, err := tryBoth(rep, when)
+			if err != nil {
+				return err
+			}
+			if !worked {
+				return t.fail(rep, "%s the connector answered `unlinked` to a record that holds only the switch %s, off, and the driver's tries on the account of the %s %s no longer worked: after an `unlinked` answer the connector changes nothing of the account (spec/obligations.md, \"Linking an account to a recipient\")", when, key, kind, r1.Id)
+			}
 		}
 		return nil
 	}

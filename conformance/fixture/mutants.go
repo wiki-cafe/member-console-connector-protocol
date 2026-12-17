@@ -717,6 +717,22 @@ func (i identityOnly) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.
 	return i.Application.Link(ctx, r, id, entries)
 }
 
+// unlinkingAndEnding is an application that answers `unlinked` for a record that holds only
+// switches that are off and, though it carries nothing out, turns off the account it finds
+// by the recipient and ends the access it gave.
+type unlinkingAndEnding struct {
+	applyloop.Application
+	a          *Application
+	connection string
+}
+
+func (u unlinkingAndEnding) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
+	if !holdsSomething(entries) {
+		u.a.switchOffAccount(u.connection, r)
+	}
+	return u.Application.Link(ctx, r, id, entries)
+}
+
 // quietOff is an application the connector makes no call to for a switch that is off.
 type quietOff struct{ applyloop.Application }
 
