@@ -180,6 +180,16 @@ func (c *Config) check(positional []string, given map[string]bool, stdin io.Read
 				return fmt.Errorf("--%s belongs to --transport push", name)
 			}
 		}
+	default:
+		return errors.New("--transport is push or pull")
+	}
+	if strings.TrimSpace(c.Manifest) == "" {
+		return errors.New("--manifest is needed")
+	}
+	if strings.TrimSpace(c.Store) == "" {
+		return errors.New("--store is needed")
+	}
+	if c.Transport == Pull {
 		if len(positional) > 0 {
 			c.PullCode = positional[0]
 			if c.PullCode == StdinCode {
@@ -198,14 +208,6 @@ func (c *Config) check(positional []string, given map[string]bool, stdin io.Read
 		if c.Repair && c.PullParsed == nil {
 			return errors.New("--repair under pull needs the new pull code")
 		}
-	default:
-		return errors.New("--transport is push or pull")
-	}
-	if strings.TrimSpace(c.Manifest) == "" {
-		return errors.New("--manifest is needed")
-	}
-	if strings.TrimSpace(c.Store) == "" {
-		return errors.New("--store is needed")
 	}
 	return nil
 }

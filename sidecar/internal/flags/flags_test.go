@@ -6,8 +6,10 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"errors"
+	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"membcons.dev/connector/pairing"
 	"membcons.dev/connector/sidecar/internal/flags"
@@ -143,6 +145,94 @@ func TestNoPullCodeOnStandardInputIsRefused(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "standard input") {
 			t.Errorf("%q: %v", stdin, err)
 		}
+	}
+}
+
+// A reader that fails the test when it is read.
+type unreadable struct{ t *testing.T }
+
+func (u unreadable) Read([]byte) (int, error) {
+	u.t.Error("standard input was read")
+	return 0, io.EOF
+}
+
+func TestStandardInputIsReadOnlyAfterTheOtherFlagsAreChecked(t *testing.T) {
+	for _, args := range [][]string{
+		{"--transport", "pull", "--store", "s", "-"},
+		{"--transport", "pull", "--manifest", "m", "-"},
+		{"--transport", "pull", "--manifest", "m", "--store", "s", "--push-listen", "127.0.0.1:1", "-"},
+	} {
+		if _, err := flags.Parse(args, unreadable{t}, &bytes.Buffer{}); err == nil {
+			t.Errorf("%v accepted", args)
+		}
+	}
+}
+
+func TestTheFirstLineIsReadWithoutWaitingForTheEndOfStandardInput(t *testing.T) {
+	r, w := io.Pipe()
+	defer w.Close()
+	go func() { _, _ = io.WriteString(w, pullCode()+"\n") }()
+	type result struct {
+		c   flags.Config
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		c, err := flags.Parse([]string{"--transport", "pull", "--manifest", "m", "--store", "s", "-"}, r, &bytes.Buffer{})
+		done <- result{c, err}
+	}()
+	select {
+	case res := <-done:
+		if res.err != nil || res.c.PullParsed == nil || res.c.PullParsed.ConnectionID != id {
+			t.Errorf("%+v %v", res.c.PullParsed, res.err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Parse waited for standard input to end after its first line")
+	}
+}
+
+// counted counts the bytes read of it.
+type counted struct {
+	r io.Reader
+	n int
+}
+
+func (c *counted) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += n
+	return n, err
+}
+
+func TestALineLongerThanTheBoundIsMalformedAndReadNoFurther(t *testing.T) {
+	in := &counted{r: strings.NewReader(strings.Repeat("a", 1<<20) + "\n")}
+	_, err := flags.Parse([]string{"--transport", "pull", "--manifest", "m", "--store", "s", "-"}, in, &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "malformed") {
+		t.Fatalf("%v", err)
+	}
+	if in.n > 1<<16 {
+		t.Errorf("%d bytes were read of standard input, more than the bound of %d", in.n, 1<<16)
+	}
+}
+
+// failing gives some text and then fails.
+type failing struct{ text string }
+
+func (f *failing) Read(p []byte) (int, error) {
+	if f.text == "" {
+		return 0, errors.New("the read failed")
+	}
+	n := copy(p, f.text)
+	f.text = f.text[n:]
+	return n, nil
+}
+
+func TestAFailingStandardInputIsRefusedWithoutTheTextRead(t *testing.T) {
+	_, err := flags.Parse([]string{"--transport", "pull", "--manifest", "m", "--store", "s", "-"}, &failing{text: "SECRETPART-1GHJK"}, &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "cannot be read") {
+		t.Fatalf("%v", err)
+	}
+	if strings.Contains(err.Error(), "SECRETPART") {
+		t.Error("the refusal echoes what was read")
 	}
 }
 
