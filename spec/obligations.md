@@ -50,12 +50,13 @@ the application holds under it.
 
 ## Every entry names its kind
 
-Every entry of a record carries `kind`, `switch` or `limit`. `allowance` and `balance`
-are reserved for later versions. A connector applies nothing of a record whose entry
-kind or recipient kind is absent, empty, `null` or unknown to it, and answers with a
-protocol error and not `applied` (`json-spelling.md`, "Errors"). It does not guess a kind from the entry's other
-fields. A record that holds one valid switch entry and one entry whose `kind` is
-`balance` has neither entry applied. The recipient kinds are `person` and `workspace`.
+Every entry of a record carries `kind`, `switch` or `limit`. `allowance` and `balance` are
+reserved for later versions. A connector applies nothing of a record whose entry kind or
+recipient kind is absent, empty, `null` or unknown to it, and answers with a protocol
+error and not `applied` (`json-spelling.md`, "Errors"). It does not guess a kind from the
+entry's other fields. A record that holds one valid switch entry and one entry whose
+`kind` is `balance` has neither entry applied. The recipient kinds are `person` and
+`workspace`.
 
 ## A switch entry
 
@@ -85,8 +86,8 @@ deletes stars or detaches forks. What the recipient made public stays reachable 
 key's `while_off` says (`manifest.md`). The connector answers `applied` only once the
 application has ended these.
 
-Going off leaves no way in that the instance offers through which the recipient can act
-through the switch, a way the person can use alone included, such as a reset by email, a
+A switch that goes off leaves the recipient no way in that the instance offers by which to
+act through it, a way the person can use alone included, such as a reset by email, a
 sign-in through another provider, a passkey or a feed client's password. A connector names,
 in its own documentation, the ways in that it closes, and refuses to start where it can
 tell that a way in it cannot close is turned on.

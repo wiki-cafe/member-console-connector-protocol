@@ -177,8 +177,11 @@ make-account)
 	# as it is (spec/obligations.md, "Linking an account to a recipient"). The suite
 	# counts and opens access on the account first, tries access twice and counts again
 	# after the record, and counts once more after the record that turns the switch on, so
-	# open-access, try-access and count-held must work for the account made here. Exit 3
-	# when you cannot make the account by hand.
+	# open-access, try-access and count-held must work for the account made here. The case
+	# of nothing taken out for lack of a record also asks for a second person made this way
+	# before the connector loses its store, opens access on it and counts it, and requires
+	# the connector to leave it as it is after the loss. Exit 3 when you cannot make the
+	# account by hand.
 	not_written make-account
 	;;
 
@@ -206,14 +209,17 @@ count-held)
 	#   - for an account the connector linked before it lost its store, once with the
 	#     switch on (at least 1) and after each answer to a record that holds only a
 	#     switch that is off, before the last page of the connector's full read and after
-	#     it, and fails a count below the first.
+	#     it, and fails a count below the first; and, for an account made by hand before
+	#     the loss, after each answer to such a record, and fails any difference.
 	not_written count-held
 	;;
 
 open-access)
 	# $1, $2, $3 and $4 are as for switch-off; the switch $4 is on for the recipient, and
-	# it is the first switch of its kind in the manifest, the one the case tests (the
-	# others of the kind are on). Open in the application the longest-lived way to act
+	# it is the first switch of its kind in the manifest, the one the cases test. Where a
+	# record turned it on, that record turned the kind's other switches on too, so that a
+	# switch that cannot be used alone is not what fails; an account made by hand with
+	# make-account has had no record, and is as that verb left it. Open in the application the longest-lived way to act
 	# through that key that it issues, as the recipient would hold it: the account's own
 	# secret to sign in with, the password the person signs in with, and not an application
 	# password, which going off may end; and a credential in use (a session or a token).

@@ -308,8 +308,8 @@ operator pairs with a new code once the connector's manifest changes.
 
 A connector reads a class it does not know as a refusal it cannot correct by itself: it
 shows `problem` and `field`, and announces again only after its manifest changes or after
-it restarts (`versions.md`). The list's reserved test value is the one every closed list reserves
-(`reservations.md`).
+it restarts (`versions.md`). The list's reserved test value is the one every closed list
+reserves (`reservations.md`).
 
 ### The `field` pointer
 
