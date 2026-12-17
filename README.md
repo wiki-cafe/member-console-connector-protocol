@@ -122,7 +122,12 @@ for the connector that speaks the protocol itself. In order:
    address and the console calls it; under pull the connector calls the console and
    needs no address of its own.
 2. Write the manifest (`spec/manifest.md`, `spec/sample-manifest.json`). A connector
-   with one on/off key and no optional class declares `"classes": []`.
+   with one on/off key and no optional class declares `"classes": []`. The sample
+   declares the optional class `lifecycle`, and its `operations` and `states` belong to
+   that class: a connector declares it only when it carries out the console's requests to
+   create, change the state of or delete what it holds, and a manifest that carries those
+   members without the class is refused. In this version the console acts on none of the
+   classes (`spec/manifest.md`, "The classes").
 3. Make one Ed25519 key before the first proof, and keep it with the connector's store
    (`spec/pairing.md`, `spec/obligations.md`). Sign every message and verify every
    message (`spec/signatures.md`); `sign/` holds the helper, and
