@@ -39,11 +39,12 @@ type account struct {
 	access map[string]*access
 }
 
-// access is what the application issued for acting through one key: an application
-// password, the sessions in use, and whether the application still accepts the password.
-// A switch going off ends the sessions and the application password, which are what the
-// person holds through the switch (spec/obligations.md, "A switch entry"); every other
-// thing the account holds stays.
+// access is what the application issued for acting through one key: the person's own secret
+// to sign in with, the sessions in use, and whether the application still accepts the
+// secret. A switch going off ends the sessions and closes the sign-in, which are what the
+// person holds through the switch, and replaces nothing of the account; coming back on
+// lets the same secret work again, and the sessions stay ended (spec/obligations.md, "A
+// switch entry"); every other thing the account holds stays.
 type access struct {
 	secret        string
 	sessions      map[string]bool
@@ -222,6 +223,13 @@ func (acc *account) endAccess(key string, sessions, password bool) {
 	}
 }
 
+// replaceSecret sets another secret under key, which nobody holds.
+func (acc *account) replaceSecret(key string) {
+	if ac := acc.access[key]; ac != nil {
+		ac.secret = token("secret")
+	}
+}
+
 // allowAccess lets the application password work again; the sessions it ended stay ended.
 // The caller holds the lock.
 func (acc *account) allowAccess(key string) {
@@ -265,14 +273,18 @@ func (a *Application) TakeOutAll(connection string) {
 // in use and the application password. keepsSessions and keepsPassword make it end one of
 // the two or neither, as a connector does that keeps a marker the application does not act
 // on.
-func (a *Application) forConnection(connection string, keepsSessions, keepsPassword bool) applyloop.Application {
-	return connected{a: a, connection: connection, keepsSessions: keepsSessions, keepsPassword: keepsPassword}
+func (a *Application) forConnection(connection string, keepsSessions, keepsPassword, replacesSecret bool) applyloop.Application {
+	return connected{a: a, connection: connection, keepsSessions: keepsSessions, keepsPassword: keepsPassword, replacesSecret: replacesSecret}
 }
 
 type connected struct {
 	a                            *Application
 	connection                   string
 	keepsSessions, keepsPassword bool
+	// replacesSecret replaces the person's own secret when a switch goes off, as a connector
+	// does that ends a sign-in by setting a random password, so that coming back on cannot
+	// restore it.
+	replacesSecret bool
 }
 
 // holdsSomething says whether a record gives the recipient anything to hold: a
@@ -339,6 +351,9 @@ func (c connected) Carry(_ context.Context, r *v0_1.Recipient, e decode.Entry) (
 			acc.allowAccess(e.Key)
 		} else {
 			acc.endAccess(e.Key, !c.keepsSessions, !c.keepsPassword)
+			if c.replacesSecret {
+				acc.replaceSecret(e.Key)
+			}
 		}
 	}
 	return moved, nil

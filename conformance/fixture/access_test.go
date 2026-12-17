@@ -23,7 +23,7 @@ func TestASwitchGoingOffEndsTheSessionAndThePasswordAndOnAgainLetsThePasswordWor
 	r := &v0_1.Recipient{Kind: decode.RecipientPerson, Id: "p1"}
 	on := decode.Entry{Kind: decode.KindSwitch, Key: PersonSwitch, Granted: true}
 	off := decode.Entry{Kind: decode.KindSwitch, Key: PersonSwitch}
-	app := a.forConnection("c", false, false)
+	app := a.forConnection("c", false, false, false)
 	if _, err := app.Link(ctx, r, applyloop.Identity{Email: "p1@x.invalid"}, []decode.Entry{on}); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestAConnectorThatEndsHalfTheAccessLeavesTheOtherHalfWorking(t *testing.T) 
 			a := NewApplication()
 			r := &v0_1.Recipient{Kind: decode.RecipientPerson, Id: "p1"}
 			on := decode.Entry{Kind: decode.KindSwitch, Key: PersonSwitch, Granted: true}
-			app := a.forConnection("c", tc.keepsSessions, tc.keepsPassword)
+			app := a.forConnection("c", tc.keepsSessions, tc.keepsPassword, false)
 			if _, err := app.Link(ctx, r, applyloop.Identity{}, []decode.Entry{on}); err != nil {
 				t.Fatal(err)
 			}
@@ -119,7 +119,7 @@ func TestAConnectorThatEndsHalfTheAccessLeavesTheOtherHalfWorking(t *testing.T) 
 func TestAnAccountLinkedWithoutItsIdentityIsFoundByTheRecipient(t *testing.T) {
 	ctx := context.Background()
 	a := NewApplication()
-	app := a.forConnection("c", false, false)
+	app := a.forConnection("c", false, false, false)
 	on := decode.Entry{Kind: decode.KindSwitch, Key: PersonSwitch, Granted: true}
 	r1 := &v0_1.Recipient{Kind: decode.RecipientPerson, Id: "p1"}
 	r2 := &v0_1.Recipient{Kind: decode.RecipientPerson, Id: "p2"}

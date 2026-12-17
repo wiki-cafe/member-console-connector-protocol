@@ -256,8 +256,9 @@ func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
 			}
 			// For each of the two kinds of recipient that hold a switch: one open, then the kept
 			// credential and a fresh sign-in tried twice, while the switch is on and once it is off.
-			// The case of an account made by hand opens access once, and tries it twice before the
-			// record and twice after.
+			// The access case tries once more for each of the two kinds, by a fresh sign-in after
+			// the switch came back on. The case of an account made by hand opens access once, and
+			// tries it twice before the record and twice after.
 			const offOnlyCase = "connector-obligations/off-only-record-links-no-account"
 			if got := caseOf("make-account"); got != offOnlyCase {
 				t.Errorf("make-account came for %q", got)
@@ -266,8 +267,8 @@ func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
 				t.Errorf("open-access was sent %d times, want 3", n)
 			}
 			tries := ctl.calls("try-access")
-			if len(tries) != 12 {
-				t.Errorf("try-access was sent %d times, want 12", len(tries))
+			if len(tries) != 14 {
+				t.Errorf("try-access was sent %d times, want 14", len(tries))
 			}
 			for _, c := range tries {
 				if len(c.Values) != 5 || (c.Values[4] != "kept" && c.Values[4] != "fresh") {

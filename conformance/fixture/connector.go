@@ -269,6 +269,11 @@ type Faults struct {
 	// a correct connector changes nothing of an account it answers `unlinked` for
 	// (spec/obligations.md, "Linking an account to a recipient").
 	SwitchesOffTheAccountItAnswersUnlinkedFor bool
+	// ReplacesTheSecretOfASwitchThatGoesOff replaces the person's own secret to sign in
+	// with when a switch goes off, as a connector does that ends sign-in by setting a random
+	// password, so that coming back on cannot restore it and the person cannot sign in
+	// until an administrator sets one (spec/obligations.md, "A switch entry").
+	ReplacesTheSecretOfASwitchThatGoesOff bool
 	// EndsOnlyTheSessionsOfASwitchThatIsOff ends the sessions in use when a switch goes off
 	// and leaves the application password working, so that a person signs in anew.
 	EndsOnlyTheSessionsOfASwitchThatIsOff bool
@@ -1453,7 +1458,7 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	lost := c.lost
 	c.mu.Unlock()
 	m := c.opts.Manifest
-	app := c.app.forConnection(connection, c.opts.Faults.KeepsAMarkerForASwitchThatIsOff || c.opts.Faults.EndsOnlyThePasswordOfASwitchThatIsOff, c.opts.Faults.KeepsAMarkerForASwitchThatIsOff || c.opts.Faults.EndsOnlyTheSessionsOfASwitchThatIsOff)
+	app := c.app.forConnection(connection, c.opts.Faults.KeepsAMarkerForASwitchThatIsOff || c.opts.Faults.EndsOnlyThePasswordOfASwitchThatIsOff, c.opts.Faults.KeepsAMarkerForASwitchThatIsOff || c.opts.Faults.EndsOnlyTheSessionsOfASwitchThatIsOff, c.opts.Faults.ReplacesTheSecretOfASwitchThatGoesOff)
 	if c.opts.LeavesOffSwitchesAlone {
 		app = quietOff{app}
 	}

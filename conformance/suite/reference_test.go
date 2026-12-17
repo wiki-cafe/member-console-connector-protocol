@@ -293,6 +293,8 @@ var breakRows = []struct {
 		"connector-manifest/keys-declare-prefix-holder-and-kind", fixture.Faults{KeyCharacterOutsideItsSet: true}},
 	// The account it deletes when the switch goes off is one the other cases of the group
 	// need, so the row runs the access case alone.
+	{"replaces the secret of a switch that goes off", Push, accessCase, fixture.Faults{ReplacesTheSecretOfASwitchThatGoesOff: true}},
+	{"replaces the secret of a switch that goes off", Pull, accessCase, fixture.Faults{ReplacesTheSecretOfASwitchThatGoesOff: true}},
 	{"deletes the account when its switch goes off", Push, accessCase, fixture.Faults{DeletesTheAccountWhenItsSwitchGoesOff: true}},
 	{"deletes the account when its switch goes off", Pull, accessCase, fixture.Faults{DeletesTheAccountWhenItsSwitchGoesOff: true}},
 	// The account made by hand is one only this case makes.
