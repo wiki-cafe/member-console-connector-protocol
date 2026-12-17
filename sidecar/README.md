@@ -300,10 +300,20 @@ membcons-sidecar --transport pull --manifest manifest.json --store sidecar.store
   'https://console.example.org/membcons/connectors/pair/<connection identifier>#k=<key>&s=<secret>'
 ```
 
+A program that starts the sidecar gives `-` in place of the code and writes the code to the
+sidecar's standard input as one line, because other processes can read a process's
+arguments and not its standard input:
+
+```
+printf '%s\n' "$code" | membcons-sidecar --transport pull --manifest manifest.json --store sidecar.store -
+```
+
 The sidecar parses the console's address, the connection identifier and the console's
-key from the code, pairs, and then polls the console's feed. A malformed code is refused
-before any request is sent. After that, start it without the code. To pair again, start
-it with `--repair` and the new code.
+key from the code, pairs, and then polls the console's feed. A malformed code, and an empty
+line on standard input, are refused before any request is sent, and the sidecar exits with
+status 2. After that, start it without the code. To pair again, start it with `--repair` and
+the new code, in either form; a sidecar that holds a pairing and is given a code without
+`--repair` refuses to start.
 
 ## Running under push
 
