@@ -37,7 +37,7 @@ const manifestJSON = `{
      "enforced_by": "application", "order": "least_recently_used",
      "steps": [{"id": "read_only", "does": "restrict", "sentence": "A site stays online and can no longer be edited."}]}
   ],
-  "on_forget": {"value": "detach", "sentence": "The account stays without the person's name and email address."}
+  "on_forget": {"value": "delete", "sentence": "The account and everything it holds are deleted at once and cannot be restored."}
 }`
 
 // Manifest returns the manifest the reference connector announces: a person's switch,
