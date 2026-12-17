@@ -81,6 +81,10 @@ type Console struct {
 	// many requests first.
 	RefuseFirst  int
 	RefuseStatus int
+	// RefuseAnnouncementsFirst answers AnnouncementStatus, 429 with a Retry-After of 0 when
+	// it is 0, to this many announcements first, and counts no other request.
+	RefuseAnnouncementsFirst int
+	AnnouncementStatus       int
 
 	// Stream is the feed and the full read the console serves.
 	Stream Stream
@@ -166,6 +170,10 @@ func (c *Console) serve(w http.ResponseWriter, r *http.Request) {
 	status := c.RefuseStatus
 	if refuse {
 		c.RefuseFirst--
+	}
+	if !refuse && r.URL.Path == v0_1.PathManifest && c.RefuseAnnouncementsFirst > 0 {
+		refuse, status = true, c.AnnouncementStatus
+		c.RefuseAnnouncementsFirst--
 	}
 	c.mu.Unlock()
 	if refuse {

@@ -178,7 +178,7 @@ func TestARefusedFileThatReturnsBeforeTheConsoleAnsweredOtherContentIsNotAnnounc
 	time.Sleep(50 * time.Millisecond)
 
 	// Other content is answered with HTTP status 400, which keeps the store's refusal.
-	r.console.RefuseStatus, r.console.RefuseFirst = http.StatusBadRequest, 1
+	r.console.AnnouncementStatus, r.console.RefuseAnnouncementsFirst = http.StatusBadRequest, 1
 	r.writeManifest(manifestBody("0.1", "other"))
 	eventually(t, "the announcement of other content shown as not answered", func() bool {
 		return strings.Contains(r.shown.all(), "was not announced")
