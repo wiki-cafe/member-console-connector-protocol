@@ -219,7 +219,10 @@ program answer in place of a person. The requests are:
   be done by a setting, a permission or a quota of the application; by a trigger or a
   constraint in the application's database on what the key writes; by a proxy; or by
   stopping the application, which blocks reads too and so serves only when the manifest
-  declares no other key (switch or limit) for the same kind of recipient. The refusal is
+  declares no other key (switch or limit) for the same kind of recipient. In PostgreSQL a
+  trigger's function runs with the privileges of the role that writes the row, normally the
+  application's own, unless it is declared `SECURITY DEFINER`, so a function that reads a
+  table that role cannot read makes every write of the application fail. The refusal is
   never kept in the connector. A proxy between the connector and the application can fail
   the calls that change the key. The connector reaches it through its configured address,
   or through `HTTPS_PROXY`, a hosts entry and a certificate authority added to the trust

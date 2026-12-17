@@ -114,7 +114,11 @@ refuse-entry)
 	# one that refuses to hold something still shows what it does hold. Ways to do it, for
 	# any application:
 	#   - a setting, a permission or a quota of the application;
-	#   - a trigger or a constraint in the application's database on what the key writes;
+	#   - a trigger or a constraint in the application's database on what the key writes
+	#     (in PostgreSQL a trigger's function runs with the privileges of the role that
+	#     writes the row, normally the application's own, unless it is declared SECURITY
+	#     DEFINER, so a function that reads a table that role cannot read makes every write
+	#     of the application fail);
 	#   - a proxy between the connector and the application that fails the calls that
 	#     change the key (see below);
 	#   - stopping the application, which blocks reads too, so it serves only when the
