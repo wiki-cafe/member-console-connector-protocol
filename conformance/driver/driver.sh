@@ -155,8 +155,12 @@ switch-off)
 	# manifest that names a switch. Turn that switch off in the application, for the
 	# account the connector made for the recipient, as a person with access to the
 	# application would: in its administration, through its own interface, or in its
-	# database. Find the account in the application by the email address, and not through a
-	# table the connector keeps.
+	# database. Act through the application's own means, as its administrator would, and
+	# never through state the connector's code keeps (a marker, a flag, a row in a table it
+	# made): the connector's read-back must then show the switch off because the
+	# application holds it off, and a read-back that reports the connector's own marker
+	# would pass the case without testing it. Find the account in the application by the
+	# email address, and not through a table the connector keeps.
 	not_written switch-off
 	;;
 

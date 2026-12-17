@@ -176,7 +176,11 @@ The body is a `ReadBackItem` (`operations.proto`) with the `recipient` and, in
 `entitlements`, one object for each key the sidecar holds for it, each naming only `key`.
 The sidecar sends no `applied_generation` or `begun_generation` in it.
 The answer is a `ReadBackItem` too, and the code writes only `entitlements`, in the form of
-the answer above without `moved`, which the sidecar drops from a read-back.
+the answer above without `moved`, which the sidecar drops from a read-back. The code
+reports what the application holds for each key at that moment, read from the application
+and never from a marker, a flag or a copy it keeps itself: a count that comes from the
+code's own state still says a switch is on after an administrator turned it off in the
+application.
 
 <!-- example: counts-request -->
 ```json
