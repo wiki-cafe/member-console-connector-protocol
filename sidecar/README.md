@@ -28,7 +28,7 @@ application does not know is left out, never `0`.
 
 | Call | Path | Body | Answer |
 | --- | --- | --- | --- |
-| the sidecar posts a record | `POST <connector>/records` | `recipient` (`kind`, `id` and, for a workspace, `organization_id`), `generation`, `entitlements` with an entry for each key the record lists and an off entry for each key an earlier record for that kind of holder listed and this one omits, and for a person the identity items the manifest declares (`email`; `oidc_subject` as `iss` and `sub`) | `outcome` (`applied`, `failed`, `unlinked` with `next_action: "sign_in"`, or `linked_elsewhere`) and, per entry, the counts the code knows |
+| the sidecar posts a record | `POST <connector>/records` | `recipient` (`kind`, `id` and, for a workspace, `organization_id`), `generation`, `entitlements` with an entry for each key the record lists and an off entry for each key an earlier record for that kind of holder listed and this one omits, and for a person the identity items the manifest declares (`email`; `oidc_subject` as `iss` and `sub`) | `outcome` (`applied`, `failed`, `unlinked` or `linked_elsewhere`) and, per entry, the counts the code knows |
 | the sidecar asks what is held | `POST <connector>/counts` | `recipient` and `entitlements` naming the keys | the same shape with the counts the code knows |
 | the sidecar forgets a recipient | `POST <connector>/forget` | `recipient` | `{"outcome": "forgotten"}` once the code has finished |
 | the code asks for a push code | `POST /pairing` on `--listen` | none | the code, see below |
@@ -158,7 +158,7 @@ included, and for no other key.
 
 <!-- example: unlinked -->
 ```json
-{"outcome": "unlinked", "next_action": "sign_in"}
+{"outcome": "unlinked"}
 ```
 
 A record whose entries the code did not all carry out is answered `failed`, with the counts
@@ -236,6 +236,12 @@ needs no code for it:
 - A record for either recipient the specification reserves for tests, the person and the
   workspace, is carried out in the sidecar's store and never posted, and a forget of one
   posts nothing.
+- A record whose generation is absent or below 1, whose recipient's kind is not `person` or
+  `workspace`, or that holds an entry whose kind is not `switch` or `limit`, is refused and
+  never posted to `/records`. Under push the console is answered HTTP status 400 with the
+  Connect error code `invalid_argument`. Under pull the sidecar leaves the feed item
+  unanswered and writes the refusal to standard error; a record of a full read that is
+  refused is written there the same way.
 
 ## How the code finds the account for a recipient
 
@@ -267,7 +273,7 @@ specification rules about that link:
 ## Flags
 
 ```
-membcons-sidecar --transport push|pull --manifest FILE --store FILE [flags] [PULL-CODE]
+membcons-sidecar --transport push|pull --manifest FILE --store FILE [flags] [PULL-CODE | -]
 membcons-sidecar code [--listen HOST:PORT]
 ```
 
@@ -294,10 +300,20 @@ membcons-sidecar --transport pull --manifest manifest.json --store sidecar.store
   'https://console.example.org/membcons/connectors/pair/<connection identifier>#k=<key>&s=<secret>'
 ```
 
+A program that starts the sidecar gives `-` in place of the code and writes the code to the
+sidecar's standard input as one line, because other processes can read a process's
+arguments and not its standard input:
+
+```
+printf '%s\n' "$code" | membcons-sidecar --transport pull --manifest manifest.json --store sidecar.store -
+```
+
 The sidecar parses the console's address, the connection identifier and the console's
-key from the code, pairs, and then polls the console's feed. A malformed code is refused
-before any request is sent. After that, start it without the code. To pair again, start
-it with `--repair` and the new code.
+key from the code, pairs, and then polls the console's feed. A malformed code, and an empty
+line on standard input, are refused before any request is sent, and the sidecar exits with
+status 2. Once it has paired, start it without the code. To pair again, start it with
+`--repair` and the new code, in either form; a sidecar that holds a pairing and is given a
+code without `--repair` refuses to start.
 
 ## Running under push
 
@@ -439,6 +455,37 @@ the application with are its configuration, and stay. Leave everything else the
 application holds as it is: the accounts, instances and objects the connector made for
 recipients stay. This is the loss `spec/obligations.md` rules in "The store, and a loss of
 it": the connector then reads every record of its connection again.
+
+Under push, the driver's `show-code` runs `membcons-sidecar code` against the running
+sidecar (with `--listen` when the sidecar does not listen on the default). The command
+prints the code as two groups of five on its first line and `lapses at <time>` on its
+second, and exits 0. When the sidecar answers and makes no code, it prints one line on
+standard output saying why and exits 1; when no sidecar answers, it prints nothing there
+and exits 1. `show-code` prints the first line when the command exits 0. A sidecar that
+has paired makes no code until it is started again with `--repair` (a proof under a second
+key also ends its pairing). The suite asks for a further code after the pairing it made, so
+the command then says that the last code ended because it was `proved`, or later `lapsed`,
+and exits 1. When the command exits 1 after printing a line, `show-code` stops the sidecar,
+waits for it to exit, starts it again with its flags and `--repair`, and runs the command
+again until a sidecar answers. The wait is needed because the store's lock refuses a second
+sidecar at once, and the repeat because a sidecar started detached may not listen yet.
+`show-code` exits 3 when the command still prints nothing and exits 1. A sidecar started
+after `lose-store` is unpaired and needs no `--repair`.
+
+Under pull, the driver's `give-code` reads the code from its standard input and starts the
+sidecar, detached, with `-` as the code and the code written to the sidecar's standard
+input, as "Running under pull" shows. It always starts it with `--repair`, which a store
+with no pairing accepts too, because a store kept from an earlier run holds a pairing and
+the sidecar refuses a code for it without `--repair`. A running sidecar is stopped first,
+and `give-code` waits for it to exit. A code the sidecar cannot read makes it exit with
+status 2 and write `the pull code is malformed` on standard error, before it binds an
+address or sends anything. `give-code` therefore waits until the process exits or
+`--listen` accepts a connection, and exits 4 when the process exited with status 2 and
+that message. The sidecar exits with status 2 for other refusals at start as well, and
+`give-code` exits 4 only for this message. `restart` starts the sidecar without a code and
+without `--repair`. A pull sidecar with no pairing and no code refuses to start, so under
+pull `lose-store` stops the sidecar and deletes its store, and the next `give-code` starts
+the sidecar.
 
 ## The gate's test doubles
 

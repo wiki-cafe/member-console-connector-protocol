@@ -160,12 +160,18 @@ func TestTheSidecarPostsTheBodiesTheReadmeShowsAndTakesTheAnswersItShows(t *test
 	sameJSON(t, "the record of a person", posted[0], ex["records-person"])
 	sameJSON(t, "the record of a workspace", posted[1], ex["records-workspace"])
 
-	// The unlinked answer.
+	// The unlinked answer, without a next action, and with the one the README says the code
+	// gives when the member signs in to the application with the identity the record carries.
 	r.code.onRecord = func(int) string { return ex["unlinked"] }
 	other := recordOf(t, ex["records-person"])
 	other.Recipient.Id, other.Email = "pr-5", "other@example.org"
-	if ans := r.apply(a, other); ans.Outcome != decode.OutcomeUnlinked || ans.NextAction != "sign_in" {
+	if ans := r.apply(a, other); ans.Outcome != decode.OutcomeUnlinked || ans.NextAction != "" {
 		t.Errorf("the README's unlinked answer was taken as %+v", ans)
+	}
+	r.code.onRecord = func(int) string { return `{"outcome": "unlinked", "next_action": "sign_in"}` }
+	other.Recipient.Id = "pr-6"
+	if ans := r.apply(a, other); ans.Outcome != decode.OutcomeUnlinked || ans.NextAction != "sign_in" {
+		t.Errorf("an unlinked answer with next_action sign_in was taken as %+v", ans)
 	}
 
 	// The read-back asks /counts with the README's body for the workspace and reports the
@@ -236,7 +242,7 @@ func TestTheReadmesAnswersHoldOnlyWhatTheCodeWritesAndWhatTheSidecarNeeds(t *tes
 	}{
 		{name: "applied-person", top: []string{"outcome", "next_action", "entitlements"}, required: []string{"outcome", "entitlements"}},
 		{name: "applied-workspace", top: []string{"outcome", "next_action", "entitlements"}, required: []string{"outcome", "entitlements"}},
-		{name: "unlinked", top: []string{"outcome", "next_action", "entitlements"}, required: []string{"outcome", "next_action"}},
+		{name: "unlinked", top: []string{"outcome", "next_action", "entitlements"}, required: []string{"outcome"}},
 		{name: "counts-answer", top: []string{"entitlements"}, required: []string{"entitlements"}, noMoved: true},
 		{name: "forget-answer", top: []string{"outcome"}, required: []string{"outcome"}},
 	} {

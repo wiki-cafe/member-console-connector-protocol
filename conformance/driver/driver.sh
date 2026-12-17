@@ -85,13 +85,15 @@ give-code)
 	# The connector's pull code is on standard input, one line. Read it and give it to
 	# the connector as its pull code, the way the connector takes one: a command, a
 	# setting, a restart with the code. Keep it out of this program's arguments and out of
-	# every log, since other processes can read both. A connector that is not running yet
-	# is started with it, detached as above.
+	# every log, since other processes can read both. A connector that takes the code on
+	# its standard input, as the sidecar does for the argument "-", is given it there. A
+	# connector that is not running yet is started with it, detached as above.
 	#
 	#     IFS= read -r code
 	#
 	# Exit 4 when the connector refuses the code before it makes any call to the console,
-	# as it does for a code it cannot read.
+	# as it does for a code it cannot read. For the sidecar, see sidecar/README.md,
+	# "Running the conformance suite against a connector behind the sidecar".
 	not_written give-code
 	;;
 
@@ -100,7 +102,8 @@ show-code)
 	# the connector shows its operator now. A connector shows a new code once a code has
 	# been spent, and a restart ends the code it showed, so this is read when asked and
 	# not remembered. If the connector shows a code only when it is started in a mode for
-	# it, start it so, detached as above.
+	# it, start it so, detached as above. For the sidecar, see sidecar/README.md, "Running
+	# the conformance suite against a connector behind the sidecar".
 	not_written show-code
 	;;
 

@@ -65,7 +65,7 @@ func TestAPullCodeIsTheOnlyInputAndPinsTheConsoleKeyFromIt(t *testing.T) {
 
 func TestAMalformedPullCodeMakesNoCall(t *testing.T) {
 	r := newRig(t)
-	_, err := flags.Parse(r.args(flags.Pull, "123456789"), &strings.Builder{})
+	_, err := flags.Parse(r.args(flags.Pull, "123456789"), strings.NewReader(""), &strings.Builder{})
 	if err == nil {
 		t.Fatal("accepted")
 	}
