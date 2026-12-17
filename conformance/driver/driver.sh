@@ -85,7 +85,7 @@ give-code)
 	# The connector's pull code is on standard input, one line. Read it and give it to
 	# the connector as its pull code, the way the connector takes one: a command, a
 	# setting, a restart with the code. Keep it out of this program's arguments and out of
-	# every log, since other processes can read both: a connector that takes the code on
+	# every log, since other processes can read both. A connector that takes the code on
 	# its standard input, as the sidecar does for the argument "-", is given it there. A
 	# connector that is not running yet is started with it, detached as above.
 	#
