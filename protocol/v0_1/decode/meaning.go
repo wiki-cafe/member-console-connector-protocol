@@ -24,7 +24,7 @@ var Meaning = []MeaningRow{
 	{"an acquire's answer", "a refusal"},
 	{"a connector's answer to a push or a lifecycle request", "not done, retried and shown"},
 	{"a next action", "none"},
-	{"the problem of a refused manifest", "a refusal the connector cannot correct by itself: it shows problem and field, and announces again only after its manifest changes"},
+	{"the problem of a refused manifest", "a refusal the connector cannot correct by itself: it shows problem and field, and announces again only after its manifest changes or after it restarts"},
 	{"the outcome of a pair_result", "not paired: pin nothing, show it, and make no further call with that code"},
 	{"a report of whether the console is the only way in", "not known"},
 	{"region data", "the element's declared fallback or nothing"},

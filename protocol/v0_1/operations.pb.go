@@ -400,7 +400,8 @@ type AnnounceResult struct {
 	//
 	// A connector reads a class it does not know as a refusal it cannot correct by
 	// itself: it shows problem and field, and announces again only after its
-	// manifest changes. The refusal never carries the value the connector sent.
+	// manifest changes or after it restarts. The refusal never carries the value the
+	// connector sent.
 	Problem string `protobuf:"bytes,6,opt,name=problem,proto3" json:"problem,omitempty"`
 	// field is, on `refused`, an RFC 6901 JSON Pointer into the manifest built only
 	// from field names the version defines and list indices from 0. For an unknown

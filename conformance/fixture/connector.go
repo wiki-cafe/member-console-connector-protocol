@@ -560,7 +560,8 @@ type runtime struct {
 	// becomes the connector's key when the call pins.
 	codeKey ed25519.PrivateKey // push
 	// refused is set when an announcement was refused with a problem this version does
-	// not define: the connector announces again only after its manifest changes.
+	// not define: the connector announces again only after its manifest changes or after
+	// it restarts.
 	refused bool
 	// loopCancel ends the pull connector's feed loop.
 	loopCancel context.CancelFunc

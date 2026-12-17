@@ -325,14 +325,16 @@ A connector keeps its store under the connection identifier it was paired to and
 it for no other connection. After losing its store, or restoring it from a backup, it
 reads every record of its connection (`transports.md`). As it reads, it applies, by
 generation, what each record it has read or been sent gives or takes away, finding the
-account by the resolution it uses. It finds each thing it made, and that thing's
-holder, by identifiers the console sent, kept in the application where the application
-allows, and makes nothing twice. It keeps the link from a recipient to its account in the
-application wherever the application has a place for it, so that a lost store does not
-end the link. A connector paired to a second connection identifier
-applies nothing from the first. A connector that restarts keeps its key and its store
-and announces its manifest again before it sends any other request; under pull it also
-keeps its feed position (`transports.md`, "Under pull, the connector reads a feed").
+account by the resolution it uses; a record that holds only switches that are off changes
+nothing of an account found only by the recipient's identity ("Linking an account to a
+recipient"). It finds each thing it made, and that thing's holder, by identifiers the
+console sent, kept in the application where the application allows, and makes nothing
+twice. It keeps the link from a recipient to its account in the application wherever the
+application has a place for it, so that a lost store does not end the link. A connector
+paired to a second connection identifier applies nothing from the first. A connector that
+restarts keeps its key and its store and announces its manifest again before it sends any
+other request; under pull it also keeps its feed position (`transports.md`, "Under pull,
+the connector reads a feed").
 
 ### One connector per connection
 

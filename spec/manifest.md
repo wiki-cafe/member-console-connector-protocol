@@ -307,8 +307,8 @@ operator pairs with a new code once the connector's manifest changes.
 | `invalid_value` | a value that breaks its own form: its grammar, its prefix, its length, its characters, its JSON type (a `max_read_back_page` written as a string, say) or its minimum |
 
 A connector reads a class it does not know as a refusal it cannot correct by itself: it
-shows `problem` and `field`, and announces again only after its manifest changes
-(`versions.md`). The list's reserved test value is the one every closed list reserves
+shows `problem` and `field`, and announces again only after its manifest changes or after
+it restarts (`versions.md`). The list's reserved test value is the one every closed list reserves
 (`reservations.md`).
 
 ### The `field` pointer
