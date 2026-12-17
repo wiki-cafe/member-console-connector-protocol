@@ -236,6 +236,12 @@ needs no code for it:
 - A record for either recipient the specification reserves for tests, the person and the
   workspace, is carried out in the sidecar's store and never posted, and a forget of one
   posts nothing.
+- A record whose generation is absent or below 1, whose recipient's kind is not `person` or
+  `workspace`, or that holds an entry whose kind is not `switch` or `limit`, is refused and
+  posted to nothing. Under push the console is answered HTTP status 400 with the Connect
+  error code `invalid_argument`. Under pull the sidecar posts no answer to the feed item,
+  which stays unanswered, and writes the refusal to standard error; a record of a full read
+  that is refused is written there the same way.
 
 ## How the code finds the account for a recipient
 
