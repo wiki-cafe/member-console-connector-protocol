@@ -150,6 +150,24 @@ switch-off)
 	not_written switch-off
 	;;
 
+make-account)
+	# $1, $2, $3 and $4 are as for switch-off, and $3 is never empty. Make in the
+	# application, by hand, as its administrator would (in its administration, through its
+	# own interface, or in its database) and never through the connector, the account that
+	# the switch $4 gates, for the person whose email address is $3: the account a person
+	# has who signs in, with the switch's use allowed. No record has linked it, and the
+	# connector has no link or claim for it, so make none in the connector's store or in a
+	# table the connector made. $1 and $2 name the recipient the suite sends records for
+	# next, so that open-access can keep what it opens by $1 $2 $4; the account itself
+	# belongs to no recipient. The suite then sends that recipient a record that holds only
+	# switches that are off, and the connector must answer unlinked and leave the account
+	# as it is (spec/obligations.md, "Linking an account to a recipient"); where this
+	# driver implements open-access, try-access and count-held, the suite opens access on
+	# the account first, and after the record tries it and counts again. Exit 3 when the
+	# application cannot be made an account by hand, which fails the case.
+	not_written make-account
+	;;
+
 count-held)
 	# $1, $2, $3 and $4 are as for switch-off. Print on standard output one line holding a
 	# whole number, 0 or more, and nothing else: how many things the application holds for

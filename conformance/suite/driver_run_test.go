@@ -138,6 +138,8 @@ func (c *controlled) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		err = c.conn.AllowEntries(ctx)
 	case "switch-off":
 		err = c.conn.SwitchOffDirectly(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3])
+	case "make-account":
+		err = c.conn.MakeAccount(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3])
 	case "count-held":
 		var n int64
 		if n, err = c.conn.CountHeld(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3]); err == nil {

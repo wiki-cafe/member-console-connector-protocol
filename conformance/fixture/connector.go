@@ -251,6 +251,12 @@ type Faults struct {
 	// where a correct connector destroys nothing held (spec/obligations.md, "A switch
 	// entry").
 	DeletesTheAccountWhenItsSwitchGoesOff bool
+	// LinksAnAccountByARecordThatHoldsNothing links an account the application holds under
+	// the identity a record carries when the record holds only switches that are off, and
+	// carries the record out: the account's way in ends, though no record had linked it and
+	// the record holds nothing to link it by (spec/obligations.md, "Linking an account to a
+	// recipient").
+	LinksAnAccountByARecordThatHoldsNothing bool
 	// EndsOnlyTheSessionsOfASwitchThatIsOff ends the sessions in use when a switch goes off
 	// and leaves the application password working, so that a person signs in anew.
 	EndsOnlyTheSessionsOfASwitchThatIsOff bool
@@ -725,6 +731,13 @@ func (c *Connector) AllowEntries(ctx context.Context) error {
 // the record carried, as a person with access would.
 func (c *Connector) SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, email, key string) error {
 	return c.app.SwitchOff(c.ConnectionID(), r, email, key)
+}
+
+// MakeAccount makes, in the application, an account for a person by hand, as its
+// administrator would and never through the connector: no link or claim names it, and the
+// connector's store holds nothing for it.
+func (c *Connector) MakeAccount(ctx context.Context, r *v0_1.Recipient, email, key string) error {
+	return c.app.MakeAccount(c.ConnectionID(), email, key)
 }
 
 // CountHeld says how many things the application holds for a recipient under a key.
@@ -1439,6 +1452,9 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	}
 	if c.opts.Faults.DeletesTheAccountWhenItsSwitchGoesOff {
 		app = deletingOff{app}
+	}
+	if c.opts.Faults.LinksAnAccountByARecordThatHoldsNothing {
+		app = linkingByNothing{Application: app, a: c.app, connection: connection}
 	}
 	if c.opts.Faults.AppliesHalfARecord {
 		app = lenient{app}

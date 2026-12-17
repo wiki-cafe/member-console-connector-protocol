@@ -231,6 +231,14 @@ program answer in place of a person. The requests are:
   out of a request that carries several; there, use a permission, a scoped credential or
   a setting of the application;
 - turn a switch off in the application, without a record, for a recipient;
+- make an account in the application by hand, as its administrator would and never through
+  the connector, for a person under the email address the person's record will carry: the
+  account that the first switch of the person kind gates, with no record having linked it.
+  The suite then sends a record that holds only that switch, off, which links no account
+  and is answered `unlinked` (`spec/obligations.md`, "Linking an account to a recipient"),
+  and checks that the account is as it was: where your driver also opens and tries access
+  and counts, the credential you kept still works and the count is the same. Make no link
+  or claim for the account in the connector's store or tables;
 - count the things the application holds for a recipient under a key, and type the
   number. They are the accounts, instances or objects the key made, whether the switch is
   on or off; the number never shows whether the switch is on, and a recipient whose switch
@@ -313,6 +321,7 @@ verbs and their values are:
 | `refuse-entry` | `KEY` | make the connector's calls that change `KEY` fail, by something outside the connector |
 | `allow-entries` | | end every refusal, and return once the application answers again |
 | `switch-off` | `KIND ID EMAIL KEY` | turn the switch `KEY` off in the application, for the recipient |
+| `make-account` | `KIND ID EMAIL KEY` | make, in the application, by hand as its administrator would and never through the connector, the account that the switch `KEY` gates, for the person whose email address is `EMAIL`; no record has linked it |
 | `count-held` | `KIND ID EMAIL KEY` | print how many things the application holds for the recipient under `KEY`, the accounts, instances or objects the key made, on or off |
 | `open-access` | `KIND ID EMAIL KEY` | while the switch `KEY` is on for the recipient, open and keep a secret to sign in with and a credential in use |
 | `try-access` | `KIND ID EMAIL KEY MODE` | try the act `KEY` allows, with the kept credential (`MODE` `kept`) or by signing in anew with the kept secret (`fresh`); print `yes` or `no` |

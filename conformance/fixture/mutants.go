@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -685,6 +686,22 @@ func (d deletingOff) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entr
 		err = d.Application.Forget(ctx, r)
 	}
 	return n, err
+}
+
+// linkingByNothing is an application that links an account it holds under the identity of a
+// record that holds only switches that are off, as a connector does that finds the account
+// by the identity and treats the record as it would a record that gives something to hold.
+type linkingByNothing struct {
+	applyloop.Application
+	a          *Application
+	connection string
+}
+
+func (l linkingByNothing) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
+	if !holdsSomething(entries) && l.a.hasHandmade(l.connection, id.Email) {
+		entries = append(slices.Clone(entries), decode.Entry{Kind: decode.KindSwitch, Granted: true})
+	}
+	return l.Application.Link(ctx, r, id, entries)
 }
 
 // quietOff is an application the connector makes no call to for a switch that is off.

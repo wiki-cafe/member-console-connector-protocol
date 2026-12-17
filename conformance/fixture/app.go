@@ -22,7 +22,11 @@ type Application struct {
 	mu       sync.Mutex
 	accounts map[string]*account
 	emails   map[string]string // identity email -> account key
-	refused  map[string]bool   // keys whose entries the application refuses to hold
+	// handmade holds the accounts an administrator made by hand, which no record linked, by
+	// connection and email. A record that gives its recipient something to hold links one
+	// of them, found by the email the record carries.
+	handmade map[string]*account
+	refused  map[string]bool // keys whose entries the application refuses to hold
 }
 
 type account struct {
@@ -48,7 +52,7 @@ type access struct {
 
 // NewApplication returns an application with no account.
 func NewApplication() *Application {
-	return &Application{accounts: map[string]*account{}, emails: map[string]string{}, refused: map[string]bool{}}
+	return &Application{accounts: map[string]*account{}, emails: map[string]string{}, handmade: map[string]*account{}, refused: map[string]bool{}}
 }
 
 func accountKey(connection string, r *v0_1.Recipient) string {
@@ -93,8 +97,38 @@ func (a *Application) byEmailOrRecipient(connection string, r *v0_1.Recipient, e
 			}
 			return nil
 		}
+		if acc := a.handmade[handmadeKey(connection, email)]; acc != nil {
+			return acc
+		}
 	}
 	return a.accounts[accountKey(connection, r)]
+}
+
+func handmadeKey(connection, email string) string { return connection + "/" + email }
+
+// MakeAccount makes, as the application's administrator would, an account under the email
+// for a person, with the switch under key on, and links it to no recipient.
+func (a *Application) MakeAccount(connection, email, key string) error {
+	if email == "" {
+		return errNoEmail
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if _, ok := a.emails[email]; ok || a.handmade[handmadeKey(connection, email)] != nil {
+		return errAccountExists
+	}
+	a.handmade[handmadeKey(connection, email)] = &account{
+		email: email, extra: map[string]int64{},
+		holds: map[string]decode.Entry{key: {Kind: decode.KindSwitch, Key: key, Granted: true}},
+	}
+	return nil
+}
+
+// hasHandmade says whether an account made by hand carries the email.
+func (a *Application) hasHandmade(connection, email string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return email != "" && a.handmade[handmadeKey(connection, email)] != nil
 }
 
 // Held counts the things the application holds for a recipient under a key: the account
@@ -265,9 +299,16 @@ func (c connected) Link(_ context.Context, r *v0_1.Recipient, id applyloop.Ident
 			return applyloop.LinkResult{Link: applyloop.LinkedElsewhere}, nil
 		}
 	}
-	// Nothing is linked without something held.
+	// Nothing is linked without something held, also when an account made by hand carries
+	// the identity.
 	if !holdsSomething(entries) {
 		return applyloop.LinkResult{Link: applyloop.Unlinked, NextAction: decode.NextActionSignIn}, nil
+	}
+	if made := a.handmade[handmadeKey(c.connection, id.Email)]; id.Email != "" && made != nil {
+		delete(a.handmade, handmadeKey(c.connection, id.Email))
+		a.accounts[key] = made
+		a.emails[id.Email] = key
+		return applyloop.LinkResult{Link: applyloop.Linked}, nil
 	}
 	a.accounts[key] = &account{email: id.Email, holds: map[string]decode.Entry{}, extra: map[string]int64{}}
 	if id.Email != "" {
@@ -374,7 +415,9 @@ type fixtureError string
 func (e fixtureError) Error() string { return string(e) }
 
 const (
-	errNoAccount   = fixtureError("the application holds no account for the recipient")
-	errRefused     = fixtureError("the application refuses to hold the entry")
-	errSwitchNotOn = fixtureError("the switch is not on for the recipient")
+	errNoAccount     = fixtureError("the application holds no account for the recipient")
+	errRefused       = fixtureError("the application refuses to hold the entry")
+	errSwitchNotOn   = fixtureError("the switch is not on for the recipient")
+	errNoEmail       = fixtureError("an account made by hand needs an email address")
+	errAccountExists = fixtureError("the application already holds an account under the email address")
 )

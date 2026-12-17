@@ -295,6 +295,9 @@ var breakRows = []struct {
 	// need, so the row runs the access case alone.
 	{"deletes the account when its switch goes off", Push, accessCase, fixture.Faults{DeletesTheAccountWhenItsSwitchGoesOff: true}},
 	{"deletes the account when its switch goes off", Pull, accessCase, fixture.Faults{DeletesTheAccountWhenItsSwitchGoesOff: true}},
+	// The account made by hand is one only this case makes.
+	{"links an account by a record that holds nothing", Push, offOnlyCase, fixture.Faults{LinksAnAccountByARecordThatHoldsNothing: true}},
+	{"links an account by a record that holds nothing", Pull, offOnlyCase, fixture.Faults{LinksAnAccountByARecordThatHoldsNothing: true}},
 }
 
 // A manifest whose names are each at its length, written in characters of two bytes, is
