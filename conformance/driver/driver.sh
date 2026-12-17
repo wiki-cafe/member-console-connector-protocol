@@ -78,7 +78,11 @@ lose-store)
 	# application with are its configuration, and stay. This is the lost store of
 	# spec/obligations.md, "The store, and a loss of it". Start the connector again
 	# unpaired, detached as above. Leave everything else the application holds as it is:
-	# the accounts, instances and objects the connector made for recipients stay.
+	# the accounts, instances and objects the connector made for recipients stay. A link
+	# the connector kept only in what this branch deletes is gone with it: for an account
+	# linked before the loss, a record that holds only a switch that is off is answered
+	# applied, when the link survived in the application, or unlinked, when the connector
+	# finds the account only by the email address, and count-held must not fall.
 	not_written lose-store
 	;;
 

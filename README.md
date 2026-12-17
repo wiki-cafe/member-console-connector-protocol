@@ -253,7 +253,10 @@ program answer in place of a person. The requests are:
   number. They are the accounts, instances or objects the key made, whether the switch is
   on or off; the number never shows whether the switch is on, and a recipient whose switch
   is on has at least 1. The suite asks for these counts after a restart with the store
-  deleted, while the connector's first request for its records waits. The access case
+  deleted, while the connector's first request for its records waits, and again for an
+  account the connector linked before it lost its store, after the connector answers a
+  record that holds only a switch that is off, before the last page of its full read and
+  after it: the answer is `applied` or `unlinked`, and a count that fell fails the case. The access case
   below also counts, for the tested key, once while the switch is on and once the record
   that turns it off is answered `applied`; a lower count fails the case, since a switch
   going off destroys nothing the key made. Count as the application's administrator or in

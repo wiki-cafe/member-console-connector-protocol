@@ -1438,16 +1438,41 @@ func offOnlyRecordLinksNoAccount(t *T) error {
 	return t.wantSwitch(rep, reportedEntry(rep, key), key, true, "the answer")
 }
 
+// nothingTakenOutForLackOfRecord checks that a connector that lost its store takes no
+// account out for want of a record, before the last page of the full read it makes and
+// after it (spec/obligations.md, "Linking an account to a recipient"). A record is
+// carried out for a recipient whose account the connector linked and the console no longer
+// holds a record of, and whose switch is off. The connector answers `applied`, when it
+// kept the link in the application, or `unlinked`, when it kept the link only in the store
+// it lost and finds the account only by the recipient's identity, and in the second
+// answer it changes nothing of the account: the driver's count of what the key made
+// must not fall, before the last page and after it. Any other answer fails the case, and
+// so does a count that fell, which an account taken out gives whatever the answer.
 func nothingTakenOutForLackOfRecord(t *T) error {
+	counter, ok := t.Driver.(HeldCounter)
+	if !ok {
+		return errNoCounter
+	}
 	_, _, kind, key, err := holderOf(t)
 	if err != nil {
 		return err
 	}
 	r1 := t.recipient(kind)
-	if rep, err := t.Apply(t.record(r1, 1, onSwitch(key))); err != nil {
+	linking := t.record(r1, 1, onSwitch(key))
+	if rep, err := t.Apply(linking); err != nil {
 		return err
 	} else if err := t.wantOutcome(rep, decode.OutcomeApplied, "a record that links an account"); err != nil {
 		return err
+	}
+	// What the key made for r1, as the application holds it with the switch on. A count
+	// below 1 leaves out the account the key made, and a driver that always counts 0 would
+	// pass every check after it.
+	held, err := counter.CountHeld(t.Ctx, r1, linking.Email, key)
+	if err != nil {
+		return fmt.Errorf("the driver could not count what the key made for the %s %s: %w", kind, r1.Id, err)
+	}
+	if held < 1 {
+		return fmt.Errorf("the driver counted %d under the key for the %s %s whose switch is on, which leaves out the account the key made: a count is of the accounts, instances or objects the key made, whether the switch is on or off", held, kind, r1.Id)
 	}
 	// The console holds no record for r1 from here: no page of any full read covers it.
 	t.Console.Unbook(r1)
@@ -1490,15 +1515,24 @@ func nothingTakenOutForLackOfRecord(t *T) error {
 		close(release)
 		return fmt.Errorf("the connector, paired again with its store deleted, did not read the records of the connection")
 	}
-	// Before the last page: a record that gives r1 nothing is carried out for its
-	// account, which the connector did not take out.
+	// Before the last page: a record that gives r1 nothing is answered `applied` or
+	// `unlinked`, and the account the connector did not take out is still held.
 	check := func(gen int64, when string) error {
 		rep, err := t.applyUnbooked(t.record(r1, gen, offSwitch(key)))
 		if err != nil {
 			return err
 		}
-		if rep.Outcome != decode.OutcomeApplied {
-			return t.fail(rep, "%s the account of a recipient no record of the full read covers was answered %q: the connector took it out for lack of a record", when, rep.Outcome)
+		if rep.Outcome != decode.OutcomeApplied && rep.Outcome != decode.OutcomeUnlinked {
+			return t.fail(rep, "%s a record that holds only the switch %s, off, for the account of a recipient no record of the full read covers was answered %q, not %q or %q (spec/obligations.md, \"Linking an account to a recipient\")",
+				when, key, rep.Outcome, decode.OutcomeApplied, decode.OutcomeUnlinked)
+		}
+		now, err := counter.CountHeld(t.Ctx, r1, linking.Email, key)
+		if err != nil {
+			return fmt.Errorf("the driver could not count what the key made for the %s %s: %w", kind, r1.Id, err)
+		}
+		if now < held {
+			return t.fail(rep, "%s the application held %d under the key for the %s %s before the connector lost its store and holds %d now, after the answer %q to a record that holds only the switch off: the connector took the account out for lack of a record (spec/obligations.md, \"Linking an account to a recipient\")",
+				when, held, kind, r1.Id, now, rep.Outcome)
 		}
 		return nil
 	}

@@ -106,6 +106,12 @@ type Options struct {
 	// every account. A connector may make none for an account it has just made, where
 	// nothing is there to turn off.
 	LeavesOffSwitchesAlone bool
+	// KeepsTheLinkOnlyInItsStore makes the connector, once it lost its store, find an
+	// account only by the identity a record carries, as a connector does whose
+	// application has no place for the link: a record that holds only switches that are
+	// off is answered `unlinked` and changes nothing of the account, and a record that
+	// holds something links the account again.
+	KeepsTheLinkOnlyInItsStore bool
 }
 
 // Faults are rules a connector under test is made to break.
@@ -1458,6 +1464,9 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	}
 	if c.opts.Faults.AppliesHalfARecord {
 		app = lenient{app}
+	}
+	if c.opts.KeepsTheLinkOnlyInItsStore && lost {
+		app = identityOnly{app}
 	}
 	if c.opts.Faults.MakesAgainAfterLostStore && lost {
 		app = remaking{Application: app, a: c.app, connection: connection}

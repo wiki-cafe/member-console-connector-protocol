@@ -704,6 +704,19 @@ func (l linkingByNothing) Link(ctx context.Context, r *v0_1.Recipient, id applyl
 	return l.Application.Link(ctx, r, id, entries)
 }
 
+// identityOnly is an application whose account the connector finds only by the identity of
+// a record, as after a lost store it does when the application has no place for the link:
+// a record that holds only switches that are off is answered `unlinked` and the account is
+// left as it is.
+type identityOnly struct{ applyloop.Application }
+
+func (i identityOnly) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
+	if !holdsSomething(entries) {
+		return applyloop.LinkResult{Link: applyloop.Unlinked, NextAction: decode.NextActionSignIn}, nil
+	}
+	return i.Application.Link(ctx, r, id, entries)
+}
+
 // quietOff is an application the connector makes no call to for a switch that is off.
 type quietOff struct{ applyloop.Application }
 
