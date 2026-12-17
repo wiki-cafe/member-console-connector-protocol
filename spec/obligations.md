@@ -85,6 +85,21 @@ deletes stars or detaches forks. What the recipient made public stays reachable 
 key's `while_off` says (`manifest.md`). The connector answers `applied` only once the
 application has ended these.
 
+Going off leaves no way in that the instance offers through which the recipient can act
+through the switch, a way the person can use alone included, such as a reset by email, a
+sign-in through another provider, a passkey or a feed client's password. A connector names,
+in its own documentation, the ways in that it closes, and refuses to start where it can
+tell that a way in it cannot close is turned on.
+
+Going off deletes or replaces nothing of the account but the sessions, tokens, keys and
+application passwords it ends: the person's own password, settings and integrations stay.
+
+Coming back on lifts what going off put in place, so that the recipient's own sign-in
+works again without an administrator. The sessions, tokens, keys and application
+passwords going off ended need not come back. What coming back on needs is kept in the
+application wherever the application has a place for it, so that a lost store does not
+leave the recipient locked out.
+
 Nothing held through the switch is taken or destroyed because it went off. A thing its
 holder cannot reach because the access is off, other than one in the state the
 manifest names as `before_delete`, stays held, counts toward every limit that counts
