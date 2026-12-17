@@ -6,6 +6,7 @@
 package flags
 
 import (
+	"bufio"
 	"errors"
 	"flag"
 	"fmt"
@@ -62,7 +63,8 @@ type Config struct {
 	Store string
 	// Repair pairs again, keeping the store of the same connection.
 	Repair bool
-	// PullCode is the code argument under pull, as given; PullParsed is its parse.
+	// PullCode is the code under pull, as given, or as read from standard input when the
+	// argument was "-"; PullParsed is its parse.
 	PullCode   string
 	PullParsed *pairing.PullCode
 }
@@ -84,15 +86,23 @@ flags:
   --tls-cert FILE         push only: the certificate chain, PEM
   --tls-key FILE          push only: its private key, PEM
 
-The pull code is the one argument under pull. Under push the sidecar makes the code
+The pull code is the one argument under pull; the argument "-" reads it from one line of
+standard input, so that it is in no process's arguments. Under push the sidecar makes the code
 when its connector's code sends POST /pairing or an operator runs "membcons-sidecar code".`
 
 // ErrHelp is returned for -h and --help; the usage has been written.
 var ErrHelp = flag.ErrHelp
 
+// StdinCode is the pull code argument that says to read the code from standard input.
+const StdinCode = "-"
+
+// maxCodeLine bounds what is read of standard input for a pull code.
+const maxCodeLine = 1 << 16
+
 // Parse reads args, which exclude the program's name. Usage and flag errors go to
-// errOut.
-func Parse(args []string, errOut io.Writer) (Config, error) {
+// errOut. Under pull, the argument "-" takes the pull code from the first line of stdin,
+// and stdin is read for nothing else.
+func Parse(args []string, stdin io.Reader, errOut io.Writer) (Config, error) {
 	cmd := Run
 	if len(args) > 0 && args[0] == string(Code) {
 		cmd, args = Code, args[1:]
@@ -129,13 +139,13 @@ func Parse(args []string, errOut io.Writer) (Config, error) {
 	}
 	given := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
-	if err := c.check(positional, given); err != nil {
+	if err := c.check(positional, given, stdin); err != nil {
 		return Config{}, err
 	}
 	return c, nil
 }
 
-func (c *Config) check(positional []string, given map[string]bool) error {
+func (c *Config) check(positional []string, given map[string]bool, stdin io.Reader) error {
 	if _, _, err := loopback.HostPort(c.Listen); err != nil {
 		return fmt.Errorf("--listen: %w", err)
 	}
@@ -172,6 +182,13 @@ func (c *Config) check(positional []string, given map[string]bool) error {
 		}
 		if len(positional) > 0 {
 			c.PullCode = positional[0]
+			if c.PullCode == StdinCode {
+				line, err := readLine(stdin)
+				if err != nil {
+					return err
+				}
+				c.PullCode = line
+			}
 			code, err := pairing.ParsePullCode(c.PullCode)
 			if err != nil {
 				return errors.New("the pull code is malformed")
@@ -191,4 +208,21 @@ func (c *Config) check(positional []string, given map[string]bool) error {
 		return errors.New("--store is needed")
 	}
 	return nil
+}
+
+// readLine reads the first line of r, without its line end. It returns when the line ends
+// and does not wait for r to close.
+func readLine(r io.Reader) (string, error) {
+	if r == nil {
+		return "", errors.New("no pull code on standard input")
+	}
+	line, err := bufio.NewReader(io.LimitReader(r, maxCodeLine)).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", errors.New("the pull code on standard input cannot be read")
+	}
+	line = strings.TrimRight(line, "\r\n")
+	if strings.TrimSpace(line) == "" {
+		return "", errors.New("no pull code on standard input")
+	}
+	return line, nil
 }

@@ -20,7 +20,11 @@ func pullCode() string {
 }
 
 func parse(args ...string) (flags.Config, error) {
-	return flags.Parse(args, &bytes.Buffer{})
+	return flags.Parse(args, strings.NewReader(""), &bytes.Buffer{})
+}
+
+func parseWithStdin(stdin string, args ...string) (flags.Config, error) {
+	return flags.Parse(args, strings.NewReader(stdin), &bytes.Buffer{})
 }
 
 func TestDefaultsApply(t *testing.T) {
@@ -106,6 +110,51 @@ func TestAMalformedPullCodeIsRefusedAtStart(t *testing.T) {
 	}
 }
 
+func TestADashTakesThePullCodeFromTheFirstLineOfStandardInput(t *testing.T) {
+	for _, stdin := range []string{pullCode() + "\n", pullCode(), pullCode() + "\r\n", pullCode() + "\nsecond line\n"} {
+		for _, args := range [][]string{
+			{"--transport", "pull", "--manifest", "m", "--store", "s", "-"},
+			{"-", "--transport", "pull", "--manifest", "m", "--store", "s", "--repair"},
+		} {
+			c, err := parseWithStdin(stdin, args...)
+			if err != nil {
+				t.Fatalf("%q %v: %v", stdin, args, err)
+			}
+			if c.PullParsed == nil || c.PullParsed.ConnectionID != id || c.PullParsed.Secret != "A0CDE1GHJK" || c.PullCode != strings.TrimSpace(pullCode()) {
+				t.Errorf("%q %v: %+v", stdin, args, c.PullParsed)
+			}
+		}
+	}
+}
+
+func TestAMalformedPullCodeOnStandardInputIsRefusedAsAMalformedArgumentIs(t *testing.T) {
+	_, err := parseWithStdin("123456789\n", "--transport", "pull", "--manifest", "m", "--store", "s", "-")
+	if err == nil || !strings.Contains(err.Error(), "malformed") {
+		t.Fatalf("%v", err)
+	}
+	if strings.Contains(err.Error(), "123456789") {
+		t.Error("the refusal echoes the code")
+	}
+}
+
+func TestNoPullCodeOnStandardInputIsRefused(t *testing.T) {
+	for _, stdin := range []string{"", "\n", "  \n"} {
+		_, err := parseWithStdin(stdin, "--transport", "pull", "--manifest", "m", "--store", "s", "-")
+		if err == nil || !strings.Contains(err.Error(), "standard input") {
+			t.Errorf("%q: %v", stdin, err)
+		}
+	}
+}
+
+func TestADashIsNoCodeUnderPushAndForTheCodeCommand(t *testing.T) {
+	if _, err := parseWithStdin(pullCode()+"\n", "--transport", "push", "--manifest", "m", "--store", "s", "-"); err == nil {
+		t.Error("push accepted a dash")
+	}
+	if _, err := parseWithStdin(pullCode()+"\n", "code", "-"); err == nil {
+		t.Error("code accepted a dash")
+	}
+}
+
 func TestRepairUnderPullNeedsACode(t *testing.T) {
 	if _, err := parse("--transport", "pull", "--manifest", "m", "--store", "s", "--repair"); err == nil {
 		t.Error("accepted")
@@ -140,7 +189,7 @@ func TestTheCodeCommand(t *testing.T) {
 
 func TestHelp(t *testing.T) {
 	var out bytes.Buffer
-	_, err := flags.Parse([]string{"--help"}, &out)
+	_, err := flags.Parse([]string{"--help"}, strings.NewReader(""), &out)
 	if !errors.Is(err, flags.ErrHelp) || !strings.Contains(out.String(), "usage") {
 		t.Errorf("%v %q", err, out.String())
 	}

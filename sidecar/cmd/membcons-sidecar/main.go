@@ -28,7 +28,7 @@ import (
 func main() { os.Exit(run()) }
 
 func run() int {
-	cfg, err := flags.Parse(os.Args[1:], os.Stderr)
+	cfg, err := flags.Parse(os.Args[1:], os.Stdin, os.Stderr)
 	if err != nil {
 		if errors.Is(err, flags.ErrHelp) {
 			return 0

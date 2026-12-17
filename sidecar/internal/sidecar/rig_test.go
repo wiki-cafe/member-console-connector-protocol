@@ -152,7 +152,7 @@ func (r *rig) args(transport string, more ...string) []string {
 
 func (r *rig) options(args []string) sidecar.Options {
 	r.t.Helper()
-	cfg, err := flags.Parse(args, io.Discard)
+	cfg, err := flags.Parse(args, strings.NewReader(""), io.Discard)
 	if err != nil {
 		r.t.Fatalf("flags: %v", err)
 	}

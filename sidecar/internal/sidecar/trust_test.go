@@ -33,7 +33,7 @@ func TestMain(m *testing.M) {
 // helper runs a sidecar with the default console client, says where it listens and when
 // it announced, and stops when its input closes.
 func helper(args []string) int {
-	cfg, err := flags.Parse(args, os.Stderr)
+	cfg, err := flags.Parse(args, os.Stdin, os.Stderr)
 	if err != nil {
 		return 2
 	}
