@@ -118,9 +118,12 @@ so the code needs no signing, Protobuf or pairing code. Otherwise the connector 
 protocol itself, on the helpers. Steps 1, 2 and 6 below are for either; steps 3 to 5 are
 for the connector that speaks the protocol itself. In order:
 
-1. Choose a transport (`spec/transports.md`). Under push the connector serves an
-   address and the console calls it; under pull the connector calls the console and
-   needs no address of its own.
+1. Choose a transport (`spec/transports.md`). Start with pull, with the sidecar or on
+   the helpers: the connector calls the console, so it needs no address or certificate of
+   its own, and an operator gives it the pull code the console shows. Choose push instead
+   only when the connector serves an https address the console can call and the list of
+   connector origins in the console's deployment, which is empty by default, matches its
+   origin (`spec/pairing.md`, "The origins a console may call").
 2. Write the manifest (`spec/manifest.md`, `spec/sample-manifest.json`). A connector
    with one on/off key and no optional class declares `"classes": []`. The sample
    declares the optional class `lifecycle`, and its `operations` and `states` belong to

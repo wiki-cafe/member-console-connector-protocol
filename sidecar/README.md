@@ -21,10 +21,12 @@ The code writes a manifest file in the version the sidecar's build supports, as
 by writing a new file beside it and renaming that over it (a file written in place can be
 read while it is empty). It serves three paths on the loopback address given by
 `--connector`. Under push it also calls the sidecar's local interface on `--listen` for a
-push code, which the operator enters in the console. The author chooses the transport as
-`spec/transports.md` says, and passes it to the sidecar as `--transport`. Every request and
-answer is JSON, every 64-bit number in it is a JSON string, as on the wire, and a count the
-application does not know is left out, never `0`.
+push code, which the operator enters in the console. The author passes the transport as
+`--transport`: start with `pull`, which needs no address or certificate of the connector's
+own, and use `push` only when the console can call an https address of it (the root README's
+"Writing a connector", step 1). Every request and answer is JSON, every 64-bit number in it
+is a JSON string, as on the wire, and a count the application does not know is left out,
+never `0`.
 
 | Call | Path | Body | Answer |
 | --- | --- | --- | --- |
