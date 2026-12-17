@@ -254,3 +254,8 @@ request"):
 A 413 from anything in front of the receiver need not carry a Connect body, and a
 sender acts on the HTTP status alone, whatever the body. What a sender does after each
 is in `transports.md`.
+
+A protocol error is given under push as the 400 `invalid_argument` answer above, and under
+pull, where a feed item has no error answer, by applying nothing and leaving the item
+unanswered and shown. Either counts as not done, and the console offers a record again by
+the rule of `transports.md`, "A record offered again".

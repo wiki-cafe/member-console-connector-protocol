@@ -53,7 +53,7 @@ the application holds under it.
 Every entry of a record carries `kind`, `switch` or `limit`. `allowance` and `balance`
 are reserved for later versions. A connector applies nothing of a record whose entry
 kind or recipient kind is absent, empty, `null` or unknown to it, and answers with a
-protocol error and not `applied`. It does not guess a kind from the entry's other
+protocol error and not `applied` (`json-spelling.md`, "Errors"). It does not guess a kind from the entry's other
 fields. A record that holds one valid switch entry and one entry whose `kind` is
 `balance` has neither entry applied. The recipient kinds are `person` and `workspace`.
 
