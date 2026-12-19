@@ -290,6 +290,11 @@ type Faults struct {
 	// LeavesTheAccountItDetachesOpen keeps the sign-in of the account a forget detaches,
 	// where `detach` lets nobody in.
 	LeavesTheAccountItDetachesOpen bool
+	// KeepsTheFeedClientPasswordOfASwitchThatIsOff ends the person's sign-in and sessions when
+	// a switch goes off and leaves a feed client's password working, where a correct
+	// connector leaves no way in the application offers (spec/obligations.md, "A switch
+	// entry").
+	KeepsTheFeedClientPasswordOfASwitchThatIsOff bool
 	// LinksAnAccountByARecordThatHoldsNothing links an account the application holds under
 	// the identity a record carries when the record holds only switches that are off, and
 	// carries the record out: the account's way in ends, though no record had linked it and
@@ -815,7 +820,7 @@ func (c *Connector) CountHeld(ctx context.Context, r *v0_1.Recipient, email, key
 // keptAccess is what the driver keeps of the access it opened for a recipient: the
 // person's own secret to sign in with and the session in use. It lives with the driver and
 // not in the connector's store, so a connector that loses its store loses none of it.
-type keptAccess struct{ secret, session, accountID string }
+type keptAccess struct{ secret, session, accountID, other string }
 
 func keptKey(r *v0_1.Recipient, key string) string { return r.GetKind() + "/" + r.GetId() + "/" + key }
 
@@ -832,12 +837,16 @@ func (c *Connector) OpenAccess(ctx context.Context, r *v0_1.Recipient, email, ke
 	if err != nil {
 		return err
 	}
+	other, err := c.app.OpenOther(c.ConnectionID(), r, email, key)
+	if err != nil {
+		return err
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.kept == nil {
 		c.kept = map[string]keptAccess{}
 	}
-	c.kept[keptKey(r, key)] = keptAccess{secret: secret, session: session, accountID: id}
+	c.kept[keptKey(r, key)] = keptAccess{secret: secret, session: session, accountID: id, other: other}
 	return nil
 }
 
@@ -854,6 +863,30 @@ func (c *Connector) AccountState(ctx context.Context, r *v0_1.Recipient, email, 
 	}
 	return c.app.AccountState(k.accountID), nil
 }
+
+// TryOtherAccess tries the act the switch under key allows with the feed client's password
+// OpenAccess issued, a way in beside the person's sign-in and the sessions it opens.
+func (c *Connector) TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	c.mu.Lock()
+	k, ok := c.kept[keptKey(r, key)]
+	c.mu.Unlock()
+	if !ok {
+		return "", errors.New("the driver holds no access opened for the recipient under the key")
+	}
+	if c.app.ActWithOther(c.ConnectionID(), r, email, key, k.other) {
+		return OtherWorked, nil
+	}
+	return OtherRefused, nil
+}
+
+// The answers TryOtherAccess gives.
+const (
+	OtherWorked  = "yes"
+	OtherRefused = "no"
+	// OtherNone is the answer of a driver whose application issues no way in beside the
+	// person's sign-in and the sessions it opens.
+	OtherNone = "none"
+)
 
 // SetPassword sets a new password for the recipient's account, as the application's
 // administrator does, and keeps it as the account's own secret in place of the one
@@ -1566,6 +1599,9 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	}
 	if quirk := c.opts.Faults.forgetQuirk(); quirk != "" {
 		app = forgettingWrongly{Application: app, a: c.app, connection: connection, quirk: quirk}
+	}
+	if c.opts.Faults.KeepsTheFeedClientPasswordOfASwitchThatIsOff {
+		app = keepingTheFeedClientPassword{Application: app, a: c.app, connection: connection}
 	}
 	if c.opts.Faults.RestoresThePasswordItSavedWhenASwitchComesBackOn {
 		app = restoringTheSecret{Application: app, a: c.app, connection: connection}

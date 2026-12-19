@@ -145,6 +145,11 @@ func (c *controlled) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if n, err = c.conn.CountHeld(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3]); err == nil {
 			ans.Out = strconv.FormatInt(n, 10) + "\n"
 		}
+	case "try-other-access":
+		var got string
+		if got, err = c.conn.TryOtherAccess(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3]); err == nil {
+			ans.Out = got + "\n"
+		}
 	case "account-state":
 		var state string
 		if state, err = c.conn.AccountState(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3]); err == nil {
@@ -287,6 +292,12 @@ func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
 			}
 			// The two cases of a forget open access once each and try the made-by-hand account once
 			// after the forget; each asks what the application holds of the account once.
+			// The access case tries the other way in three times for each of the two kinds of
+			// recipient: while the switch is on, after the record that turns it off and after the
+			// connector lost its store.
+			if n := len(ctl.calls("try-other-access")); n != 6 {
+				t.Errorf("try-other-access was sent %d times, want 6", n)
+			}
 			if n := len(ctl.calls("account-state")); n != 2 {
 				t.Errorf("account-state was sent %d times, want 2", n)
 			}

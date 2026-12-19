@@ -369,3 +369,84 @@ type withoutPasswordSetter struct {
 	AccessChecker
 	HeldCounter
 }
+
+// A connector that ends the sign-in and the sessions of a switch that goes off and leaves a
+// feed client's password working answers every record as a correct one does, and the driver's
+// try with the other way in it opened shows it, under each transport.
+func TestAFeedClientPasswordThatWorksWithTheSwitchOffFailsTheAccessCase(t *testing.T) {
+	for _, tr := range []string{Push, Pull} {
+		t.Run(tr, func(t *testing.T) {
+			t.Parallel()
+			res := runCaseWith(t, tr, accessCase, fixture.Faults{KeepsTheFeedClientPasswordOfASwitchThatIsOff: true}, nil)
+			if res.Outcome != Failed || !strings.Contains(res.Message, "with the other way in it kept") ||
+				!strings.Contains(res.Message, "still worked") || res.MessageSent == "" {
+				t.Errorf("%s: %s", res.Outcome, res.Message)
+			}
+		})
+	}
+}
+
+// otherNone is a driver whose application issues no way in beside the sign-in and the
+// sessions, and otherNeverWorks one whose own other way in does not work while the switch
+// is on.
+type (
+	otherNone       struct{ *fixture.Connector }
+	otherNeverWorks struct{ *fixture.Connector }
+	otherGoesNone   struct {
+		*fixture.Connector
+		tries int
+	}
+)
+
+func (otherNone) TryOtherAccess(context.Context, *v0_1.Recipient, string, string) (string, error) {
+	return OtherNone, nil
+}
+func (otherNeverWorks) TryOtherAccess(context.Context, *v0_1.Recipient, string, string) (string, error) {
+	return OtherRefused, nil
+}
+
+// TryOtherAccess works once and then says the application issues none, which is no answer
+// to a way in that was opened.
+func (d *otherGoesNone) TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	d.tries++
+	if d.tries == 1 {
+		return d.Connector.TryOtherAccess(ctx, r, email, key)
+	}
+	return OtherNone, nil
+}
+
+// A driver whose application issues no other way in leaves that try out, and passes a
+// connector that would fail it; a driver whose own way in does not work while the switch is
+// on, or that says none after it opened one, fails the case; a driver that cannot try it
+// fails the case and is never skipped.
+func TestTheOtherWaysInAreHeldToTheDriversOwnAnswers(t *testing.T) {
+	res := runCaseWith(t, Push, accessCase, fixture.Faults{KeepsTheFeedClientPasswordOfASwitchThatIsOff: true}, func(c *fixture.Connector) Driver { return otherNone{c} })
+	if res.Outcome != Passed {
+		t.Errorf("a driver whose application issues no other way in: %s: %s", res.Outcome, res.Message)
+	}
+	for _, tc := range []struct {
+		name   string
+		driver func(*fixture.Connector) Driver
+		want   string
+	}{
+		{"never works", func(c *fixture.Connector) Driver { return otherNeverWorks{c} }, "the driver's try with the other way in it kept"},
+		{"says none after opening one", func(c *fixture.Connector) Driver { return &otherGoesNone{Connector: c} }, "answered none"},
+		{"cannot try", func(c *fixture.Connector) Driver {
+			return withoutOtherAccess{Driver: c, AccessChecker: c, HeldCounter: c, PasswordSetter: c}
+		}, "cannot try the other ways in"},
+	} {
+		res := runCaseWith(t, Push, accessCase, fixture.Faults{}, tc.driver)
+		if res.Outcome != Failed || !strings.Contains(res.Message, tc.want) {
+			t.Errorf("%s: %s: %s", tc.name, res.Outcome, res.Message)
+		}
+	}
+}
+
+// withoutOtherAccess offers what the case asks of the driver before it asks for the other
+// ways in.
+type withoutOtherAccess struct {
+	Driver
+	AccessChecker
+	HeldCounter
+	PasswordSetter
+}

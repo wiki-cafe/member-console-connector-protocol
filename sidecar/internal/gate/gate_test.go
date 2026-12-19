@@ -393,6 +393,18 @@ func (s *sidecarRun) control(stub *Stub) http.Handler {
 				accountID, _ := stub.AccountID(v[0], v[1], v[2])
 				kept[v[0]+"/"+v[1]+"/"+v[3]] = keptAccess{secret, session, accountID}
 			}
+		case "try-other-access":
+			if want(4) {
+				worked, issued := stub.ActWithOther(v[0], v[1], v[2], v[3])
+				switch {
+				case !issued:
+					ans.Out = "none\n"
+				case worked:
+					ans.Out = "yes\n"
+				default:
+					ans.Out = "no\n"
+				}
+			}
 		case "set-password":
 			if want(4) {
 				k, ok := kept[v[0]+"/"+v[1]+"/"+v[3]]

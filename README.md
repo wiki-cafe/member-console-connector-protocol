@@ -317,7 +317,9 @@ program answer in place of a person. The requests are:
   way the connector's documentation says the person gets it: where that is the application's
   invitation, its reset by email or the person's provider, use it; where the person gets it
   only when the application's administrator sets the first password, set it as the
-  administrator does and write no copy of it anywhere. Keep both in a file only your
+  administrator does and write no copy of it anywhere. Open too every other way in that the
+  application issues through the key and keep it, when it issues one: a feed client's
+  password, an application password or a key. Keep what you opened in a file only your
   driver reads, never in the connector, in the application's records or the connector's
   store, and never on standard output, standard error or in the report. Keep a credential
   the application can end, such as a refresh or offline token, not a self-contained token
@@ -329,9 +331,14 @@ program answer in place of a person. The requests are:
   anything the connector made. Say for each whether it worked; a server error, a timeout or
   a throttled sign-in is not an answer, and the driver exits 3 for it, not "no". Both must
   fail once the switch is off, and both must work while it is on, or a failure afterwards
-  proves nothing. Then the connector loses its store and is paired again, as in the
-  request to restart it with its store deleted, and the suite waits until the connector has
-  read every record of the connection: sign in anew once more with the same secret, which
+  proves nothing. Try, as well, the other way in you opened, a feed client's password for
+  example, with the credential and the sign-in: it must work while the switch is on, and
+  fail once the switch is off, since a connector names the ways in that it closes and a
+  switch going off closes every one the application offers. Say `none` while the switch is
+  on when the application issues no such way in, and the try is left out. Then the
+  connector loses its store and is paired again, as in the request to restart it with its
+  store deleted, and the suite waits until the connector has read every record of the
+  connection. Try the other way in, and sign in anew with the same secret, once more: both
   must still fail, since what going off put in place must not depend on what the connector
   lost. After the record that turns the switch on again is answered `applied`, sign in anew
   once more with the same secret: it must work without an administrator setting a password,
@@ -437,19 +444,21 @@ verbs and their values are:
 | `make-account` | `KIND ID EMAIL KEY` | make, in the application, by hand as its administrator would and never through the connector, the account that the switch `KEY` gates, for the person whose email address is `EMAIL`; no record has linked it |
 | `count-held` | `KIND ID EMAIL KEY` | print how many things the application holds for the recipient under `KEY`, the accounts, instances or objects the key made, on or off |
 | `open-access` | `KIND ID EMAIL KEY` | while the switch `KEY` is on for the recipient, open the account's own sign-in the way the connector's documentation says the person gets it (where that is the administrator setting the first password, set it as the administrator does), and keep the secret and a credential in use |
+| `try-other-access` | `KIND ID EMAIL KEY` | try the act `KEY` allows with the other way in `open-access` kept, a feed client's password, an application password or a key, which is neither the account's own sign-in nor a session; print `yes`, `no`, or `none` when the application issues no such way in |
 | `set-password` | `KIND ID EMAIL KEY` | while the switch `KEY` is off for the recipient, set a new password for the account as the application's administrator sets one, write what that act writes and nothing else, and keep it as the account's own secret in place of the one `open-access` kept |
 | `account-state` | `KIND ID EMAIL KEY` | print `gone`, `identified` or `anonymous` for the account `open-access` noted, found by the application's own identifier of it and not by `EMAIL` |
 | `try-access` | `KIND ID EMAIL KEY MODE` | try the act `KEY` allows, with the kept credential (`MODE` `kept`) or by signing in anew with the kept secret (`fresh`); print `yes` or `no` |
 
 `make-account` is asked by the case of an account made by hand and by the case of nothing
 taken out for lack of a record, which makes a second person by hand; a driver that does not
-answer it fails both. `set-password` is asked by the access case alone, for the second round; a driver that does
-not answer it fails the case. `account-state` is asked by the two cases of a forget; a driver
-that does not answer it fails them, and they also ask `open-access` and `try-access`, and
-the second asks `make-account`. `count-held`, `open-access` and `try-access` are asked by the access
-case, by those two cases (the second opens access on the account it links and on the
-account made by hand before it loses its store) and, for `count-held`, by the lost-store
-case; a driver that does not answer them fails those cases.
+answer it fails both. `try-other-access` is asked by the access case alone, and `set-password` by
+the access case alone, for its second round; a driver that does not answer them fails the case.
+`account-state` is asked by the two cases of a forget; a driver that does not answer it fails
+them, and they also ask `open-access` and `try-access`, and the second asks `make-account`.
+`count-held`, `open-access` and `try-access` are asked by the access case, by the two cases
+that ask `make-account` (the second opens access on the account it links and on the account
+made by hand before it loses its store) and, for `count-held`, by the lost-store case; a
+driver that does not answer them fails those cases.
 
 `give-code` is sent for the first pull code too, at the start of the run, when the suite
 prints no code. The code is on the program's standard input, on one line, and never in its
@@ -458,11 +467,12 @@ record for the recipient carried, empty for a workspace: find the account in the
 application by it, and not through anything the connector keeps. `count-held` prints one
 line that holds a whole number, 0 or more, and nothing else. `open-access` keeps the
 account's own secret and the credential in a file only the program reads, found again by
-`KIND ID KEY`, and prints neither; it also notes in that file the application's own
-identifier of the account, which `account-state` finds the account by, and which `try-access`
-finds it by once a forget has taken the email address off; `set-password` replaces the secret in that file, and
-prints nothing; it exits 3 when the application issues no way to act
-through the key, which fails the case. `try-access` makes the recipient's own request,
+`KIND ID KEY`, and prints neither. It also keeps there the other way in it opened and the
+application's own identifier of the account, which `account-state` finds the account by and
+`try-access` finds it by once a forget has taken the email address off. It exits 3 when the
+application issues no way to act through the key, which fails the case. `set-password`
+replaces the secret in that file and prints nothing. `try-other-access` makes the same
+request with the other way in, and prints `yes`, `no` or `none`. `try-access` makes the recipient's own request,
 with the credential (`kept`) or after a fresh sign-in with the account's own secret
 (`fresh`), and prints one line, `yes` when the application did the act and `no` when it
 refused, and nothing else; it never reads the switch's state or anything the connector
@@ -481,8 +491,8 @@ The program's exit status says what happened:
 Any other status, output that is not what the verb needs, and a request that takes longer
 than `--driver-timeout` (five minutes by default) fail the case. A request that times out
 kills the program and not what the program started, so a command it ran may still finish
-after the case has failed. Only `show-code`, `count-held`, `try-access` and `account-state` need standard
-output, and it is read for those four alone. What
+after the case has failed. Only `show-code`, `count-held`, `try-access`, `try-other-access` and `account-state` need
+standard output, and it is read for those five alone. What
 the program wrote on standard error, the last two kilobytes of it, is part of the failure,
 with every code the suite gave it left out. A program that starts the connector must leave
 it detached, with its output in a file: a connector still holding the program's output is cut

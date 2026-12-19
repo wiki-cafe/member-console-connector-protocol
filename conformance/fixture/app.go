@@ -95,6 +95,11 @@ type access struct {
 	secret        string
 	sessions      map[string]bool
 	passwordWorks bool
+	// other is a way in besides the person's sign-in and the sessions it opens, such as a
+	// feed client's password: a secret the application accepts for the act while otherWorks.
+	// Going off ends it with the password, and coming back on does not bring it back.
+	other      string
+	otherWorks bool
 	// stashed is the secret a connector that restores it saved in the application's own row
 	// when the switch went off; empty for a correct one.
 	stashed string
@@ -230,6 +235,44 @@ func (a *Application) OpenAccess(connection string, r *v0_1.Recipient, email, ke
 	return ac.secret, session, nil
 }
 
+// OpenOther issues, for the recipient's account, a feed client's password: a way to act
+// through the key that is neither the person's sign-in nor a session, which the application
+// accepts as long as it has not ended it. It returns the secret.
+func (a *Application) OpenOther(connection string, r *v0_1.Recipient, email, key string) (string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	acc := a.byEmailOrRecipient(connection, r, email)
+	if acc == nil || acc.access[key] == nil {
+		return "", errNoAccount
+	}
+	ac := acc.access[key]
+	if ac.other == "" {
+		ac.other = token("feed")
+	}
+	ac.otherWorks = true
+	return ac.other, nil
+}
+
+// ActWithOther does the act the switch allows with the secret OpenOther issued.
+func (a *Application) ActWithOther(connection string, r *v0_1.Recipient, email, key, secret string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	acc := a.byEmailOrRecipient(connection, r, email)
+	if acc == nil || acc.access[key] == nil {
+		return false
+	}
+	ac := acc.access[key]
+	return ac.otherWorks && secret != "" && secret == ac.other
+}
+
+// keepOtherWay lets a feed client's password work through the key again: what a connector
+// does that ends the sign-in and the sessions of a switch that goes off and not this way in.
+func (acc *account) keepOtherWay(key string, works bool) {
+	if ac := acc.access[key]; ac != nil && ac.other != "" {
+		ac.otherWorks = works
+	}
+}
+
 // Act is the act the switch under key allows, done with a session: it works while the
 // application accepts the session. The application does not read the switch's entry
 // here, as a real one does not read a marker: it reads what it issued and has not ended.
@@ -271,6 +314,7 @@ func (acc *account) endAccess(key string, sessions, password bool) {
 	if ac := acc.access[key]; ac != nil {
 		if sessions {
 			ac.sessions = map[string]bool{}
+			ac.otherWorks = false
 		}
 		if password {
 			ac.passwordWorks = false

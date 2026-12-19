@@ -303,6 +303,8 @@ var breakRows = []struct {
 	{"deletes an account it did not make when it forgets", Pull, forgetHandmadeCase, fixture.Faults{DeletesAnAccountItDidNotMakeOnForget: true}},
 	{"keeps the account it made where a forget deletes it", Push, forgetMadeCase, fixture.Faults{KeepsTheAccountItMadeWhereOnForgetIsDelete: true}},
 	{"keeps the account it made where a forget deletes it", Pull, forgetMadeCase, fixture.Faults{KeepsTheAccountItMadeWhereOnForgetIsDelete: true}},
+	{"leaves a feed client's password working when a switch goes off", Push, accessCase, fixture.Faults{KeepsTheFeedClientPasswordOfASwitchThatIsOff: true}},
+	{"leaves a feed client's password working when a switch goes off", Pull, accessCase, fixture.Faults{KeepsTheFeedClientPasswordOfASwitchThatIsOff: true}},
 	{"deletes the account when its switch goes off", Push, accessCase, fixture.Faults{DeletesTheAccountWhenItsSwitchGoesOff: true}},
 	{"deletes the account when its switch goes off", Pull, accessCase, fixture.Faults{DeletesTheAccountWhenItsSwitchGoesOff: true}},
 	{"links an account by a record that holds nothing after a lost store", Push, nothingTakenOutCase, fixture.Faults{LinksAnAccountByARecordThatHoldsNothingAfterALostStore: true}},

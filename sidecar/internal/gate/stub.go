@@ -56,6 +56,10 @@ type access struct {
 	secret        string
 	sessions      map[string]bool
 	passwordWorks bool
+	// other is a way in besides the sign-in and the sessions, a feed client's password,
+	// which the stub accepts for the act until a switch going off ends it.
+	other      string
+	otherWorks bool
 }
 
 type entry struct {
@@ -229,7 +233,7 @@ func (s *Stub) records(rec recordJSON) resultJSON {
 				if x.granted {
 					ac.passwordWorks = true
 				} else {
-					ac.sessions, ac.passwordWorks = map[string]bool{}, false
+					ac.sessions, ac.passwordWorks, ac.otherWorks = map[string]bool{}, false, false
 				}
 			}
 		}
@@ -299,7 +303,7 @@ func (s *Stub) forget(r recipientJSON) {
 		// email address, and nobody signs in to it.
 		acc.email = ""
 		for _, ac := range acc.access {
-			ac.sessions, ac.passwordWorks = map[string]bool{}, false
+			ac.sessions, ac.passwordWorks, ac.otherWorks = map[string]bool{}, false, false
 		}
 	} else {
 		// An account the stub did not make is the person's own again: the lock a switch going
@@ -410,9 +414,25 @@ func (s *Stub) OpenAccess(kind, id, email, key string) (secret, session string, 
 		ac = &access{secret: token("secret"), sessions: map[string]bool{}, passwordWorks: true}
 		acc.access[key] = ac
 	}
+	if ac.other == "" {
+		ac.other = token("feed")
+	}
+	ac.otherWorks = true
 	session = token("session")
 	ac.sessions[session] = true
 	return ac.secret, session, true
+}
+
+// ActWithOther does the act the switch allows with the feed client's password OpenAccess
+// issued, and reports it and whether the stub issued one.
+func (s *Stub) ActWithOther(kind, id, email, key string) (worked bool, issued bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	acc := s.find(kind, id, email)
+	if acc == nil || acc.access[key] == nil || acc.access[key].other == "" {
+		return false, false
+	}
+	return acc.access[key].otherWorks, true
 }
 
 // Act does the act the switch allows, with a session the stub issued and has not ended.

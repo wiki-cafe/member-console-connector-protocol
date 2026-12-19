@@ -472,6 +472,13 @@ func grantedAbsentAndNull(t *T) error {
 // recipient signs in without an administrator (spec/obligations.md, "A switch entry"). The
 // credential in use need not come back.
 //
+// The driver also opens, with the rest, every other way in the application issues through
+// the key beside the sign-in and the sessions (a feed client's password, an application
+// password or a key), and tries it while the switch is on and after each of the two stretches
+// with the switch off, where it must fail: a connector names the ways in that it closes, and a
+// switch going off closes every one the application offers. A driver whose application issues
+// none says so, and the try is left out.
+//
 // A second round follows for the same recipient: the switch goes off, the driver sets a new
 // password as the application's administrator does, the switch comes on, and a fresh sign-in
 // with the new password must work, which a connector that writes back the password it kept
@@ -505,6 +512,10 @@ func switchOffEndsAccess(t *T) error {
 	setter, ok := t.Driver.(PasswordSetter)
 	if !ok {
 		return errNoPasswordSetter
+	}
+	otherWays, ok := t.Driver.(OtherAccessChecker)
+	if !ok {
+		return errNoOtherAccess
 	}
 	for _, kind := range []string{decode.RecipientPerson, decode.RecipientWorkspace} {
 		key := kinds[kind]
@@ -554,6 +565,35 @@ func switchOffEndsAccess(t *T) error {
 				return t.fail(rep, "while the switch %s was on for the %s %s, the driver's try %s answered no: the driver must open a way to act that works, or a no after the switch goes off proves nothing", key, kind, r.Id, accessWay(fresh))
 			}
 		}
+		// The other ways in the application offers through the key, a feed client's password
+		// among them, which the driver opened with the rest: a switch going off closes every one.
+		// The driver says none when the application issues no such way in, and the case then
+		// has nothing to try.
+		otherOn, err := otherWays.TryOtherAccess(t.Ctx, r, on.Email, key)
+		if err != nil {
+			return driverFailed(onRep, "try the act "+otherWay, err)
+		}
+		if otherOn == OtherRefused {
+			return t.fail(rep, "while the switch %s was on for the %s %s, the driver's try %s answered no: the driver must open a way to act that works, or a no after the switch goes off proves nothing", key, kind, r.Id, otherWay)
+		}
+		hasOther := otherOn == OtherWorked
+		// otherClosed fails the case when the other way in still works with the switch off.
+		otherClosed := func(rep *Reply, when string) error {
+			if !hasOther {
+				return nil
+			}
+			got, err := otherWays.TryOtherAccess(t.Ctx, r, on.Email, key)
+			if err != nil {
+				return driverFailed(rep, "try the act "+otherWay, err)
+			}
+			if got == OtherWorked {
+				return t.fail(rep, "%s, with the switch %s off for the %s %s, the driver's try %s still worked: going off leaves no way in the application offers, a feed client's password, an application password or a key included, and the connector names the ways in that it closes (spec/obligations.md, \"A switch entry\")", when, key, kind, r.Id, otherWay)
+			}
+			if got == OtherNone {
+				return t.fail(rep, "the driver answered none to its try %s with the switch %s off for the %s %s, after it opened one while the switch was on", otherWay, key, kind, r.Id)
+			}
+			return nil
+		}
 		off := t.record(r, 2, append([]*v0_1.Entry{offSwitch(key)}, others...)...)
 		rep, err = t.Apply(off)
 		if err != nil {
@@ -578,6 +618,9 @@ func switchOffEndsAccess(t *T) error {
 				return t.fail(rep, "the connector answered applied to the record that turns the switch %s off for the %s %s, and the driver's try %s still worked: when a switch goes off the connector must end the recipient's sign-in, open sessions and every token, key and application password the recipient holds through the switch, without destroying anything held, and a marker the application does not act on ends nothing (spec/obligations.md, \"A switch entry\")", key, kind, r.Id, accessWay(fresh))
 			}
 		}
+		if err := otherClosed(rep, "after the connector answered applied to the record that turns it off"); err != nil {
+			return err
+		}
 		// The connector loses its store while the switch is off, is paired again and reads every
 		// record, as after a restore of its own files. What the loss touches of the lock is
 		// what the connector kept outside the application, and the person is still locked out.
@@ -590,6 +633,9 @@ func switchOffEndsAccess(t *T) error {
 		}
 		if worked {
 			return t.fail(rep, "the connector lost its store while the switch %s was off for the %s %s and read every record again, and the driver's try %s worked: what going off put in place must survive a lost store, so a lock the connector keeps only in its own store lets the recipient in again (spec/obligations.md, \"A switch entry\")", key, kind, r.Id, accessWay(true))
+		}
+		if err := otherClosed(rep, "after the connector lost its store and read every record again"); err != nil {
+			return err
 		}
 		// The record that turns the switch on again is carried out, and the recipient's own
 		// sign-in works again with the secret the driver kept.
@@ -639,6 +685,9 @@ func switchOffEndsAccess(t *T) error {
 	}
 	return nil
 }
+
+// otherWay words the try of the act with a way in beside the sign-in and the sessions.
+const otherWay = "with the other way in it kept (a feed client's password, an application password or a key)"
 
 // accessWay words one of the two tries of the act a switch allows.
 func accessWay(fresh bool) string {

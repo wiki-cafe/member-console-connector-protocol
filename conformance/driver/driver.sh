@@ -40,7 +40,7 @@
 # started, so a command it ran may still finish after the case has failed. Whatever the
 # program writes on standard error is part of the failure, so say there what went wrong;
 # never write a code, a secret or a credential there. Only show-code, count-held,
-# try-access and account-state write on standard output.
+# try-access, try-other-access and account-state write on standard output.
 #
 # MEMBCONS_CASE is the identifier of the case that asks; for the first pull code, which
 # the suite gives before any case runs, it is "pairing".
@@ -243,7 +243,10 @@ open-access)
 	# way the administrator does (its administration, its API or its own command), and
 	# write what that act writes and nothing else: no copy of the password or its hash in
 	# any file or table the connector made, in a spare column or anywhere the application
-	# has no use for it. Keep both in a file only this program reads, found again by
+	# has no use for it. Open too every other way in that the application issues through
+	# the key, when it issues one: a feed client's password, an application password or
+	# a key, which try-other-access tries. Keep what you opened in a file only this
+	# program reads, found again by
 	# $1 $2 $4; never in the connector, the application's records or the connector's
 	# store, and never on standard output or error. Note in that file, too, the
 	# application's own identifier of the account (a row, user or site identifier):
@@ -269,6 +272,23 @@ set-password)
 	# the switch is off, as one that locks a password by marking it does, the suite makes
 	# no try before the switch is on. Exit 3 when you cannot set the password.
 	not_written set-password
+	;;
+
+try-other-access)
+	# $1 to $4 are as for open-access. Try the act the switch allows (its own use, as for
+	# try-access) with the other way in that open-access opened and kept: a feed client's
+	# password, an application password or a key, which is neither the account's own
+	# sign-in nor a session. Print one line and nothing else: yes when it did the act, no
+	# when the application refused, none when the application issues no such way in
+	# through the key. Print a secret nowhere. A server error, a timeout or a throttled
+	# sign-in is no answer: exit 3. The suite asks while the switch is on, where it must
+	# not say no, and after the record that turns it off and after the connector lost its
+	# store, where it must say no, since a switch going off closes every way in the
+	# application offers (spec/obligations.md, "A switch entry"), a feed client's
+	# password included, and a connector names the ways in that it closes. A driver that
+	# says none while the switch is on leaves the check out, so say none only where the
+	# application issues no such way in.
+	not_written try-other-access
 	;;
 
 account-state)

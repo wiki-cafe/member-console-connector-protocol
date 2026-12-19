@@ -763,6 +763,37 @@ func (f forgettingWrongly) Forget(_ context.Context, r *v0_1.Recipient) error {
 	return nil
 }
 
+// keepingTheFeedClientPassword is an application whose connector ends the person's sign-in
+// and sessions when a switch goes off and leaves a feed client's password working, as one
+// does that thinks the password no way in.
+type keepingTheFeedClientPassword struct {
+	applyloop.Application
+	a          *Application
+	connection string
+}
+
+func (k keepingTheFeedClientPassword) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
+	var worked bool
+	if e.Kind == decode.KindSwitch && !e.Granted {
+		k.a.mu.Lock()
+		if acc := k.a.accounts[accountKey(k.connection, r)]; acc != nil {
+			if ac := acc.access[e.Key]; ac != nil {
+				worked = ac.otherWorks
+			}
+		}
+		k.a.mu.Unlock()
+	}
+	n, err := k.Application.Carry(ctx, r, e)
+	if worked {
+		k.a.mu.Lock()
+		if acc := k.a.accounts[accountKey(k.connection, r)]; acc != nil {
+			acc.keepOtherWay(e.Key, true)
+		}
+		k.a.mu.Unlock()
+	}
+	return n, err
+}
+
 // linkingByNothing is an application that links an account it holds under the identity of a
 // record that holds only switches that are off, as a connector does that finds the account
 // by the identity and treats the record as it would a record that gives something to hold.

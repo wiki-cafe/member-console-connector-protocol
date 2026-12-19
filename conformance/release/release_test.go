@@ -532,6 +532,7 @@ var (
 	openAcc   = regexp.MustCompile(`^open, in the application, for the (\S+) (\S+?)(?: \(email (\S+)\))?, whose switch (\S+) is on`)
 	setPass   = regexp.MustCompile(`^set, in the application, for the (\S+) (\S+?)(?: \(email (\S+)\))?, whose switch (\S+) is off`)
 	acctState = regexp.MustCompile(`^say what the application holds of the account you opened access on for the (\S+) (\S+?)(?: \(email (\S+)\))? under the key (\S+),`)
+	tryOther  = regexp.MustCompile(`^try the act the switch (\S+) allows \([^)]*\) for the (\S+) (\S+?)(?: \(email (\S+)\))?, with the other way in`)
 	tryAcc    = regexp.MustCompile(`^try the act the switch (\S+) allows \([^)]*\) for the (\S+) (\S+?)(?: \(email (\S+)\))?, (with the credential|by signing in anew)`)
 )
 
@@ -589,6 +590,9 @@ func author(t *testing.T, conn *fixture.Connector, stderr io.Reader, stdin io.Wr
 			case strings.HasPrefix(what, "say what the application holds of the account"):
 				m := acctState.FindStringSubmatch(what)
 				answer, derr = conn.AccountState(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3], m[4])
+			case strings.HasPrefix(what, "try the act") && strings.Contains(what, ", with the other way in"):
+				m := tryOther.FindStringSubmatch(what)
+				answer, derr = conn.TryOtherAccess(ctx, &v0_1.Recipient{Kind: m[2], Id: m[3]}, m[4], m[1])
 			case strings.HasPrefix(what, "try the act"):
 				m := tryAcc.FindStringSubmatch(what)
 				var worked bool
