@@ -8,33 +8,63 @@ import (
 	"testing"
 )
 
-func TestExitCode(t *testing.T) {
+func TestVerdictAndExitCode(t *testing.T) {
+	failedPairing := &Result{ID: "pairing", Outcome: Failed}
 	tests := []struct {
 		name    string
+		pairing *Result
 		results []Outcome
-		want    int
+		ended   bool
+		core    Core
+		exit    int
 	}{
-		{"nothing run", nil, 0},
-		{"all passed", []Outcome{Passed, Passed}, 0},
-		{"passed or skipped", []Outcome{Passed, Skipped}, 0},
-		{"one failed", []Outcome{Passed, Failed, Skipped}, 1},
+		{"every case passed", nil, []Outcome{Passed, Passed}, true, CorePassed, 0},
+		{"passed or skipped", nil, []Outcome{Passed, Skipped}, true, CorePassed, 0},
+		{"every case skipped itself", nil, []Outcome{Skipped, Skipped}, true, CorePassed, 0},
+		{"one failed", nil, []Outcome{Passed, Failed, Skipped}, true, CoreFailed, 1},
+		{"a failure and cases not run", nil, []Outcome{Passed, Failed, NotRun}, true, CoreFailed, 1},
+		{"a failure in a run not ended", nil, []Outcome{Failed}, false, CoreFailed, 1},
+		{"pairing failed and no case ran", failedPairing, nil, true, CoreFailed, 1},
+		{"pairing failed and every case failed", failedPairing, []Outcome{Failed, Failed}, true, CoreFailed, 1},
+		{"pairing failed and cases not run", failedPairing, []Outcome{NotRun}, true, CoreFailed, 1},
+		{"a run with no case", nil, nil, true, CoreIncomplete, 3},
+		{"a run in which every case was not run", nil, []Outcome{NotRun, NotRun}, true, CoreIncomplete, 3},
+		{"cases not run after passes", nil, []Outcome{Passed, NotRun, NotRun}, true, CoreIncomplete, 3},
+		{"cases so far all passed, run not ended", nil, []Outcome{Passed, Passed}, false, CoreIncomplete, 3},
+		{"a run not ended with no case", nil, nil, false, CoreIncomplete, 3},
+		{"an outcome the suite does not know", nil, []Outcome{Passed, "weird"}, true, CoreIncomplete, 3},
 	}
-	t.Run("pairing failed and no case ran", func(t *testing.T) {
-		r := Report{Pairing: &Result{ID: "pairing", Outcome: Failed}}
-		if got := r.ExitCode(); got != 1 {
-			t.Fatalf("ExitCode() = %d, want 1", got)
-		}
-	})
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			var r Report
+			r := Report{Pairing: tc.pairing, ended: tc.ended}
 			for _, o := range tc.results {
 				r.Results = append(r.Results, Result{ID: "x/y", Outcome: o})
 			}
-			if got := r.ExitCode(); got != tc.want {
-				t.Fatalf("ExitCode() = %d, want %d", got, tc.want)
+			if got := r.Verdict(); got != tc.core {
+				t.Errorf("Verdict() = %q, want %q", got, tc.core)
+			}
+			if got := r.ExitCode(); got != tc.exit {
+				t.Errorf("ExitCode() = %d, want %d", got, tc.exit)
+			}
+			b, err := r.JSON()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var back struct {
+				Core Core `json:"core"`
+			}
+			if err := json.Unmarshal(b, &back); err != nil || back.Core != tc.core {
+				t.Errorf("the report's core = %q (%v), want %q", back.Core, err, tc.core)
 			}
 		})
+	}
+}
+
+func TestACoreWithNoKnownValueExitsAsIncomplete(t *testing.T) {
+	for _, c := range []Core{"", "weird"} {
+		if got := c.ExitCode(); got != ExitIncomplete {
+			t.Errorf("Core(%q).ExitCode() = %d, want %d", c, got, ExitIncomplete)
+		}
 	}
 }
 
@@ -56,7 +86,7 @@ func TestReportJSONNamesTheRunAndEachCase(t *testing.T) {
 	if err := json.Unmarshal(b, &back); err != nil {
 		t.Fatal(err)
 	}
-	for _, k := range []string{"release", "protocol_version", "connector_version", "results"} {
+	for _, k := range []string{"release", "protocol_version", "connector_version", "core", "results"} {
 		if _, ok := back[k]; !ok {
 			t.Errorf("the report has no %q", k)
 		}

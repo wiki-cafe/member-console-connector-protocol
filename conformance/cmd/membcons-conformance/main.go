@@ -23,8 +23,9 @@ import (
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	// After the first signal the default action comes back, so a second one ends a run
-	// that does not stop for the first.
+	// The first signal stops the run cleanly: no further case begins, the cases not run
+	// are reported not_run, and the report is written. After it the default action comes
+	// back, so a second signal ends at once a run that does not stop for the first.
 	go func() { <-ctx.Done(); stop() }()
 	code := suite.Main(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
 	stop()
