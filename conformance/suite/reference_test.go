@@ -295,6 +295,8 @@ var breakRows = []struct {
 	// the group need, or acts only on an account only that case makes by hand.
 	{"replaces the secret of a switch that goes off", Push, accessCase, fixture.Faults{ReplacesTheSecretOfASwitchThatGoesOff: true}},
 	{"replaces the secret of a switch that goes off", Pull, accessCase, fixture.Faults{ReplacesTheSecretOfASwitchThatGoesOff: true}},
+	{"keeps the lock of a switch that is off in its store", Push, accessCase, fixture.Faults{KeepsTheLockOfASwitchThatIsOffInItsStore: true}},
+	{"keeps the lock of a switch that is off in its store", Pull, accessCase, fixture.Faults{KeepsTheLockOfASwitchThatIsOffInItsStore: true}},
 	{"deletes the account when its switch goes off", Push, accessCase, fixture.Faults{DeletesTheAccountWhenItsSwitchGoesOff: true}},
 	{"deletes the account when its switch goes off", Pull, accessCase, fixture.Faults{DeletesTheAccountWhenItsSwitchGoesOff: true}},
 	{"links an account by a record that holds nothing after a lost store", Push, nothingTakenOutCase, fixture.Faults{LinksAnAccountByARecordThatHoldsNothingAfterALostStore: true}},

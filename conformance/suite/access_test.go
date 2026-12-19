@@ -248,8 +248,8 @@ func TestTheAccessCaseKeepsTheOtherSwitchesOfTheKindOn(t *testing.T) {
 	if res.Outcome != Passed {
 		t.Fatalf("%s: %s", res.Outcome, res.Message)
 	}
-	if watch.tries != 5 {
-		t.Errorf("%d tries, want 5", watch.tries)
+	if watch.tries != 6 {
+		t.Errorf("%d tries, want 6", watch.tries)
 	}
 }
 
@@ -302,6 +302,24 @@ func TestASwitchThatComesBackOnMustLetTheRecipientSignInAgain(t *testing.T) {
 			res := runCaseWith(t, tr, accessCase, fixture.Faults{ReplacesTheSecretOfASwitchThatGoesOff: true}, nil)
 			if res.Outcome != Failed || !strings.Contains(res.Message, "that turns the switch") || !strings.Contains(res.Message, "on again") ||
 				!strings.Contains(res.Message, "no longer worked") || res.MessageSent == "" {
+				t.Errorf("%s: %s", res.Outcome, res.Message)
+			}
+		})
+	}
+}
+
+// A connector that holds the person's sign-in shut by a lock it keeps in its own store ends
+// the access while the switch is off and lets it come back, and answers every record as a
+// correct one does; the loss of its store between going off and coming back on takes the lock
+// with it, and the person signs in with the switch off. The case fails it there, under each
+// transport.
+func TestALockKeptOnlyInTheConnectorsStoreFailsTheAccessCaseAfterALostStore(t *testing.T) {
+	for _, tr := range []string{Push, Pull} {
+		t.Run(tr, func(t *testing.T) {
+			t.Parallel()
+			res := runCaseWith(t, tr, accessCase, fixture.Faults{KeepsTheLockOfASwitchThatIsOffInItsStore: true}, nil)
+			if res.Outcome != Failed || !strings.Contains(res.Message, "lost its store while the switch") ||
+				!strings.Contains(res.Message, "worked") || res.MessageSent == "" {
 				t.Errorf("%s: %s", res.Outcome, res.Message)
 			}
 		})

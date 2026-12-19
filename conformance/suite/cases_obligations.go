@@ -454,18 +454,25 @@ func grantedAbsentAndNull(t *T) error {
 // in with and a credential in use. After the record that turns the switch off is answered
 // `applied`, the driver tries the act with the credential it kept and by signing in anew
 // with the secret, and both must fail. The same tries must work first, or the later
-// failure proves nothing. The record that turns the switch on again must be answered
-// `applied`, and the driver's fresh sign-in with the same secret must then work: going off
-// deletes or replaces nothing of the account but the credentials it ends, and coming back
-// on lifts what going off put in place, so that the recipient signs in without an
-// administrator (spec/obligations.md, "A switch entry"). The credential in use need not
-// come back. The driver also counts what the key made, once while the switch is on and once
-// the record that turns it off is answered: a lower count means the switch going off
-// destroyed something held, which a connector that deletes the account when the switch goes
-// off, and makes an empty one when it comes on, does and the tries cannot show. The case
-// tests the first switch of each kind in manifest order; every other switch the manifest
-// declares for the kind is on in all three records, so that a switch that cannot be used
-// alone is not what fails the case.
+// failure proves nothing. The driver also counts what the key made, once while the switch
+// is on and once the record that turns it off is answered: a lower count means the switch
+// going off destroyed something held, which a connector that deletes the account when the
+// switch goes off, and makes an empty one when it comes on, does and the tries cannot show.
+//
+// Between the record that turns the switch off and the one that turns it on again, the
+// connector loses its store, is paired again, and reads every record: what coming back on
+// needs must survive that, so that it is kept in the application, wherever the connector
+// would otherwise keep it, and a connector that keeps the lock only in its store lets the
+// recipient in at the fresh try that follows, which must still fail. The record that turns
+// the switch on again must be answered `applied`, and the driver's fresh sign-in with the
+// same secret must then work: going off deletes or replaces nothing of the account but the
+// credentials it ends, and coming back on lifts what going off put in place, so that the
+// recipient signs in without an administrator (spec/obligations.md, "A switch entry"). The
+// credential in use need not come back.
+//
+// The case tests the first switch of each kind in manifest order; every other switch the
+// manifest declares for the kind is on in every record, so that a switch that cannot be
+// used alone is not what fails the case.
 func switchOffEndsAccess(t *T) error {
 	km, m, err := t.manifestKeys()
 	if err != nil {
@@ -560,6 +567,19 @@ func switchOffEndsAccess(t *T) error {
 				return t.fail(rep, "the connector answered applied to the record that turns the switch %s off for the %s %s, and the driver's try %s still worked: when a switch goes off the connector must end the recipient's sign-in, open sessions and every token, key and application password the recipient holds through the switch, without destroying anything held, and a marker the application does not act on ends nothing (spec/obligations.md, \"A switch entry\")", key, kind, r.Id, accessWay(fresh))
 			}
 		}
+		// The connector loses its store while the switch is off, is paired again and reads every
+		// record, as after a restore of its own files. What the loss touches of the lock is
+		// what the connector kept outside the application, and the person is still locked out.
+		if err := readAgainWhole(t); err != nil {
+			return driverFailed(rep, "go on after the connector lost its store", err)
+		}
+		worked, err := checker.TryAccess(t.Ctx, r, on.Email, key, true)
+		if err != nil {
+			return driverFailed(rep, "try the act "+accessWay(true), err)
+		}
+		if worked {
+			return t.fail(rep, "the connector lost its store while the switch %s was off for the %s %s and read every record again, and the driver's try %s worked: what going off put in place must survive a lost store, so a lock the connector keeps only in its own store lets the recipient in again (spec/obligations.md, \"A switch entry\")", key, kind, r.Id, accessWay(true))
+		}
 		// The record that turns the switch on again is carried out, and the recipient's own
 		// sign-in works again with the secret the driver kept.
 		rep, err = t.Apply(t.record(r, 3, append([]*v0_1.Entry{onSwitch(key)}, others...)...))
@@ -574,7 +594,7 @@ func switchOffEndsAccess(t *T) error {
 			return driverFailed(rep, "try the act "+accessWay(true), err)
 		}
 		if !back {
-			return t.fail(rep, "the connector answered applied to the record that turns the switch %s on again for the %s %s, and the driver's try %s no longer worked: going off deletes or replaces nothing of the account but the credentials it ends, and coming back on lifts what it put in place, so that the recipient signs in again without an administrator (spec/obligations.md, \"A switch entry\")", key, kind, r.Id, accessWay(true))
+			return t.fail(rep, "the connector answered applied to the record that turns the switch %s on again for the %s %s, after it lost its store while the switch was off, and the driver's try %s no longer worked: going off deletes or replaces nothing of the account but the credentials it ends, and coming back on lifts what it put in place from what the application holds, so that the recipient signs in again without an administrator, whatever the connector lost (spec/obligations.md, \"A switch entry\")", key, kind, r.Id, accessWay(true))
 		}
 	}
 	return nil

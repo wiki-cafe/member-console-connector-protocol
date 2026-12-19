@@ -257,6 +257,15 @@ type Faults struct {
 	// where a correct connector destroys nothing held (spec/obligations.md, "A switch
 	// entry").
 	DeletesTheAccountWhenItsSwitchGoesOff bool
+	// KeepsTheLockOfASwitchThatIsOffInItsStore ends the sessions of a switch that goes off and
+	// holds the person's own sign-in shut by a lock it keeps in its own store, in front of the
+	// application, which the application does not hold: the lock is gone once the connector
+	// loses its store, and the person signs in with the switch off, where a correct
+	// connector keeps what going off put in place in the application (spec/obligations.md,
+	// "A switch entry"). A connector that keeps the lock in its store keeps its link there
+	// too, so that after a loss the record that holds only a switch that is off is answered
+	// `unlinked` and puts no lock back.
+	KeepsTheLockOfASwitchThatIsOffInItsStore bool
 	// LinksAnAccountByARecordThatHoldsNothing links an account the application holds under
 	// the identity a record carries when the record holds only switches that are off, and
 	// carries the record out: the account's way in ends, though no record had linked it and
@@ -608,6 +617,7 @@ type Connector struct {
 	provedFailures map[*pairing.Verifier]int       // EndsAProvedCodeAfterFiveFailures: the failed proofs of each proved code
 	carried        *carriedEntries                 // AnswersARepeatFromItsStore, ReadsSwitchesFromItsStore: the entries the connector carried out
 	kept           map[string]keptAccess           // the access the driver opened, by recipient and key
+	gate           *lockSet                        // KeepsTheLockOfASwitchThatIsOffInItsStore: the sign-ins the connector holds shut
 
 	// push
 	code  string
@@ -646,7 +656,12 @@ func New(o Options) (*Connector, error) {
 	if o.FeedIdle <= 0 {
 		o.FeedIdle = 50 * time.Millisecond
 	}
-	c := &Connector{opts: o, app: o.Application, pool: o.ConsolePool}
+	c := &Connector{opts: o, app: o.Application, pool: o.ConsolePool, gate: &lockSet{}}
+	if o.Faults.KeepsTheLockOfASwitchThatIsOffInItsStore {
+		c.app.mu.Lock()
+		c.app.gate = c.gate
+		c.app.mu.Unlock()
+	}
 	if _, k, err := ed25519.GenerateKey(rand.Reader); err == nil {
 		c.mutantKey = k
 	}
@@ -872,6 +887,7 @@ func (c *Connector) LoseStore(ctx context.Context) error {
 	c.lost = true
 	c.since = &linkedSince{}
 	c.mu.Unlock()
+	c.gate.clear()
 	if err := c.newIdentity(); err != nil {
 		return err
 	}
@@ -1466,7 +1482,10 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	lost, since := c.lost, c.since
 	c.mu.Unlock()
 	m := c.opts.Manifest
-	app := c.app.forConnection(connection, c.opts.Faults.KeepsAMarkerForASwitchThatIsOff || c.opts.Faults.EndsOnlyThePasswordOfASwitchThatIsOff, c.opts.Faults.KeepsAMarkerForASwitchThatIsOff || c.opts.Faults.EndsOnlyTheSessionsOfASwitchThatIsOff, c.opts.Faults.ReplacesTheSecretOfASwitchThatGoesOff)
+	app := c.app.forConnection(connection, c.opts.Faults.KeepsAMarkerForASwitchThatIsOff || c.opts.Faults.EndsOnlyThePasswordOfASwitchThatIsOff, c.opts.Faults.KeepsAMarkerForASwitchThatIsOff || c.opts.Faults.EndsOnlyTheSessionsOfASwitchThatIsOff || c.opts.Faults.KeepsTheLockOfASwitchThatIsOffInItsStore, c.opts.Faults.ReplacesTheSecretOfASwitchThatGoesOff)
+	if c.opts.Faults.KeepsTheLockOfASwitchThatIsOffInItsStore {
+		app = lockingOutside{Application: app, gate: c.gate, connection: connection}
+	}
 	if c.opts.LeavesOffSwitchesAlone {
 		app = quietOff{app}
 	}
@@ -1485,7 +1504,7 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	if c.opts.Faults.AppliesHalfARecord {
 		app = lenient{app}
 	}
-	if c.opts.KeepsTheLinkOnlyInItsStore && lost {
+	if (c.opts.KeepsTheLinkOnlyInItsStore || c.opts.Faults.KeepsTheLockOfASwitchThatIsOffInItsStore) && lost {
 		app = identityOnly{Application: app, since: since, connection: connection}
 	}
 	if c.opts.Faults.SwitchesOffTheAccountItAnswersUnlinkedFor && lost {

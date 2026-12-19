@@ -688,6 +688,24 @@ func (d deletingOff) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entr
 	return n, err
 }
 
+// lockingOutside is an application that holds a person's sign-in shut by a lock the
+// connector keeps in its own store, in front of the application, when a switch goes off, and
+// takes the lock off when it comes on: the application itself ends the sessions and nothing
+// else, and a store that was lost takes the lock with it.
+type lockingOutside struct {
+	applyloop.Application
+	gate       *lockSet
+	connection string
+}
+
+func (l lockingOutside) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
+	n, err := l.Application.Carry(ctx, r, e)
+	if err == nil && e.Kind == decode.KindSwitch {
+		l.gate.set(l.connection, r, e.Key, !e.Granted)
+	}
+	return n, err
+}
+
 // linkingByNothing is an application that links an account it holds under the identity of a
 // record that holds only switches that are off, as a connector does that finds the account
 // by the identity and treats the record as it would a record that gives something to hold.

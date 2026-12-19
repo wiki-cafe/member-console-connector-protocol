@@ -402,6 +402,37 @@ func (c *Console) AwaitFullReadEnd(ctx context.Context, within time.Duration) bo
 	}
 }
 
+// FullReadsEnded counts the full reads whose last page the console has served.
+func (c *Console) FullReadsEnded() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.fullReadsEnd
+}
+
+// AwaitFullReadsEnded waits until the console has served the last page of at least n full
+// reads, or ctx ends or within passes, and reports whether it was so. A case that makes the
+// connector begin a read waits for the read it began, which a count before the connector
+// began it tells apart from one that ended earlier.
+func (c *Console) AwaitFullReadsEnded(ctx context.Context, within time.Duration, n int) bool {
+	deadline := time.NewTimer(within)
+	defer deadline.Stop()
+	for {
+		c.mu.Lock()
+		done, wake := c.fullReadsEnd >= n, c.wake
+		c.mu.Unlock()
+		if done {
+			return true
+		}
+		select {
+		case <-wake:
+		case <-deadline.C:
+			return false
+		case <-ctx.Done():
+			return false
+		}
+	}
+}
+
 func (c *Console) interceptFunc() func(path, id string) *Canned {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -887,6 +918,7 @@ func (s consoleService) FullRead(ctx context.Context, req *connect.Request[v0_1.
 		out.NextCursor = base64.RawURLEncoding.EncodeToString([]byte(keys[end-1]))
 	} else {
 		c.fullReading = false
+		c.fullReadsEnd++
 		c.poke()
 	}
 	if cursor == "" && c.transport == Pull {

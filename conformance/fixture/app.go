@@ -27,6 +27,39 @@ type Application struct {
 	// of them, found by the email the record carries.
 	handmade map[string]*account
 	refused  map[string]bool // keys whose entries the application refuses to hold
+	// gate, when set, is a lock in front of the application that a connector keeps outside
+	// it: a sign-in it holds shut is refused whatever the application holds.
+	gate *lockSet
+}
+
+// lockSet is what a connector that locks sign-in outside the application keeps: the
+// sign-ins it holds shut, by connection, recipient and key. It is the connector's own
+// state, and a lost store empties it.
+type lockSet struct {
+	mu sync.Mutex
+	m  map[string]bool
+}
+
+func (l *lockSet) set(connection string, r *v0_1.Recipient, key string, shut bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.m == nil {
+		l.m = map[string]bool{}
+	}
+	l.m[accountKey(connection, r)+"/"+key] = shut
+}
+
+func (l *lockSet) shut(connection string, r *v0_1.Recipient, key string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.m[accountKey(connection, r)+"/"+key]
+}
+
+// clear forgets every lock, as a lost store does.
+func (l *lockSet) clear() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.m = nil
 }
 
 type account struct {
@@ -201,6 +234,9 @@ func (a *Application) SignIn(connection string, r *v0_1.Recipient, email, key, s
 		return "", false
 	}
 	ac := acc.access[key]
+	if a.gate != nil && a.gate.shut(connection, r, key) {
+		return "", false
+	}
 	if !ac.passwordWorks || secret == "" || secret != ac.secret {
 		return "", false
 	}

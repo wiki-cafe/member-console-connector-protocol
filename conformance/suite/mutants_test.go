@@ -356,7 +356,13 @@ var mutantRows = []mutantRow{
 	},
 	{
 		name: "makes again after losing its store", faults: fixture.Faults{MakesAgainAfterLostStore: true}, groups: true,
-		push: []string{"connector-obligations/lost-store-reads-every-record-and-makes-nothing-twice"},
+		// The access case loses the connector's store, and the connector then makes again an
+		// account for every record that links one, so that the case of an account made by hand,
+		// which runs later in the group, finds a second account beside the one it made.
+		push: []string{
+			"connector-obligations/lost-store-reads-every-record-and-makes-nothing-twice",
+			"connector-obligations/off-only-record-links-no-account",
+		},
 	},
 	{
 		name: "keeps a marker for a switch that is off", faults: fixture.Faults{KeepsAMarkerForASwitchThatIsOff: true}, groups: true,
@@ -446,10 +452,12 @@ var mutantRows = []mutantRow{
 	{
 		name: "takes out accounts no record covers", faults: fixture.Faults{TakesOutUncoveredAccounts: true}, groups: true,
 		// It takes the accounts out as its read begins, so that the application holds none of
-		// what the connector made while the first page of the read after a lost store is held.
+		// what the connector made while the first page of the read after a lost store is held,
+		// and the account the access case needs once the switch comes back on is gone.
 		push: []string{
 			"connector-obligations/lost-store-reads-every-record-and-makes-nothing-twice",
 			"connector-obligations/nothing-taken-out-for-lack-of-a-record",
+			"connector-obligations/switch-off-ends-the-recipients-access",
 		},
 	},
 	{

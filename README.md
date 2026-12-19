@@ -256,7 +256,9 @@ program answer in place of a person. The requests are:
   application answers again. The application still answers what it holds, as one that
   refuses to hold something still shows what it does hold. For any application this can
   be done by a setting, a permission or a quota of the application; by a trigger or a
-  constraint in the application's database on what the key writes; by a proxy; or by
+  constraint in the application's database on what the key writes, on a table of the
+  application and never on one the connector made, since a refusal on the connector's own
+  table checks only that the connector writes it first; by a proxy; or by
   stopping the application, which blocks reads too and so serves only when the manifest
   declares no other key (switch or limit) for the same kind of recipient. In PostgreSQL a
   trigger's function runs with the privileges of the role that writes the row, normally the
@@ -323,9 +325,17 @@ program answer in place of a person. The requests are:
   anything the connector made. Say for each whether it worked; a server error, a timeout or
   a throttled sign-in is not an answer, and the driver exits 3 for it, not "no". Both must
   fail once the switch is off, and both must work while it is on, or a failure afterwards
-  proves nothing. After the record that turns the switch on again is answered `applied`,
-  sign in anew once more with the same secret: it must work without an administrator
-  setting a password, though the credential in use need not;
+  proves nothing. Then the connector loses its store and is paired again, as in the
+  request to restart it with its store deleted, and the suite waits until the connector has
+  read every record of the connection: sign in anew once more with the same secret, which
+  must still fail, since what going off put in place must not depend on what the connector
+  lost. After the record that turns the switch on again is answered `applied`, sign in anew
+  once more with the same secret: it must work without an administrator setting a password,
+  though the credential in use need not;
+
+  What coming back on needs is kept in the application, wherever the connector would
+  otherwise keep it: a connector that keeps it only in its own store, or in a table it made,
+  fails the case at the sign-in after the loss.
 
   The case tests the first switch of each kind in manifest order, one kind at a time. The
   other switches the manifest declares for that kind are on in every record, so that a
@@ -359,11 +369,19 @@ A request that names a recipient also names the email address the recipient's re
 carried, when it carried one. Find the account in the application by that address, and not
 through a table the connector keeps.
 
-Carry out each request in the application the connector is for, and read the count from
-that application. A request answered from a test double, a script's memory or the
-connector's own store checks that, and not the connector. Restarting the connector
-means restarting every process that belongs to it: its own code as well as a program it
-runs behind, such as the sidecar.
+Carry out each request in the application the connector is for, as the application's
+administrator or the person would carry out the same act, and read the count from that
+application. A request changes in the application what that act changes and nothing else.
+It never writes a file or a table that the connector's code made, such as a copy of a
+password hash, a link, a marker or a table of the connector's own in the application's
+database, and never a column or a row the application has no use for; the deletions of the
+request to restart the connector with its store deleted are the only exception. The suite
+cannot see what a request wrote, so a request that keeps for the connector what the
+connector needs makes a case pass that the connector would fail, and the author and a
+reviewer answer for it. A request answered from a test double, a script's memory or the
+connector's own store checks that, and not the connector. Restarting the connector means
+restarting every process that belongs to it: its own code as well as a program it runs
+behind, such as the sidecar.
 
 ### Running unattended with --driver
 
@@ -383,15 +401,15 @@ verbs and their values are:
 | Verb | Values | What the program does |
 | --- | --- | --- |
 | `restart` | | restart the connector, keeping its key and its store |
-| `lose-store` | | restart it with its key, its pairing and its store deleted |
+| `lose-store` | | restart it with its key, its pairing and its store deleted: whatever the connector's code made to keep its own state, wherever it lives, and nothing else |
 | `give-code` | | give the connector the code on standard input |
 | `show-code` | | push: print the code the connector shows now, on one line |
-| `refuse-entry` | `KEY` | make the connector's calls that change `KEY` fail, by something outside the connector |
+| `refuse-entry` | `KEY` | make the connector's calls that change `KEY` fail, by something outside the connector: a setting, a permission or a trigger on a table of the application, never on one the connector made |
 | `allow-entries` | | end every refusal, and return once the application answers again |
 | `switch-off` | `KIND ID EMAIL KEY` | turn the switch `KEY` off in the application, for the recipient |
 | `make-account` | `KIND ID EMAIL KEY` | make, in the application, by hand as its administrator would and never through the connector, the account that the switch `KEY` gates, for the person whose email address is `EMAIL`; no record has linked it |
 | `count-held` | `KIND ID EMAIL KEY` | print how many things the application holds for the recipient under `KEY`, the accounts, instances or objects the key made, on or off |
-| `open-access` | `KIND ID EMAIL KEY` | while the switch `KEY` is on for the recipient, open and keep the account's own secret to sign in with and a credential in use |
+| `open-access` | `KIND ID EMAIL KEY` | while the switch `KEY` is on for the recipient, open and keep the account's own secret to sign in with and a credential in use; set the secret as the application's administrator sets one, and write no copy of it in the application or the connector |
 | `try-access` | `KIND ID EMAIL KEY MODE` | try the act `KEY` allows, with the kept credential (`MODE` `kept`) or by signing in anew with the kept secret (`fresh`); print `yes` or `no` |
 
 `make-account` is asked by the case of an account made by hand and by the case of nothing

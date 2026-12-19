@@ -83,6 +83,7 @@ type Console struct {
 	announceLog  []string // the outcome of each announcement the console answered itself
 	fullPages    int
 	fullReading  bool // a full read began and its last page was not yet served
+	fullReadsEnd int  // how many full reads served their last page
 	seq          int
 	noManifest   string               // why the connector holds no manifest, when a case left it unpaired
 	identities   map[string][2]string // a person's identifier to the email address and subject made for it

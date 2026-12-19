@@ -966,6 +966,29 @@ func readAgain(t *T) (int, error) {
 	return n, pairAgain(t)
 }
 
+// readAgainWhole makes the connector lose its store and pair again, as readAgain does, and
+// waits until the full read the pairing began has served its last page and the connector
+// has carried out the records of it, which end when its requests have been quiet. It
+// returns an error when the read does not end within 30 seconds. A case that looks at the
+// application after it sees the application as the connector left it once it read every
+// record again.
+func readAgainWhole(t *T) error {
+	ended := t.Console.FullReadsEnded()
+	if _, err := readAgain(t); err != nil {
+		return err
+	}
+	if !t.Console.AwaitFullReadsEnded(t.Ctx, 30*time.Second, ended+1) {
+		if t.Ctx.Err() != nil {
+			return t.Ctx.Err()
+		}
+		return fmt.Errorf("the connector, paired again with its store deleted, did not read every record of the connection to its last page within 30 seconds")
+	}
+	if !t.Console.AwaitQuiet(t.Ctx, 30*time.Second, 500*time.Millisecond, v0_1.PathFeed) {
+		return fmt.Errorf("the connector's requests did not end within 30 seconds of the last page of its full read")
+	}
+	return nil
+}
+
 // withPageSize makes the console serve pages of a size until the returned function is
 // called.
 func withPageSize(t *T, size int) func() {

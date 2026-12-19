@@ -12,6 +12,16 @@
 # marked "not written" says so on standard error and exits 3, which fails the cases that
 # need it and says why; the cases that need no verb still run.
 #
+# EVERY VERB ACTS IN THE APPLICATION AS ITS ADMINISTRATOR OR THE PERSON WOULD, AND NO MORE.
+# A verb changes in the application what the same act by its administrator or by the person
+# changes, and writes nothing else. It never writes a file or a table that the connector's
+# code made (a copy of a password hash, a link, a marker, a table of the connector's own in
+# the application's database), and never a column or a row the application has no use for.
+# The one exception is lose-store, which deletes what the connector's code made. Nothing in
+# the suite sees what a verb wrote, so a verb that keeps for the connector what the
+# connector needs makes a case pass that the connector would fail; the author and a
+# reviewer answer for it.
+#
 # EVERY REQUEST IS CARRIED OUT IN THE REAL APPLICATION. The cases check the connector
 # through what the application holds and refuses, so a branch that answers from a
 # variable, a file of its own, a stub or the connector's own store checks nothing. If a
@@ -120,8 +130,10 @@ refuse-entry)
 	# one that refuses to hold something still shows what it does hold. Ways to do it, for
 	# any application:
 	#   - a setting, a permission or a quota of the application;
-	#   - a trigger or a constraint in the application's database on what the key writes
-	#     (in PostgreSQL a trigger's function runs with the privileges of the role that
+	#   - a trigger or a constraint in the application's database on what the key writes,
+	#     on a table of the application and never on a table the connector made: a
+	#     refusal on the connector's own table checks only that the connector writes that
+	#     table first (in PostgreSQL a trigger's function runs with the privileges of the role that
 	#     writes the row, normally the application's own, unless it is declared SECURITY
 	#     DEFINER, so a function that reads a table that role cannot read makes every write
 	#     that fires the trigger fail, the application's own included);
@@ -129,8 +141,8 @@ refuse-entry)
 	#     change the key (see below);
 	#   - stopping the application, which blocks reads too, so it serves only when the
 	#     manifest declares no other key (switch or limit) for the same kind of recipient.
-	# Never in the connector: a refusal kept in the connector's code, files or store
-	# checks nothing. Exiting 3 fails the case.
+	# Never in the connector: a refusal kept in the connector's code, files, store or
+	# tables checks nothing. Exiting 3 fails the case.
 	# A proxy: the connector reaches it through its configured address, or through
 	# HTTPS_PROXY, a hosts entry and a certificate authority added to the trust store its
 	# runtime already reads. Do not edit the connector's code or dependencies, and do not
@@ -224,9 +236,13 @@ open-access)
 	# secret to sign in with, the password the person signs in with, and not an application
 	# password, which going off may end; and a credential in use (a session or a token).
 	# Keep a credential the application can end, such as a refresh or offline token, not a
-	# self-contained token it cannot revoke. Keep both in a file only this program
-	# reads, found again by $1 $2 $4; never in the connector, the application's records or
-	# the connector's store, and never on standard output or error. Where the application
+	# self-contained token it cannot revoke. Set the secret the way the application's
+	# administrator sets a password (its administration, its API or its own command), and
+	# write what that act writes and nothing else: no copy of the password or its hash in
+	# any file or table the connector made, in a spare column or anywhere the application
+	# has no use for it. Keep both in a file only this program reads, found again by
+	# $1 $2 $4; never in the connector, the application's records or the connector's
+	# store, and never on standard output or error. Where the application
 	# signs in only through the console's OIDC, mint the credential as its administrator or
 	# write a session. Exit 3 when the application issues no way to act through the key,
 	# which fails the case.
@@ -254,7 +270,11 @@ try-access)
 	# turns the switch on again is answered applied, the suite asks for a fresh try once
 	# more: it must say yes, because coming back on lifts what going off put in place and
 	# the person signs in with their own secret without an administrator. The credential in
-	# use need not work again.
+	# use need not work again. Between going off and coming back on the suite also runs
+	# lose-store and waits for the connector to read every record again, and asks for one
+	# fresh try, which must say no: what coming back on needs is kept in the application,
+	# so that the loss of what the connector made leaves the person locked out while the
+	# switch is off and able to sign in once it is on.
 	not_written try-access
 	;;
 
