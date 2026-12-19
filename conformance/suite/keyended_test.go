@@ -6,6 +6,10 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"connectrpc.com/connect"
+
+	"membcons.dev/connector/protocol/v0_1"
 )
 
 // A request that began before the answer was delivered and was read whole after it, as a
@@ -99,5 +103,45 @@ func TestARefusalIsDatedFromTheBeginningOfItsWrite(t *testing.T) {
 	note.delivered("/connectors/manifest", &Answer{RequestID: "refused", Writing: writing})
 	if id, at, ok := note.await(&T{Ctx: context.Background()}); !ok || id != "refused" || !at.Equal(writing) {
 		t.Fatalf("id %q at %v ok %v, want the refusal dated %v", id, at, ok, writing)
+	}
+}
+
+// A full read that has served its first page and not its last is not over, however long
+// the connector takes between pages: the console waits for the last page and not for a
+// stretch with nothing in flight.
+func TestTheConsoleWaitsForTheLastPageOfTheFullReadAndNotForQuiet(t *testing.T) {
+	c := &Console{wake: make(chan struct{}), book: map[string]*v0_1.Record{}, PageSize: 1}
+	for _, id := range []string{"a", "b", "c"} {
+		c.Book(&v0_1.Record{Recipient: &v0_1.Recipient{Kind: "person", Id: id}})
+	}
+	if !c.AwaitFullReadEnd(context.Background(), 50*time.Millisecond) {
+		t.Fatal("the console waited for a read that never began")
+	}
+	svc := consoleService{c: c}
+	page := func(cursor string) *v0_1.FullReadPage {
+		t.Helper()
+		res, err := svc.FullRead(context.Background(), connect.NewRequest(&v0_1.FullRead{Cursor: cursor}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Msg
+	}
+	first := page("")
+	if c.AwaitFullReadEnd(context.Background(), 100*time.Millisecond) {
+		t.Fatal("the console took a read with pages to come as over")
+	}
+	// The connector carries out the page's record for longer than any quiet the console
+	// could wait for, and asks for the next page.
+	go func() {
+		time.Sleep(700 * time.Millisecond)
+		second := page(first.NextCursor)
+		page(second.NextCursor)
+	}()
+	start := time.Now()
+	if !c.AwaitFullReadEnd(context.Background(), 10*time.Second) {
+		t.Fatal("the console never saw the last page")
+	}
+	if got := time.Since(start); got < 600*time.Millisecond {
+		t.Fatalf("the console took the read as over after %v, before its last page", got)
 	}
 }

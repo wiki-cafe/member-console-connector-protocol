@@ -145,7 +145,8 @@ func (k keyEnding) run(t *T) error {
 // earliest the connector can have read it. The script stays until the case sets another.
 //
 // The case first waits, under push, until the connector has announced since it was paired,
-// and then until its requests end. A pull connector announces in the call that pairs it, which
+// then until the full read that its pairing began has served its last page, which a slow
+// connector spreads over more than any stretch of quiet, and then until its requests end. A pull connector announces in the call that pairs it, which
 // is the first request since the pairing, so that it has announced when the case begins. A
 // push connector announces once it is paired, and a case that begins before
 // that first announcement has reached the console finds nothing in flight to wait for, so
@@ -165,6 +166,9 @@ func answerKeyReplaced(t *T, path, op, what string, provoke func(t *T) error) (n
 			}
 			return false
 		})
+	}
+	if !t.Console.AwaitFullReadEnd(t.Ctx, 30*time.Second) {
+		return 0, at, fmt.Errorf("the connector's full read, begun before the case, did not reach its last page within 30 seconds, so that the case could answer its %s key_replaced with nothing else in flight", what)
 	}
 	if !t.Console.AwaitQuiet(t.Ctx, 30*time.Second, 500*time.Millisecond, v0_1.PathFeed) {
 		return 0, at, fmt.Errorf("the connector's requests did not end within 30 seconds, so that the case could answer its %s key_replaced with nothing else in flight", what)

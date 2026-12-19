@@ -82,6 +82,7 @@ type Console struct {
 	pairMark     int      // the index of the first event of the pairing the connector holds
 	announceLog  []string // the outcome of each announcement the console answered itself
 	fullPages    int
+	fullReading  bool // a full read began and its last page was not yet served
 	seq          int
 	noManifest   string               // why the connector holds no manifest, when a case left it unpaired
 	identities   map[string][2]string // a person's identifier to the email address and subject made for it
@@ -506,6 +507,7 @@ func (c *Console) pin(key ed25519.PublicKey, m *v0_1.Manifest, raw []byte) {
 	c.mu.Lock()
 	if c.transport == Push {
 		c.pairMark = len(c.events)
+		c.fullReading = false
 	}
 	c.connectorKey = key
 	c.noteKeyLocked(key)
