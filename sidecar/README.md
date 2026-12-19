@@ -209,9 +209,11 @@ workspace. The answer is a `ForgetResult` whose `outcome` is `"forgotten"`, writ
 the code has done what the manifest's `on_forget` value requires
 (`spec/obligations.md`, "A forget, and what each side keeps"). Any other answer, and any
 error, leaves the forget unanswered and the console sends it again, so the code carries
-it out again each time. After a lost store the code answers `forgotten` for a recipient it
-can no longer resolve, as for one it never held, though the account that link named stays
-in the application until someone deletes it there.
+it out again each time. After a lost store the code finds the recipient's accounts by the
+identifier a mark names (`spec/obligations.md`, "A switch entry") and carries the forget out
+on them. It answers `forgotten` for a recipient it finds in no link and no mark, as for one it
+never held, though an account it can no longer name stays in the application until someone
+deletes it there.
 
 <!-- example: forget-request -->
 ```json
@@ -265,6 +267,10 @@ specification rules about that link:
   recipient, and only when the record holds a switch that is on or a limit above 0 that
   names no `through` key. A record of switches that are all off links no account
   (`spec/obligations.md`, "Linking an account to a recipient").
+- It notes which accounts it made and which an operator gave it, where it keeps the link,
+  and a forget deletes or detaches only those, never an account with no note
+  (`spec/obligations.md`, "Linking an account to a recipient", and `spec/manifest.md`,
+  "The forget").
 - It finds each thing it made, and that thing's holder, by the identifiers the console
   sent, kept in the application where the application allows, so that the recipient's
   identifier written into a field, a note or a label the application keeps beside the account
@@ -510,8 +516,13 @@ pairing took the code and made its call, so `give-code` exits 0 and not 3: a che
 readiness made after the process has exited for this reason does not fail the request, and
 the case reads from the console what the connector did. `restart` starts the sidecar
 without a code and without `--repair`. A pull sidecar with no pairing and no code refuses
-to start, so under pull `lose-store` stops the sidecar and deletes its store, and the next
-`give-code` starts the sidecar.
+to start: it writes `the sidecar is not paired` on standard error and exits with status 2.
+A store holds no pairing after `lose-store`, and after a pairing call that ended without a
+pairing, as above. Under pull `lose-store` therefore stops the sidecar and deletes its
+store, and the next `give-code` starts the sidecar. A `restart` under pull that finds the
+store without a pairing stops the programs, starts them as it would with a pairing, and
+exits 0, not 3: the connector was started as asked, it sends nothing while it holds no
+pairing, and the case reads from the console what the connector did.
 
 ## The gate's test doubles
 
