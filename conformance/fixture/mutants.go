@@ -90,6 +90,23 @@ func (f Faults) touchesForget() bool {
 		f.ForgetsPendingLinkWithoutItsIdentifier
 }
 
+// forgetQuirk names how a fault makes the connector forget wrongly, or nothing.
+func (f Faults) forgetQuirk() string {
+	switch {
+	case f.DeletesAnAccountItDidNotMakeOnForget:
+		return quirkDeletesAnyAccount
+	case f.KeepsTheLockOfAnAccountItDidNotMakeOnForget:
+		return quirkKeepsTheLocks
+	case f.KeepsTheAccountItMadeWhereOnForgetIsDelete:
+		return quirkKeepsAMadeAccountUnderDelete
+	case f.KeepsTheIdentityOfTheAccountItDetaches:
+		return quirkKeepsTheIdentity
+	case f.LeavesTheAccountItDetachesOpen:
+		return quirkLeavesTheDetachedAccountOpen
+	}
+	return ""
+}
+
 // relaxesEnvelope says whether a fault makes the connector accept a message one of the
 // envelope's checks refuses.
 func (f Faults) relaxesEnvelope() bool {
@@ -730,6 +747,20 @@ func (x restoringTheSecret) Carry(ctx context.Context, r *v0_1.Recipient, e deco
 		x.a.mu.Unlock()
 	}
 	return x.Application.Carry(ctx, r, e)
+}
+
+// forgettingWrongly is an application that carries a forget out as a connector does that
+// deletes, locks or keeps what a correct one would not.
+type forgettingWrongly struct {
+	applyloop.Application
+	a          *Application
+	connection string
+	quirk      string
+}
+
+func (f forgettingWrongly) Forget(_ context.Context, r *v0_1.Recipient) error {
+	f.a.forget(f.connection, r, f.quirk)
+	return nil
 }
 
 // linkingByNothing is an application that links an account it holds under the identity of a

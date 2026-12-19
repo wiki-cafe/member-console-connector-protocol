@@ -319,7 +319,10 @@ func driverMain(url string) int {
 // for each request the suite sends.
 func (s *sidecarRun) control(stub *Stub) http.Handler {
 	var serial sync.Mutex
-	kept := map[string][2]string{} // secret and session of the access the driver opened
+	// What the driver keeps of the access it opened, by recipient and key: the secret and the
+	// session, and the stub's own identifier of the account.
+	type keptAccess struct{ secret, session, accountID string }
+	kept := map[string]keptAccess{}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req controlRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -387,7 +390,8 @@ func (s *sidecarRun) control(stub *Stub) http.Handler {
 					ans.Exit, ans.Err = exitCannot, "no switch is on for the recipient\n"
 					break
 				}
-				kept[v[0]+"/"+v[1]+"/"+v[3]] = [2]string{secret, session}
+				accountID, _ := stub.AccountID(v[0], v[1], v[2])
+				kept[v[0]+"/"+v[1]+"/"+v[3]] = keptAccess{secret, session, accountID}
 			}
 		case "set-password":
 			if want(4) {
@@ -397,8 +401,17 @@ func (s *sidecarRun) control(stub *Stub) http.Handler {
 					ans.Exit, ans.Err = exitCannot, "no access was opened for the recipient\n"
 					break
 				}
-				k[0] = secret
+				k.secret = secret
 				kept[v[0]+"/"+v[1]+"/"+v[3]] = k
+			}
+		case "account-state":
+			if want(4) {
+				k, ok := kept[v[0]+"/"+v[1]+"/"+v[3]]
+				if !ok {
+					ans.Exit, ans.Err = exitCannot, "no access was opened for the recipient\n"
+					break
+				}
+				ans.Out = stub.AccountState(k.accountID) + "\n"
 			}
 		case "try-access":
 			if want(5) {
@@ -407,9 +420,9 @@ func (s *sidecarRun) control(stub *Stub) http.Handler {
 					ans.Exit, ans.Err = exitCannot, "no access was opened for the recipient\n"
 					break
 				}
-				session, worked := k[1], true
+				session, worked := k.session, true
 				if v[4] == "fresh" {
-					session, worked = stub.SignIn(v[0], v[1], v[2], v[3], k[0])
+					session, worked = stub.SignIn(v[0], v[1], v[2], v[3], k.secret)
 				}
 				worked = worked && stub.Act(v[0], v[1], v[2], v[3], session)
 				ans.Out = map[bool]string{true: "yes\n", false: "no\n"}[worked]

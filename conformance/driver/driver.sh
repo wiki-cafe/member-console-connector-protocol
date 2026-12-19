@@ -39,8 +39,8 @@
 # by default), fails the case. A request that times out kills this program and not what it
 # started, so a command it ran may still finish after the case has failed. Whatever the
 # program writes on standard error is part of the failure, so say there what went wrong;
-# never write a code, a secret or a credential there. Only show-code, count-held and
-# try-access write on standard output.
+# never write a code, a secret or a credential there. Only show-code, count-held,
+# try-access and account-state write on standard output.
 #
 # MEMBCONS_CASE is the identifier of the case that asks; for the first pull code, which
 # the suite gives before any case runs, it is "pairing".
@@ -245,7 +245,10 @@ open-access)
 	# any file or table the connector made, in a spare column or anywhere the application
 	# has no use for it. Keep both in a file only this program reads, found again by
 	# $1 $2 $4; never in the connector, the application's records or the connector's
-	# store, and never on standard output or error. Where the application
+	# store, and never on standard output or error. Note in that file, too, the
+	# application's own identifier of the account (a row, user or site identifier):
+	# account-state finds the account by it, and try-access finds it by it once a forget
+	# has taken the email address off. Where the application
 	# signs in only through the console's OIDC, mint the credential as its administrator or
 	# write a session. Exit 3 when the application issues no way to act through the key,
 	# which fails the case.
@@ -266,6 +269,27 @@ set-password)
 	# the switch is off, as one that locks a password by marking it does, the suite makes
 	# no try before the switch is on. Exit 3 when you cannot set the password.
 	not_written set-password
+	;;
+
+account-state)
+	# $1 to $4 are as for open-access. Print on standard output one line and nothing else,
+	# what the application holds of the account open-access noted for $1 $2 $4, found by
+	# the application's own identifier of it that open-access kept and never by the email
+	# address $3, which a forget under detach removes:
+	#   gone        the application no longer holds the account;
+	#   identified  it holds the account with the person's email address or provider
+	#               identity;
+	#   anonymous   it holds the account with none of them.
+	# Read it in the application, as its administrator would, and never from the
+	# connector's store or a table the connector made. The suite asks after a forget, in
+	# two cases. In the first, the account is one the connector made: the switch went off,
+	# the connector lost its store, was paired again and read every record, and the person
+	# was forgotten; under on_forget delete it must be gone, under detach anonymous, with
+	# try-access saying no both ways. These skip under unlink. In the second, the account
+	# was made by hand with make-account, linked by a record that turned the switch on, and
+	# forgotten the same way; it must not be gone, and try-access fresh must say yes.
+	# Exit 3 when the application cannot say.
+	not_written account-state
 	;;
 
 try-access)

@@ -27,6 +27,13 @@ type Application struct {
 	// of them, found by the email the record carries.
 	handmade map[string]*account
 	refused  map[string]bool // keys whose entries the application refuses to hold
+	// detached holds the accounts a forget left with the person: the account the connection
+	// made under `detach`, which carries no identity and lets nobody in, and an account the
+	// connection did not make, which is the person's own again, by connection and recipient.
+	detached map[string]*account
+	// onForget is the manifest's `on_forget` value, which governs the accounts the
+	// connection made; empty reads as `delete`.
+	onForget string
 	// gate, when set, is a lock in front of the application that a connector keeps outside
 	// it: a sign-in it holds shut is refused whatever the application holds.
 	gate *lockSet
@@ -63,7 +70,13 @@ func (l *lockSet) clear() {
 }
 
 type account struct {
+	// id is the application's own identifier of the account, which a person with access
+	// finds it by when it carries no email address.
+	id    string
 	email string
+	// made is set when the connector made the account, and not when an administrator made it
+	// by hand and a record linked it by its email.
+	made  bool
 	holds map[string]decode.Entry
 	// extra counts the things made again under a key, beyond the account itself.
 	extra map[string]int64
@@ -89,7 +102,7 @@ type access struct {
 
 // NewApplication returns an application with no account.
 func NewApplication() *Application {
-	return &Application{accounts: map[string]*account{}, emails: map[string]string{}, handmade: map[string]*account{}, refused: map[string]bool{}}
+	return &Application{accounts: map[string]*account{}, emails: map[string]string{}, handmade: map[string]*account{}, refused: map[string]bool{}, detached: map[string]*account{}}
 }
 
 func accountKey(connection string, r *v0_1.Recipient) string {
@@ -138,7 +151,10 @@ func (a *Application) byEmailOrRecipient(connection string, r *v0_1.Recipient, e
 			return acc
 		}
 	}
-	return a.accounts[accountKey(connection, r)]
+	if acc := a.accounts[accountKey(connection, r)]; acc != nil {
+		return acc
+	}
+	return a.detached[accountKey(connection, r)]
 }
 
 func handmadeKey(connection, email string) string { return connection + "/" + email }
@@ -155,7 +171,7 @@ func (a *Application) MakeAccount(connection, email, key string) error {
 		return errAccountExists
 	}
 	a.handmade[handmadeKey(connection, email)] = &account{
-		email: email, extra: map[string]int64{},
+		id: token("account"), email: email, extra: map[string]int64{},
 		holds: map[string]decode.Entry{key: {Kind: decode.KindSwitch, Key: key, Granted: true}},
 	}
 	return nil
@@ -390,7 +406,7 @@ func (c connected) Link(_ context.Context, r *v0_1.Recipient, id applyloop.Ident
 		a.emails[id.Email] = key
 		return applyloop.LinkResult{Link: applyloop.Linked}, nil
 	}
-	a.accounts[key] = &account{email: id.Email, holds: map[string]decode.Entry{}, extra: map[string]int64{}}
+	a.accounts[key] = &account{id: token("account"), made: true, email: id.Email, holds: map[string]decode.Entry{}, extra: map[string]int64{}}
 	if id.Email != "" {
 		a.emails[id.Email] = key
 	}
@@ -445,17 +461,111 @@ func (c connected) Read(_ context.Context, r *v0_1.Recipient, keys []applyloop.K
 }
 
 func (c connected) Forget(_ context.Context, r *v0_1.Recipient) error {
-	a := c.a
+	c.a.forget(c.connection, r, "")
+	return nil
+}
+
+// The quirks of a connector that forgets wrongly; a correct connector has none.
+const (
+	// quirkDeletesAnyAccount deletes the account its link names whoever made it.
+	quirkDeletesAnyAccount = "deletes any account"
+	// quirkKeepsTheLocks takes the link off an account it did not make and leaves the lock.
+	quirkKeepsTheLocks = "keeps the locks"
+	// quirkKeepsAMadeAccountUnderDelete keeps the account it made where `delete` asks for it
+	// to go, as the person's own.
+	quirkKeepsAMadeAccountUnderDelete = "keeps a made account under delete"
+	// quirkKeepsTheIdentity keeps the email address on the account it detaches.
+	quirkKeepsTheIdentity = "keeps the identity"
+	// quirkLeavesTheDetachedAccountOpen keeps the sign-in of the account it detaches.
+	quirkLeavesTheDetachedAccountOpen = "leaves a detached account open"
+)
+
+// forget carries a forget out for a recipient under the application's `on_forget` value,
+// with the quirk of a connector that does it wrongly, or none.
+func (a *Application) forget(connection string, r *v0_1.Recipient, quirk string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	key := accountKey(c.connection, r)
-	if acc := a.accounts[key]; acc != nil {
-		if acc.email != "" && a.emails[acc.email] == key {
-			delete(a.emails, acc.email)
-		}
-		delete(a.accounts, key)
+	key := accountKey(connection, r)
+	acc := a.accounts[key]
+	if acc == nil {
+		return
 	}
-	return nil
+	if acc.email != "" && a.emails[acc.email] == key {
+		delete(a.emails, acc.email)
+	}
+	delete(a.accounts, key)
+	value := a.onForget
+	if value == "" {
+		value = decode.OnForgetDelete
+	}
+	switch {
+	case quirk == quirkDeletesAnyAccount:
+		// Gone, whoever made it.
+	case acc.made && value == decode.OnForgetDelete && quirk != quirkKeepsAMadeAccountUnderDelete:
+		// The account and everything it holds are gone.
+	case acc.made && value == decode.OnForgetDetach:
+		// The account stays, and nobody signs in to it, with no identity.
+		if quirk != quirkKeepsTheIdentity {
+			acc.email = ""
+		}
+		for k := range acc.access {
+			if quirk == quirkLeavesTheDetachedAccountOpen {
+				// It lifts the lock, as for an account that stays with the person.
+				acc.allowAccess(k)
+			} else {
+				acc.endAccess(k, true, true)
+			}
+		}
+		a.detached[key] = acc
+	default:
+		// The person's own account, and an account the connection made under `unlink`, stay as
+		// they were with what the connection put in place taken off: the lock is lifted, and
+		// what the connection gave, the switches it held on, ends.
+		if quirk != quirkKeepsTheLocks {
+			for k := range acc.access {
+				acc.allowAccess(k)
+			}
+		}
+		acc.holds = map[string]decode.Entry{}
+		a.detached[key] = acc
+	}
+}
+
+// AccountID returns the application's own identifier of the account a person with access
+// finds by the email or the recipient.
+func (a *Application) AccountID(connection string, r *v0_1.Recipient, email string) (string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	acc := a.byEmailOrRecipient(connection, r, email)
+	if acc == nil {
+		return "", errNoAccount
+	}
+	return acc.id, nil
+}
+
+// The states of an account a person with access looks up by its identifier.
+const (
+	AccountGone       = "gone"
+	AccountIdentified = "identified"
+	AccountAnonymous  = "anonymous"
+)
+
+// AccountState says whether the application holds the account with the identifier, and
+// whether it still carries the email address of the person.
+func (a *Application) AccountState(id string) string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, group := range []map[string]*account{a.accounts, a.handmade, a.detached} {
+		for _, acc := range group {
+			if acc.id == id {
+				if acc.email == "" {
+					return AccountAnonymous
+				}
+				return AccountIdentified
+			}
+		}
+	}
+	return AccountGone
 }
 
 // switchOffAccount turns off every switch of the account linked to a recipient and ends the

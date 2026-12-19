@@ -145,6 +145,11 @@ func (c *controlled) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if n, err = c.conn.CountHeld(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3]); err == nil {
 			ans.Out = strconv.FormatInt(n, 10) + "\n"
 		}
+	case "account-state":
+		var state string
+		if state, err = c.conn.AccountState(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3]); err == nil {
+			ans.Out = state + "\n"
+		}
 	case "set-password":
 		err = c.conn.SetPassword(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3])
 	case "open-access":
@@ -189,6 +194,8 @@ var driverCases = map[string]bool{
 	"connector-obligations/switch-off-ends-the-recipients-access":                 true,
 	"connector-obligations/off-only-record-links-no-account":                      true,
 	"connector-obligations/lost-store-reads-every-record-and-makes-nothing-twice": true,
+	forgetMadeCase:     true,
+	forgetHandmadeCase: true,
 }
 
 // The program, run with --driver, sends every request to the program and reads no
@@ -268,15 +275,20 @@ func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
 			if got := caseOf("make-account"); got != offOnlyCase {
 				t.Errorf("make-account came for %q", got)
 			}
-			if n := len(ctl.calls("open-access")); n != 3 {
-				t.Errorf("open-access was sent %d times, want 3", n)
+			if n := len(ctl.calls("open-access")); n != 5 {
+				t.Errorf("open-access was sent %d times, want 5", n)
 			}
 			tries := ctl.calls("try-access")
-			if len(tries) != 20 {
-				t.Errorf("try-access was sent %d times, want 20", len(tries))
+			if len(tries) != 22 {
+				t.Errorf("try-access was sent %d times, want 22", len(tries))
 			}
 			if got := caseOf("set-password"); got != accessCase {
 				t.Errorf("set-password came for %q", got)
+			}
+			// The two cases of a forget open access once each and try the made-by-hand account once
+			// after the forget; each asks what the application holds of the account once.
+			if n := len(ctl.calls("account-state")); n != 2 {
+				t.Errorf("account-state was sent %d times, want 2", n)
 			}
 			if n := len(ctl.calls("set-password")); n != 2 {
 				t.Errorf("set-password was sent %d times, want 2", n)
@@ -338,8 +350,8 @@ func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
 				}
 			}
 			kept := conn.KeptSecrets()
-			if len(kept) != 6 {
-				t.Errorf("the driver kept %d credentials, want a secret and a session for each of three recipients", len(kept))
+			if len(kept) != 10 {
+				t.Errorf("the driver kept %d credentials, want a secret and a session for each of five recipients", len(kept))
 			}
 			for _, secret := range kept {
 				if strings.Contains(text, strings.ToLower(secret)) {

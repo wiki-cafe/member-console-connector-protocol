@@ -80,8 +80,10 @@ type AccessChecker interface {
 	// the application offers it; where the person gets it only when an administrator sets
 	// the first password, the driver sets it as the administrator does and writes no copy
 	// of it anywhere. The driver keeps both itself, found again by the recipient and the
-	// key, never in the connector, and shows neither in the report. email is as for
-	// CountHeld.
+	// key, never in the connector, and shows neither in the report. It also notes the
+	// application's own identifier of the account, which AccountState and a TryAccess after
+	// a forget find the account by, since a forget under `detach` takes the email address
+	// off. email is as for CountHeld.
 	OpenAccess(ctx context.Context, r *v0_1.Recipient, email, key string) error
 	// TryAccess tries the act the switch under key allows (its own use: reading for a
 	// sign-in switch, publishing for a publishing switch), with the credential OpenAccess
@@ -105,6 +107,31 @@ type PasswordSetter interface {
 	SetPassword(ctx context.Context, r *v0_1.Recipient, email, key string) error
 }
 
+// The states AccountState answers.
+const (
+	// AccountGone is an account the application no longer holds.
+	AccountGone = "gone"
+	// AccountIdentified is an account the application holds with the person's identity.
+	AccountIdentified = "identified"
+	// AccountAnonymous is an account the application holds with none of the person's
+	// identity: the email address and any provider identity are gone.
+	AccountAnonymous = "anonymous"
+)
+
+// AccountInspector is what a Driver offers when it can say what the application holds of an
+// account after a forget: the wire shows only that the connector answered `forgotten`, and a
+// forget is correct by what became of the account, which `detach` strips of the email
+// address a driver would otherwise find it by. A Driver that does not offer it fails the
+// case, as one that offers no EntryRefuser does.
+type AccountInspector interface {
+	// AccountState says whether the application holds the account that OpenAccess opened
+	// access on for the recipient under key, found by the application's own identifier of it
+	// that the driver noted then (a row, user or site identifier) and never by the email
+	// address, and whether it still carries the person's identity. email is the address the
+	// record carried, which the driver does not look the account up by.
+	AccountState(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error)
+}
+
 // AccountMaker is what a Driver offers when it can make an account in the application by
 // hand, as the application's administrator would: the wire cannot show that a record that
 // holds only switches that are off linked an account that already existed, so the case
@@ -122,6 +149,7 @@ type AccountMaker interface {
 
 var (
 	errNoAccountMaker   = errors.New("the case could not be run: the driver cannot make an account in the application by hand")
+	errNoInspector      = errors.New("the case could not be run: the driver cannot say what the application holds of an account after a forget")
 	errNoPasswordSetter = errors.New("the case could not be run: the driver cannot set a person's password as the application's administrator does")
 	errNoAccessChecker  = errors.New("the case could not be run: the driver cannot open and try a way to act through a switch")
 	errNoCounter        = errors.New("the case could not be run: the driver cannot say how many things the application holds")
@@ -181,6 +209,25 @@ func (d stdinDriver) OpenAccess(ctx context.Context, r *v0_1.Recipient, email, k
 
 func (d stdinDriver) SetPassword(ctx context.Context, r *v0_1.Recipient, email, key string) error {
 	return d.askOrSkip(ctx, fmt.Sprintf("set, in the application, for the %s %s%s, whose switch %s is off, a new password nobody held, as the application's administrator sets one, and writing what that act writes and nothing else. Keep it yourself as the account's own secret to sign in with, in place of the one you kept, never in the connector", r.Kind, r.Id, withEmail(email), key))
+}
+
+func (d stdinDriver) AccountState(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	prompt := fmt.Sprintf("membcons-conformance: the case %s needs you to say what the application holds of the account you opened access on for the %s %s%s under the key %s,\n"+
+		"found by the application's own identifier of it that you noted then and never by the email address, which a forget may have taken off\n"+
+		"(type a line that starts with skip if the application cannot say; the case then fails)\n"+
+		"and type gone if the application no longer holds it, identified if it holds it with the person's email address or provider identity, or anonymous if it holds it with none of them, then press Enter:\n",
+		d.caseID, r.Kind, r.Id, withEmail(email), key)
+	for {
+		line, err := d.readLine(ctx, prompt, false)
+		if err != nil {
+			return "", fmt.Errorf("the case could not be run: %w", err)
+		}
+		switch strings.ToLower(line) {
+		case AccountGone, AccountIdentified, AccountAnonymous:
+			return strings.ToLower(line), nil
+		}
+		prompt = "membcons-conformance: type gone, identified or anonymous, or a line that starts with skip:\n"
+	}
 }
 
 func (d stdinDriver) TryAccess(ctx context.Context, r *v0_1.Recipient, email, key string, fresh bool) (bool, error) {

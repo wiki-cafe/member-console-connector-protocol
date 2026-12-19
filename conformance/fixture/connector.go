@@ -272,6 +272,24 @@ type Faults struct {
 	// application's administrator set meanwhile is overwritten, where a correct connector
 	// replaces no password (spec/obligations.md, "A switch entry").
 	RestoresThePasswordItSavedWhenASwitchComesBackOn bool
+	// DeletesAnAccountItDidNotMakeOnForget deletes, on a forget, the account its link names
+	// whoever made it, an account made by hand and linked by its email included, where a
+	// correct connector gives that account back to the person (spec/obligations.md, "A
+	// forget, and what each side keeps").
+	DeletesAnAccountItDidNotMakeOnForget bool
+	// KeepsTheLockOfAnAccountItDidNotMakeOnForget takes the link off an account it did not
+	// make on a forget and leaves the lock a switch going off put in place, so that the
+	// person cannot sign in to their own account.
+	KeepsTheLockOfAnAccountItDidNotMakeOnForget bool
+	// KeepsTheAccountItMadeWhereOnForgetIsDelete keeps, on a forget under `delete`, the
+	// account it made, as the person's own.
+	KeepsTheAccountItMadeWhereOnForgetIsDelete bool
+	// KeepsTheIdentityOfTheAccountItDetaches keeps the email address on the account a forget
+	// detaches, where `detach` removes the identity.
+	KeepsTheIdentityOfTheAccountItDetaches bool
+	// LeavesTheAccountItDetachesOpen keeps the sign-in of the account a forget detaches,
+	// where `detach` lets nobody in.
+	LeavesTheAccountItDetachesOpen bool
 	// LinksAnAccountByARecordThatHoldsNothing links an account the application holds under
 	// the identity a record carries when the record holds only switches that are off, and
 	// carries the record out: the account's way in ends, though no record had linked it and
@@ -663,6 +681,9 @@ func New(o Options) (*Connector, error) {
 		o.FeedIdle = 50 * time.Millisecond
 	}
 	c := &Connector{opts: o, app: o.Application, pool: o.ConsolePool, gate: &lockSet{}}
+	c.app.mu.Lock()
+	c.app.onForget = o.Manifest.GetOnForget().GetValue()
+	c.app.mu.Unlock()
 	if o.Faults.KeepsTheLockOfASwitchThatIsOffInItsStore {
 		c.app.mu.Lock()
 		c.app.gate = c.gate
@@ -794,7 +815,7 @@ func (c *Connector) CountHeld(ctx context.Context, r *v0_1.Recipient, email, key
 // keptAccess is what the driver keeps of the access it opened for a recipient: the
 // person's own secret to sign in with and the session in use. It lives with the driver and
 // not in the connector's store, so a connector that loses its store loses none of it.
-type keptAccess struct{ secret, session string }
+type keptAccess struct{ secret, session, accountID string }
 
 func keptKey(r *v0_1.Recipient, key string) string { return r.GetKind() + "/" + r.GetId() + "/" + key }
 
@@ -805,13 +826,33 @@ func (c *Connector) OpenAccess(ctx context.Context, r *v0_1.Recipient, email, ke
 	if err != nil {
 		return err
 	}
+	// The driver notes the application's own identifier of the account, to find it again by
+	// it once a forget has taken the email address off.
+	id, err := c.app.AccountID(c.ConnectionID(), r, email)
+	if err != nil {
+		return err
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.kept == nil {
 		c.kept = map[string]keptAccess{}
 	}
-	c.kept[keptKey(r, key)] = keptAccess{secret: secret, session: session}
+	c.kept[keptKey(r, key)] = keptAccess{secret: secret, session: session, accountID: id}
 	return nil
+}
+
+// AccountState says whether the application still holds the account the driver noted when
+// it opened access for the recipient under the key, found by the application's own
+// identifier of it and not by the email: gone, or kept with the person's email address
+// (identified) or with none (anonymous).
+func (c *Connector) AccountState(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	c.mu.Lock()
+	k, ok := c.kept[keptKey(r, key)]
+	c.mu.Unlock()
+	if !ok {
+		return "", errors.New("the driver holds no access opened for the recipient under the key")
+	}
+	return c.app.AccountState(k.accountID), nil
 }
 
 // SetPassword sets a new password for the recipient's account, as the application's
@@ -1522,6 +1563,9 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	}
 	if c.opts.Faults.DeletesTheAccountWhenItsSwitchGoesOff {
 		app = deletingOff{app}
+	}
+	if quirk := c.opts.Faults.forgetQuirk(); quirk != "" {
+		app = forgettingWrongly{Application: app, a: c.app, connection: connection, quirk: quirk}
 	}
 	if c.opts.Faults.RestoresThePasswordItSavedWhenASwitchComesBackOn {
 		app = restoringTheSecret{Application: app, a: c.app, connection: connection}

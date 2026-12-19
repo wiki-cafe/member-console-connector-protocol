@@ -177,10 +177,10 @@ func (w *headWriter) Write(p []byte) (int, error) {
 // call runs the program for one request and returns what it printed on standard output.
 // stdin is the program's standard input, which is empty for every verb but give-code.
 func (d *commandDriver) call(ctx context.Context, stdin, verb string, values ...string) (string, error) {
-	// Only show-code, count-held and try-access print anything the suite reads; for every
+	// Only show-code, count-held, try-access and account-state print anything the suite reads; for every
 	// other verb standard output goes to the null device, so that a program that prints,
 	// and a connector it started that still holds the output, cost nothing.
-	reads := verb == "show-code" || verb == "count-held" || verb == "try-access"
+	reads := verb == "show-code" || verb == "count-held" || verb == "try-access" || verb == "account-state"
 	argv := []string{verb}
 	if len(values) > 0 {
 		argv = append(argv, "--")
@@ -354,6 +354,24 @@ func (d *commandDriver) CountHeld(ctx context.Context, r *v0_1.Recipient, email,
 		return 0, errors.New(d.secrets.cut(fmt.Sprintf("the case could not be run: the driver program printed %q for count-held, which asks for one line holding a whole number", shown)))
 	}
 	return int64(n), nil
+}
+
+// AccountState asks the program what the application holds of the account it noted, and
+// reads one line: gone, identified or anonymous.
+func (d *commandDriver) AccountState(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	out, err := d.call(ctx, "", "account-state", r.GetKind(), r.GetId(), email, key)
+	if err != nil {
+		return "", cannotRun(err)
+	}
+	switch got := strings.TrimSuffix(strings.TrimSuffix(out, "\n"), "\r"); got {
+	case AccountGone, AccountIdentified, AccountAnonymous:
+		return got, nil
+	}
+	shown := strings.TrimSpace(out)
+	if len(shown) > 80 {
+		shown = shown[:80] + "..."
+	}
+	return "", errors.New(d.secrets.cut(fmt.Sprintf("the case could not be run: the driver program printed %q for account-state, which asks for one line, gone, identified or anonymous", shown)))
 }
 
 func (d *commandDriver) SetPassword(ctx context.Context, r *v0_1.Recipient, email, key string) error {

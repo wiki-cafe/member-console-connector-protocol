@@ -371,6 +371,23 @@ program answer in place of a person. The requests are:
   the connector ends it in the application's database or through a sign-in gate in front of
   it. Where sign-in goes only through the console's OIDC, mint the credential as the
   application's administrator or write a session;
+- after a forget, say what the application holds of an account: `gone` when it holds none,
+  `identified` when it holds the account with the person's email address or provider
+  identity, `anonymous` when it holds it with none of them. Find the account by the
+  application's own identifier of it (a row, user or site identifier) that you noted when
+  you opened access on it, never by the email address, which a forget under `detach`
+  removes. Two cases ask for it. In the first, the person's account is one the connector
+  made; the switch goes off, the connector loses its store, is paired again and reads every
+  record, and the person is forgotten. Under `on_forget` `delete` the account must be `gone`;
+  under `detach` it must be `anonymous`, and both tries, with the credential and by a fresh
+  sign-in, must fail. The case is skipped under `unlink`, which a connector that makes no
+  accounts keeps and a connector whose switch locks sign-in to accounts it made does not
+  declare: the manifest's value is the one thing the suite knows a connector's accounts by.
+  In the second, the account was made by hand before any record, under the email address the
+  person's record carries, with `make-account`, and a record that turns the switch on linked
+  it; the same steps follow, and whatever the value, the account must not be `gone` and a
+  fresh sign-in with the secret you kept must work, since a forget gives an account the
+  connection did not make back to the person with the lock lifted;
 - restart the connector, keeping its key and its store, or restart it with its key, its
   pairing and its store deleted and the application left as it is;
 - under pull, give the connector a pull code.
@@ -421,12 +438,15 @@ verbs and their values are:
 | `count-held` | `KIND ID EMAIL KEY` | print how many things the application holds for the recipient under `KEY`, the accounts, instances or objects the key made, on or off |
 | `open-access` | `KIND ID EMAIL KEY` | while the switch `KEY` is on for the recipient, open the account's own sign-in the way the connector's documentation says the person gets it (where that is the administrator setting the first password, set it as the administrator does), and keep the secret and a credential in use |
 | `set-password` | `KIND ID EMAIL KEY` | while the switch `KEY` is off for the recipient, set a new password for the account as the application's administrator sets one, write what that act writes and nothing else, and keep it as the account's own secret in place of the one `open-access` kept |
+| `account-state` | `KIND ID EMAIL KEY` | print `gone`, `identified` or `anonymous` for the account `open-access` noted, found by the application's own identifier of it and not by `EMAIL` |
 | `try-access` | `KIND ID EMAIL KEY MODE` | try the act `KEY` allows, with the kept credential (`MODE` `kept`) or by signing in anew with the kept secret (`fresh`); print `yes` or `no` |
 
 `make-account` is asked by the case of an account made by hand and by the case of nothing
 taken out for lack of a record, which makes a second person by hand; a driver that does not
 answer it fails both. `set-password` is asked by the access case alone, for the second round; a driver that does
-not answer it fails the case. `count-held`, `open-access` and `try-access` are asked by the access
+not answer it fails the case. `account-state` is asked by the two cases of a forget; a driver
+that does not answer it fails them, and they also ask `open-access` and `try-access`, and
+the second asks `make-account`. `count-held`, `open-access` and `try-access` are asked by the access
 case, by those two cases (the second opens access on the account it links and on the
 account made by hand before it loses its store) and, for `count-held`, by the lost-store
 case; a driver that does not answer them fails those cases.
@@ -438,7 +458,9 @@ record for the recipient carried, empty for a workspace: find the account in the
 application by it, and not through anything the connector keeps. `count-held` prints one
 line that holds a whole number, 0 or more, and nothing else. `open-access` keeps the
 account's own secret and the credential in a file only the program reads, found again by
-`KIND ID KEY`, and prints neither; `set-password` replaces the secret in that file, and
+`KIND ID KEY`, and prints neither; it also notes in that file the application's own
+identifier of the account, which `account-state` finds the account by, and which `try-access`
+finds it by once a forget has taken the email address off; `set-password` replaces the secret in that file, and
 prints nothing; it exits 3 when the application issues no way to act
 through the key, which fails the case. `try-access` makes the recipient's own request,
 with the credential (`kept`) or after a fresh sign-in with the account's own secret
@@ -459,8 +481,8 @@ The program's exit status says what happened:
 Any other status, output that is not what the verb needs, and a request that takes longer
 than `--driver-timeout` (five minutes by default) fail the case. A request that times out
 kills the program and not what the program started, so a command it ran may still finish
-after the case has failed. Only `show-code`, `count-held` and `try-access` need standard
-output, and it is read for those three alone. What
+after the case has failed. Only `show-code`, `count-held`, `try-access` and `account-state` need standard
+output, and it is read for those four alone. What
 the program wrote on standard error, the last two kilobytes of it, is part of the failure,
 with every code the suite gave it left out. A program that starts the connector must leave
 it detached, with its output in a file: a connector still holding the program's output is cut

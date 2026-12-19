@@ -455,6 +455,7 @@ var mutantRows = []mutantRow{
 		// what the connector made while the first page of the read after a lost store is held,
 		// and the account the access case needs once the switch comes back on is gone.
 		push: []string{
+			"connector-obligations/forget-gives-back-an-account-the-connection-did-not-make",
 			"connector-obligations/lost-store-reads-every-record-and-makes-nothing-twice",
 			"connector-obligations/nothing-taken-out-for-lack-of-a-record",
 			"connector-obligations/switch-off-ends-the-recipients-access",
