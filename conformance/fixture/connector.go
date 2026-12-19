@@ -266,6 +266,12 @@ type Faults struct {
 	// too, so that after a loss the record that holds only a switch that is off is answered
 	// `unlinked` and puts no lock back.
 	KeepsTheLockOfASwitchThatIsOffInItsStore bool
+	// RestoresThePasswordItSavedWhenASwitchComesBackOn saves the person's password in the
+	// application's own row when a switch goes off and writes it back when the switch comes
+	// on: the person signs in again, a lost store takes nothing of it, and a password the
+	// application's administrator set meanwhile is overwritten, where a correct connector
+	// replaces no password (spec/obligations.md, "A switch entry").
+	RestoresThePasswordItSavedWhenASwitchComesBackOn bool
 	// LinksAnAccountByARecordThatHoldsNothing links an account the application holds under
 	// the identity a record carries when the record holds only switches that are off, and
 	// carries the record out: the account's way in ends, though no record had linked it and
@@ -805,6 +811,25 @@ func (c *Connector) OpenAccess(ctx context.Context, r *v0_1.Recipient, email, ke
 		c.kept = map[string]keptAccess{}
 	}
 	c.kept[keptKey(r, key)] = keptAccess{secret: secret, session: session}
+	return nil
+}
+
+// SetPassword sets a new password for the recipient's account, as the application's
+// administrator does, and keeps it as the account's own secret in place of the one
+// OpenAccess kept.
+func (c *Connector) SetPassword(ctx context.Context, r *v0_1.Recipient, email, key string) error {
+	secret, err := c.app.SetSecret(c.ConnectionID(), r, email, key)
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	k, ok := c.kept[keptKey(r, key)]
+	if !ok {
+		return errors.New("the driver holds no access opened for the recipient under the key")
+	}
+	k.secret = secret
+	c.kept[keptKey(r, key)] = k
 	return nil
 }
 
@@ -1497,6 +1522,9 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	}
 	if c.opts.Faults.DeletesTheAccountWhenItsSwitchGoesOff {
 		app = deletingOff{app}
+	}
+	if c.opts.Faults.RestoresThePasswordItSavedWhenASwitchComesBackOn {
+		app = restoringTheSecret{Application: app, a: c.app, connection: connection}
 	}
 	if c.opts.Faults.LinksAnAccountByARecordThatHoldsNothing || (c.opts.Faults.LinksAnAccountByARecordThatHoldsNothingAfterALostStore && lost) {
 		app = linkingByNothing{Application: app, a: c.app, connection: connection}

@@ -297,6 +297,8 @@ var breakRows = []struct {
 	{"replaces the secret of a switch that goes off", Pull, accessCase, fixture.Faults{ReplacesTheSecretOfASwitchThatGoesOff: true}},
 	{"keeps the lock of a switch that is off in its store", Push, accessCase, fixture.Faults{KeepsTheLockOfASwitchThatIsOffInItsStore: true}},
 	{"keeps the lock of a switch that is off in its store", Pull, accessCase, fixture.Faults{KeepsTheLockOfASwitchThatIsOffInItsStore: true}},
+	{"writes back the password it saved when a switch comes back on", Push, accessCase, fixture.Faults{RestoresThePasswordItSavedWhenASwitchComesBackOn: true}},
+	{"writes back the password it saved when a switch comes back on", Pull, accessCase, fixture.Faults{RestoresThePasswordItSavedWhenASwitchComesBackOn: true}},
 	{"deletes the account when its switch goes off", Push, accessCase, fixture.Faults{DeletesTheAccountWhenItsSwitchGoesOff: true}},
 	{"deletes the account when its switch goes off", Pull, accessCase, fixture.Faults{DeletesTheAccountWhenItsSwitchGoesOff: true}},
 	{"links an account by a record that holds nothing after a lost store", Push, nothingTakenOutCase, fixture.Faults{LinksAnAccountByARecordThatHoldsNothingAfterALostStore: true}},

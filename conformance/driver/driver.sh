@@ -249,6 +249,22 @@ open-access)
 	not_written open-access
 	;;
 
+set-password)
+	# $1, $2, $3 and $4 are as for open-access; the switch $4 is off for the recipient. Set
+	# for the account a new password nobody held, the way the application's administrator
+	# sets a password (its administration, its API or its own command), and write what that
+	# act writes and nothing else: no copy of the password or its hash in a file or table
+	# the connector made, or in a spare column of the application's own row. Keep the new
+	# password in the file where open-access keeps the account's own secret, in place of
+	# that secret, so that the next try-access fresh signs in with it; print nothing, and
+	# show it nowhere. The suite then turns the switch on again, and the sign-in with the
+	# new password must work: coming back on takes off what going off put in place and
+	# sets no password. Where the application lets the person in with a password set while
+	# the switch is off, as one that locks a password by marking it does, the suite makes
+	# no try before the switch is on. Exit 3 when you cannot set the password.
+	not_written set-password
+	;;
+
 try-access)
 	# $1 to $4 are as for open-access, and $5 is kept or fresh. Try the act the switch
 	# allows (its own use: reading for a sign-in switch, publishing for a publishing

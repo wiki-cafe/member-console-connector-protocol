@@ -470,6 +470,11 @@ func grantedAbsentAndNull(t *T) error {
 // recipient signs in without an administrator (spec/obligations.md, "A switch entry"). The
 // credential in use need not come back.
 //
+// A second round follows for the same recipient: the switch goes off, the driver sets a new
+// password as the application's administrator does, the switch comes on, and a fresh sign-in
+// with the new password must work, which a connector that writes back the password it kept
+// when the switch went off does not.
+//
 // The case tests the first switch of each kind in manifest order; every other switch the
 // manifest declares for the kind is on in every record, so that a switch that cannot be
 // used alone is not what fails the case.
@@ -494,6 +499,10 @@ func switchOffEndsAccess(t *T) error {
 	counter, ok := t.Driver.(HeldCounter)
 	if !ok {
 		return errNoCounter
+	}
+	setter, ok := t.Driver.(PasswordSetter)
+	if !ok {
+		return errNoPasswordSetter
 	}
 	for _, kind := range []string{decode.RecipientPerson, decode.RecipientWorkspace} {
 		key := kinds[kind]
@@ -595,6 +604,35 @@ func switchOffEndsAccess(t *T) error {
 		}
 		if !back {
 			return t.fail(rep, "the connector answered applied to the record that turns the switch %s on again for the %s %s, after it lost its store while the switch was off, and the driver's try %s no longer worked: going off deletes or replaces nothing of the account but the credentials it ends, and coming back on lifts what it put in place from what the application holds, so that the recipient signs in again without an administrator, whatever the connector lost (spec/obligations.md, \"A switch entry\")", key, kind, r.Id, accessWay(true))
+		}
+		// A second round. The switch goes off, the administrator sets a new password while it is
+		// off, and the switch comes back on: coming back on takes off what going off put in place
+		// and sets no password, so the recipient signs in with the password the administrator
+		// set. A connector that writes back, when the switch comes on, the password it kept
+		// from when the switch went off overwrites it, and the first round does not show that.
+		rep, err = t.Apply(t.record(r, 4, append([]*v0_1.Entry{offSwitch(key)}, others...)...))
+		if err != nil {
+			return err
+		}
+		if err := t.wantOutcome(rep, decode.OutcomeApplied, "the record that turns the switch "+key+" off for a "+kind+" a second time"); err != nil {
+			return err
+		}
+		if err := setter.SetPassword(t.Ctx, r, on.Email, key); err != nil {
+			return driverFailed(rep, "set a new password as the application's administrator does", err)
+		}
+		rep, err = t.Apply(t.record(r, 5, append([]*v0_1.Entry{onSwitch(key)}, others...)...))
+		if err != nil {
+			return err
+		}
+		if err := t.wantOutcome(rep, decode.OutcomeApplied, "the record that turns the switch "+key+" on again for a "+kind+" a second time"); err != nil {
+			return err
+		}
+		set, err := checker.TryAccess(t.Ctx, r, on.Email, key, true)
+		if err != nil {
+			return driverFailed(rep, "try the act "+accessWay(true), err)
+		}
+		if !set {
+			return t.fail(rep, "the application's administrator set a new password for the %s %s while the switch %s was off, the connector answered applied to the record that turns it on again, and the driver's try %s with the new password no longer worked: coming back on takes off what going off put in place and replaces no password, so a password kept from when the switch went off and written back overwrites the one the administrator set (spec/obligations.md, \"A switch entry\")", kind, r.Id, key, accessWay(true))
 		}
 	}
 	return nil

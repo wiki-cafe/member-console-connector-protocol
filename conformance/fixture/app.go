@@ -82,6 +82,9 @@ type access struct {
 	secret        string
 	sessions      map[string]bool
 	passwordWorks bool
+	// stashed is the secret a connector that restores it saved in the application's own row
+	// when the switch went off; empty for a correct one.
+	stashed string
 }
 
 // NewApplication returns an application with no account.
@@ -256,6 +259,35 @@ func (acc *account) endAccess(key string, sessions, password bool) {
 		if password {
 			ac.passwordWorks = false
 		}
+	}
+}
+
+// SetSecret sets a new password for the account, as the application's administrator does,
+// and returns it. It changes the secret and nothing else: a sign-in that the application
+// refuses while the switch is off stays refused until the switch is on.
+func (a *Application) SetSecret(connection string, r *v0_1.Recipient, email, key string) (string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	acc := a.byEmailOrRecipient(connection, r, email)
+	if acc == nil || acc.access[key] == nil {
+		return "", errNoAccount
+	}
+	acc.access[key].secret = token("secret")
+	return acc.access[key].secret, nil
+}
+
+// stashSecret saves the account's secret in its row and restoreSecret writes it back, as a
+// connector does that keeps the password it ends in a spare column of the application's own
+// row and restores it when the switch comes on.
+func (acc *account) stashSecret(key string) {
+	if ac := acc.access[key]; ac != nil {
+		ac.stashed = ac.secret
+	}
+}
+
+func (acc *account) restoreSecret(key string) {
+	if ac := acc.access[key]; ac != nil && ac.stashed != "" {
+		ac.secret = ac.stashed
 	}
 }
 

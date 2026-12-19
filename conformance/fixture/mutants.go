@@ -706,6 +706,32 @@ func (l lockingOutside) Carry(ctx context.Context, r *v0_1.Recipient, e decode.E
 	return n, err
 }
 
+// restoringTheSecret is an application whose connector saves the person's password when a
+// switch goes off, in the application's own row and not in its store, and writes it back when
+// the switch comes on: it survives a lost store and overwrites a password set meanwhile.
+type restoringTheSecret struct {
+	applyloop.Application
+	a          *Application
+	connection string
+}
+
+func (x restoringTheSecret) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
+	if e.Kind == decode.KindSwitch {
+		x.a.mu.Lock()
+		if acc := x.a.accounts[accountKey(x.connection, r)]; acc != nil {
+			if e.Granted {
+				acc.restoreSecret(e.Key)
+			} else if ac := acc.access[e.Key]; ac != nil && ac.passwordWorks {
+				// The first record that turns the switch off saves what the person signs in with;
+				// a repeat of it saves nothing newer.
+				acc.stashSecret(e.Key)
+			}
+		}
+		x.a.mu.Unlock()
+	}
+	return x.Application.Carry(ctx, r, e)
+}
+
 // linkingByNothing is an application that links an account it holds under the identity of a
 // record that holds only switches that are off, as a connector does that finds the account
 // by the identity and treats the record as it would a record that gives something to hold.

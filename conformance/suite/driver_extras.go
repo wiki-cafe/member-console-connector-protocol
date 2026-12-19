@@ -86,6 +86,20 @@ type AccessChecker interface {
 	TryAccess(ctx context.Context, r *v0_1.Recipient, email, key string, fresh bool) (bool, error)
 }
 
+// PasswordSetter is what a Driver offers when it can set a person's password as the
+// application's administrator does: a connector that restores the password it kept when a
+// switch comes back on overwrites a password set meanwhile, which only an administrator's
+// change shows. A Driver that does not offer it fails the case, as one that offers no
+// EntryRefuser does.
+type PasswordSetter interface {
+	// SetPassword sets, for the recipient's account, a new password nobody held, the way the
+	// application's administrator sets one (its administration, its interface or its own
+	// command), and writes what that act writes and nothing else. The driver keeps it as the
+	// account's own secret, in place of the one OpenAccess kept, so that the next fresh
+	// TryAccess signs in with it; it shows it nowhere. email is as for CountHeld.
+	SetPassword(ctx context.Context, r *v0_1.Recipient, email, key string) error
+}
+
 // AccountMaker is what a Driver offers when it can make an account in the application by
 // hand, as the application's administrator would: the wire cannot show that a record that
 // holds only switches that are off linked an account that already existed, so the case
@@ -102,11 +116,12 @@ type AccountMaker interface {
 }
 
 var (
-	errNoAccountMaker  = errors.New("the case could not be run: the driver cannot make an account in the application by hand")
-	errNoAccessChecker = errors.New("the case could not be run: the driver cannot open and try a way to act through a switch")
-	errNoCounter       = errors.New("the case could not be run: the driver cannot say how many things the application holds")
-	errNoRefuser       = errors.New("the case could not be run: the driver cannot make the connector's calls that change a key fail")
-	errNoChanger       = errors.New("the case could not be run: the driver cannot change the application directly")
+	errNoAccountMaker   = errors.New("the case could not be run: the driver cannot make an account in the application by hand")
+	errNoPasswordSetter = errors.New("the case could not be run: the driver cannot set a person's password as the application's administrator does")
+	errNoAccessChecker  = errors.New("the case could not be run: the driver cannot open and try a way to act through a switch")
+	errNoCounter        = errors.New("the case could not be run: the driver cannot say how many things the application holds")
+	errNoRefuser        = errors.New("the case could not be run: the driver cannot make the connector's calls that change a key fail")
+	errNoChanger        = errors.New("the case could not be run: the driver cannot change the application directly")
 )
 
 func (d stdinDriver) RefuseEntry(ctx context.Context, key string) error {
@@ -157,6 +172,10 @@ func (d stdinDriver) MakeAccount(ctx context.Context, r *v0_1.Recipient, email, 
 
 func (d stdinDriver) OpenAccess(ctx context.Context, r *v0_1.Recipient, email, key string) error {
 	return d.askOrSkip(ctx, fmt.Sprintf("open, in the application, for the %s %s%s, whose switch %s is on, the longest-lived way to act through it that the application issues: the account's own secret to sign in with, the password the person signs in with and not an application password, and a credential in use (a session or a token). Keep both yourself, never in the connector", r.Kind, r.Id, withEmail(email), key))
+}
+
+func (d stdinDriver) SetPassword(ctx context.Context, r *v0_1.Recipient, email, key string) error {
+	return d.askOrSkip(ctx, fmt.Sprintf("set, in the application, for the %s %s%s, whose switch %s is off, a new password nobody held, as the application's administrator sets one, and writing what that act writes and nothing else. Keep it yourself as the account's own secret to sign in with, in place of the one you kept, never in the connector", r.Kind, r.Id, withEmail(email), key))
 }
 
 func (d stdinDriver) TryAccess(ctx context.Context, r *v0_1.Recipient, email, key string, fresh bool) (bool, error) {

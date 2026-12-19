@@ -30,7 +30,13 @@ type (
 	onlyKept struct{ *fixture.Connector }
 	// countsNothing counts 0 whatever the application holds.
 	countsNothing struct{ *fixture.Connector }
+	// cannotSetPasswords cannot set a password as the application's administrator does.
+	cannotSetPasswords struct{ *fixture.Connector }
 )
+
+func (cannotSetPasswords) SetPassword(context.Context, *v0_1.Recipient, string, string) error {
+	return errors.New("the case could not be run: the driver program cannot set a password")
+}
 
 func (alwaysNo) TryAccess(context.Context, *v0_1.Recipient, string, string, bool) (bool, error) {
 	return false, nil
@@ -248,8 +254,8 @@ func TestTheAccessCaseKeepsTheOtherSwitchesOfTheKindOn(t *testing.T) {
 	if res.Outcome != Passed {
 		t.Fatalf("%s: %s", res.Outcome, res.Message)
 	}
-	if watch.tries != 6 {
-		t.Errorf("%d tries, want 6", watch.tries)
+	if watch.tries != 7 {
+		t.Errorf("%d tries, want 7", watch.tries)
 	}
 }
 
@@ -324,4 +330,42 @@ func TestALockKeptOnlyInTheConnectorsStoreFailsTheAccessCaseAfterALostStore(t *t
 			}
 		})
 	}
+}
+
+// A connector that writes back, when the switch comes on, the password it saved in the
+// application's row when the switch went off passes the round with the lost store and fails
+// the one in which the administrator set a new password meanwhile, with the reason.
+func TestAPasswordWrittenBackOverTheOneTheAdministratorSetFailsTheAccessCase(t *testing.T) {
+	for _, tr := range []string{Push, Pull} {
+		t.Run(tr, func(t *testing.T) {
+			t.Parallel()
+			res := runCaseWith(t, tr, accessCase, fixture.Faults{RestoresThePasswordItSavedWhenASwitchComesBackOn: true}, nil)
+			if res.Outcome != Failed || !strings.Contains(res.Message, "set a new password") ||
+				!strings.Contains(res.Message, "no longer worked") || res.MessageSent == "" {
+				t.Errorf("%s: %s", res.Outcome, res.Message)
+			}
+		})
+	}
+}
+
+// A driver that cannot set a password fails the case; it is never skipped.
+func TestADriverThatCannotSetAPasswordFailsTheAccessCase(t *testing.T) {
+	res := runCaseWith(t, Push, accessCase, fixture.Faults{}, func(c *fixture.Connector) Driver { return cannotSetPasswords{c} })
+	if res.Outcome != Failed || !strings.Contains(res.Message, "cannot set a password") {
+		t.Errorf("%s: %s", res.Outcome, res.Message)
+	}
+	res = runCaseWith(t, Push, accessCase, fixture.Faults{}, func(c *fixture.Connector) Driver {
+		return withoutPasswordSetter{Driver: c, AccessChecker: c, HeldCounter: c}
+	})
+	if res.Outcome != Failed || !strings.Contains(res.Message, "cannot set a person's password as the application's administrator does") {
+		t.Errorf("a driver with no password setter: %s: %s", res.Outcome, res.Message)
+	}
+}
+
+// withoutPasswordSetter offers what the case asks of the driver before it asks for a
+// password, and no way to set one.
+type withoutPasswordSetter struct {
+	Driver
+	AccessChecker
+	HeldCounter
 }

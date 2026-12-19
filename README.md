@@ -331,7 +331,13 @@ program answer in place of a person. The requests are:
   must still fail, since what going off put in place must not depend on what the connector
   lost. After the record that turns the switch on again is answered `applied`, sign in anew
   once more with the same secret: it must work without an administrator setting a password,
-  though the credential in use need not;
+  though the credential in use need not. The same recipient then goes through a second
+  round: a record turns the switch off again, you set a new password in the application as
+  its administrator sets one, and a record turns the switch on again. Keep the new password
+  as the account's own secret in place of the old one, and sign in anew with it: it must
+  work, since coming back on takes off what going off put in place and sets no password,
+  and a connector that writes back the password it saved when the switch went off overwrites
+  the one the administrator set;
 
   What coming back on needs is kept in the application, wherever the connector would
   otherwise keep it: a connector that keeps it only in its own store, or in a table it made,
@@ -410,11 +416,13 @@ verbs and their values are:
 | `make-account` | `KIND ID EMAIL KEY` | make, in the application, by hand as its administrator would and never through the connector, the account that the switch `KEY` gates, for the person whose email address is `EMAIL`; no record has linked it |
 | `count-held` | `KIND ID EMAIL KEY` | print how many things the application holds for the recipient under `KEY`, the accounts, instances or objects the key made, on or off |
 | `open-access` | `KIND ID EMAIL KEY` | while the switch `KEY` is on for the recipient, open and keep the account's own secret to sign in with and a credential in use; set the secret as the application's administrator sets one, and write no copy of it in the application or the connector |
+| `set-password` | `KIND ID EMAIL KEY` | while the switch `KEY` is off for the recipient, set a new password for the account as the application's administrator sets one, write what that act writes and nothing else, and keep it as the account's own secret in place of the one `open-access` kept |
 | `try-access` | `KIND ID EMAIL KEY MODE` | try the act `KEY` allows, with the kept credential (`MODE` `kept`) or by signing in anew with the kept secret (`fresh`); print `yes` or `no` |
 
 `make-account` is asked by the case of an account made by hand and by the case of nothing
 taken out for lack of a record, which makes a second person by hand; a driver that does not
-answer it fails both. `count-held`, `open-access` and `try-access` are asked by the access
+answer it fails both. `set-password` is asked by the access case alone, for the second round; a driver that does
+not answer it fails the case. `count-held`, `open-access` and `try-access` are asked by the access
 case, by those two cases (the second opens access on the account it links and on the
 account made by hand before it loses its store) and, for `count-held`, by the lost-store
 case; a driver that does not answer them fails those cases.
@@ -426,7 +434,8 @@ record for the recipient carried, empty for a workspace: find the account in the
 application by it, and not through anything the connector keeps. `count-held` prints one
 line that holds a whole number, 0 or more, and nothing else. `open-access` keeps the
 account's own secret and the credential in a file only the program reads, found again by
-`KIND ID KEY`, and prints neither; it exits 3 when the application issues no way to act
+`KIND ID KEY`, and prints neither; `set-password` replaces the secret in that file, and
+prints nothing; it exits 3 when the application issues no way to act
 through the key, which fails the case. `try-access` makes the recipient's own request,
 with the credential (`kept`) or after a fresh sign-in with the account's own secret
 (`fresh`), and prints one line, `yes` when the application did the act and `no` when it

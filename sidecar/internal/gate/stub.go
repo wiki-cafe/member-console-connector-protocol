@@ -406,3 +406,17 @@ func (s *Stub) SignIn(kind, id, email, key, secret string) (string, bool) {
 	ac.sessions[session] = true
 	return session, true
 }
+
+// SetPassword sets a new password for the recipient's account, as the application's
+// administrator does, and returns it. A sign-in the stub refuses while the switch is off
+// stays refused until the switch is on.
+func (s *Stub) SetPassword(kind, id, email, key string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	acc := s.find(kind, id, email)
+	if acc == nil || acc.access[key] == nil {
+		return "", false
+	}
+	acc.access[key].secret = token("secret")
+	return acc.access[key].secret, true
+}

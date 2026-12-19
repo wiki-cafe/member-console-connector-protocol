@@ -356,6 +356,11 @@ func (d *commandDriver) CountHeld(ctx context.Context, r *v0_1.Recipient, email,
 	return int64(n), nil
 }
 
+func (d *commandDriver) SetPassword(ctx context.Context, r *v0_1.Recipient, email, key string) error {
+	_, err := d.call(ctx, "", "set-password", r.GetKind(), r.GetId(), email, key)
+	return cannotRun(err)
+}
+
 func (d *commandDriver) OpenAccess(ctx context.Context, r *v0_1.Recipient, email, key string) error {
 	_, err := d.call(ctx, "", "open-access", r.GetKind(), r.GetId(), email, key)
 	return cannotRun(err)

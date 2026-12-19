@@ -389,6 +389,17 @@ func (s *sidecarRun) control(stub *Stub) http.Handler {
 				}
 				kept[v[0]+"/"+v[1]+"/"+v[3]] = [2]string{secret, session}
 			}
+		case "set-password":
+			if want(4) {
+				k, ok := kept[v[0]+"/"+v[1]+"/"+v[3]]
+				secret, set := stub.SetPassword(v[0], v[1], v[2], v[3])
+				if !ok || !set {
+					ans.Exit, ans.Err = exitCannot, "no access was opened for the recipient\n"
+					break
+				}
+				k[0] = secret
+				kept[v[0]+"/"+v[1]+"/"+v[3]] = k
+			}
 		case "try-access":
 			if want(5) {
 				k, ok := kept[v[0]+"/"+v[1]+"/"+v[3]]

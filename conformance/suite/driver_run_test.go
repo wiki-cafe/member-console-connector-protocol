@@ -145,6 +145,8 @@ func (c *controlled) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if n, err = c.conn.CountHeld(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3]); err == nil {
 			ans.Out = strconv.FormatInt(n, 10) + "\n"
 		}
+	case "set-password":
+		err = c.conn.SetPassword(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3])
 	case "open-access":
 		err = c.conn.OpenAccess(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3])
 	case "try-access":
@@ -257,7 +259,9 @@ func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
 			// For each of the two kinds of recipient that hold a switch: one open, then the kept
 			// credential and a fresh sign-in tried twice, while the switch is on and once it is off.
 			// The access case tries twice more for each of the two kinds, by a fresh sign-in after
-			// the connector lost its store with the switch off and after the switch came back on. The case of an account made by hand opens access once, and
+			// the connector lost its store with the switch off and after the switch came back on,
+			// and once more after the administrator set a password and the switch came back on a
+			// second time. The case of an account made by hand opens access once, and
 			// tries it twice before the first record and twice after each of the two records that
 			// hold only a switch that is off.
 			const offOnlyCase = "connector-obligations/off-only-record-links-no-account"
@@ -268,8 +272,14 @@ func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
 				t.Errorf("open-access was sent %d times, want 3", n)
 			}
 			tries := ctl.calls("try-access")
-			if len(tries) != 18 {
-				t.Errorf("try-access was sent %d times, want 18", len(tries))
+			if len(tries) != 20 {
+				t.Errorf("try-access was sent %d times, want 20", len(tries))
+			}
+			if got := caseOf("set-password"); got != accessCase {
+				t.Errorf("set-password came for %q", got)
+			}
+			if n := len(ctl.calls("set-password")); n != 2 {
+				t.Errorf("set-password was sent %d times, want 2", n)
 			}
 			for _, c := range tries {
 				if len(c.Values) != 5 || (c.Values[4] != "kept" && c.Values[4] != "fresh") {
