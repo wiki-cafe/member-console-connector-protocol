@@ -232,22 +232,30 @@ entries, each with `kind` and `required`.
 
 ## The forget
 
-`on_forget` carries `value` and `sentence`, and each value is read by what the
-application keeps for the cooperative (`obligations.md`):
+`on_forget` carries `value` and `sentence`. The value governs the accounts the connection
+made and those an operator gave it (`obligations.md`, "Linking an account to a
+recipient"), and each value is read by what the application keeps for the cooperative:
 
 - `delete`: the connector deletes the account the application keeps for the cooperative
   and what the application holds in the person's name, whichever limit counts it;
 - `detach`: that account and those holdings stay, with the person's identity and
-  personal data removed;
+  personal data removed, and the connector closes every way into the account;
 - `unlink`: the account is the person's own, and the connector ends every membership,
   seat and role the connection gave, deletes what the application holds for the
   cooperative in the person's name, and changes nothing else.
 
-Under every value, an account the application does not keep for the cooperative is
-handled as under `unlink`, and what the application holds for the cooperative in a
-space only that person reaches, such as files, a mailbox, repositories or a licence, is
-deleted. Under every value, what the person wrote into a space other people share
-stays without the person, unless the sentence says otherwise.
+Under every value, any other account, one whose note of who made it was lost with the
+store included, is the person's own, and no value deletes it: it is handled as under
+`unlink`. Under every value, the connector lifts the connection's locks on an account that
+stays with the person and ends every membership, seat and role the connection gave, and
+what the application holds for the cooperative in a space only that person reaches, such
+as files, a mailbox, repositories or a licence, is deleted. Under every value, what the
+person wrote into a space other people share stays without the person, unless the
+sentence says otherwise.
+
+A connector whose switch locks sign-in to an account it made declares `delete` or
+`detach`, not `unlink`. A connector that makes no accounts, such as one whose switch ends
+a group's membership, may declare `unlink`.
 
 `sentence` is one sentence saying what the application keeps and what it deletes, and
 naming any time during which the application can still restore what was deleted. A

@@ -90,16 +90,35 @@ A switch that goes off leaves the recipient no way in that the instance offers b
 act through it, a way the person can use alone included, such as a reset by email, a
 sign-in through another provider, a passkey or a feed client's password. A connector names,
 in its own documentation, the ways in that it closes, and refuses to start where it can
-tell that a way in it cannot close is turned on.
+tell that a way in it cannot close is turned on. Where the connector makes an account with no
+first password for the person ("An account a connector makes"), its documentation says,
+beside those ways in, that the application's administrator sets the first password.
 
 Going off deletes or replaces nothing of the account but the sessions, tokens, keys and
-application passwords it ends: the person's own password, settings and integrations stay.
+application passwords it ends, and marks only as the next paragraph allows: the person's
+own password, settings and integrations stay.
+
+Going off may lock a secret the person set, such as their password, a feed client's
+password or the link to a provider's sign-in, by marking it in that secret's own field, in
+place, on three conditions:
+
+- the marked form lets nobody in: the field holds a one-way hash of what the person
+  presents, never what the person presents itself or a form the application can turn back
+  into it;
+- the mark is one the application gives no meaning to, and it names the connection, the
+  recipient's identifier and whether the connection made the account, so that it is told
+  apart from an administrator's own lock and from another connection's mark; and
+- the connector can lift the mark from what the application holds alone.
+
+Where the application has no such form for a way in, the connector closes that way in
+another way or does not declare the switch.
 
 Coming back on lifts what going off put in place, so that the recipient's own sign-in
-works again without an administrator. The sessions, tokens, keys and application
-passwords going off ended need not come back. What coming back on needs is kept in the
-application wherever the application has a place for it, so that a lost store does not
-leave the recipient locked out.
+works again without an administrator. It takes off the connector's own mark and nothing
+else: a lock the connector did not put there stays, and the connector reads the switch
+back from the mark. The sessions, tokens, keys and application passwords going off ended
+need not come back. What coming back on needs is kept in the application, so that a lost
+store does not leave the recipient locked out.
 
 Nothing held through the switch is taken or destroyed because it went off. A thing its
 holder cannot reach because the access is off, other than one in the state the
@@ -313,6 +332,9 @@ changes the application's permission settings only when an operator asks.
   recipient, and only when the recipient's record holds a switch that is on or a limit
   above 0 that names no `through` key. A record that holds only switches that are off
   links no account.
+- It notes which accounts it made and which an operator gave it, wherever it keeps the
+  link ("The store, and a loss of it", below). An account with no note, one whose note was
+  lost with the store included, is the person's own.
 - An account stays with the recipient it is linked to. Another recipient whose identity
   resolves to it gets nothing through it, and its apply result is `linked_elsewhere`.
 - A link ends with a forget, when the connector finds that the application no longer
@@ -326,6 +348,28 @@ changes the application's permission settings only when an operator asks.
   operator named in a confirmed request, and never the application's administrators or
   its own credentials. Until it has read the last page of a full read after losing its
   store, it takes out no account because no record covers it.
+
+### An account a connector makes
+
+A connector that makes an account for a person gets the person into it as follows.
+
+- Where the application signs people in through the cooperative's provider and can make
+  an account already bound to a provider identity, the connector makes the account bound
+  to the person's and answers `applied`. The application's own creation of an account at
+  first sign-in stays off, because it gives an account to anyone the provider admits,
+  whatever the switch says, and a connector that can tell it is on refuses to start. The
+  answer `unlinked` with `sign_in` is for an application that cannot bind an account
+  ahead, and an account found after that answer counts as made by the connection.
+- Where the application has an invitation or a reset by email, the connector may use it
+  and need not. A pending invitation or reset link is a way in that going off closes
+  ("A switch entry").
+- Otherwise the connector makes the account with a secret it keeps nowhere: not in a
+  file, a log, its store or an answer. The application's administrator sets the first
+  password through the application, and the connector's documentation says so beside the
+  ways in it closes ("A switch entry"). The manifest has no field for it.
+
+A connector sends no link or secret by which a person first signs in
+(`personal-data.md`, "What a connector may send").
 
 ### No key through a role that changes credentials
 
@@ -387,8 +431,8 @@ answers the reserved person before it reads the record fails the case
 Every connector carries out a forget for a recipient identifier whatever it holds for
 it, nothing included, and answers `forgotten` to the forget and to every repeat,
 carrying it out again each time. A forget of an identifier the connector never held is
-answered `forgotten`, and so is one for an identifier it no longer holds because it lost
-its store.
+answered `forgotten`, and so is one for an identifier it finds in no link and no mark
+because it lost its store.
 
 - It answers `forgotten` only once what its `on_forget` value requires is done. Where
   the application offers no call for part of it, the connector answers once a person has
@@ -398,14 +442,24 @@ its store.
 - It removes the person's identity and every data item the console sent about them from
   everything it keeps, a workspace's things included, and keeps only the identifier. It
   lists the identifier in no read-back and names it in no later message.
-- It carries out its `on_forget` value as `manifest.md` reads it:
+- It finds the recipient's accounts by the link it keeps and, after a lost store, by the
+  identifier a mark names ("A switch entry"), and carries the forget out on each.
+- It carries out its `on_forget` value as `manifest.md` reads it, on the accounts the
+  connection made and those an operator gave it:
   - under `delete`, it deletes the account the application keeps for the cooperative
     and what the application holds in the person's name, whichever limit counts it;
-  - under `detach`, it keeps them with the identity and personal data removed;
-  - under `unlink`, and for any account the application does not keep for the
-    cooperative, it ends every membership, seat and role the connection gave, deletes
+  - under `detach`, it keeps them with the identity and personal data removed, and
+    closes every way into the account it keeps;
+  - under `unlink`, it ends every membership, seat and role the connection gave, deletes
     what the application holds for the cooperative in the person's name, and changes
     nothing else.
+- Any other account is the person's own, and no value deletes it: the connector handles
+  it as under `unlink`. Under every value, it lifts the connection's locks on an account
+  that stays with the person and ends every membership, seat and role the connection
+  gave.
+- A connector whose switch locks sign-in to an account it made declares `delete` or
+  `detach`, not `unlink`. A connector that makes no accounts, such as one whose switch
+  ends a group's membership, may declare `unlink`.
 - What the person wrote into a space other people share stays without the person,
   unless the manifest's sentence says otherwise. It touches nothing else the
   application holds in a workspace's name.

@@ -58,6 +58,10 @@ one of:
 - in the version that defines lifecycle requests, a lifecycle state that the
   connection's approved manifest declares.
 
+None of these values is a link or a secret by which a person first signs in to an account
+the connector made ("An account a connector makes" in `obligations.md`): a connector sends
+none in this version.
+
 A manifest's provider key, key names, step identifiers, labels and sentences are chosen
 by the application and read and approved by an operator (`manifest.md`). A console
 keeps the manifest, copies its names where it uses them, such as a key's name into
