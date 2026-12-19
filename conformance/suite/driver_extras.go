@@ -73,10 +73,15 @@ type HeldCounter interface {
 type AccessChecker interface {
 	// OpenAccess opens, while the switch under key is on for the recipient, the
 	// longest-lived way to act through the key that the application issues, as the
-	// recipient would hold it: a secret to sign in with (a password or an application
-	// password) and a credential in use (a session or a token). The driver keeps both
-	// itself, found again by the recipient and the key, never in the connector, and shows
-	// neither in the report. email is as for CountHeld.
+	// recipient would hold it: a secret to sign in with (the account's own password, not an
+	// application password) and a credential in use (a session or a token). It opens the
+	// account's own sign-in the way the connector's documentation says the person gets
+	// it: where that is an invitation, a reset by email or the person's provider, the way
+	// the application offers it; where the person gets it only when an administrator sets
+	// the first password, the driver sets it as the administrator does and writes no copy
+	// of it anywhere. The driver keeps both itself, found again by the recipient and the
+	// key, never in the connector, and shows neither in the report. email is as for
+	// CountHeld.
 	OpenAccess(ctx context.Context, r *v0_1.Recipient, email, key string) error
 	// TryAccess tries the act the switch under key allows (its own use: reading for a
 	// sign-in switch, publishing for a publishing switch), with the credential OpenAccess
@@ -171,7 +176,7 @@ func (d stdinDriver) MakeAccount(ctx context.Context, r *v0_1.Recipient, email, 
 }
 
 func (d stdinDriver) OpenAccess(ctx context.Context, r *v0_1.Recipient, email, key string) error {
-	return d.askOrSkip(ctx, fmt.Sprintf("open, in the application, for the %s %s%s, whose switch %s is on, the longest-lived way to act through it that the application issues: the account's own secret to sign in with, the password the person signs in with and not an application password, and a credential in use (a session or a token). Keep both yourself, never in the connector", r.Kind, r.Id, withEmail(email), key))
+	return d.askOrSkip(ctx, fmt.Sprintf("open, in the application, for the %s %s%s, whose switch %s is on, the longest-lived way to act through it that the application issues: the account's own secret to sign in with, the password the person signs in with and not an application password, and a credential in use (a session or a token). Open the account's own sign-in the way the connector's documentation says the person gets it, and where that is the administrator setting the first password, set it as the administrator does and write no copy of it. Keep both yourself, never in the connector", r.Kind, r.Id, withEmail(email), key))
 }
 
 func (d stdinDriver) SetPassword(ctx context.Context, r *v0_1.Recipient, email, key string) error {

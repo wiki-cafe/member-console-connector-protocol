@@ -236,8 +236,11 @@ open-access)
 	# secret to sign in with, the password the person signs in with, and not an application
 	# password, which going off may end; and a credential in use (a session or a token).
 	# Keep a credential the application can end, such as a refresh or offline token, not a
-	# self-contained token it cannot revoke. Set the secret the way the application's
-	# administrator sets a password (its administration, its API or its own command), and
+	# self-contained token it cannot revoke. Open the account's own sign-in the way the
+	# connector's documentation says the person gets it: where that is the application's
+	# invitation, its reset by email or the person's provider, use it; where the person
+	# gets it only when the application's administrator sets the first password, set it the
+	# way the administrator does (its administration, its API or its own command), and
 	# write what that act writes and nothing else: no copy of the password or its hash in
 	# any file or table the connector made, in a spare column or anywhere the application
 	# has no use for it. Keep both in a file only this program reads, found again by

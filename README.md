@@ -313,7 +313,11 @@ program answer in place of a person. The requests are:
 - while a switch is on for a recipient, open in the application the longest-lived way to
   act through it that the application issues: the account's own secret to sign in with, the
   password the person signs in with, and not an application password, which going off may
-  end; and a credential in use (a session or a token). Keep both in a file only your
+  end; and a credential in use (a session or a token). Open the account's own sign-in the
+  way the connector's documentation says the person gets it: where that is the application's
+  invitation, its reset by email or the person's provider, use it; where the person gets it
+  only when the application's administrator sets the first password, set it as the
+  administrator does and write no copy of it anywhere. Keep both in a file only your
   driver reads, never in the connector, in the application's records or the connector's
   store, and never on standard output, standard error or in the report. Keep a credential
   the application can end, such as a refresh or offline token, not a self-contained token
@@ -415,7 +419,7 @@ verbs and their values are:
 | `switch-off` | `KIND ID EMAIL KEY` | turn the switch `KEY` off in the application, for the recipient |
 | `make-account` | `KIND ID EMAIL KEY` | make, in the application, by hand as its administrator would and never through the connector, the account that the switch `KEY` gates, for the person whose email address is `EMAIL`; no record has linked it |
 | `count-held` | `KIND ID EMAIL KEY` | print how many things the application holds for the recipient under `KEY`, the accounts, instances or objects the key made, on or off |
-| `open-access` | `KIND ID EMAIL KEY` | while the switch `KEY` is on for the recipient, open and keep the account's own secret to sign in with and a credential in use; set the secret as the application's administrator sets one, and write no copy of it in the application or the connector |
+| `open-access` | `KIND ID EMAIL KEY` | while the switch `KEY` is on for the recipient, open the account's own sign-in the way the connector's documentation says the person gets it (where that is the administrator setting the first password, set it as the administrator does), and keep the secret and a credential in use |
 | `set-password` | `KIND ID EMAIL KEY` | while the switch `KEY` is off for the recipient, set a new password for the account as the application's administrator sets one, write what that act writes and nothing else, and keep it as the account's own secret in place of the one `open-access` kept |
 | `try-access` | `KIND ID EMAIL KEY MODE` | try the act `KEY` allows, with the kept credential (`MODE` `kept`) or by signing in anew with the kept secret (`fresh`); print `yes` or `no` |
 
