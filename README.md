@@ -175,16 +175,48 @@ git.coopcloud.tech takes none. `Notices.md` holds the form of an entry.
 
 The core is every case the suite registers (`Groups` and `Default` in
 `conformance/suite/registry.go`), grouped by capability. A run reports each case as
-passed, failed or skipped, and the core passes when the program exits 0: pairing succeeded
-and no case failed. A case is reported skipped when it needs an optional class the
-manifest does not declare (`spec/obligations.md`, "The minimum connector"), in which case
-its `class` names the class, or when it does not apply to the run, as a case of the other
-transport does, in which case its `message` says why. `--report FILE` also writes the JSON
-report, which the program prints on standard output. A run takes tens of minutes, because
-cases wait out the delays the specification sets, up to five minutes each. The program
-prints the report and writes `--report FILE` only when the last case ends, and what it
-writes on standard error while it runs is what it asks of the author, so a run that prints
-nothing is not stuck.
+passed, failed, skipped or not run. A case is reported skipped when it needs an optional
+class the manifest does not declare (`spec/obligations.md`, "The minimum connector"), in
+which case its `class` names the class, or when it does not apply to the run, as a case of
+the other transport does, in which case its `message` says why. A case is reported not run
+(`not_run`) when a signal stopped the run before the case began or while it ran; it says
+nothing of the connector. `--report FILE` also writes the JSON report, which the program
+prints on standard output.
+
+The report's `core` member says whether the core passed, so that a report read months
+later needs no exit status beside it:
+
+| `core` | Meaning | Exit status |
+| --- | --- | --- |
+| `passed` | every case ran, a case that skipped itself counting as run, none failed, and pairing succeeded | 0 |
+| `failed` | a case failed or pairing failed, even in a run that stopped early | 1 |
+| `incomplete` | the run stopped before every case ran and no case had failed, or no case ran at all | 3 |
+
+The exit status 2 means the run could not begin, or its report could not be written. A
+connector passes the core on a transport when a run on that transport exits 0 and its
+report says `passed`.
+
+The first Ctrl-C (SIGINT) or SIGTERM starts no further case: the program reports the case
+in flight and every later case `not_run`, writes the report with `core` `incomplete` and
+exits 3, unless a case had failed, in which case `core` is `failed` and the status is 1. A
+second signal ends the program at once, without writing the report.
+
+With `--report FILE`, the program writes the file when the run begins and again after every
+case, replacing it whole each time, and `core` is `incomplete` until the last case ends.
+A run that is killed, or ended by a second signal, leaves a file that lists the cases that
+ended and claims no pass. The report also names when the run ended (`ended_at`, RFC 3339 in
+UTC) and, for a suite built without a release (`development`), the revision it was built
+from (`revision`) and whether the tree held changes (`revision_modified`), when the build
+recorded them. `connector_version` is the protocol version the connector's manifest
+announced; the protocol carries no version of the connector's own software, so the report
+names none.
+
+A run takes 18 to 33 minutes on each transport in the runs measured so far, because cases
+wait out the delays the specification sets, up to five minutes each: a Miniflux connector
+took 32 minutes 28 seconds under pull and 18 minutes 31 seconds under push, and the
+Discourse bridge took 25 to 31 minutes on each transport. Without `--report`, the program prints the
+report only when the run ends. What it writes on standard error while it runs is what it
+asks of the author, so a run that prints nothing is not stuck.
 
 Under pull, the connector calls the console:
 
