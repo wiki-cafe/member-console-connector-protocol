@@ -79,13 +79,13 @@ type AccessChecker interface {
 	// it: where that is an invitation, a reset by email or the person's provider, the way
 	// the application offers it; where the person gets it only when an administrator sets
 	// the first password, the driver sets it as the administrator does and writes no copy
-	// of it anywhere. The driver keeps both itself, found again by the recipient and the
-	// key, never in the connector, and shows neither in the report. It opens too every other
-	// way in that the application issues through the key and keeps it, when the application
-	// issues one: a feed client's password, an application password or a key. It also notes the
-	// application's own identifier of the account, which AccountState and a TryAccess after
-	// a forget find the account by, since a forget under `detach` takes the email address
-	// off. email is as for CountHeld.
+	// of it anywhere but its own file. The driver keeps both itself, found again by the
+	// recipient and the key, never in the connector, and shows neither in the report. It
+	// opens too every other way in that the application issues through the key and keeps
+	// it, when the application issues one: a feed client's password, an application
+	// password or a key. It also notes the application's own identifier of the account,
+	// which AccountState and a TryAccess after a forget find the account by, since a forget
+	// under `detach` takes the email address off. email is as for CountHeld.
 	OpenAccess(ctx context.Context, r *v0_1.Recipient, email, key string) error
 	// TryAccess tries the act the switch under key allows (its own use: reading for a
 	// sign-in switch, publishing for a publishing switch), with the credential OpenAccess
@@ -241,7 +241,7 @@ func (d stdinDriver) MakeAccount(ctx context.Context, r *v0_1.Recipient, email, 
 }
 
 func (d stdinDriver) OpenAccess(ctx context.Context, r *v0_1.Recipient, email, key string) error {
-	return d.askOrSkip(ctx, fmt.Sprintf("open, in the application, for the %s %s%s, whose switch %s is on, the longest-lived way to act through it that the application issues: the account's own secret to sign in with, the password the person signs in with and not an application password, and a credential in use (a session or a token). Open the account's own sign-in the way the connector's documentation says the person gets it, and where that is the administrator setting the first password, set it as the administrator does and write no copy of it. Keep both yourself, never in the connector", r.Kind, r.Id, withEmail(email), key))
+	return d.askOrSkip(ctx, fmt.Sprintf("open, in the application, for the %s %s%s, whose switch %s is on, the longest-lived way to act through it that the application issues: the account's own secret to sign in with, the password the person signs in with and not an application password, and a credential in use (a session or a token). Open the account's own sign-in the way the connector's documentation says the person gets it, and where that is the administrator setting the first password, set it as the administrator does and write no copy of it anywhere but your own file. Keep both yourself, never in the connector", r.Kind, r.Id, withEmail(email), key))
 }
 
 func (d stdinDriver) SetPassword(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {

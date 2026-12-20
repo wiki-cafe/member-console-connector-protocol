@@ -311,48 +311,49 @@ program answer in place of a person. The requests are:
     below the first; and, for an account made by hand before the loss, after each answer
     to such a record, and fails any difference;
 - while a switch is on for a recipient, open in the application the longest-lived way to
-  act through it that the application issues: the account's own secret to sign in with, the
-  password the person signs in with, and not an application password, which going off may
-  end; and a credential in use (a session or a token). Open the account's own sign-in the
-  way the connector's documentation says the person gets it: where that is the application's
-  invitation, its reset by email or the person's provider, use it; where the person gets it
-  only when the application's administrator sets the first password, set it as the
-  administrator does and write no copy of it anywhere. Open too every other way in that the
-  application issues through the key and keep it, when it issues one: a feed client's
-  password, an application password or a key. Keep what you opened in a file only your
-  driver reads, never in the connector, in the application's records or the connector's
-  store, and never on standard output, standard error or in the report. Keep a credential
-  the application can end, such as a refresh or offline token, not a self-contained token
-  the application cannot revoke. Later, after a record has turned the switch off, try the
-  act the switch allows (reading for a sign-in switch, publishing for a publishing switch)
-  twice: once with the credential you kept, and once by signing in anew with the secret you
-  kept and nothing from an earlier session. Make the recipient's own request with the
-  credential, print what the application answered, and never read the switch's state or
-  anything the connector made. Say for each whether it worked; a server error, a timeout or
-  a throttled sign-in is not an answer, and the driver exits 3 for it, not "no". Both must
-  fail once the switch is off, and both must work while it is on, or a failure afterwards
-  proves nothing. Try, as well, the other way in you opened, a feed client's password for
-  example, with the credential and the sign-in: it must work while the switch is on, and
-  fail once the switch is off, since a connector names the ways in that it closes and a
-  switch going off closes every one the application offers. Say `none` while the switch is
-  on when the application issues no such way in, and the try is left out. Then the
-  connector loses its store and is paired again, as in the request to restart it with its
-  store deleted, and the suite waits until the connector has read every record of the
-  connection. Try the other way in, and sign in anew with the same secret, once more: both
-  must still fail, since what going off put in place must not depend on what the connector
-  lost. After the record that turns the switch on again is answered `applied`, sign in anew
-  once more with the same secret: it must work without an administrator setting a password,
-  though the credential in use need not. The same recipient then goes through a second
-  round: a record turns the switch off again, you set a new password in the application as
-  its administrator sets one, and a record turns the switch on again. Keep the new password
-  as the account's own secret in place of the old one, and sign in anew with it: it must
+  act through it that the application issues: the account's own secret to sign in with,
+  the password the person signs in with, and not an application password, which going off
+  may end; and a credential in use (a session or a token). Open the account's own sign-in
+  the way the connector's documentation says the person gets it: where that is the
+  application's invitation, its reset by email or the person's provider, use it; where the
+  person gets it only when the application's administrator sets the first password, set it
+  as the administrator does and write no copy of it anywhere but your driver's own file.
+  Open too every other way in that the application issues through the key and keep it,
+  when it issues one: a feed client's password, an application password or a key. Keep
+  what you opened in a file only your driver reads, never in the connector, in the
+  application's records or the connector's store, and never on standard output, standard
+  error or in the report. Keep a credential the application can end, such as a refresh or
+  offline token, not a self-contained token the application cannot revoke. Later, after a
+  record has turned the switch off, try the act the switch allows (reading for a sign-in
+  switch, publishing for a publishing switch) twice: once with the credential you kept,
+  and once by signing in anew with the secret you kept and nothing from an earlier
+  session. Make the recipient's own request with the credential, print what the
+  application answered, and never read the switch's state or anything the connector made.
+  Say for each whether it worked; a server error, a timeout or a throttled sign-in is not
+  an answer, and the driver exits 3 for it, not "no". Both must fail once the switch is
+  off, and both must work while it is on, or a failure afterwards proves nothing. Try, as
+  well, the other way in you opened, a feed client's password for example, with the
+  credential and the sign-in: it must work while the switch is on, and fail once the
+  switch is off, since a connector names the ways in that it closes and a switch going off
+  closes every one the application offers. Say `none` while the switch is on when the
+  application issues no such way in, and the try is left out. Then the connector loses its
+  store and is paired again, as in the request to restart it with its store deleted, and
+  the suite waits until the connector has read every record of the connection. Try the
+  other way in, and sign in anew with the same secret, once more: both must still fail,
+  since what going off put in place must not depend on what the connector lost. After the
+  record that turns the switch on again is answered `applied`, sign in anew once more with
+  the same secret: it must work without an administrator setting a password, though the
+  credential in use need not. The same recipient then goes through a second round: a
+  record turns the switch off again, you set a new password in the application as its
+  administrator sets one, and a record turns the switch on again. Keep the new password as
+  the account's own secret in place of the old one, and sign in anew with it: it must
   work, since coming back on takes off what going off put in place and sets no password,
-  and a connector that writes back the password it saved when the switch went off overwrites
-  the one the administrator set. Say `none` to the request to set a password when the
-  account has no password an administrator sets, as an account bound to the person's
-  provider identity has none, or an application whose sign-in runs only through the
-  provider: the suite then leaves out the rest of this round and says so on its standard
-  error;
+  and a connector that writes back the password it saved when the switch went off
+  overwrites the one the administrator set. Say `none` to the request to set a password
+  when the account has no password an administrator sets, as an account bound to the
+  person's provider identity has none, or an application whose sign-in runs only through
+  the provider: the suite then leaves out the rest of this round and says so on its
+  standard error;
 
   What coming back on needs is kept in the application, wherever the connector would
   otherwise keep it: a connector that keeps it only in its own store, or in a table it made,
