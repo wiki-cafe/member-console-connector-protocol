@@ -102,6 +102,11 @@ type Console struct {
 	// keysHad is every key the connector held for this connection, in the order the console
 	// pinned them: the connection's own history, which a new connection starts again.
 	keysHad []ed25519.PublicKey
+	// keysPinned is when the console pinned each key of keysHad.
+	keysPinned []time.Time
+	// pins counts the keys the console pinned, a key it pinned again for the same connection
+	// included.
+	pins int
 }
 
 // ConsoleOptions are what NewConsole needs.
@@ -467,12 +472,39 @@ func (c *Console) KeysHad() []ed25519.PublicKey {
 	return append([]ed25519.PublicKey(nil), c.keysHad...)
 }
 
+// KeyPin is a key the console pinned for the connection and when it pinned it.
+type KeyPin struct {
+	Key ed25519.PublicKey
+	At  time.Time
+}
+
+// KeyPins returns every key the connector has held for the connection the console plays,
+// with the time the console pinned each, in the order it pinned them.
+func (c *Console) KeyPins() []KeyPin {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make([]KeyPin, len(c.keysHad))
+	for i, k := range c.keysHad {
+		out[i] = KeyPin{Key: k, At: c.keysPinned[i]}
+	}
+	return out
+}
+
+// Pins counts the keys the console pinned for the connection, a key pinned again included.
+func (c *Console) Pins() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.pins
+}
+
 // noteKeyLocked adds a key the console pinned to the connection's history, once in a row.
 func (c *Console) noteKeyLocked(key ed25519.PublicKey) {
+	c.pins++
 	if n := len(c.keysHad); n > 0 && c.keysHad[n-1].Equal(key) {
 		return
 	}
 	c.keysHad = append(c.keysHad, key)
+	c.keysPinned = append(c.keysPinned, time.Now())
 }
 
 func (c *Console) connectorKeys() sign.Keys {

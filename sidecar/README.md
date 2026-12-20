@@ -549,14 +549,18 @@ store, and a loss of it"), whether or not the store holds the console's refusal 
 file: the console answers again, and a refusal is shown and kept again. A pairing again
 clears the refusal, and an answer of the console to other content clears or replaces it,
 so it holds back an announcement only when the file returns to the refused bytes before
-the console answered other content. The sidecar saves a position only once it has answered
-every item before it, except an item whose `op` is outside the list, which it answers
-nothing for, and an apply item that a later apply item of the same record settles. An item
-that the code refused or did not finish, or whose answer the console refused, stays
-unanswered and holds the position back until a later answer settles it, a full read after
-`position_lost` ends, or the sidecar restarts. When the first full read ends while an item
-is unanswered, the sidecar saves the position the feed began from, not the one the read's
-last first page gave. Keep the file private: it holds the sidecar's private key.
+the console answered other content. The store says a connection was read once the full
+read has carried out its last record, not once the console has served its last page, so a
+restart before that, which a slow application can make long, announces and then reads
+every record again at once, under the key the sidecar still holds. The sidecar saves a
+position only once it has answered every item before it, except an item whose `op` is
+outside the list, which it answers nothing for, and an apply item that a later apply item
+of the same record settles. An item that the code refused or did not finish, or whose
+answer the console refused, stays unanswered and holds the position back until a later
+answer settles it, a full read after `position_lost` ends, or the sidecar restarts. When
+the first full read ends while an item is unanswered, the sidecar saves the position the
+feed began from, not the one the read's last first page gave. Keep the file private: it
+holds the sidecar's private key.
 
 The sidecar holds an exclusive lock on the store while it runs, and a second sidecar on
 the same store refuses to start. On an update, stop the old process and wait for it to

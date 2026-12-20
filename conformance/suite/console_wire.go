@@ -1047,7 +1047,7 @@ func (c *Console) Reconnect() error {
 	c.ID, c.key = newUUID(), priv
 	c.connectorKey, c.manifest, c.manifestRaw = nil, nil, nil
 	c.noManifest = ""
-	c.keysHad = nil
+	c.keysHad, c.keysPinned = nil, nil
 	c.announces = 0
 	c.book = map[string]*v0_1.Record{}
 	c.feed.init()

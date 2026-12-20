@@ -123,6 +123,34 @@ type Options struct {
 	// off is answered `unlinked` and changes nothing of the account, and a record that
 	// holds something links the account again.
 	KeepsTheLinkOnlyInItsStore bool
+	// SlowPages makes the connector wait this long after it received a page of the full read
+	// before it carries out the page's records, as a connector does whose application takes
+	// long over each record: the console serves the last page and then hears nothing from
+	// the connector for as long.
+	SlowPages time.Duration
+	// ResumesAnUnfinishedFullRead makes a push connector that is started again before its
+	// full read carried out the last record announce and then read every record again, under
+	// the key it still holds, as a connector does whose store says it was not read since
+	// its pairing.
+	ResumesAnUnfinishedFullRead bool
+	// ReadsOnlyAfterALostStore makes a push connector read every record only when it has no
+	// store of the connection: a pairing again with its store kept announces, as every pairing
+	// does, and reads nothing, as the specification allows, which asks for a full read after a
+	// lost store, a restore or `position_lost` and not after a pairing (spec/transports.md,
+	// "The paged full read").
+	ReadsOnlyAfterALostStore bool
+	// ResumeDelay, with ResumesAnUnfinishedFullRead, makes a push connector wait this long after
+	// it started before it reads every record again, as a connector does whose first read begins
+	// when its own work does.
+	ResumeDelay time.Duration
+	// PairAnswerDelay makes a push connector take this long over a call that pairs it before it
+	// takes the pairing and answers, as a connector does that writes its store first: it signs
+	// with the key it had until it answers.
+	PairAnswerDelay time.Duration
+	// RestartsToShowACode makes a push connector stop and start again each time it is asked
+	// for a code, and show the code this long after it started, as a connector does whose
+	// operator reads the code from a process that starts with it.
+	RestartsToShowACode time.Duration
 }
 
 // Faults are rules a connector under test is made to break.
@@ -620,6 +648,13 @@ type Faults struct {
 	// ended, and sends under it again once a wait of its own has passed, where a correct
 	// connector sends nothing more under it until it is paired again.
 	SendsUnderAnEndedKeyAfterAWait bool
+	// SendsUnderItsCurrentKeyAfterAWait goes with SendsUnderAnEndedKeyAfterAWait: once the wait
+	// has passed, it signs the request that read `key_replaced` again under the key it holds
+	// then, which is the key of a pairing made while it waited, where a correct connector sends
+	// nothing more under a key `key_replaced` ended. A connector that was paired again meanwhile
+	// sends under the new key a request that answered the old one, and a connector whose
+	// answer ended the key it holds sends under that key.
+	SendsUnderItsCurrentKeyAfterAWait bool
 	// AnswersACallAfterItsKeyEndedWith401 answers each call of the console, while its key is
 	// ended by `key_replaced` and it is not paired again, with HTTP status 401, which the
 	// console reads as a refusal, where a correct connector answers 503, which it reads as
@@ -659,6 +694,9 @@ type persisted struct {
 	endedAt time.Time
 	// had is every key a pairing of this identity bound, the one it has now last.
 	had []ed25519.PrivateKey
+	// readOver is, for each connection a push connector is paired to, whether its full read
+	// since the pairing carried out the last record.
+	readOver map[string]bool
 }
 
 // endedWait is how long a connector with SendsUnderAnEndedKeyAfterAWait waits before it
@@ -1147,7 +1185,23 @@ func (c *Connector) start() {
 		rt.wg.Add(1)
 		go func() {
 			defer rt.wg.Done()
-			c.announce(rt, pushed.ConsoleBase, pushed.ConnectionID, func() sign.Keys { return c.verifier(rt).PinnedKeys() })
+			keys := func() sign.Keys { return c.verifier(rt).PinnedKeys() }
+			c.announce(rt, pushed.ConsoleBase, pushed.ConnectionID, keys)
+			if c.opts.ResumesAnUnfinishedFullRead {
+				c.mu.Lock()
+				over := c.st.readOver[pushed.ConnectionID]
+				c.mu.Unlock()
+				if !over {
+					if d := c.opts.ResumeDelay; d > 0 {
+						select {
+						case <-time.After(d):
+						case <-rt.ctx.Done():
+							return
+						}
+					}
+					c.readEveryRecord(rt, pushed.ConsoleBase, pushed.ConnectionID, keys)
+				}
+			}
 		}()
 	}
 }
@@ -1360,6 +1414,9 @@ func (c *Connector) exchangeSeen(rt *runtime, base, path, connection string, key
 			// A key that `key_replaced` ended signs nothing more, on any endpoint.
 			if !c.opts.Faults.SendsUnderAnEndedKeyAfterAWait || !c.waitsOutTheEnd(rt, k) {
 				return nil, "", false
+			}
+			if c.opts.Faults.SendsUnderItsCurrentKeyAfterAWait {
+				k = key()
 			}
 		}
 		if c.pairedElsewhere(connection) {
@@ -1642,6 +1699,12 @@ func (c *Connector) fullRead(rt *runtime, base, connection string, keys func() s
 					onFirst(feedPosition)
 				}
 			}
+			if d := c.opts.SlowPages; d > 0 {
+				select {
+				case <-time.After(d):
+				case <-rt.ctx.Done():
+				}
+			}
 			for _, rec := range page.Records {
 				// A record the connector refuses applies nothing; the others do.
 				if _, err := loop.Apply(rt.ctx, rec); err != nil {
@@ -1898,6 +1961,13 @@ func (s pushService) loop() *applyloop.Loop {
 }
 
 func (s pushService) Pair(_ context.Context, req *connect.Request[v0_1.Pair]) (*connect.Response[v0_1.PairResult], error) {
+	if d := s.c.opts.PairAnswerDelay; d > 0 {
+		select {
+		case <-time.After(d):
+		case <-s.rt.ctx.Done():
+			return nil, connect.NewError(connect.CodeUnavailable, errors.New("the connector stopped"))
+		}
+	}
 	m := req.Msg
 	v := s.code
 	if s.c.opts.Faults.EndsAProvedCodeAfterFiveFailures && s.c.provedCodeEnded(v) {
@@ -1920,6 +1990,9 @@ func (s pushService) Pair(_ context.Context, req *connect.Request[v0_1.Pair]) (*
 	s.c.st.pairing = v.Pairing()
 	if r.Pin != nil {
 		s.c.st.ended = nil
+		if !s.c.opts.ReadsOnlyAfterALostStore {
+			delete(s.c.st.readOver, r.ConnectionID)
+		}
 		s.c.st.key = s.codeKey
 		if s.codeKey != nil {
 			s.c.st.had = append(s.c.st.had, s.codeKey)
@@ -1946,7 +2019,28 @@ func (s pushService) Pair(_ context.Context, req *connect.Request[v0_1.Pair]) (*
 func (c *Connector) afterPush(rt *runtime, base, connection string) {
 	keys := func() sign.Keys { return c.verifier(rt).PinnedKeys() }
 	c.announce(rt, base, connection, keys)
-	c.fullRead(rt, base, connection, keys, nil, nil, nil)
+	c.readEveryRecord(rt, base, connection, keys)
+}
+
+// readEveryRecord reads every record of the connection and keeps that the read carried out
+// the last, which a restart before then does not find.
+func (c *Connector) readEveryRecord(rt *runtime, base, connection string, keys func() sign.Keys) {
+	if c.opts.ReadsOnlyAfterALostStore {
+		c.mu.Lock()
+		over := c.st.readOver[connection]
+		c.mu.Unlock()
+		if over {
+			return
+		}
+	}
+	if _, ok := c.fullRead(rt, base, connection, keys, nil, nil, nil); ok {
+		c.mu.Lock()
+		if c.st.readOver == nil {
+			c.st.readOver = map[string]bool{}
+		}
+		c.st.readOver[connection] = true
+		c.mu.Unlock()
+	}
 }
 
 func (s pushService) Apply(ctx context.Context, req *connect.Request[v0_1.Apply]) (*connect.Response[v0_1.ApplyResult], error) {
@@ -2014,6 +2108,12 @@ func (s pushService) Forget(ctx context.Context, req *connect.Request[v0_1.Forge
 func (c *Connector) NewCode() (string, error) {
 	if c.opts.Transport != Push {
 		return "", errors.New("fixture: a pull connector shows no code")
+	}
+	if d := c.opts.RestartsToShowACode; d > 0 {
+		if err := c.Restart(context.Background()); err != nil {
+			return "", err
+		}
+		time.Sleep(d)
 	}
 	rt := c.current()
 	if rt == nil {

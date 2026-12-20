@@ -58,6 +58,9 @@ type T struct {
 	probe *probeRun
 	// retryPatience is Options.retryPatience.
 	retryPatience time.Duration
+	// keyAnswered, when a test set it, is told which answer the key-ended cases gave and how
+	// many requests to its path they let through before it.
+	keyAnswered func(ans keyAnswer, letThrough int)
 	// caseNotes takes what a case that passes still tells the author, such as a round it left
 	// out, in the suite's own words; it is the case's Result.Note and may be nil.
 	caseNotes *[]string
@@ -127,6 +130,8 @@ type Options struct {
 	// retryPatience is how long a case waits for a request it refused to be sent again;
 	// a test of the suite shortens it. It defaults to retryPatience.
 	retryPatience time.Duration
+	// keyAnswered is T.keyAnswered, for a test of the suite.
+	keyAnswered func(ans keyAnswer, letThrough int)
 }
 
 // scheduleRun is the longest the cases allow between the runs of a connector that sends
@@ -202,7 +207,7 @@ func Run(ctx context.Context, cfg Config, o Options) (Report, error) {
 	} else if o.Stdin != nil {
 		in = bufio.NewReader(o.Stdin)
 	}
-	t := &T{Ctx: ctx, Config: cfg, Console: console, Driver: o.Driver, retryPatience: o.retryPatience}
+	t := &T{Ctx: ctx, Config: cfg, Console: console, Driver: o.Driver, retryPatience: o.retryPatience, keyAnswered: o.keyAnswered}
 	t.drive = func(caseID string) Driver { return stdinDriver{in: in, out: o.Stderr, caseID: caseID} }
 	if cmdDriver != nil {
 		t.Driver = nil

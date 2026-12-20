@@ -502,7 +502,7 @@ func keyReplacedEndsTheKey(t *T) error {
 	if err := only(t, Pull); err != nil {
 		return err
 	}
-	return keyEndedAfter(t, v0_1.PathFeed, decode.OpFeed, "poll of the feed", nil, false)
+	return keyEndedAfter(t, v0_1.PathFeed, decode.OpFeed, "poll of the feed", nil, false, false)
 }
 
 // firstBegunAfter returns the first request that began after at. A request that began
