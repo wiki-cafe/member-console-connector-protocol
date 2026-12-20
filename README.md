@@ -441,7 +441,7 @@ verbs and their values are:
 | Verb | Values | What the program does |
 | --- | --- | --- |
 | `restart` | | restart the connector, keeping its key and its store |
-| `lose-store` | | restart it with its key, its pairing and its store deleted: whatever the connector's code made to keep its own state, wherever it lives, and nothing else |
+| `lose-store` | | restart it with its key, its pairing and its store deleted: the files and the tables the connector's code made to keep its own state, never a field of the application's own rows, and nothing else |
 | `give-code` | | give the connector the code on standard input |
 | `show-code` | | push: print the code the connector shows now, on one line |
 | `refuse-entry` | `KEY` | make the connector's calls that change `KEY` fail, by something outside the connector: a setting, a permission or a trigger on a table of the application, never on one the connector made |
