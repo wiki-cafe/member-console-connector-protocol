@@ -366,15 +366,17 @@ program answer in place of a person. The requests are:
   to what is not otherwise public, where the application can turn them off and restore them.
   It also leaves no other way in that the instance offers, one the person can use alone
   included, such as a reset by email, a sign-in through another provider, a passkey or a
-  feed client's password, and it deletes or replaces nothing of the account but the
-  credentials it ends. When the switch comes back on, the recipient's own sign-in works
-  again without an administrator; the credentials ended need not come back. A connector
-  names, in its own documentation, the ways in that it closes, and refuses to start where
-  it can tell that a way in it cannot close is turned on. It takes or destroys nothing that
-  is held. The connector answers `applied` only once the
-  application has ended these, so a connector that ends sessions after a delay waits before
-  it answers. A marker the connector keeps and the application does not act on ends nothing,
-  and the case fails it. Where the application's own interface cannot end a person's access,
+  feed client's password, and it deletes or replaces nothing of the account but what it
+  ends, and marks only as `spec/obligations.md` allows. A mark inside the secret's own
+  field locks it, because the application's comparison of what the person presents with
+  the marked field then fails; a flag the connector keeps beside the account, which the
+  application does not act on, ends nothing, and the case fails it. When the switch comes
+  back on, the recipient's own sign-in works again without an administrator; the
+  credentials ended need not come back. A connector names, in its own documentation, the
+  ways in that it closes, and refuses to start where it can tell that a way in it cannot
+  close is turned on. It takes or destroys nothing that is held. The connector answers
+  `applied` only once the application has ended these, so a connector that ends sessions
+  after a delay waits before it answers. Where the application's own interface cannot end a person's access,
   the connector ends it in the application's database or through a sign-in gate in front of
   it. Where sign-in goes only through the console's OIDC, mint the credential as the
   application's administrator or write a session;
