@@ -269,6 +269,30 @@ func TestACountThatIsNotOneWholeNumberFailsTheCase(t *testing.T) {
 	}
 }
 
+// set-password answers set or none, on one line; anything else may be the password it set and
+// is left out of the failure.
+func TestASetPasswordThatPrintsNeitherSetNorNoneFailsTheCase(t *testing.T) {
+	r := &v0_1.Recipient{Kind: "person", Id: "p"}
+	for _, tc := range []struct {
+		out  string
+		want string
+		ok   bool
+	}{
+		{"set\n", PasswordSet, true}, {"none\n", PasswordNone, true}, {"set", PasswordSet, true}, {"none\r\n", PasswordNone, true},
+		{"", "", false}, {"\n", "", false}, {"done\n", "", false}, {"hunter2\n", "", false}, {"set\nnone\n", "", false},
+	} {
+		d, dir := recorded(t)
+		put(t, dir, "out", tc.out)
+		got, err := d.SetPassword(context.Background(), r, "e", "k")
+		if (err == nil) != tc.ok || got != tc.want {
+			t.Errorf("%q: %q, %v", tc.out, got, err)
+		}
+		if err != nil && (errors.Is(err, ErrNotApplicable) || !strings.HasPrefix(err.Error(), "the case could not be run") || strings.Contains(err.Error(), "hunter2")) {
+			t.Errorf("%q: %v", tc.out, err)
+		}
+	}
+}
+
 // A show-code that prints no line, or several, is no code.
 func TestACodeThatIsNotOneLineFailsTheCase(t *testing.T) {
 	for _, out := range []string{"", "\n", "AB0CD-1GHJK\nAB0CD-1GHJK\n"} {
@@ -459,7 +483,7 @@ func TestTheTemplateNamesEveryVerbTheSuiteSends(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, verb := range []string{"restart", "lose-store", "give-code", "show-code", "refuse-entry", "allow-entries", "switch-off", "make-account", "count-held", "open-access", "try-access"} {
+	for _, verb := range []string{"restart", "lose-store", "give-code", "show-code", "refuse-entry", "allow-entries", "switch-off", "make-account", "count-held", "open-access", "try-access", "try-other-access", "set-password", "account-state"} {
 		if !strings.Contains(string(raw), "\n"+verb+")\n") {
 			t.Errorf("the template has no branch for %s", verb)
 		}

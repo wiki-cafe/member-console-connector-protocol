@@ -888,23 +888,31 @@ const (
 	OtherNone = "none"
 )
 
+// The answers SetPassword gives.
+const (
+	PasswordSet = "set"
+	// PasswordNone is the answer of a driver whose account has no password an administrator
+	// sets.
+	PasswordNone = "none"
+)
+
 // SetPassword sets a new password for the recipient's account, as the application's
 // administrator does, and keeps it as the account's own secret in place of the one
 // OpenAccess kept.
-func (c *Connector) SetPassword(ctx context.Context, r *v0_1.Recipient, email, key string) error {
+func (c *Connector) SetPassword(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
 	secret, err := c.app.SetSecret(c.ConnectionID(), r, email, key)
 	if err != nil {
-		return err
+		return "", err
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	k, ok := c.kept[keptKey(r, key)]
 	if !ok {
-		return errors.New("the driver holds no access opened for the recipient under the key")
+		return "", errors.New("the driver holds no access opened for the recipient under the key")
 	}
 	k.secret = secret
 	c.kept[keptKey(r, key)] = k
-	return nil
+	return PasswordSet, nil
 }
 
 // KeptSecrets returns every secret and session the driver kept, so that a

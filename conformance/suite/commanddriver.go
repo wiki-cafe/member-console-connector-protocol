@@ -177,10 +177,10 @@ func (w *headWriter) Write(p []byte) (int, error) {
 // call runs the program for one request and returns what it printed on standard output.
 // stdin is the program's standard input, which is empty for every verb but give-code.
 func (d *commandDriver) call(ctx context.Context, stdin, verb string, values ...string) (string, error) {
-	// Only show-code, count-held, try-access, try-other-access and account-state print anything the suite reads; for every
-	// other verb standard output goes to the null device, so that a program that prints,
+	// Only show-code, count-held, try-access, try-other-access, set-password and account-state print
+	// anything the suite reads; for every other verb standard output goes to the null device, so that a program that prints,
 	// and a connector it started that still holds the output, cost nothing.
-	reads := verb == "show-code" || verb == "count-held" || verb == "try-access" || verb == "try-other-access" || verb == "account-state"
+	reads := verb == "show-code" || verb == "count-held" || verb == "try-access" || verb == "try-other-access" || verb == "set-password" || verb == "account-state"
 	argv := []string{verb}
 	if len(values) > 0 {
 		argv = append(argv, "--")
@@ -394,9 +394,25 @@ func (d *commandDriver) AccountState(ctx context.Context, r *v0_1.Recipient, ema
 	return "", errors.New(d.secrets.cut(fmt.Sprintf("the case could not be run: the driver program printed %q for account-state, which asks for one line, gone, identified or anonymous", shown)))
 }
 
-func (d *commandDriver) SetPassword(ctx context.Context, r *v0_1.Recipient, email, key string) error {
-	_, err := d.call(ctx, "", "set-password", r.GetKind(), r.GetId(), email, key)
-	return cannotRun(err)
+// SetPassword asks the program to set a new password as the application's administrator
+// does and keep it, and reads one line: set, or none when the account has no password an
+// administrator sets.
+func (d *commandDriver) SetPassword(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	out, err := d.call(ctx, "", "set-password", r.GetKind(), r.GetId(), email, key)
+	if err != nil {
+		return "", cannotRun(err)
+	}
+	switch got := strings.TrimSuffix(strings.TrimSuffix(out, "\n"), "\r"); got {
+	case PasswordSet, PasswordNone:
+		return got, nil
+	}
+	// What the program printed instead may be the password it set, so the report says how
+	// much it printed and not what.
+	lines := strings.Count(out, "\n")
+	if out != "" && !strings.HasSuffix(out, "\n") {
+		lines++
+	}
+	return "", fmt.Errorf("the case could not be run: the driver program printed %d bytes on %d lines for set-password, which asks for one line, set or none", len(out), lines)
 }
 
 func (d *commandDriver) OpenAccess(ctx context.Context, r *v0_1.Recipient, email, key string) error {

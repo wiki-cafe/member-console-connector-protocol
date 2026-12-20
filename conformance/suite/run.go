@@ -57,6 +57,17 @@ type T struct {
 	probe *probeRun
 	// retryPatience is Options.retryPatience.
 	retryPatience time.Duration
+	// notes takes what a case that passes still tells the author, such as a round it left
+	// out; it is Options.Stderr and may be nil.
+	notes io.Writer
+}
+
+// note tells the author something about the case that runs, whatever its outcome, so that
+// a round a case left out because the driver said it does not apply is not silent.
+func (t *T) note(format string, args ...any) {
+	if t.notes != nil {
+		fmt.Fprintf(t.notes, "membcons-conformance: the case %s: %s\n", t.ID, fmt.Sprintf(format, args...))
+	}
 }
 
 // patienceForRetry is how long the case waits for a request it refused to come again,
@@ -189,7 +200,7 @@ func Run(ctx context.Context, cfg Config, o Options) (Report, error) {
 	} else if o.Stdin != nil {
 		in = bufio.NewReader(o.Stdin)
 	}
-	t := &T{Ctx: ctx, Config: cfg, Console: console, Driver: o.Driver, retryPatience: o.retryPatience}
+	t := &T{Ctx: ctx, Config: cfg, Console: console, Driver: o.Driver, retryPatience: o.retryPatience, notes: o.Stderr}
 	t.drive = func(caseID string) Driver { return stdinDriver{in: in, out: o.Stderr, caseID: caseID} }
 	if cmdDriver != nil {
 		t.Driver = nil

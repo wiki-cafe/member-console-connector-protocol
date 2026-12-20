@@ -129,9 +129,19 @@ type PasswordSetter interface {
 	// application's administrator sets one (its administration, its interface or its own
 	// command), and writes what that act writes and nothing else. The driver keeps it as the
 	// account's own secret, in place of the one OpenAccess kept, so that the next fresh
-	// TryAccess signs in with it; it shows it nowhere. email is as for CountHeld.
-	SetPassword(ctx context.Context, r *v0_1.Recipient, email, key string) error
+	// TryAccess signs in with it; it shows it nowhere. It answers PasswordSet when it set
+	// one, and PasswordNone when the account has no password an administrator sets, as an
+	// account bound to the person's provider identity has none, or an application whose
+	// sign-in runs only through the provider; the case then leaves out the round that
+	// needs one. email is as for CountHeld.
+	SetPassword(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error)
 }
+
+// The answers SetPassword gives.
+const (
+	PasswordSet  = "set"
+	PasswordNone = "none"
+)
 
 // The states AccountState answers.
 const (
@@ -234,8 +244,22 @@ func (d stdinDriver) OpenAccess(ctx context.Context, r *v0_1.Recipient, email, k
 	return d.askOrSkip(ctx, fmt.Sprintf("open, in the application, for the %s %s%s, whose switch %s is on, the longest-lived way to act through it that the application issues: the account's own secret to sign in with, the password the person signs in with and not an application password, and a credential in use (a session or a token). Open the account's own sign-in the way the connector's documentation says the person gets it, and where that is the administrator setting the first password, set it as the administrator does and write no copy of it. Keep both yourself, never in the connector", r.Kind, r.Id, withEmail(email), key))
 }
 
-func (d stdinDriver) SetPassword(ctx context.Context, r *v0_1.Recipient, email, key string) error {
-	return d.askOrSkip(ctx, fmt.Sprintf("set, in the application, for the %s %s%s, whose switch %s is off, a new password nobody held, as the application's administrator sets one, and writing what that act writes and nothing else. Keep it yourself as the account's own secret to sign in with, in place of the one you kept, never in the connector", r.Kind, r.Id, withEmail(email), key))
+func (d stdinDriver) SetPassword(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	prompt := fmt.Sprintf("membcons-conformance: the case %s needs you to set, in the application, for the %s %s%s, whose switch %s is off, a new password nobody held, as the application's administrator sets one, writing what that act writes and nothing else, and to keep it yourself as the account's own secret to sign in with, in place of the one you kept, never in the connector\n"+
+		"(type a line that starts with skip if the application cannot be made to; the case then fails)\n"+
+		"and type set when you have set it, or none if the account has no password an administrator sets (an account bound to the person's provider identity, or an application whose sign-in runs only through the provider), then press Enter:\n",
+		d.caseID, r.Kind, r.Id, withEmail(email), key)
+	for {
+		line, err := d.readLine(ctx, prompt, false)
+		if err != nil {
+			return "", fmt.Errorf("the case could not be run: %w", err)
+		}
+		switch strings.ToLower(line) {
+		case PasswordSet, PasswordNone:
+			return strings.ToLower(line), nil
+		}
+		prompt = "membcons-conformance: type set or none, or a line that starts with skip:\n"
+	}
 }
 
 func (d stdinDriver) TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {

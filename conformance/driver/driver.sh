@@ -40,7 +40,7 @@
 # started, so a command it ran may still finish after the case has failed. Whatever the
 # program writes on standard error is part of the failure, so say there what went wrong;
 # never write a code, a secret or a credential there. Only show-code, count-held,
-# try-access, try-other-access and account-state write on standard output.
+# try-access, try-other-access, set-password and account-state write on standard output.
 #
 # MEMBCONS_CASE is the identifier of the case that asks; for the first pull code, which
 # the suite gives before any case runs, it is "pairing".
@@ -265,12 +265,18 @@ set-password)
 	# act writes and nothing else: no copy of the password or its hash in a file or table
 	# the connector made, or in a spare column of the application's own row. Keep the new
 	# password in the file where open-access keeps the account's own secret, in place of
-	# that secret, so that the next try-access fresh signs in with it; print nothing, and
-	# show it nowhere. The suite then turns the switch on again, and the sign-in with the
-	# new password must work: coming back on takes off what going off put in place and
-	# sets no password. Where the application lets the person in with a password set while
-	# the switch is off, as one that locks a password by marking it does, the suite makes
-	# no try before the switch is on. Exit 3 when you cannot set the password.
+	# that secret, so that the next try-access fresh signs in with it; print one line,
+	# set, and show the password nowhere. Print none, and set nothing, when the account has
+	# no password an administrator sets: an account bound to the person's provider
+	# identity, or an application whose sign-in runs only through the provider. The suite
+	# then leaves out the rest of this round and says so on its standard error. When you
+	# print set, the suite turns the switch on again, and the sign-in with the new
+	# password must work: coming back on takes off what going off put in place and sets no
+	# password. Where the application lets the person in with a password set while the
+	# switch is off, as one that locks a password by marking it does, the suite makes no
+	# try before the switch is on. Exit 3 when you cannot set the password, which fails the
+	# case; none is for an account that has no password to set, not for one you cannot
+	# reach.
 	not_written set-password
 	;;
 

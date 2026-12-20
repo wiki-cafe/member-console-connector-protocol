@@ -156,7 +156,10 @@ func (c *controlled) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			ans.Out = state + "\n"
 		}
 	case "set-password":
-		err = c.conn.SetPassword(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3])
+		var got string
+		if got, err = c.conn.SetPassword(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3]); err == nil {
+			ans.Out = got + "\n"
+		}
 	case "open-access":
 		err = c.conn.OpenAccess(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3])
 	case "try-access":

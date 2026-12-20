@@ -415,6 +415,7 @@ func (s *sidecarRun) control(stub *Stub) http.Handler {
 				}
 				k.secret = secret
 				kept[v[0]+"/"+v[1]+"/"+v[3]] = k
+				ans.Out = "set\n"
 			}
 		case "account-state":
 			if want(4) {

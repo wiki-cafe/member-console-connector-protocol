@@ -4,6 +4,7 @@ package suite
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"strings"
@@ -34,8 +35,8 @@ type (
 	cannotSetPasswords struct{ *fixture.Connector }
 )
 
-func (cannotSetPasswords) SetPassword(context.Context, *v0_1.Recipient, string, string) error {
-	return errors.New("the case could not be run: the driver program cannot set a password")
+func (cannotSetPasswords) SetPassword(context.Context, *v0_1.Recipient, string, string) (string, error) {
+	return "", errors.New("the case could not be run: the driver program cannot set a password")
 }
 
 func (alwaysNo) TryAccess(context.Context, *v0_1.Recipient, string, string, bool) (bool, error) {
@@ -359,6 +360,39 @@ func TestADriverThatCannotSetAPasswordFailsTheAccessCase(t *testing.T) {
 	})
 	if res.Outcome != Failed || !strings.Contains(res.Message, "cannot set a person's password as the application's administrator does") {
 		t.Errorf("a driver with no password setter: %s: %s", res.Outcome, res.Message)
+	}
+}
+
+// noPasswordToSet is a driver whose account has no password an administrator sets, as an
+// account bound to the person's provider identity has none.
+type noPasswordToSet struct{ *fixture.Connector }
+
+func (noPasswordToSet) SetPassword(context.Context, *v0_1.Recipient, string, string) (string, error) {
+	return PasswordNone, nil
+}
+
+// A driver that says the account has no password an administrator sets leaves out the second
+// round, so that a connector that is correct for such an account passes, and the suite tells
+// the author what it left out; a connector that writes back the password it kept passes too,
+// since no round tests it, which the driver's answer accepts.
+func TestADriverWithNoPasswordToSetSkipsTheSecondRound(t *testing.T) {
+	for _, faults := range []fixture.Faults{{}, {RestoresThePasswordItSavedWhenASwitchComesBackOn: true}} {
+		cfg, o, conn := startReference(t, Push, func(got string) bool { return got == accessCase }, faults)
+		o.Driver = noPasswordToSet{conn}
+		var notes bytes.Buffer
+		o.Stderr = &notes
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		rep, err := Run(ctx, cfg, o)
+		cancel()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rep.Results) != 1 || rep.Results[0].Outcome != Passed {
+			t.Fatalf("%+v: %+v", faults, rep.Results)
+		}
+		if !strings.Contains(notes.String(), "answered none to set-password") {
+			t.Errorf("%+v: the suite left the second round out without saying so: %q", faults, notes.String())
+		}
 	}
 }
 

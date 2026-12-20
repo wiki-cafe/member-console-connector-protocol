@@ -586,7 +586,7 @@ func author(t *testing.T, conn *fixture.Connector, stderr io.Reader, stdin io.Wr
 				derr = conn.OpenAccess(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3], m[4])
 			case strings.HasPrefix(what, "set, in the application"):
 				m := setPass.FindStringSubmatch(what)
-				derr = conn.SetPassword(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3], m[4])
+				answer, derr = conn.SetPassword(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3], m[4])
 			case strings.HasPrefix(what, "say what the application holds of the account"):
 				m := acctState.FindStringSubmatch(what)
 				answer, derr = conn.AccountState(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3], m[4])

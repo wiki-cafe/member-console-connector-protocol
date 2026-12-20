@@ -348,7 +348,11 @@ program answer in place of a person. The requests are:
   as the account's own secret in place of the old one, and sign in anew with it: it must
   work, since coming back on takes off what going off put in place and sets no password,
   and a connector that writes back the password it saved when the switch went off overwrites
-  the one the administrator set;
+  the one the administrator set. Say `none` to the request to set a password when the
+  account has no password an administrator sets, as an account bound to the person's
+  provider identity has none, or an application whose sign-in runs only through the
+  provider: the suite then leaves out the rest of this round and says so on its standard
+  error;
 
   What coming back on needs is kept in the application, wherever the connector would
   otherwise keep it: a connector that keeps it only in its own store, or in a table it made,
@@ -447,14 +451,15 @@ verbs and their values are:
 | `count-held` | `KIND ID EMAIL KEY` | print how many things the application holds for the recipient under `KEY`, the accounts, instances or objects the key made, on or off |
 | `open-access` | `KIND ID EMAIL KEY` | while the switch `KEY` is on for the recipient, open the account's own sign-in the way the connector's documentation says the person gets it (where that is the administrator setting the first password, set it as the administrator does), and keep the secret and a credential in use |
 | `try-other-access` | `KIND ID EMAIL KEY` | try the act `KEY` allows with the other way in `open-access` kept, a feed client's password, an application password or a key, which is neither the account's own sign-in nor a session; print `yes`, `no`, or `none` when the application issues no such way in |
-| `set-password` | `KIND ID EMAIL KEY` | while the switch `KEY` is off for the recipient, set a new password for the account as the application's administrator sets one, write what that act writes and nothing else, and keep it as the account's own secret in place of the one `open-access` kept |
+| `set-password` | `KIND ID EMAIL KEY` | while the switch `KEY` is off for the recipient, set a new password for the account as the application's administrator sets one, write what that act writes and nothing else, and keep it as the account's own secret in place of the one `open-access` kept; print `set`, or `none` when the account has no password an administrator sets |
 | `account-state` | `KIND ID EMAIL KEY` | print `gone`, `identified` or `anonymous` for the account `open-access` noted, found by the application's own identifier of it and not by `EMAIL` |
 | `try-access` | `KIND ID EMAIL KEY MODE` | try the act `KEY` allows, with the kept credential (`MODE` `kept`) or by signing in anew with the kept secret (`fresh`); print `yes` or `no` |
 
 `make-account` is asked by the case of an account made by hand and by the case of nothing
 taken out for lack of a record, which makes a second person by hand; a driver that does not
 answer it fails both. `try-other-access` is asked by the access case alone, and `set-password` by
-the access case alone, for its second round; a driver that does not answer them fails the case.
+the access case alone, for its second round; a driver that does not answer them fails the case,
+and one that answers `none` to `set-password` leaves that round out.
 `account-state` is asked by the two cases of a forget; a driver that does not answer it fails
 them, and they also ask `open-access` and `try-access`, and the second asks `make-account`.
 `count-held`, `open-access` and `try-access` are asked by the access case, by the two cases
@@ -473,7 +478,8 @@ account's own secret and the credential in a file only the program reads, found 
 application's own identifier of the account, which `account-state` finds the account by and
 `try-access` finds it by once a forget has taken the email address off. It exits 3 when the
 application issues no way to act through the key, which fails the case. `set-password`
-replaces the secret in that file and prints nothing. `try-other-access` makes the same
+replaces the secret in that file and prints `set`, or prints `none` and changes nothing when
+the account has no password an administrator sets. `try-other-access` makes the same
 request with the other way in, and prints `yes`, `no` or `none`. `try-access` makes the recipient's own request,
 with the credential (`kept`) or after a fresh sign-in with the account's own secret
 (`fresh`), and prints one line, `yes` when the application did the act and `no` when it
@@ -493,8 +499,8 @@ The program's exit status says what happened:
 Any other status, output that is not what the verb needs, and a request that takes longer
 than `--driver-timeout` (five minutes by default) fail the case. A request that times out
 kills the program and not what the program started, so a command it ran may still finish
-after the case has failed. Only `show-code`, `count-held`, `try-access`, `try-other-access` and `account-state` need
-standard output, and it is read for those five alone. What
+after the case has failed. Only `show-code`, `count-held`, `try-access`, `try-other-access`, `set-password` and
+`account-state` need standard output, and it is read for those six alone. What
 the program wrote on standard error, the last two kilobytes of it, is part of the failure,
 with every code the suite gave it left out. A program that starts the connector must leave
 it detached, with its output in a file: a connector still holding the program's output is cut
