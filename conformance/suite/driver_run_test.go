@@ -145,6 +145,11 @@ func (c *controlled) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if n, err = c.conn.CountHeld(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3]); err == nil {
 			ans.Out = strconv.FormatInt(n, 10) + "\n"
 		}
+	case "try-sign-in":
+		var worked bool
+		if worked, err = c.conn.TrySignIn(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3]); err == nil {
+			ans.Out = map[bool]string{true: "yes\n", false: "no\n"}[worked]
+		}
 	case "try-other-access":
 		var got string
 		if got, err = c.conn.TryOtherAccess(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3]); err == nil {
@@ -155,9 +160,9 @@ func (c *controlled) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if state, err = c.conn.AccountState(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3]); err == nil {
 			ans.Out = state + "\n"
 		}
-	case "set-password":
+	case "replace-secret":
 		var got string
-		if got, err = c.conn.SetPassword(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3]); err == nil {
+		if got, err = c.conn.ReplaceSecret(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3]); err == nil {
 			ans.Out = got + "\n"
 		}
 	case "open-access":
@@ -275,37 +280,42 @@ func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
 			// credential and a fresh sign-in tried twice, while the switch is on and once it is off.
 			// The access case tries twice more for each of the two kinds, by a fresh sign-in after
 			// the connector lost its store with the switch off and after the switch came back on,
-			// and once more after the administrator set a password and the switch came back on a
-			// second time. The case of an account made by hand opens access once, and
-			// tries it twice before the first record and twice after each of the two records that
-			// hold only a switch that is off.
+			// and once after the second record that turns the switch off, before the secret is
+			// replaced, and once after the switch came back on a second time. The case of an account
+			// made by hand opens access once, and tries it twice before the first record and twice
+			// after each of the two records that hold only a switch that is off.
 			const offOnlyCase = "connector-obligations/off-only-record-links-no-account"
 			if got := caseOf("make-account"); got != offOnlyCase {
 				t.Errorf("make-account came for %q", got)
 			}
-			if n := len(ctl.calls("open-access")); n != 5 {
-				t.Errorf("open-access was sent %d times, want 5", n)
+			if n := len(ctl.calls("open-access")); n != 9 {
+				t.Errorf("open-access was sent %d times, want 9", n)
 			}
 			tries := ctl.calls("try-access")
-			if len(tries) != 22 {
-				t.Errorf("try-access was sent %d times, want 22", len(tries))
+			if len(tries) != 25 {
+				t.Errorf("try-access was sent %d times, want 25", len(tries))
 			}
-			if got := caseOf("set-password"); got != accessCase {
-				t.Errorf("set-password came for %q", got)
+			if got := caseOf("replace-secret"); got != accessCase {
+				t.Errorf("replace-secret came for %q", got)
 			}
-			// The two cases of a forget open access once each and try the made-by-hand account once
-			// after the forget; each asks what the application holds of the account once.
+			// The case of the account the connection made opens access for two people, one forgotten
+			// after the connector lost its store and one while it keeps it, and the case of the
+			// account made by hand opens it once; each account is asked about once.
 			// The access case tries the other way in three times for each of the two kinds of
 			// recipient: while the switch is on, after the record that turns it off and after the
 			// connector lost its store.
 			if n := len(ctl.calls("try-other-access")); n != 6 {
 				t.Errorf("try-other-access was sent %d times, want 6", n)
 			}
-			if n := len(ctl.calls("account-state")); n != 2 {
-				t.Errorf("account-state was sent %d times, want 2", n)
+			if n := len(ctl.calls("account-state")); n != 6 {
+				t.Errorf("account-state was sent %d times, want 6", n)
 			}
-			if n := len(ctl.calls("set-password")); n != 2 {
-				t.Errorf("set-password was sent %d times, want 2", n)
+			// The case of the account made by hand tries the person's own sign-in alone, once.
+			if n := len(ctl.calls("try-sign-in")); n != 3 {
+				t.Errorf("try-sign-in was sent %d times, want 3", n)
+			}
+			if n := len(ctl.calls("replace-secret")); n != 2 {
+				t.Errorf("replace-secret was sent %d times, want 2", n)
 			}
 			for _, c := range tries {
 				if len(c.Values) != 5 || (c.Values[4] != "kept" && c.Values[4] != "fresh") {
@@ -323,8 +333,8 @@ func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
 			}
 			// The access case counts the tested key once with the switch on and once after it
 			// went off, for each of the two kinds of recipient.
-			if byCase[accessCase] != 4 {
-				t.Errorf("the access case counted %d times, want 4", byCase[accessCase])
+			if byCase[accessCase] != 6 {
+				t.Errorf("the access case counted %d times, want 6", byCase[accessCase])
 			}
 			// The case of an account made by hand counts before the records, after each of the two
 			// that hold only a switch that is off, and after the record that turns the switch on.
@@ -364,8 +374,8 @@ func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
 				}
 			}
 			kept := conn.KeptSecrets()
-			if len(kept) != 10 {
-				t.Errorf("the driver kept %d credentials, want a secret and a session for each of five recipients", len(kept))
+			if len(kept) != 18 {
+				t.Errorf("the driver kept %d credentials, want a secret and a session for each of nine recipients", len(kept))
 			}
 			for _, secret := range kept {
 				if strings.Contains(text, strings.ToLower(secret)) {

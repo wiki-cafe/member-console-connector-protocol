@@ -97,6 +97,8 @@ func (f Faults) forgetQuirk() string {
 		return quirkDeletesAnyAccount
 	case f.DetachesAnAccountItDidNotMakeOnForget:
 		return quirkDetachesAnyAccount
+	case f.DropsTheNoteOfAnAccountItMadeWhileItsStoreIsKept:
+		return quirkDropsTheNoteWhileTheStoreIsKept
 	case f.KeepsTheLockOfAnAccountItDidNotMakeOnForget:
 		return quirkKeepsTheLocks
 	case f.KeepsTheAccountItMadeWhereOnForgetIsDelete:
@@ -758,12 +760,89 @@ type forgettingWrongly struct {
 	a          *Application
 	connection string
 	quirk      string
-	lost       bool
 }
 
 func (f forgettingWrongly) Forget(_ context.Context, r *v0_1.Recipient) error {
-	f.a.forget(f.connection, r, f.quirk, f.lost)
+	f.a.forget(f.connection, r, f.quirk)
 	return nil
+}
+
+// switchHistory is what a connector remembers of each switch it carried out: how many times it
+// went off after it was on, and whether the last record turned it on.
+type switchHistory struct {
+	mu  sync.Mutex
+	off map[string]int
+	on  map[string]bool
+}
+
+// wentOff notes a record that turns the switch off and says how many times it has gone off
+// after it was on, this one included.
+func (h *switchHistory) wentOff(connection string, r *v0_1.Recipient, key string) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	k := accountKey(connection, r) + "/" + key
+	if h.off == nil {
+		h.off, h.on = map[string]int{}, map[string]bool{}
+	}
+	if h.on[k] || h.off[k] == 0 {
+		h.off[k]++
+	}
+	h.on[k] = false
+	return h.off[k]
+}
+
+func (h *switchHistory) wentOn(connection string, r *v0_1.Recipient, key string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.off == nil {
+		h.off, h.on = map[string]int{}, map[string]bool{}
+	}
+	h.on[accountKey(connection, r)+"/"+key] = true
+}
+
+// closingNothingTheSecondTime is an application whose connector carries the record that turns a
+// switch off out as a correct one does the first time, and the second time, after the switch
+// went on again, records the entry and ends nothing the person holds through it.
+type closingNothingTheSecondTime struct {
+	applyloop.Application
+	a          *Application
+	offs       *switchHistory
+	connection string
+}
+
+func (x closingNothingTheSecondTime) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
+	if e.Kind != decode.KindSwitch {
+		return x.Application.Carry(ctx, r, e)
+	}
+	if e.Granted {
+		x.offs.wentOn(x.connection, r, e.Key)
+		return x.Application.Carry(ctx, r, e)
+	}
+	if x.offs.wentOff(x.connection, r, e.Key) < 2 {
+		return x.Application.Carry(ctx, r, e)
+	}
+	// What the person holds, as it stands, is put back once the entry is recorded.
+	x.a.mu.Lock()
+	var saved access
+	var had bool
+	if acc := x.a.accounts[accountKey(x.connection, r)]; acc != nil && acc.access[e.Key] != nil {
+		saved, had = *acc.access[e.Key], true
+		saved.sessions = map[string]bool{}
+		for s, v := range acc.access[e.Key].sessions {
+			saved.sessions[s] = v
+		}
+	}
+	x.a.mu.Unlock()
+	n, err := x.Application.Carry(ctx, r, e)
+	if had {
+		x.a.mu.Lock()
+		if acc := x.a.accounts[accountKey(x.connection, r)]; acc != nil {
+			restored := saved
+			acc.access[e.Key] = &restored
+		}
+		x.a.mu.Unlock()
+	}
+	return n, err
 }
 
 // copySet is what a connector keeps in its own store when it saves a password there: the
@@ -944,6 +1023,26 @@ func (u unlinkingAndEnding) Link(ctx context.Context, r *v0_1.Recipient, id appl
 		u.a.switchOffAccount(u.connection, r)
 	}
 	return u.Application.Link(ctx, r, id, entries)
+}
+
+// notingEveryLinkAsMade is an application whose connector, once it lost its store, notes as
+// made each account it links again.
+type notingEveryLinkAsMade struct {
+	applyloop.Application
+	a          *Application
+	connection string
+}
+
+func (n notingEveryLinkAsMade) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
+	res, err := n.Application.Link(ctx, r, id, entries)
+	if err == nil && res.Link == applyloop.Linked {
+		n.a.mu.Lock()
+		if acc := n.a.accounts[accountKey(n.connection, r)]; acc != nil && acc.noteLost {
+			acc.noted = true
+		}
+		n.a.mu.Unlock()
+	}
+	return res, err
 }
 
 // makingNoAccount is an application whose connector makes no account for a person: a record

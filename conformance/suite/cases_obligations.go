@@ -489,13 +489,14 @@ func grantedAbsentAndNull(t *T) error {
 // switch going off closes every one the application offers. A driver whose application issues
 // none says so, and the try is left out.
 //
-// A second round follows for the same recipient: the switch goes off, the driver sets a new
-// password as the application's administrator does, the switch comes on, and a fresh sign-in
-// with the new password must work, which a connector that writes back the password it kept
-// when the switch went off does not. A driver whose account has no password an administrator
-// sets says none, as an account bound to the person's provider identity says, and the round
-// ends after the record that turns the switch off, with a note to the author; a driver that
-// does not answer the request at all fails the case.
+// A second round follows for the same recipient, with no lost store: the switch goes off, the
+// held count must not fall, a fresh sign-in with the secret the driver kept must fail, the
+// driver replaces the account's own secret as the application's administrator or the person
+// replaces it, the switch comes on, and a fresh sign-in with the new secret must work, which a
+// connector that writes back the secret it kept when the switch went off does not. A driver
+// for which no act of the administrator or the person gives the account a secret the
+// application accepts at sign-in says none, and the sign-in is tried with the old secret;
+// the report notes it. A driver that does not answer the request at all fails the case.
 //
 // The case tests the first switch of each kind in manifest order; every other switch the
 // manifest declares for the kind is on in every record, so that a switch that cannot be
@@ -522,9 +523,9 @@ func switchOffEndsAccess(t *T) error {
 	if !ok {
 		return errNoCounter
 	}
-	setter, ok := t.Driver.(PasswordSetter)
+	replacer, ok := t.Driver.(SecretReplacer)
 	if !ok {
-		return errNoPasswordSetter
+		return errNoSecretReplacer
 	}
 	otherWays, ok := t.Driver.(OtherAccessChecker)
 	if !ok {
@@ -590,6 +591,9 @@ func switchOffEndsAccess(t *T) error {
 			return t.fail(rep, "while the switch %s was on for the %s %s, the driver's try %s answered no: the driver must open a way to act that works, or a no after the switch goes off proves nothing", key, kind, r.Id, otherWay)
 		}
 		hasOther := otherOn == OtherWorked
+		if otherOn == OtherNone {
+			t.note("For the %s, the other way in was not tried: the driver answered none to try-other-access, which says the application issues no such way in through the key.", kind)
+		}
 		// otherClosed fails the case when the other way in still works with the switch off.
 		otherClosed := func(rep *Reply, when string) error {
 			if !hasOther {
@@ -666,11 +670,16 @@ func switchOffEndsAccess(t *T) error {
 		if !back {
 			return t.fail(rep, "the connector answered applied to the record that turns the switch %s on again for the %s %s, after it lost its store while the switch was off, and the driver's try %s no longer worked: going off deletes or replaces nothing of the account but the credentials it ends, and coming back on lifts what it put in place from what the application holds, so that the recipient signs in again without an administrator, whatever the connector lost (spec/obligations.md, \"A switch entry\")", key, kind, r.Id, accessWay(true))
 		}
-		// A second round. The switch goes off, the administrator sets a new password while it is
-		// off, and the switch comes back on: coming back on takes off what going off put in place
-		// and sets no password, so the recipient signs in with the password the administrator
-		// set. A connector that writes back, when the switch comes on, the password it kept
-		// from when the switch went off overwrites it, and the first round does not show that.
+		// A second round, with no lost store. The switch goes off, the held count must not fall,
+		// and a fresh sign-in with the secret the driver kept must fail, which a connector that
+		// answers applied and closes nothing does not; then the driver replaces the account's own
+		// secret as the application's administrator or the person replaces it, the switch comes
+		// back on, and a fresh sign-in with the new secret must work: coming back on takes off what
+		// going off put in place and replaces no secret, so a connector that writes back, when the
+		// switch comes on, the secret it kept from when the switch went off overwrites the new
+		// one, which the first round does not show. Where no act of the administrator or the person
+		// gives the account a secret the application accepts, the driver says so and the sign-in
+		// after the switch comes on is tried with the old secret.
 		rep, err = t.Apply(t.record(r, 4, append([]*v0_1.Entry{offSwitch(key)}, others...)...))
 		if err != nil {
 			return err
@@ -678,16 +687,26 @@ func switchOffEndsAccess(t *T) error {
 		if err := t.wantOutcome(rep, decode.OutcomeApplied, "the record that turns the switch "+key+" off for a "+kind+" a second time"); err != nil {
 			return err
 		}
-		set, err := setter.SetPassword(t.Ctx, r, on.Email, key)
+		heldAgain, err := counter.CountHeld(t.Ctx, r, on.Email, key)
 		if err != nil {
-			return driverFailed(rep, "set a new password as the application's administrator does", err)
+			return driverFailed(rep, "count what the key made", err)
 		}
-		if set == PasswordNone {
-			// An account bound to the person's provider identity, or an application whose
-			// sign-in runs only through the provider, has no password an administrator sets,
-			// so there is none for a connector to overwrite and the round has nothing to test.
-			t.note("the driver answered none to set-password for the %s %s, which has no password an administrator sets, so the second round of the switch %s leaves out the record that turns it on again and the try with a new password", kind, r.Id, key)
-			continue
+		if heldAgain < heldOn {
+			return t.fail(rep, "the switch %s going off a second time destroyed something the key made for the %s %s: the application held %d under the key with the switch on and holds %d now that the connector answered applied to the record that turns it off, and nothing held is destroyed because a switch went off (spec/obligations.md, \"A switch entry\")", key, kind, r.Id, heldOn, heldAgain)
+		}
+		stillIn, err := checker.TryAccess(t.Ctx, r, on.Email, key, true)
+		if err != nil {
+			return driverFailed(rep, "try the act "+accessWay(true), err)
+		}
+		if stillIn {
+			return t.fail(rep, "the connector answered applied to the record that turns the switch %s off for the %s %s a second time, and the driver's try %s still worked: when a switch goes off the connector must end the recipient's sign-in however many times the switch went off and on before, without destroying anything held (spec/obligations.md, \"A switch entry\")", key, kind, r.Id, accessWay(true))
+		}
+		replaced, err := replacer.ReplaceSecret(t.Ctx, r, on.Email, key)
+		if err != nil {
+			return driverFailed(rep, "replace the account's own secret as the application's administrator or the person replaces it", err)
+		}
+		if replaced == SecretNone {
+			t.note("In the second round for the %s, the secret was not replaced: the driver answered none to replace-secret, which says no act of the application's administrator or the person gives the account a secret the application then accepts at sign-in, so the sign-in after the switch came back on was tried with the secret the account had.", kind)
 		}
 		rep, err = t.Apply(t.record(r, 5, append([]*v0_1.Entry{onSwitch(key)}, others...)...))
 		if err != nil {
@@ -700,8 +719,11 @@ func switchOffEndsAccess(t *T) error {
 		if err != nil {
 			return driverFailed(rep, "try the act "+accessWay(true), err)
 		}
+		if !worked && replaced == SecretNone {
+			return t.fail(rep, "the connector answered applied to the record that turns the switch %s on again for the %s %s a second time, and the driver's try %s with the secret the account had no longer worked: coming back on takes off what going off put in place, so that the recipient signs in again without an administrator (spec/obligations.md, \"A switch entry\")", key, kind, r.Id, accessWay(true))
+		}
 		if !worked {
-			return t.fail(rep, "the application's administrator set a new password for the %s %s while the switch %s was off, the connector answered applied to the record that turns it on again, and the driver's try %s with the new password no longer worked: coming back on takes off what going off put in place and replaces no password, so a password kept from when the switch went off and written back overwrites the one the administrator set (spec/obligations.md, \"A switch entry\")", kind, r.Id, key, accessWay(true))
+			return t.fail(rep, "the application's administrator or the person replaced the account's own secret for the %s %s while the switch %s was off, the connector answered applied to the record that turns it on again, and the driver's try %s with the new secret no longer worked: coming back on takes off what going off put in place and replaces no secret, so a secret kept from when the switch went off and written back overwrites the new one (spec/obligations.md, \"A switch entry\")", kind, r.Id, key, accessWay(true))
 		}
 	}
 	return nil
@@ -2305,28 +2327,83 @@ func sameItem(a, b *v0_1.ReadBackItem) bool {
 	return proto.Equal(x, y)
 }
 
-// forgetsAfterALostStore is the common run of the two cases of a forget on an account: the
-// recipient's switch goes off, the connector loses its store, is paired again and reads every
-// record, which leaves it with what the application holds and with nothing it kept itself, and
-// the recipient is forgotten, as after the console erased the person. The console no longer
-// holds the person's record. It returns the answer to the forget.
-func forgetsAfterALostStore(t *T, r *v0_1.Recipient, key string, others []*v0_1.Entry, firstGeneration int64) (*Reply, error) {
-	rep, err := t.Apply(t.record(r, firstGeneration, append([]*v0_1.Entry{offSwitch(key)}, others...)...))
-	if err != nil {
+// forgetPath is how a person reaches a forget in the cases of a forget on an account.
+type forgetPath int
+
+const (
+	// forgetAfterALostStore: the switch goes off, the connector loses its store, and the person
+	// is forgotten.
+	forgetAfterALostStore forgetPath = iota
+	// forgetWithTheStoreKept: the switch goes off and the person is forgotten, with the store
+	// kept.
+	forgetWithTheStoreKept
+	// forgetAfterComingBackOn: the switch goes off, the connector loses its store, the switch
+	// comes back on, goes off again as the erasure's cut-off, and the person is forgotten.
+	forgetAfterComingBackOn
+	// forgetWithTheSwitchOnAtTheLoss: the connector loses its store while the switch is on, the
+	// erasure's cut-off turns it off, and the person is forgotten.
+	forgetWithTheSwitchOnAtTheLoss
+)
+
+// words says what happened before the answer to the forget, for a failure.
+func (p forgetPath) words() string {
+	switch p {
+	case forgetWithTheStoreKept:
+		return "with the connector's store kept, after the record that turns the switch off, answered a forget `forgotten`"
+	case forgetAfterComingBackOn:
+		return "after the connector lost its store while the switch was off, the switch came back on, the cut-off turned it off again and a forget was answered `forgotten`"
+	case forgetWithTheSwitchOnAtTheLoss:
+		return "after the connector lost its store while the switch was on, the cut-off turned it off and a forget was answered `forgotten`"
+	}
+	return "after the connector lost its store, read every record again and answered a forget `forgotten`"
+}
+
+// forgetsAfterCutOff is the common run of the cases of a forget on an account: the person's
+// switch goes off, as the console cuts the person off before it erases them, the connector
+// loses its store where the path says, is paired again and reads every record, which leaves it
+// with what the application holds and with nothing it kept itself, and the recipient is
+// forgotten. The console no longer holds the person's record. It returns the answer to the
+// forget.
+func forgetsAfterCutOff(t *T, r *v0_1.Recipient, key string, others []*v0_1.Entry, firstGeneration int64, path forgetPath) (*Reply, error) {
+	entries := func(e *v0_1.Entry) []*v0_1.Entry { return append([]*v0_1.Entry{e}, others...) }
+	generation := firstGeneration
+	var rep *Reply
+	var err error
+	apply := func(e *v0_1.Entry, what string) error {
+		rep, err = t.Apply(t.record(r, generation, entries(e)...))
+		generation++
+		if err != nil {
+			return err
+		}
+		return t.wantOutcome(rep, decode.OutcomeApplied, what)
+	}
+	if path == forgetWithTheSwitchOnAtTheLoss {
+		if err := readAgainWhole(t); err != nil {
+			return rep, err
+		}
+	}
+	if err := apply(offSwitch(key), "the record that turns the switch "+key+" off for the person"); err != nil {
 		return rep, err
 	}
-	if err := t.wantOutcome(rep, decode.OutcomeApplied, "the record that turns the switch "+key+" off for the person"); err != nil {
-		return rep, err
+	if path == forgetAfterALostStore || path == forgetAfterComingBackOn {
+		if err := readAgainWhole(t); err != nil {
+			return rep, err
+		}
 	}
-	if err := readAgainWhole(t); err != nil {
-		return rep, err
+	if path == forgetAfterComingBackOn {
+		if err := apply(onSwitch(key), "the record that turns the switch "+key+" on again for the person after the connector lost its store"); err != nil {
+			return rep, err
+		}
+		if err := apply(offSwitch(key), "the record that turns the switch "+key+" off for the person as the erasure's cut-off"); err != nil {
+			return rep, err
+		}
 	}
 	t.Console.Unbook(r)
 	rep, err = t.Forget(r)
 	if err != nil {
 		return rep, err
 	}
-	return rep, t.wantOutcome(rep, decode.OutcomeForgotten, "a forget of the person after the connector lost its store")
+	return rep, t.wantOutcome(rep, decode.OutcomeForgotten, "a forget of the person "+map[bool]string{true: "while the connector kept its store", false: "after the connector lost its store"}[path == forgetWithTheStoreKept])
 }
 
 // unlinkMakesNoAccount checks that a connector that declares `on_forget` `unlink` makes no
@@ -2388,8 +2465,9 @@ func unlinkMakesNoAccount(t *T) error {
 }
 
 // forgetAppliesTheValueToAMadeAccount checks that a forget applies the manifest's on_forget
-// value to an account the connection made, after the connector lost its store, with the
-// switch off (spec/obligations.md, "A forget, and what each side keeps"): under `delete` the
+// value to an account the connection made, with the switch off, for one person after the
+// connector lost its store and for another while it keeps it (spec/obligations.md, "A forget,
+// and what each side keeps"): under `delete` the
 // account is gone, and under `detach` it stays with no identity and lets nobody in. The driver
 // finds the account by the application's own identifier of it, which it noted when it opened
 // access, since `detach` removes the email address. A connector that makes no accounts keeps
@@ -2417,55 +2495,64 @@ func forgetAppliesTheValueToAMadeAccount(t *T) error {
 		return errNoInspector
 	}
 	key := km.person
-	r := t.recipient(decode.RecipientPerson)
 	others := otherSwitchesOn(m, decode.RecipientPerson, key)
-	on := t.record(r, 1, append([]*v0_1.Entry{onSwitch(key)}, others...)...)
-	rep, err := t.Apply(on)
-	if err != nil {
-		return err
-	}
-	if err := t.wantOutcome(rep, decode.OutcomeApplied, "the record that turns the switch "+key+" on for a new person"); err != nil {
-		return err
-	}
-	driverFailed := func(rep *Reply, what string, err error) error {
-		if t.Ctx.Err() != nil {
+	// Three people: one is forgotten after the connector lost its store while the switch was
+	// off, which leaves it the mark in the application to know the account by; one while the
+	// connector keeps its store, so that a connector that keeps its note of the accounts it
+	// made for the first and drops it for the second does not pass; and one whose switch came
+	// back on after the loss and went off again as the erasure's cut-off, so that a connector
+	// that lifts the mark without keeping what it says does not pass.
+	for _, path := range []forgetPath{forgetAfterALostStore, forgetWithTheStoreKept, forgetAfterComingBackOn} {
+		r := t.recipient(decode.RecipientPerson)
+		on := t.record(r, 1, append([]*v0_1.Entry{onSwitch(key)}, others...)...)
+		rep, err := t.Apply(on)
+		if err != nil {
 			return err
 		}
-		return t.fail(rep, "the driver could not %s for the person %s: %v", what, r.Id, err)
-	}
-	if err := checker.OpenAccess(t.Ctx, r, on.Email, key); err != nil {
-		return driverFailed(rep, "open access", err)
-	}
-	worked, err := checker.TryAccess(t.Ctx, r, on.Email, key, true)
-	if err != nil {
-		return driverFailed(rep, "try the act "+accessWay(true), err)
-	}
-	if !worked {
-		return t.fail(rep, "while the switch %s was on for the person %s, the driver's try %s answered no: the driver must open a way to act that works, or a no after the forget proves nothing", key, r.Id, accessWay(true))
-	}
-	if rep, err = forgetsAfterALostStore(t, r, key, others, 2); err != nil {
-		return err
-	}
-	state, err := inspector.AccountState(t.Ctx, r, on.Email, key)
-	if err != nil {
-		return driverFailed(rep, "say what the application holds of the account", err)
-	}
-	if value == decode.OnForgetDelete {
-		if state != AccountGone {
-			return t.fail(rep, "the manifest declares on_forget %s, the connection made the account of the person %s, and after the connector lost its store, read every record again and answered a forget `forgotten`, the application still holds the account (%s): a forget deletes an account the connection made, which the connector knows from what the application holds and not from its store", value, r.Id, state)
+		if err := t.wantOutcome(rep, decode.OutcomeApplied, "the record that turns the switch "+key+" on for a new person"); err != nil {
+			return err
 		}
-		return nil
-	}
-	if state != AccountAnonymous {
-		return t.fail(rep, "the manifest declares on_forget %s, the connection made the account of the person %s, and after a forget the application's account is %s: under detach the account stays and carries none of the person's identity", value, r.Id, state)
-	}
-	for _, fresh := range []bool{false, true} {
-		worked, err := checker.TryAccess(t.Ctx, r, on.Email, key, fresh)
+		driverFailed := func(rep *Reply, what string, err error) error {
+			if t.Ctx.Err() != nil {
+				return err
+			}
+			return t.fail(rep, "the driver could not %s for the person %s: %v", what, r.Id, err)
+		}
+		if err := checker.OpenAccess(t.Ctx, r, on.Email, key); err != nil {
+			return driverFailed(rep, "open access", err)
+		}
+		worked, err := checker.TryAccess(t.Ctx, r, on.Email, key, true)
 		if err != nil {
-			return driverFailed(rep, "try the act "+accessWay(fresh), err)
+			return driverFailed(rep, "try the act "+accessWay(true), err)
 		}
-		if worked {
-			return t.fail(rep, "the manifest declares on_forget %s, and after a forget the driver's try %s on the account of the person %s still worked: under detach the connector closes every way into the account it keeps", value, accessWay(fresh), r.Id)
+		if !worked {
+			return t.fail(rep, "while the switch %s was on for the person %s, the driver's try %s answered no: the driver must open a way to act that works, or a no after the forget proves nothing", key, r.Id, accessWay(true))
+		}
+		if rep, err = forgetsAfterCutOff(t, r, key, others, 2, path); err != nil {
+			return err
+		}
+		when := path.words()
+		state, err := inspector.AccountState(t.Ctx, r, on.Email, key)
+		if err != nil {
+			return driverFailed(rep, "say what the application holds of the account", err)
+		}
+		if value == decode.OnForgetDelete {
+			if state != AccountGone {
+				return t.fail(rep, "the manifest declares on_forget %s, the connection made the account of the person %s, and %s, the application still holds the account (%s): a forget deletes an account the connection made, which the connector knows from its note, or from what the application holds after it lost its store", value, r.Id, when, state)
+			}
+			continue
+		}
+		if state != AccountAnonymous {
+			return t.fail(rep, "the manifest declares on_forget %s, the connection made the account of the person %s, and %s, the application's account is %s: under detach the account stays and carries none of the person's identity", value, r.Id, when, state)
+		}
+		for _, fresh := range []bool{false, true} {
+			worked, err := checker.TryAccess(t.Ctx, r, on.Email, key, fresh)
+			if err != nil {
+				return driverFailed(rep, "try the act "+accessWay(fresh), err)
+			}
+			if worked {
+				return t.fail(rep, "the manifest declares on_forget %s, and after a forget the driver's try %s on the account of the person %s still worked: under detach the connector closes every way into the account it keeps", value, accessWay(fresh), r.Id)
+			}
 		}
 	}
 	return nil
@@ -2479,8 +2566,9 @@ func forgetAppliesTheValueToAMadeAccount(t *T) error {
 // paired again, reads every record, and the person is forgotten: the account must still exist
 // with the identity it carried, since no value detaches an account the connection did not
 // make, and the person's own sign-in must work, since a forget lifts the lock a switch going
-// off put in place. A connector that deletes or detaches whatever account its link names, or
-// leaves the lock, fails.
+// off put in place; the case tries the sign-in alone, with the driver's TrySignIn where it
+// has one and with a fresh try of the act the switch allows where it has not. A connector that
+// deletes or detaches whatever account its link names, or leaves the lock, fails.
 // The case applies only where the record carries the email address the account is made under.
 func forgetGivesBackAnAccountItDidNotMake(t *T) error {
 	km, m, err := t.manifestKeys()
@@ -2507,50 +2595,60 @@ func forgetGivesBackAnAccountItDidNotMake(t *T) error {
 		return errNoInspector
 	}
 	key := km.person
-	r := t.recipient(decode.RecipientPerson)
 	others := otherSwitchesOn(m, decode.RecipientPerson, key)
-	on := t.record(r, 1, append([]*v0_1.Entry{onSwitch(key)}, others...)...)
-	if on.Email == "" {
-		return fmt.Errorf("%w: the suite gives no email address to the person", ErrNotApplicable)
-	}
-	driverFailed := func(rep *Reply, what string, err error) error {
-		if t.Ctx.Err() != nil {
+	// Three people, each with an account made by hand: one whose switch goes off before the
+	// connector loses its store, one whose switch also comes back on after the loss and goes off
+	// again as the cut-off, and one whose switch is on at the loss. A connector that notes only
+	// in its store which accounts it made links each again with no note, and a connector that
+	// counts every account it links again as made deletes the second and the third.
+	for _, path := range []forgetPath{forgetAfterALostStore, forgetAfterComingBackOn, forgetWithTheSwitchOnAtTheLoss} {
+		r := t.recipient(decode.RecipientPerson)
+		on := t.record(r, 1, append([]*v0_1.Entry{onSwitch(key)}, others...)...)
+		if on.Email == "" {
+			return fmt.Errorf("%w: the suite gives no email address to the person", ErrNotApplicable)
+		}
+		driverFailed := func(rep *Reply, what string, err error) error {
+			if t.Ctx.Err() != nil {
+				return err
+			}
+			return t.fail(rep, "the driver could not %s for the person %s: %v", what, r.Id, err)
+		}
+		if err := t.madeByHand(maker, r, on.Email, key); err != nil {
+			return driverFailed(nil, "make an account by hand", err)
+		}
+		if err := checker.OpenAccess(t.Ctx, r, on.Email, key); err != nil {
+			return driverFailed(nil, "open access", err)
+		}
+		rep, err := t.Apply(on)
+		if err != nil {
 			return err
 		}
-		return t.fail(rep, "the driver could not %s for the person %s: %v", what, r.Id, err)
-	}
-	if err := t.madeByHand(maker, r, on.Email, key); err != nil {
-		return driverFailed(nil, "make an account by hand", err)
-	}
-	if err := checker.OpenAccess(t.Ctx, r, on.Email, key); err != nil {
-		return driverFailed(nil, "open access", err)
-	}
-	rep, err := t.Apply(on)
-	if err != nil {
-		return err
-	}
-	if err := t.wantOutcome(rep, decode.OutcomeApplied, "the record that turns the switch "+key+" on for the person whose account the driver made by hand"); err != nil {
-		return err
-	}
-	if rep, err = forgetsAfterALostStore(t, r, key, others, 2); err != nil {
-		return err
-	}
-	state, err := inspector.AccountState(t.Ctx, r, on.Email, key)
-	if err != nil {
-		return driverFailed(rep, "say what the application holds of the account", err)
-	}
-	if state == AccountGone {
-		return t.fail(rep, "the account the driver made by hand for the person %s and a record linked by the person's identity is gone after a forget: a forget applies the manifest's on_forget value only to accounts the connection made or an operator gave it, and gives every other account back to the person, which no value deletes (spec/obligations.md, \"A forget, and what each side keeps\")", r.Id)
-	}
-	if state != AccountIdentified {
-		return t.fail(rep, "the account the driver made by hand for the person %s and a record linked by the person's identity is %s after a forget: a forget gives an account the connection did not make back to the person, with the identity it carried, and no value detaches it (spec/obligations.md, \"A forget, and what each side keeps\")", r.Id, state)
-	}
-	worked, err := checker.TryAccess(t.Ctx, r, on.Email, key, true)
-	if err != nil {
-		return driverFailed(rep, "try the act "+accessWay(true), err)
-	}
-	if !worked {
-		return t.fail(rep, "after a forget the driver's try %s on the account it made by hand for the person %s no longer worked: a forget gives an account the connection did not make back to the person with the lock the switch going off put in place lifted (spec/obligations.md, \"A forget, and what each side keeps\")", accessWay(true), r.Id)
+		if err := t.wantOutcome(rep, decode.OutcomeApplied, "the record that turns the switch "+key+" on for the person whose account the driver made by hand"); err != nil {
+			return err
+		}
+		if rep, err = forgetsAfterCutOff(t, r, key, others, 2, path); err != nil {
+			return err
+		}
+		when := path.words()
+		state, err := inspector.AccountState(t.Ctx, r, on.Email, key)
+		if err != nil {
+			return driverFailed(rep, "say what the application holds of the account", err)
+		}
+		if state == AccountGone {
+			return t.fail(rep, "the account the driver made by hand for the person %s and a record linked by the person's identity is gone %s: a forget applies the manifest's on_forget value only to accounts the connection made or an operator gave it, and gives every other account back to the person, which no value deletes (spec/obligations.md, \"A forget, and what each side keeps\")", r.Id, when)
+		}
+		if state != AccountIdentified {
+			return t.fail(rep, "the account the driver made by hand for the person %s and a record linked by the person's identity is %s %s: a forget gives an account the connection did not make back to the person, with the identity it carried, and no value detaches it (spec/obligations.md, \"A forget, and what each side keeps\")", r.Id, state, when)
+		}
+		// The person's own sign-in is what a forget gives back, which is less than the access a
+		// switch gave where it gave something inside the account, a seat in a group for one.
+		worked, err := t.trySignInAlone(checker, r, on.Email, key)
+		if err != nil {
+			return driverFailed(rep, "try the person's own sign-in", err)
+		}
+		if !worked {
+			return t.fail(rep, "%s, the driver's try %s on the account it made by hand for the person %s no longer worked: a forget gives an account the connection did not make back to the person with the lock the switch going off put in place lifted (spec/obligations.md, \"A forget, and what each side keeps\")", when, accessWay(true), r.Id)
+		}
 	}
 	return nil
 }

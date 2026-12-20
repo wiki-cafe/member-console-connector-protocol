@@ -95,6 +95,25 @@ type AccessChecker interface {
 	TryAccess(ctx context.Context, r *v0_1.Recipient, email, key string, fresh bool) (bool, error)
 }
 
+// SignInChecker is what a Driver offers when it can try the person's own sign-in alone,
+// apart from the act a switch allows: where a switch gives something inside an account, such
+// as a seat in a group, the act needs more than the sign-in, and an account the connection did
+// not make and a forget gave back to the person must let the person sign in whatever the
+// switch gave. A Driver whose access through the key is the sign-in itself leaves it out, and
+// the case that asks for the sign-in uses TryAccess with a fresh sign-in.
+type SignInChecker interface {
+	// TrySignIn signs in anew to the account OpenAccess opened access on, with the secret the
+	// driver kept and nothing from an earlier session, and reports whether the application let
+	// the person in. It tries no act the switch allows. A driver that leaves the check out
+	// returns ErrNoSignInCheck, and an error otherwise means the driver could not try, which
+	// fails the case. email is as for CountHeld.
+	TrySignIn(ctx context.Context, r *v0_1.Recipient, email, key string) (bool, error)
+}
+
+// ErrNoSignInCheck is what TrySignIn returns for a driver that offers no check of the sign-in
+// alone.
+var ErrNoSignInCheck = errors.New("the driver offers no check of the person's own sign-in alone")
+
 // OtherAccessChecker is what a Driver offers when it can try the ways in that the
 // application offers besides the person's sign-in and the sessions it opens: a feed client's
 // password, an application password or a key. A connector names the ways in that it closes,
@@ -119,28 +138,29 @@ const (
 	OtherNone    = "none"
 )
 
-// PasswordSetter is what a Driver offers when it can set a person's password as the
-// application's administrator does: a connector that restores the password it kept when a
-// switch comes back on overwrites a password set meanwhile, which only an administrator's
-// change shows. A Driver that does not offer it fails the case, as one that offers no
-// EntryRefuser does.
-type PasswordSetter interface {
-	// SetPassword sets, for the recipient's account, a new password nobody held, the way the
-	// application's administrator sets one (its administration, its interface or its own
-	// command), and writes what that act writes and nothing else. The driver keeps it as the
-	// account's own secret, in place of the one OpenAccess kept, so that the next fresh
-	// TryAccess signs in with it; it shows it nowhere. It answers PasswordSet when it set
-	// one, and PasswordNone when the account has no password an administrator sets, as an
-	// account bound to the person's provider identity has none, or an application whose
-	// sign-in runs only through the provider; the case then leaves out the round that
-	// needs one. email is as for CountHeld.
-	SetPassword(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error)
+// SecretReplacer is what a Driver offers when it can replace the account's own secret, as the
+// application's administrator or the person replaces it: a connector that writes back the
+// secret it kept when a switch comes back on overwrites a secret replaced meanwhile, which only
+// the replacement shows. A Driver that does not offer it fails the case, naming the request
+// `replace-secret`, as one that offers no EntryRefuser does.
+type SecretReplacer interface {
+	// ReplaceSecret replaces, while the switch under key is off for the recipient, the account's
+	// own secret that OpenAccess opened, the way the application's administrator or the person
+	// replaces it: a new password, set in the administrator's screen or through the person's
+	// reset by email, or the account bound to another identity at the driver's provider. It
+	// writes what that act writes and nothing else. The driver keeps the new secret as the
+	// account's own, in place of the one OpenAccess kept, so that the next fresh TryAccess signs
+	// in with it, and shows it nowhere. It answers SecretReplaced when it replaced the secret,
+	// and SecretNone when no act of the administrator or the person gives the account a secret
+	// the application then accepts at sign-in; the case then goes on with the old secret and
+	// notes that it left the replacement out. email is as for CountHeld.
+	ReplaceSecret(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error)
 }
 
-// The answers SetPassword gives.
+// The answers ReplaceSecret gives.
 const (
-	PasswordSet  = "set"
-	PasswordNone = "none"
+	SecretReplaced = "done"
+	SecretNone     = "none"
 )
 
 // The states AccountState answers.
@@ -187,7 +207,7 @@ var (
 	errNoAccountMaker   = errors.New("the case could not be run: the driver cannot make an account in the application by hand")
 	errNoInspector      = errors.New("the case could not be run: the driver cannot say what the application holds of an account after a forget")
 	errNoOtherAccess    = errors.New("the case could not be run: the driver cannot try the other ways in the application offers through a switch")
-	errNoPasswordSetter = errors.New("the case could not be run: the driver cannot set a person's password as the application's administrator does")
+	errNoSecretReplacer = errors.New("the case could not be run: the driver cannot answer the request replace-secret, which replaces the account's own secret as the application's administrator or the person replaces it")
 	errNoAccessChecker  = errors.New("the case could not be run: the driver cannot open and try a way to act through a switch")
 	errNoCounter        = errors.New("the case could not be run: the driver cannot say how many things the application holds")
 	errNoRefuser        = errors.New("the case could not be run: the driver cannot make the connector's calls that change a key fail")
@@ -244,10 +264,10 @@ func (d stdinDriver) OpenAccess(ctx context.Context, r *v0_1.Recipient, email, k
 	return d.askOrSkip(ctx, fmt.Sprintf("open, in the application, for the %s %s%s, whose switch %s is on, the longest-lived way to act through it that the application issues: the account's own secret to sign in with, the password the person signs in with and not an application password, and a credential in use (a session or a token). Open the account's own sign-in the way the connector's documentation says the person gets it, and where that is the administrator setting the first password, set it as the administrator does and write no copy of it anywhere but your own file. Keep both yourself, never in the connector", r.Kind, r.Id, withEmail(email), key))
 }
 
-func (d stdinDriver) SetPassword(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
-	prompt := fmt.Sprintf("membcons-conformance: the case %s needs you to set, in the application, for the %s %s%s, whose switch %s is off, a new password nobody held, as the application's administrator sets one, writing what that act writes and nothing else, and to keep it yourself as the account's own secret to sign in with, in place of the one you kept, never in the connector\n"+
+func (d stdinDriver) ReplaceSecret(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	prompt := fmt.Sprintf("membcons-conformance: the case %s needs you to replace, in the application, for the %s %s%s, whose switch %s is off, the account's own secret that you opened, as the application's administrator or the person replaces it (a new password, set in the administrator's screen or through the person's reset by email, or the account bound to another identity at your provider), writing what that act writes and nothing else, and to keep the new secret yourself as the account's own, in place of the one you kept, never in the connector\n"+
 		"(type a line that starts with skip if the application cannot be made to; the case then fails)\n"+
-		"and type set when you have set it, or none if the account has no password an administrator sets (an account bound to the person's provider identity, or an application whose sign-in runs only through the provider), then press Enter:\n",
+		"and type done when you have replaced it, or none if no act of the administrator or the person gives the account a secret the application then accepts at sign-in, then press Enter:\n",
 		d.caseID, r.Kind, r.Id, withEmail(email), key)
 	for {
 		line, err := d.readLine(ctx, prompt, false)
@@ -255,10 +275,32 @@ func (d stdinDriver) SetPassword(ctx context.Context, r *v0_1.Recipient, email, 
 			return "", fmt.Errorf("the case could not be run: %w", err)
 		}
 		switch strings.ToLower(line) {
-		case PasswordSet, PasswordNone:
+		case SecretReplaced, SecretNone:
 			return strings.ToLower(line), nil
 		}
-		prompt = "membcons-conformance: type set or none, or a line that starts with skip:\n"
+		prompt = "membcons-conformance: type done or none, or a line that starts with skip:\n"
+	}
+}
+
+func (d stdinDriver) TrySignIn(ctx context.Context, r *v0_1.Recipient, email, key string) (bool, error) {
+	prompt := fmt.Sprintf("membcons-conformance: the case %s needs you to sign in anew to the account you opened access on for the %s %s%s under the key %s, with the secret you kept and nothing from an earlier session, and to try nothing else: not the act the switch allows, only whether the application lets the person in\n"+
+		"(type a line that starts with skip if the application cannot be tried; the case then fails; a server error, a timeout or a throttled sign-in is no answer)\n"+
+		"and type yes if the person got in, no if the application refused, or access if the access through the key is the sign-in itself, then press Enter:\n",
+		d.caseID, r.Kind, r.Id, withEmail(email), key)
+	for {
+		line, err := d.readLine(ctx, prompt, false)
+		if err != nil {
+			return false, fmt.Errorf("the case could not be run: %w", err)
+		}
+		switch strings.ToLower(line) {
+		case "yes":
+			return true, nil
+		case "no":
+			return false, nil
+		case "access":
+			return false, ErrNoSignInCheck
+		}
+		prompt = "membcons-conformance: type yes, no or access, or a line that starts with skip:\n"
 	}
 }
 

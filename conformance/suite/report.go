@@ -68,6 +68,10 @@ type Result struct {
 	// the run; a case skipped for a class the manifest does not declare names it in Class
 	// and carries no message, unless the console holds no manifest, when the message says so.
 	Message string `json:"message,omitempty"`
+	// Note is set on a case that passed and left a round or a try out, in the suite's own words
+	// and never in the driver's: it names what was left out and why. It changes neither the
+	// outcome nor the core's result.
+	Note string `json:"note,omitempty"`
 	// MessageSent and AnswerReceived are the exchange of a failed case, as bytes sent
 	// and received.
 	MessageSent    string `json:"message_sent,omitempty"`
@@ -174,6 +178,7 @@ func (r *Report) Redact(secrets ...string) {
 
 func redactResult(c Result, cut func(string) string) Result {
 	c.Message = cut(c.Message)
+	c.Note = cut(c.Note)
 	c.MessageSent = cut(c.MessageSent)
 	c.AnswerReceived = cut(c.AnswerReceived)
 	return c

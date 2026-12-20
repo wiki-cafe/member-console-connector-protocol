@@ -102,9 +102,10 @@ Going off may lock a secret the person set, such as their password, a feed clien
 password or the link to a provider's sign-in, by marking it in that secret's own field, in
 place, on three conditions:
 
-- the marked form lets nobody in: the field holds a one-way hash of what the person
-  presents, never what the person presents itself or a form the application can turn back
-  into it;
+- the marked form lets nobody in: for a password, the field holds a one-way hash of what
+  the person presents, never what the person presents or a form the application can turn
+  back into it, and for a provider link, the provider issues no identifier of the marked
+  form;
 - the mark is one the application gives no meaning to, and it names the connection, the
   recipient's identifier and whether the connection made the account, so that it is told
   apart from an administrator's own lock and from another connection's mark; and
@@ -114,11 +115,12 @@ Where the application has no such form for a way in, the connector closes that w
 another way or does not declare the switch.
 
 Coming back on lifts what going off put in place, so that the recipient's own sign-in
-works again without an administrator. It takes off the connector's own mark and nothing
-else: a lock the connector did not put there stays, and the connector reads the switch
-back from the mark. The sessions, tokens, keys and application passwords going off ended
-need not come back. What coming back on needs is kept in the application, so that a lost
-store does not leave the recipient locked out.
+works again without an administrator. Before it takes the mark off it copies into its
+link the note the mark holds, whether the connection made the account, and then it takes
+off the connector's own mark and nothing else: a lock the connector did not put there
+stays, and the connector reads the switch back from the mark. The sessions, tokens, keys
+and application passwords going off ended need not come back. What coming back on needs is
+kept in the application, so that a lost store does not leave the recipient locked out.
 
 Nothing held through the switch is taken or destroyed because it went off. A thing its
 holder cannot reach because the access is off, other than one in the state the
@@ -396,10 +398,18 @@ recipient"). It finds each thing it made, and that thing's holder, by identifier
 console sent, kept in the application where the application allows, and makes nothing
 twice. It keeps the link from a recipient to its account in the application wherever the
 application has a place for it, so that a lost store does not end the link. A connector
-paired to a second connection identifier applies nothing from the first. A connector that
-restarts keeps its key and its store and announces its manifest again before it sends any
-other request; under pull it also keeps its feed position (`transports.md`, "Under pull,
-the connector reads a feed").
+paired to a second connection identifier applies nothing from the first.
+
+A connector that keeps its note of which accounts it made only in its store, and loses the
+store, restores an older one, or loses its own table of links while a switch is on, links
+such an account again with no note, so that the account counts as the person's own. A later
+forget then gives the account back to the person, and after that forget nothing names the
+account. A person who is switched off at the loss and comes back on keeps the note, because
+coming back on copies it from the mark into the link.
+
+A connector that restarts keeps its key and its store and announces its manifest again
+before it sends any other request; under pull it also keeps its feed position
+(`transports.md`, "Under pull, the connector reads a feed").
 
 ### One connector per connection
 
@@ -447,8 +457,9 @@ because it lost its store.
 - It removes the person's identity and every data item the console sent about them from
   everything it keeps, a workspace's things included, and keeps only the identifier. It
   lists the identifier in no read-back and names it in no later message.
-- It finds the recipient's accounts by the link it keeps and, after a lost store, by the
-  identifier a mark names ("A switch entry"), and carries the forget out on each.
+- It finds the recipient's accounts by the identifier the connection's mark names ("A
+  switch entry") before it looks by the email address, and by the link it keeps, and
+  carries the forget out on each.
 - It carries out its `on_forget` value as `manifest.md` reads it, on the accounts the
   connection made and those an operator gave it:
   - under `delete`, it deletes each such account and what the application holds in the
@@ -490,7 +501,9 @@ again, without waiting for any record to be applied. It sends it again until a s
 answer says `forgotten`. It keeps, per connection, only the identifier and when the
 forget was sent and answered, sends no later record for that identifier, and answers any
 read-back item that names it with the forget again. It deletes the region data of the
-person's records.
+person's records. After the erasure's wait it may hold the forget back while an operator
+settles an account that the connector may no longer know it made, because the connector lost
+its store, or restored an older one, while a switch was on.
 
 ## Silence changes nothing
 

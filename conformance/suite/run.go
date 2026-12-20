@@ -58,16 +58,17 @@ type T struct {
 	probe *probeRun
 	// retryPatience is Options.retryPatience.
 	retryPatience time.Duration
-	// notes takes what a case that passes still tells the author, such as a round it left
-	// out; it is Options.Stderr and may be nil.
-	notes io.Writer
+	// caseNotes takes what a case that passes still tells the author, such as a round it left
+	// out, in the suite's own words; it is the case's Result.Note and may be nil.
+	caseNotes *[]string
 }
 
-// note tells the author something about the case that runs, whatever its outcome, so that
-// a round a case left out because the driver said it does not apply is not silent.
+// note adds to the note of a case that passes what it left out and why, so that a round a
+// case left out because the driver said it does not apply is not silent. The words are the
+// suite's own: nothing the driver printed goes into them.
 func (t *T) note(format string, args ...any) {
-	if t.notes != nil {
-		fmt.Fprintf(t.notes, "membcons-conformance: the case %s: %s\n", t.ID, fmt.Sprintf(format, args...))
+	if t.caseNotes != nil {
+		*t.caseNotes = append(*t.caseNotes, fmt.Sprintf(format, args...))
 	}
 }
 
@@ -201,7 +202,7 @@ func Run(ctx context.Context, cfg Config, o Options) (Report, error) {
 	} else if o.Stdin != nil {
 		in = bufio.NewReader(o.Stdin)
 	}
-	t := &T{Ctx: ctx, Config: cfg, Console: console, Driver: o.Driver, retryPatience: o.retryPatience, notes: o.Stderr}
+	t := &T{Ctx: ctx, Config: cfg, Console: console, Driver: o.Driver, retryPatience: o.retryPatience}
 	t.drive = func(caseID string) Driver { return stdinDriver{in: in, out: o.Stderr, caseID: caseID} }
 	if cmdDriver != nil {
 		t.Driver = nil
@@ -458,6 +459,8 @@ func runCase(t *T, c Case, ps pairingState) (res Result) {
 	}
 	ct := *t
 	ct.ID, ct.last = c.ID, nil
+	var notes []string
+	ct.caseNotes = &notes
 	if ct.Driver == nil {
 		if ct.drive != nil {
 			ct.Driver = ct.drive(c.ID)
@@ -477,6 +480,7 @@ func runCase(t *T, c Case, ps pairingState) (res Result) {
 	}()
 	if err == nil {
 		res.Outcome = Passed
+		res.Note = strings.Join(notes, " ")
 		return res
 	}
 	if errors.Is(err, ErrNotApplicable) {

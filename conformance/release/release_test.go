@@ -522,18 +522,19 @@ func TestAnErrorNamesNoToken(t *testing.T) {
 
 // promptEnd closes a request the program makes of its author on standard error.
 var (
-	needsYou  = regexp.MustCompile(`(?s)the case (\S+) needs you to (.*?), then press Enter:\n`)
-	needsCode = regexp.MustCompile(`the case (\S+) needs a live code; enter the code the connector shows:\n`)
-	keyRefuse = regexp.MustCompile(`calls that change the key (\S+) fail,`)
-	switchOff = regexp.MustCompile(`turn the switch (\S+) off in the application, without a record, for the (\S+) (\S+)(?: \(email (\S+)\))? \(`)
-	pullCode  = regexp.MustCompile(`https://\S+#k=\S+`)
-	countHeld = regexp.MustCompile(`count the things the application holds for the (\S+) (\S+)(?: \(email (\S+)\))? under the key (\S+)\n`)
-	makeAcc   = regexp.MustCompile(`^make, in the application, by hand .* the switch (\S+) gates, for the (\S+) (\S+?)(?: \(email (\S+)\))?; no record`)
-	openAcc   = regexp.MustCompile(`^open, in the application, for the (\S+) (\S+?)(?: \(email (\S+)\))?, whose switch (\S+) is on`)
-	setPass   = regexp.MustCompile(`^set, in the application, for the (\S+) (\S+?)(?: \(email (\S+)\))?, whose switch (\S+) is off`)
-	acctState = regexp.MustCompile(`^say what the application holds of the account you opened access on for the (\S+) (\S+?)(?: \(email (\S+)\))? under the key (\S+),`)
-	tryOther  = regexp.MustCompile(`^try the act the switch (\S+) allows \([^)]*\) for the (\S+) (\S+?)(?: \(email (\S+)\))?, with the other way in`)
-	tryAcc    = regexp.MustCompile(`^try the act the switch (\S+) allows \([^)]*\) for the (\S+) (\S+?)(?: \(email (\S+)\))?, (with the credential|by signing in anew)`)
+	needsYou      = regexp.MustCompile(`(?s)the case (\S+) needs you to (.*?), then press Enter:\n`)
+	needsCode     = regexp.MustCompile(`the case (\S+) needs a live code; enter the code the connector shows:\n`)
+	keyRefuse     = regexp.MustCompile(`calls that change the key (\S+) fail,`)
+	switchOff     = regexp.MustCompile(`turn the switch (\S+) off in the application, without a record, for the (\S+) (\S+)(?: \(email (\S+)\))? \(`)
+	pullCode      = regexp.MustCompile(`https://\S+#k=\S+`)
+	countHeld     = regexp.MustCompile(`count the things the application holds for the (\S+) (\S+)(?: \(email (\S+)\))? under the key (\S+)\n`)
+	makeAcc       = regexp.MustCompile(`^make, in the application, by hand .* the switch (\S+) gates, for the (\S+) (\S+?)(?: \(email (\S+)\))?; no record`)
+	openAcc       = regexp.MustCompile(`^open, in the application, for the (\S+) (\S+?)(?: \(email (\S+)\))?, whose switch (\S+) is on`)
+	replaceSecret = regexp.MustCompile(`^replace, in the application, for the (\S+) (\S+?)(?: \(email (\S+)\))?, whose switch (\S+) is off`)
+	trySignIn     = regexp.MustCompile(`^sign in anew to the account you opened access on for the (\S+) (\S+?)(?: \(email (\S+)\))? under the key (\S+),`)
+	acctState     = regexp.MustCompile(`^say what the application holds of the account you opened access on for the (\S+) (\S+?)(?: \(email (\S+)\))? under the key (\S+),`)
+	tryOther      = regexp.MustCompile(`^try the act the switch (\S+) allows \([^)]*\) for the (\S+) (\S+?)(?: \(email (\S+)\))?, with the other way in`)
+	tryAcc        = regexp.MustCompile(`^try the act the switch (\S+) allows \([^)]*\) for the (\S+) (\S+?)(?: \(email (\S+)\))?, (with the credential|by signing in anew)`)
 )
 
 // author does for the connector what the program asks of its author on standard error,
@@ -584,12 +585,17 @@ func author(t *testing.T, conn *fixture.Connector, stderr io.Reader, stdin io.Wr
 			case strings.HasPrefix(what, "open, in the application"):
 				m := openAcc.FindStringSubmatch(what)
 				derr = conn.OpenAccess(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3], m[4])
-			case strings.HasPrefix(what, "set, in the application"):
-				m := setPass.FindStringSubmatch(what)
-				answer, derr = conn.SetPassword(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3], m[4])
+			case strings.HasPrefix(what, "replace, in the application"):
+				m := replaceSecret.FindStringSubmatch(what)
+				answer, derr = conn.ReplaceSecret(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3], m[4])
 			case strings.HasPrefix(what, "say what the application holds of the account"):
 				m := acctState.FindStringSubmatch(what)
 				answer, derr = conn.AccountState(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3], m[4])
+			case strings.HasPrefix(what, "sign in anew to the account"):
+				m := trySignIn.FindStringSubmatch(what)
+				var worked bool
+				worked, derr = conn.TrySignIn(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3], m[4])
+				answer = map[bool]string{true: "yes", false: "no"}[worked]
 			case strings.HasPrefix(what, "try the act") && strings.Contains(what, ", with the other way in"):
 				m := tryOther.FindStringSubmatch(what)
 				answer, derr = conn.TryOtherAccess(ctx, &v0_1.Recipient{Kind: m[2], Id: m[3]}, m[4], m[1])

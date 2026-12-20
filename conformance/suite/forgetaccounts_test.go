@@ -69,13 +69,15 @@ func TestAConnectorThatForgetsWronglyFailsTheCaseOfTheAccount(t *testing.T) {
 		faults fixture.Faults
 		want   string
 	}{
-		{"deletes the account it did not make", forgetHandmadeCase, "delete", fixture.Faults{DeletesAnAccountItDidNotMakeOnForget: true}, "is gone after a forget"},
-		{"deletes the account it did not make, under detach", forgetHandmadeCase, "detach", fixture.Faults{DeletesAnAccountItDidNotMakeOnForget: true}, "is gone after a forget"},
+		{"deletes the account it did not make", forgetHandmadeCase, "delete", fixture.Faults{DeletesAnAccountItDidNotMakeOnForget: true}, "is gone after"},
+		{"deletes the account it did not make, under detach", forgetHandmadeCase, "detach", fixture.Faults{DeletesAnAccountItDidNotMakeOnForget: true}, "is gone after"},
 		{"leaves the lock on the account it did not make", forgetHandmadeCase, "detach", fixture.Faults{KeepsTheLockOfAnAccountItDidNotMakeOnForget: true}, "no longer worked"},
 		{"keeps the account it made under delete", forgetMadeCase, "delete", fixture.Faults{KeepsTheAccountItMadeWhereOnForgetIsDelete: true}, "still holds the account"},
 		{"keeps the identity of the account it detaches", forgetMadeCase, "detach", fixture.Faults{KeepsTheIdentityOfTheAccountItDetaches: true}, "carries none of the person's identity"},
 		{"leaves the account it detaches open", forgetMadeCase, "detach", fixture.Faults{LeavesTheAccountItDetachesOpen: true}, "closes every way into the account"},
 		{"deletes the account it was to detach", forgetMadeCase, "detach", fixture.Faults{DeletesAnAccountItDidNotMakeOnForget: true}, "account is gone"},
+		{"drops its note of the account it made while its store is kept", forgetMadeCase, "delete", fixture.Faults{DropsTheNoteOfAnAccountItMadeWhileItsStoreIsKept: true}, "with the connector's store kept"},
+		{"drops its note of the account it made while its store is kept, under detach", forgetMadeCase, "detach", fixture.Faults{DropsTheNoteOfAnAccountItMadeWhileItsStoreIsKept: true}, "carries none of the person's identity"},
 		{"detaches the account it did not make", forgetHandmadeCase, "detach", fixture.Faults{DetachesAnAccountItDidNotMakeOnForget: true}, "no value detaches it"},
 		{"detaches the account it did not make, under delete", forgetHandmadeCase, "delete", fixture.Faults{DetachesAnAccountItDidNotMakeOnForget: true}, "no value detaches it"},
 		{"marks a lock without whether it made the account", forgetMadeCase, "delete", fixture.Faults{LeavesOutOfTheMarkWhetherItMadeTheAccount: true}, "still holds the account"},
@@ -206,5 +208,92 @@ func TestAConnectorThatDeclaresUnlinkAndMakesNoAccountPassesEveryCase(t *testing
 				t.Error("no case ran")
 			}
 		})
+	}
+}
+
+// A driver whose access fails after a forget, because the forget ended what the switch gave,
+// while the person's own sign-in works, passes the case of the account made by hand, since it
+// tries the sign-in alone; a driver that leaves that check out is tried with the act the
+// switch allows and fails it; and a driver whose sign-in is refused fails it either way.
+func TestTheCaseOfTheAccountMadeByHandTriesTheSignInAlone(t *testing.T) {
+	res := runCaseWith(t, Push, forgetHandmadeCase, fixture.Faults{}, func(c *fixture.Connector) Driver { return alwaysNo{c} })
+	if res.Outcome != Passed {
+		t.Errorf("a driver whose access fails after the forget and whose sign-in works: %s: %s", res.Outcome, res.Message)
+	}
+	res = runCaseWith(t, Push, forgetHandmadeCase, fixture.Faults{}, func(c *fixture.Connector) Driver { return noSignInCheckAndNoAccess{alwaysNo{c}} })
+	if res.Outcome != Failed || !strings.Contains(res.Message, "no longer worked") {
+		t.Errorf("a driver that leaves the check out and whose access fails: %s: %s", res.Outcome, res.Message)
+	}
+	res = runCaseWith(t, Push, forgetHandmadeCase, fixture.Faults{}, func(c *fixture.Connector) Driver { return noSignInCheck{c} })
+	if res.Outcome != Passed {
+		t.Errorf("a driver that leaves the check out and whose access works: %s: %s", res.Outcome, res.Message)
+	}
+	res = runCaseWith(t, Push, forgetHandmadeCase, fixture.Faults{KeepsTheLockOfAnAccountItDidNotMakeOnForget: true}, func(c *fixture.Connector) Driver { return alwaysNo{c} })
+	if res.Outcome != Failed || !strings.Contains(res.Message, "no longer worked") {
+		t.Errorf("a connector that leaves the lock: %s: %s", res.Outcome, res.Message)
+	}
+}
+
+// noSignInCheck is a driver that leaves the check of the sign-in alone out.
+type noSignInCheck struct{ *fixture.Connector }
+
+func (noSignInCheck) TrySignIn(context.Context, *v0_1.Recipient, string, string) (bool, error) {
+	return false, ErrNoSignInCheck
+}
+
+// noSignInCheckAndNoAccess leaves the check out as well, and its access never works.
+type noSignInCheckAndNoAccess struct{ alwaysNo }
+
+func (noSignInCheckAndNoAccess) TrySignIn(context.Context, *v0_1.Recipient, string, string) (bool, error) {
+	return false, ErrNoSignInCheck
+}
+
+// A connector that keeps its links and its note of which accounts it made only in its store,
+// which a lost store deletes, passes the cases of a forget under each value and each transport:
+// a person who was switched off at the loss and came back on keeps the note, copied from the
+// mark, and an account linked again with no note is the person's own.
+func TestAConnectorThatKeepsItsNotesOnlyInItsStorePassesTheCasesOfAForget(t *testing.T) {
+	inStore := func(o *fixture.Options) { o.KeepsItsNotesOnlyInItsStore = true }
+	for _, tr := range []string{Push, Pull} {
+		for _, value := range []string{"delete", "detach"} {
+			t.Run(tr+" "+value, func(t *testing.T) {
+				t.Parallel()
+				for _, id := range []string{forgetMadeCase, forgetHandmadeCase} {
+					if res := runCaseWith(t, tr, id, fixture.Faults{}, nil, onForget(value), inStore); res.Outcome != Passed {
+						t.Errorf("%s: %s: %s", id, res.Outcome, res.Message)
+					}
+				}
+			})
+		}
+	}
+}
+
+// A connector that keeps its notes only in its store and lifts the mark when a switch comes back
+// on without copying the note into its link loses whether it made the account, and a forget
+// after the cut-off keeps the account the connection made; one that counts every account it links
+// again as made deletes the account made by hand, as the person comes back on or is on at the loss. Each fails
+// the case that sees it, with the reason.
+func TestAConnectorThatKeepsItsNotesOnlyInItsStoreAndLosesThemFailsTheCaseOfTheAccount(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		id     string
+		value  string
+		faults fixture.Faults
+		want   string
+	}{
+		{"lifts the mark without copying its note", forgetMadeCase, "delete", fixture.Faults{LiftsTheMarkWithoutCopyingItsNote: true}, "the switch came back on"},
+		{"lifts the mark without copying its note, under detach", forgetMadeCase, "detach", fixture.Faults{LiftsTheMarkWithoutCopyingItsNote: true}, "the switch came back on"},
+		{"counts every account it links again as made", forgetHandmadeCase, "delete", fixture.Faults{CountsEveryAccountItLinksAgainAsMade: true}, "lost its store while the switch was"},
+		{"counts every account it links again as made, under detach", forgetHandmadeCase, "detach", fixture.Faults{CountsEveryAccountItLinksAgainAsMade: true}, "lost its store while the switch was"},
+	} {
+		for _, tr := range []string{Push, Pull} {
+			t.Run(tr+" "+tc.name, func(t *testing.T) {
+				t.Parallel()
+				res := runCaseWith(t, tr, tc.id, tc.faults, nil, onForget(tc.value))
+				if res.Outcome != Failed || !strings.Contains(res.Message, tc.want) || res.MessageSent == "" {
+					t.Errorf("%s: %s", res.Outcome, res.Message)
+				}
+			})
+		}
 	}
 }

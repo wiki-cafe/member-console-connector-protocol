@@ -201,18 +201,23 @@ in flight and every later case `not_run`, writes the report with `core` `incompl
 exits 3, unless a case had failed, in which case `core` is `failed` and the status is 1. A
 second signal ends the program at once, without writing the report.
 
-With `--report FILE`, the program writes the file when the run begins and again after every
-case, replacing it whole each time, and `core` is `incomplete` until the last case ends.
-A run that is killed, or ended by a second signal, leaves a file that lists the cases that
-ended and claims no pass. The report also names when the run ended (`ended_at`, RFC 3339 in
-UTC) and, for a suite built without a release (`development`), the revision it was built
-from (`revision`) and whether the tree held changes (`revision_modified`), when the build
-recorded them. `go build` in a checkout records both. Installing from a commit with
-`go install membcons.dev/connector/conformance/cmd/membcons-conformance@COMMIT`
-records the commit, as the first twelve digits of its hash, in the program's version.
-`go run` and `go test` record neither, and the report then names neither.
-`connector_version` is the protocol version the connector's manifest announced; the
-protocol carries no version of the connector's own software, so the report names none.
+With `--report FILE`, the program writes the file when the run begins and again after
+every case, replacing it whole each time, and `core` is `incomplete` until the last case
+ends. A run that is killed, or ended by a second signal, leaves a file that lists the
+cases that ended and claims no pass. A case that passed may carry a `note`, in the suite's
+own fixed words and never in the driver's, that names a round or a try it left out and
+why: the second round's replacement of the secret after the driver answered `none` to
+`replace-secret`, and the try of the other way in after it answered `none` to
+`try-other-access`. The note changes neither the case's outcome nor `core`. The report
+also names when the run ended (`ended_at`, RFC 3339 in UTC) and, for a suite built without
+a release (`development`), the revision it was built from (`revision`) and whether the
+tree held changes (`revision_modified`), when the build recorded them. `go build` in a
+checkout records both. Installing from a commit with
+`go install membcons.dev/connector/conformance/cmd/membcons-conformance@COMMIT` records
+the commit, as the first twelve digits of its hash, in the program's version. `go run` and
+`go test` record neither, and the report then names neither. `connector_version` is the
+protocol version the connector's manifest announced; the protocol carries no version of
+the connector's own software, so the report names none.
 
 A run takes 18 to 33 minutes on each transport in the runs measured so far, because cases
 wait out the delays the specification sets, up to five minutes each: a Miniflux connector
@@ -356,17 +361,23 @@ program answer in place of a person. The requests are:
   since what going off put in place must not depend on what the connector lost. After the
   record that turns the switch on again is answered `applied`, sign in anew once more with
   the same secret: it must work without an administrator setting a password, though the
-  credential in use need not. The same recipient then goes through a second round: a
-  record turns the switch off again, you set a new password in the application as its
-  administrator sets one, and a record turns the switch on again. Keep the new password as
-  the account's own secret in place of the old one, and sign in anew with it: it must
-  work, since coming back on takes off what going off put in place and sets no password,
-  and a connector that writes back the password it saved when the switch went off
-  overwrites the one the administrator set. Say `none` to the request to set a password
-  when the account has no password an administrator sets, as an account bound to the
-  person's provider identity has none, or an application whose sign-in runs only through
-  the provider: the suite then leaves out the rest of this round and says so on its
-  standard error;
+  credential in use need not. The same recipient then goes through a second round, with no
+  lost store: a record turns the switch off again, the count must not fall, and signing in
+  anew with the secret you kept must fail. You then replace the account's own secret that
+  you opened, as the application's administrator or the person replaces it: a new
+  password, set in the administrator's screen or through the person's reset by email, or
+  the account bound to another identity at your provider. A record turns the switch on
+  again. Keep the new secret as the account's own in place of the old one, and sign in
+  anew with it: it must work, since coming back on takes off what going off put in place
+  and replaces no secret, and a connector that writes back the secret it saved when the
+  switch went off overwrites the new one. The sign-in before the replacement fails a
+  connector that answers `applied` to the second record that turns the switch off and
+  closes nothing. Say `none` to the request to replace the secret when no act of the
+  administrator or the person gives the account a secret the application then accepts at
+  sign-in, as for an application whose people sign in only through the provider and which
+  has no second identity at your provider to bind the account to: the sign-in after the
+  switch comes back on is then tried with the old secret, and the report says the secret
+  was not replaced;
 
   What coming back on needs is kept in the application, wherever the connector would
   otherwise keep it: a connector that keeps it only in its own store, or in a table it made,
@@ -404,18 +415,31 @@ program answer in place of a person. The requests are:
   application's own identifier of it (a row, user or site identifier) that you noted when
   you opened access on it, never by the email address, which a forget under `detach`
   removes. Two cases ask for it. In the first, the person's account is one the connector
-  made; the switch goes off, the connector loses its store, is paired again and reads every
-  record, and the person is forgotten. Under `on_forget` `delete` the account must be `gone`;
-  under `detach` it must be `anonymous`, and both tries, with the credential and by a fresh
-  sign-in, must fail. The case is skipped under `unlink`, which a connector that makes no
-  account keeps and a connector that makes accounts, itself or through an invitation or a
-  reset it sends, does not declare: the manifest's value is the one thing the suite knows a
-  connector's accounts by. In the second, the account was made by hand before any record,
-  under the email address the person's record carries, with `make-account`, and a record
-  that turns the switch on linked it; the same steps follow, and whatever the value, the
-  account must stay `identified`, neither `gone` nor `anonymous`, and a fresh sign-in with
-  the secret you kept must work, since a forget gives an account the connection did not
-  make back to the person with the lock lifted and no value detaches it;
+  made; the switch goes off, the connector loses its store, is paired again and reads
+  every record, and the person is forgotten. The case does the same for a second person
+  whose switch goes off and who is forgotten while the connector keeps its store, so that
+  a connector that knows which accounts it made only after a loss fails it, and for a
+  third whose switch comes back on after the loss, goes off again as the erasure's cut-off
+  and who is then forgotten, so that a connector that keeps its note of the accounts it
+  made only in its store and loses it fails it. Under `on_forget` `delete` the account
+  must be `gone`; under `detach` it must be `anonymous`, and both tries, with the
+  credential and by a fresh sign-in, must fail. The case is skipped under `unlink`, which
+  a connector that makes no account keeps and a connector that makes accounts, itself or
+  through an invitation or a reset it sends, does not declare: the manifest's value is the
+  one thing the suite knows a connector's accounts by. In the second, the account was made
+  by hand before any record, under the email address the person's record carries, with
+  `make-account`, and a record that turns the switch on linked it; the same steps follow,
+  for that person, for a second whose switch comes back on after the loss and goes off
+  again as the cut-off, and for a third whose switch is on at the loss, a connector that
+  keeps its note of the accounts it made only in its store linking such an account again
+  with no note, and whatever the value, the account must stay `identified`, neither `gone`
+  nor `anonymous`, and signing in anew with the secret you kept must work, since a forget
+  gives an account the connection did not make back to the person with the lock lifted and
+  no value detaches it. The suite tries the sign-in alone, with `try-sign-in`, since a
+  switch that gives something inside the account, such as a seat in a group, ends with the
+  forget and the person's own sign-in does not; a driver that leaves `try-sign-in` out,
+  because access through its key is the sign-in itself, is tried with `try-access` and a
+  fresh sign-in;
 - restart the connector, keeping its key and its store, or restart it with its key, its
   pairing and its store deleted and the application left as it is;
 - under pull, give the connector a pull code.
@@ -466,9 +490,10 @@ verbs and their values are:
 | `count-held` | `KIND ID EMAIL KEY` | print how many things the application holds for the recipient under `KEY`, the accounts, instances or objects the key made, on or off |
 | `open-access` | `KIND ID EMAIL KEY` | while the switch `KEY` is on for the recipient, open the account's own sign-in the way the connector's documentation says the person gets it (where that is the administrator setting the first password, set it as the administrator does), and keep the secret and a credential in use |
 | `try-other-access` | `KIND ID EMAIL KEY` | try the act `KEY` allows with the other way in `open-access` kept, a feed client's password, an application password or a key, which is neither the account's own sign-in nor a session; print `yes`, `no`, or `none` when the application issues no such way in |
-| `set-password` | `KIND ID EMAIL KEY` | while the switch `KEY` is off for the recipient, set a new password for the account as the application's administrator sets one, write what that act writes and nothing else, and keep it as the account's own secret in place of the one `open-access` kept; print `set`, or `none` when the account has no password an administrator sets |
+| `replace-secret` | `KIND ID EMAIL KEY` | while the switch `KEY` is off for the recipient, replace the account's own secret that `open-access` opened, as the application's administrator or the person replaces it (a new password, or the account bound to another identity at your provider), write what that act writes and nothing else, and keep the new secret as the account's own in place of the old one; print `done`, or `none` when no act of the administrator or the person gives the account a secret the application then accepts at sign-in |
 | `account-state` | `KIND ID EMAIL KEY` | print `gone`, `identified` or `anonymous` for the account `open-access` noted, found by the application's own identifier of it and not by `EMAIL` |
 | `try-access` | `KIND ID EMAIL KEY MODE` | try the act `KEY` allows, with the kept credential (`MODE` `kept`) or by signing in anew with the kept secret (`fresh`); print `yes` or `no` |
+| `try-sign-in` | `KIND ID EMAIL KEY` | optional: sign in anew to the account `open-access` noted, with the kept secret, and try nothing else; print `yes` if the application let the person in or `no` if it refused |
 
 `make-account` is asked by three cases, and a driver that does not answer it fails all
 three: the case of a record that holds only a switch that is off, which asks for an
@@ -477,9 +502,10 @@ a record, which asks for a second person made by hand; and the second case of a 
 which asks for an account made by hand before any record, that a record turning the switch
 on then links. Where the manifest declares `on_forget` `unlink`, it is asked as well before
 each other person's first record, and a driver that does not answer it fails those cases.
-`try-other-access` and `set-password` are asked by the access case alone, `set-password`
-for its second round; a driver that does not answer them fails the case, and one that
-answers `none` to `set-password` leaves that round out. `account-state` is asked by the
+`try-other-access` and `replace-secret` are asked by the access case alone, `replace-secret`
+for its second round; a driver that does not answer them fails the case, naming the
+request, and one that answers `none` to `replace-secret` has the second round's last sign-in
+tried with the old secret. `account-state` is asked by the
 two cases of a forget; a driver that does not answer it fails them. `open-access` and
 `try-access` are asked by the access case, by the three cases that ask `make-account` and
 by the first case of a forget; `count-held` by the access case, by the first two cases that
@@ -499,8 +525,9 @@ account's own secret and the credential in a file only the program reads, found 
 application's own identifier of the account, which `account-state` finds the account by
 and `try-access` finds it by once a forget has taken the email address off. It exits 3
 when the application issues no way to act through the key, which fails the case.
-`set-password` replaces the secret in that file and prints `set`, or prints `none` and
-changes nothing when the account has no password an administrator sets. `try-other-access`
+`replace-secret` replaces the secret in that file and prints `done`, or prints `none` and
+changes nothing when no act of the administrator or the person gives the account a secret
+the application accepts at sign-in. `try-other-access`
 makes the same request with the other way in, and prints `yes`, `no` or `none`.
 `try-access` makes the recipient's own request, with the credential (`kept`) or after a
 fresh sign-in with the account's own secret (`fresh`), and prints one line, `yes` when the
@@ -521,12 +548,13 @@ The program's exit status says what happened:
 Any other status, output that is not what the verb needs, and a request that takes longer
 than `--driver-timeout` (five minutes by default) fail the case. A request that times out
 kills the program and not what the program started, so a command it ran may still finish
-after the case has failed. Only `show-code`, `count-held`, `try-access`,
-`try-other-access`, `set-password` and `account-state` need standard output, and it is
-read for those six alone. What the program wrote on standard error, the last two kilobytes
-of it, is part of the failure, with every code the suite gave it left out. A program that
-starts the connector must leave it detached, with its output in a file: a connector still
-holding the program's output is cut off from it two seconds after the program exits.
+after the case has failed. Only `show-code`, `count-held`, `try-access`, `try-sign-in`,
+`try-other-access`, `replace-secret` and `account-state` need standard output, and it is
+read for those seven alone. What the program wrote on standard error, the last two
+kilobytes of it, is part of the failure, with every code the suite gave it left out. A
+program that starts the connector must leave it detached, with its output in a file: a
+connector still holding the program's output is cut off from it two seconds after the
+program exits.
 
 `conformance/driver/driver.sh` is a template in POSIX sh, with one branch for each verb,
 each saying in its comments what the verb does in the application. Every branch of the

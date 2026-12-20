@@ -34,6 +34,9 @@ type Application struct {
 	// onForget is the manifest's `on_forget` value, which governs the accounts the
 	// connection made; empty reads as `delete`.
 	onForget string
+	// notesOnlyInStore is set for a connector that keeps its notes of which accounts it made
+	// only in its store, which a lost store deletes.
+	notesOnlyInStore bool
 	// gate, when set, is a lock in front of the application that a connector keeps outside
 	// it: a sign-in it holds shut is refused whatever the application holds.
 	gate *lockSet
@@ -81,10 +84,20 @@ type account struct {
 	link string
 	// made is set when the connector made the account, and not when an administrator made it
 	// by hand and a record linked it by its email. It is the connector's own note, which a
-	// lost store takes: what survives is the mark in the password's field, which names
-	// whether the connection made the account.
-	made  bool
-	holds map[string]decode.Entry
+	// lost store takes (noteLost): what survives is the mark in the password's field, which
+	// names whether the connection made the account.
+	made bool
+	// noteLost is set when the connector lost its store after it noted the account, so that
+	// it reads which accounts it made from the mark.
+	noteLost bool
+	// noted is the note the connector keeps in its store of whether it made the account, for a
+	// connector that keeps it nowhere else (Application.notesOnlyInStore): a lost store takes
+	// it, an account linked again has none and counts as the person's own, and coming back on
+	// copies it from the mark.
+	noted bool
+	// notesOnlyInStore is set on an account of such a connector.
+	notesOnlyInStore bool
+	holds            map[string]decode.Entry
 	// extra counts the things made again under a key, beyond the account itself.
 	extra map[string]int64
 	// access holds, for each key, the ways to act through it that the application has
@@ -390,13 +403,23 @@ func (acc *account) lockPassword(key, connection string, r *v0_1.Recipient, with
 	}
 	mark := prefix
 	if withMade {
-		if acc.made {
+		if acc.noteMade() {
 			mark += markMade
 		} else {
 			mark += markOwn
 		}
 	}
 	ac.secret = mark + ac.secret
+}
+
+// noteMade says whether the connector's note says the connection made the account: the truth
+// where the connector keeps the note in the application too, and what its store held where it
+// keeps it only there.
+func (acc *account) noteMade() bool {
+	if acc.notesOnlyInStore {
+		return acc.noted
+	}
+	return acc.made
 }
 
 // liftMark takes off the connection's own mark, and nothing else: a field marked by an
@@ -510,10 +533,25 @@ func (a *Application) forConnection(connection string, keepsSessions, keepsPassw
 	return connected{a: a, connection: connection, keepsSessions: keepsSessions, keepsPassword: keepsPassword, replacesSecret: replacesSecret}
 }
 
-// forLostConnection is forConnection for a connector that may have lost its store, and that
-// may write a mark that leaves out whether the connection made the account.
-func (a *Application) forLostConnection(connection string, keepsSessions, keepsPassword, replacesSecret, lost, marksWithoutMade bool) applyloop.Application {
-	return connected{a: a, connection: connection, keepsSessions: keepsSessions, keepsPassword: keepsPassword, replacesSecret: replacesSecret, lost: lost, marksWithoutMade: marksWithoutMade}
+// forMarkingConnection is forConnection for a connector that may write a mark that leaves out
+// whether the connection made the account.
+func (a *Application) forMarkingConnection(connection string, keepsSessions, keepsPassword, replacesSecret, marksWithoutMade, liftsWithoutCopying bool) applyloop.Application {
+	return connected{a: a, connection: connection, keepsSessions: keepsSessions, keepsPassword: keepsPassword, replacesSecret: replacesSecret, marksWithoutMade: marksWithoutMade, liftsWithoutCopying: liftsWithoutCopying}
+}
+
+// noteLost takes the connector's note of the accounts it made, as a lost store does: from now
+// on it reads which accounts it made from the marks in the application.
+func (a *Application) noteLost(connection string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for k, acc := range a.accounts {
+		if strings.HasPrefix(k, connection+"/") {
+			acc.noteLost = true
+			if acc.notesOnlyInStore {
+				acc.noted = false
+			}
+		}
+	}
 }
 
 type connected struct {
@@ -524,11 +562,10 @@ type connected struct {
 	// does that ends a sign-in by setting a random password, so that coming back on cannot
 	// restore it.
 	replacesSecret bool
-	// lost is set once the connector lost its store, so that what it knew of the accounts it
-	// made is read from the marks in the application.
-	lost bool
 	// marksWithoutMade makes the mark leave out whether the connection made the account.
 	marksWithoutMade bool
+	// liftsWithoutCopying takes the mark off without copying its note into the link.
+	liftsWithoutCopying bool
 }
 
 // holdsSomething says whether a record gives the recipient anything to hold: a
@@ -563,11 +600,12 @@ func (c connected) Link(_ context.Context, r *v0_1.Recipient, id applyloop.Ident
 	if made := a.handmade[handmadeKey(c.connection, id.Email)]; id.Email != "" && made != nil {
 		delete(a.handmade, handmadeKey(c.connection, id.Email))
 		made.link = key
+		made.notesOnlyInStore = a.notesOnlyInStore
 		a.accounts[key] = made
 		a.emails[id.Email] = key
 		return applyloop.LinkResult{Link: applyloop.Linked}, nil
 	}
-	a.accounts[key] = &account{id: token("account"), link: key, made: true, email: id.Email, holds: map[string]decode.Entry{}, extra: map[string]int64{}}
+	a.accounts[key] = &account{id: token("account"), link: key, made: true, noted: true, notesOnlyInStore: a.notesOnlyInStore, email: id.Email, holds: map[string]decode.Entry{}, extra: map[string]int64{}}
 	if id.Email != "" {
 		a.emails[id.Email] = key
 	}
@@ -594,6 +632,12 @@ func (c connected) Carry(_ context.Context, r *v0_1.Recipient, e decode.Entry) (
 	if e.Kind == decode.KindSwitch {
 		if e.Granted {
 			// Coming back on takes off the connection's own mark and nothing else.
+			if acc.notesOnlyInStore && !c.liftsWithoutCopying {
+				// Before the mark comes off, its note goes into the link.
+				if found, made := acc.markedAs(c.connection, r); found {
+					acc.noted = made
+				}
+			}
 			acc.liftMark(e.Key, c.connection, r)
 		} else {
 			if !c.keepsSessions {
@@ -628,7 +672,7 @@ func (c connected) Read(_ context.Context, r *v0_1.Recipient, keys []applyloop.K
 }
 
 func (c connected) Forget(_ context.Context, r *v0_1.Recipient) error {
-	c.a.forget(c.connection, r, "", c.lost)
+	c.a.forget(c.connection, r, "")
 	return nil
 }
 
@@ -648,23 +692,47 @@ const (
 	quirkKeepsTheIdentity = "keeps the identity"
 	// quirkLeavesTheDetachedAccountOpen keeps the sign-in of the account it detaches.
 	quirkLeavesTheDetachedAccountOpen = "leaves a detached account open"
+	// quirkDropsTheNoteWhileTheStoreIsKept loses its note of the accounts it made, as a
+	// connector does that keeps the note on the path after a lost store and not on the
+	// ordinary one, so that it keeps a made account as the person's own.
+	quirkDropsTheNoteWhileTheStoreIsKept = "drops the note while the store is kept"
 )
+
+// byMark finds the account the identifier in the connection's mark names, before it looks by
+// the link the connector keeps, and returns the key it is held under. The caller holds the
+// lock.
+func (a *Application) byMark(connection string, r *v0_1.Recipient) (string, *account) {
+	for k, acc := range a.accounts {
+		if strings.HasPrefix(k, connection+"/") {
+			if found, _ := acc.markedAs(connection, r); found {
+				return k, acc
+			}
+		}
+	}
+	key := accountKey(connection, r)
+	return key, a.accounts[key]
+}
 
 // forget carries a forget out for a recipient under the application's `on_forget` value,
 // with the quirk of a connector that does it wrongly, or none. A connector that lost its
-// store no longer knows which accounts it made: it reads that from the mark it put on the
-// account when it locked it, and takes an account that carries no mark of the connection's
-// as it did before, from the link the application keeps for it.
-func (a *Application) forget(connection string, r *v0_1.Recipient, quirk string, lost bool) {
+// store after it noted an account no longer knows whether it made it: it reads that from the
+// mark it put on the account when it locked it, and takes an account that carries no mark of
+// the connection's as it did before, from the link the application keeps for it.
+func (a *Application) forget(connection string, r *v0_1.Recipient, quirk string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	key := accountKey(connection, r)
-	acc := a.accounts[key]
+	key, acc := a.byMark(connection, r)
 	if acc == nil {
 		return
 	}
 	made := acc.made
-	if lost {
+	if acc.notesOnlyInStore {
+		made = acc.noted
+	}
+	if quirk == quirkDropsTheNoteWhileTheStoreIsKept && !acc.noteLost {
+		made = false
+	}
+	if acc.noteLost {
 		if found, marked := acc.markedAs(connection, r); found {
 			made = marked
 		}

@@ -112,6 +112,11 @@ type Options struct {
 	// every account. A connector may make none for an account it has just made, where
 	// nothing is there to turn off.
 	LeavesOffSwitchesAlone bool
+	// KeepsItsNotesOnlyInItsStore makes the connector keep its note of which accounts it made,
+	// and its links, only in its store, which a lost store deletes: an account it links again
+	// has no note and counts as the person's own, unless the person was switched off at the
+	// loss and comes back on, which copies the note from the mark into the link.
+	KeepsItsNotesOnlyInItsStore bool
 	// KeepsTheLinkOnlyInItsStore makes the connector, once it lost its store, find an
 	// account only by the identity a record carries, as a connector does whose
 	// application has no place for the link: a record that holds only switches that are
@@ -282,6 +287,19 @@ type Faults struct {
 	// person that has none, where a connector that makes accounts declares `delete` or `detach`
 	// (spec/obligations.md, "A forget, and what each side keeps").
 	DeclaresUnlinkAndMakesAccounts bool
+	// ClosesNothingTheSecondTimeASwitchGoesOff answers applied to the record that turns a
+	// switch off a second time, after it was turned on again, and ends nothing the person
+	// holds through it, where a correct connector ends the person's access whenever the
+	// switch goes off (spec/obligations.md, "A switch entry").
+	ClosesNothingTheSecondTimeASwitchGoesOff bool
+	// LiftsTheMarkWithoutCopyingItsNote takes the mark off when a switch comes back on without
+	// copying its note, whether the connection made the account, into the link, where a
+	// correct connector copies it first; it goes with KeepsItsNotesOnlyInItsStore.
+	LiftsTheMarkWithoutCopyingItsNote bool
+	// CountsEveryAccountItLinksAgainAsMade notes as made each account it links again after a
+	// lost store, the person's own included, where a correct connector links it with no note;
+	// it goes with KeepsItsNotesOnlyInItsStore.
+	CountsEveryAccountItLinksAgainAsMade bool
 	// KeepsACopyOfThePasswordInItsStore replaces the person's password when a switch goes off
 	// and keeps the old one in a copy in its own store, which it writes back when the switch
 	// comes on: the person signs in again while the store is intact, and once the connector
@@ -301,6 +319,12 @@ type Faults struct {
 	// account back to the person whatever its `on_forget` value (spec/obligations.md, "A
 	// forget, and what each side keeps").
 	DetachesAnAccountItDidNotMakeOnForget bool
+	// DropsTheNoteOfAnAccountItMadeWhileItsStoreIsKept keeps, on a forget while its store is
+	// kept, the account it made as the person's own, as a connector does that reads which
+	// accounts it made from the mark after a lost store and from no note on the ordinary
+	// path, where a correct connector applies the value of `on_forget` to it (spec/obligations.md,
+	// "A forget, and what each side keeps").
+	DropsTheNoteOfAnAccountItMadeWhileItsStoreIsKept bool
 	// DeletesAnAccountItDidNotMakeOnForget deletes, on a forget, the account its link names
 	// whoever made it, an account made by hand and linked by its email included, where a
 	// correct connector gives that account back to the person (spec/obligations.md, "A
@@ -677,6 +701,7 @@ type Connector struct {
 	kept           map[string]keptAccess           // the access the driver opened, by recipient and key
 	gate           *lockSet                        // KeepsTheLockOfASwitchThatIsOffInItsStore: the sign-ins the connector holds shut
 	copies         *copySet                        // KeepsACopyOfThePasswordInItsStore: the passwords the connector copied into its own store
+	offs           *switchHistory                  // ClosesNothingTheSecondTimeASwitchGoesOff: how often each switch went off after it was on
 
 	// push
 	code  string
@@ -696,6 +721,9 @@ func New(o Options) (*Connector, error) {
 		o.Manifest = Manifest()
 	}
 	o.Manifest = o.Faults.names(o.Manifest)
+	if o.Faults.LiftsTheMarkWithoutCopyingItsNote || o.Faults.CountsEveryAccountItLinksAgainAsMade {
+		o.KeepsItsNotesOnlyInItsStore = true
+	}
 	if o.Faults.DeclaresUnlinkAndMakesAccounts {
 		o.Manifest = proto.Clone(o.Manifest).(*v0_1.Manifest)
 		o.Manifest.OnForget = &v0_1.ManifestOnForget{Value: decode.OnForgetUnlink, Sentence: "The account stays with the person."}
@@ -719,9 +747,10 @@ func New(o Options) (*Connector, error) {
 	if o.FeedIdle <= 0 {
 		o.FeedIdle = 50 * time.Millisecond
 	}
-	c := &Connector{opts: o, app: o.Application, pool: o.ConsolePool, gate: &lockSet{}, copies: &copySet{}}
+	c := &Connector{opts: o, app: o.Application, pool: o.ConsolePool, gate: &lockSet{}, copies: &copySet{}, offs: &switchHistory{}}
 	c.app.mu.Lock()
 	c.app.onForget = o.Manifest.GetOnForget().GetValue()
+	c.app.notesOnlyInStore = o.KeepsItsNotesOnlyInItsStore
 	c.app.mu.Unlock()
 	if o.Faults.KeepsTheLockOfASwitchThatIsOffInItsStore {
 		c.app.mu.Lock()
@@ -922,18 +951,18 @@ const (
 	OtherNone = "none"
 )
 
-// The answers SetPassword gives.
+// The answers ReplaceSecret gives.
 const (
-	PasswordSet = "set"
-	// PasswordNone is the answer of a driver whose account has no password an administrator
-	// sets.
-	PasswordNone = "none"
+	SecretReplaced = "done"
+	// SecretNone is the answer of a driver whose account has no act of the administrator or the
+	// person that gives it a secret the application accepts at sign-in.
+	SecretNone = "none"
 )
 
-// SetPassword sets a new password for the recipient's account, as the application's
-// administrator does, and keeps it as the account's own secret in place of the one
+// ReplaceSecret replaces the account's own secret, as the application's administrator or the
+// person replaces it, and keeps the new one as the account's own secret in place of the one
 // OpenAccess kept.
-func (c *Connector) SetPassword(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+func (c *Connector) ReplaceSecret(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
 	c.mu.Lock()
 	k, ok := c.kept[keptKey(r, key)]
 	c.mu.Unlock()
@@ -950,7 +979,7 @@ func (c *Connector) SetPassword(ctx context.Context, r *v0_1.Recipient, email, k
 	defer c.mu.Unlock()
 	k.secret = secret
 	c.kept[keptKey(r, key)] = k
-	return PasswordSet, nil
+	return SecretReplaced, nil
 }
 
 // KeptSecrets returns every secret and session the driver kept, so that a
@@ -982,6 +1011,19 @@ func (c *Connector) TryAccess(ctx context.Context, r *v0_1.Recipient, email, key
 	}
 	session, ok := c.app.SignIn(k.accountID, key, k.secret)
 	return ok && c.app.Act(k.accountID, key, session), nil
+}
+
+// TrySignIn signs in anew to the account the driver noted, with the kept secret, and tries
+// nothing else.
+func (c *Connector) TrySignIn(ctx context.Context, r *v0_1.Recipient, email, key string) (bool, error) {
+	c.mu.Lock()
+	k, ok := c.kept[keptKey(r, key)]
+	c.mu.Unlock()
+	if !ok {
+		return false, errors.New("the driver holds no access opened for the recipient under the key")
+	}
+	_, ok = c.app.SignIn(k.accountID, key, k.secret)
+	return ok, nil
 }
 
 // PublicKey is the connector's key: the `answer_key` a push connector answers with.
@@ -1036,6 +1078,7 @@ func (c *Connector) LoseStore(ctx context.Context) error {
 	c.mu.Unlock()
 	c.gate.clear()
 	c.copies.clear()
+	c.app.noteLost(c.ConnectionID())
 	if err := c.newIdentity(); err != nil {
 		return err
 	}
@@ -1631,16 +1674,19 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	c.mu.Unlock()
 	m := c.opts.Manifest
 	f := c.opts.Faults
-	app := c.app.forLostConnection(connection,
+	app := c.app.forMarkingConnection(connection,
 		f.KeepsAMarkerForASwitchThatIsOff || f.EndsOnlyThePasswordOfASwitchThatIsOff,
 		f.KeepsAMarkerForASwitchThatIsOff || f.EndsOnlyTheSessionsOfASwitchThatIsOff || f.KeepsTheLockOfASwitchThatIsOffInItsStore || f.KeepsACopyOfThePasswordInItsStore,
 		f.ReplacesTheSecretOfASwitchThatGoesOff || f.KeepsACopyOfThePasswordInItsStore,
-		lost, f.LeavesOutOfTheMarkWhetherItMadeTheAccount)
+		f.LeavesOutOfTheMarkWhetherItMadeTheAccount, f.LiftsTheMarkWithoutCopyingItsNote)
 	if f.KeepsACopyOfThePasswordInItsStore {
 		app = copyingThePassword{Application: app, a: c.app, copies: c.copies, connection: connection}
 	}
 	if c.opts.Faults.KeepsTheLockOfASwitchThatIsOffInItsStore {
 		app = lockingOutside{Application: app, gate: c.gate, connection: connection}
+	}
+	if f.ClosesNothingTheSecondTimeASwitchGoesOff {
+		app = closingNothingTheSecondTime{Application: app, a: c.app, offs: c.offs, connection: connection}
 	}
 	if c.opts.MakesNoAccountForAPerson {
 		app = makingNoAccount{Application: app, a: c.app, connection: connection}
@@ -1658,7 +1704,7 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 		app = deletingOff{app}
 	}
 	if quirk := c.opts.Faults.forgetQuirk(); quirk != "" {
-		app = forgettingWrongly{Application: app, a: c.app, connection: connection, quirk: quirk, lost: lost}
+		app = forgettingWrongly{Application: app, a: c.app, connection: connection, quirk: quirk}
 	}
 	if c.opts.Faults.KeepsTheFeedClientPasswordOfASwitchThatIsOff {
 		app = keepingTheFeedClientPassword{Application: app, a: c.app, connection: connection}
@@ -1672,11 +1718,14 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	if c.opts.Faults.AppliesHalfARecord {
 		app = lenient{app}
 	}
-	if (c.opts.KeepsTheLinkOnlyInItsStore || c.opts.Faults.KeepsTheLockOfASwitchThatIsOffInItsStore) && lost {
+	if (c.opts.KeepsTheLinkOnlyInItsStore || c.opts.KeepsItsNotesOnlyInItsStore || c.opts.Faults.KeepsTheLockOfASwitchThatIsOffInItsStore) && lost {
 		app = identityOnly{Application: app, since: since, connection: connection}
 	}
 	if c.opts.Faults.SwitchesOffTheAccountItAnswersUnlinkedFor && lost {
 		app = unlinkingAndEnding{Application: identityOnly{Application: app, since: since, connection: connection}, a: c.app, since: since, connection: connection}
+	}
+	if c.opts.Faults.CountsEveryAccountItLinksAgainAsMade && lost {
+		app = notingEveryLinkAsMade{Application: app, a: c.app, connection: connection}
 	}
 	if c.opts.Faults.MakesAgainAfterLostStore && lost {
 		app = remaking{Application: app, a: c.app, connection: connection}

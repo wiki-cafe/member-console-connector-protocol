@@ -481,10 +481,10 @@ func (s *Stub) SignIn(accountID, key, secret string) (string, bool) {
 	return session, true
 }
 
-// SetPassword sets a new password for the account the stub's own identifier names, as the
-// application's administrator does, and returns it. A sign-in the stub refuses while the
+// ReplaceSecret replaces the own secret of the account the stub's own identifier names, as the
+// application's administrator or the person replaces it, and returns the new one. A sign-in the stub refuses while the
 // switch is off stays refused until the switch is on.
-func (s *Stub) SetPassword(accountID, key string) (string, bool) {
+func (s *Stub) ReplaceSecret(accountID, key string) (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	acc := s.byID(accountID)

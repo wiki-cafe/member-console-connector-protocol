@@ -40,7 +40,8 @@
 # started, so a command it ran may still finish after the case has failed. Whatever the
 # program writes on standard error is part of the failure, so say there what went wrong;
 # never write a code, a secret or a credential there. Only show-code, count-held,
-# try-access, try-other-access, set-password and account-state write on standard output.
+# try-access, try-sign-in, try-other-access, replace-secret and account-state write on
+# standard output.
 #
 # MEMBCONS_CASE is the identifier of the case that asks; for the first pull code, which
 # the suite gives before any case runs, it is "pairing".
@@ -92,7 +93,11 @@ lose-store)
 	# everything else the application holds as it is: the accounts, instances and objects
 	# the connector made for recipients stay. A link the connector kept only in what this
 	# branch deletes is gone with it, and count-held must not fall after a record that
-	# holds only a switch that is off.
+	# holds only a switch that is off. So is a note of which accounts the connector made,
+	# kept only there: the connector links such an account again with no note, and a later
+	# forget gives it back to the person, unless the person was switched off at the loss and
+	# came back on, which copies the note from the mark in the password's field into the
+	# link.
 	not_written lose-store
 	;;
 
@@ -272,26 +277,29 @@ open-access)
 	not_written open-access
 	;;
 
-set-password)
-	# $1, $2, $3 and $4 are as for open-access; the switch $4 is off for the recipient. Set
-	# for the account a new password nobody held, the way the application's administrator
-	# sets a password (its administration, its API or its own command), and write what that
-	# act writes and nothing else: no copy of the password or its hash in a file or table
-	# the connector made, or in a spare column of the application's own row. Keep the new
-	# password in the file where open-access keeps the account's own secret, in place of
-	# that secret, so that the next try-access fresh signs in with it; print one line,
-	# set, and show the password nowhere. Print none, and set nothing, when the account has
-	# no password an administrator sets: an account bound to the person's provider
-	# identity, or an application whose sign-in runs only through the provider. The suite
-	# then leaves out the rest of this round and says so on its standard error. When you
-	# print set, the suite turns the switch on again, and the sign-in with the new
-	# password must work: coming back on takes off what going off put in place and sets no
-	# password. Where the application lets the person in with a password set while the
-	# switch is off, as one that locks a password by marking it does, the suite makes no
-	# try before the switch is on. Exit 3 when you cannot set the password, which fails the
-	# case; none is for an account that has no password to set, not for one you cannot
-	# reach.
-	not_written set-password
+replace-secret)
+	# $1, $2, $3 and $4 are as for open-access; the switch $4 is off for the recipient.
+	# Replace the account's own secret that open-access opened, the way the application's
+	# administrator or the person replaces it: a new password, set in the administrator's
+	# screen or through the person's reset by email, or the account bound to another
+	# identity at your provider. Write what that act writes and nothing else: no copy of
+	# the secret or its hash in a file or table the connector made, or in a spare column of
+	# the application's own row. Keep the new secret in the file where open-access keeps
+	# the account's own secret, in place of that secret, so that the next try-access fresh
+	# signs in with it; print one line, done, and show the secret nowhere. Print none, and
+	# change nothing, when no act of the administrator or the person gives the account a
+	# secret the application then accepts at sign-in: an application whose sign-in runs
+	# only through the provider, with no second identity at your provider to bind the
+	# account to. The suite then tries the old secret after the switch comes back on, and
+	# its report says the secret was not replaced. After done, the suite turns the switch
+	# on again, and the sign-in with the new secret must work: coming back on takes off
+	# what going off put in place and replaces no secret. The suite tried the old secret
+	# just before this request, with the switch off, and it failed. Where the application
+	# lets the person in with a secret replaced while the switch is off, as one that locks
+	# a password by marking it does, the suite makes no try between this request and the
+	# switch coming on. Exit 3 when you cannot replace the secret, which fails the case;
+	# none is for an account that has no such act, not for one you cannot reach.
+	not_written replace-secret
 	;;
 
 try-other-access)
@@ -309,6 +317,22 @@ try-other-access)
 	# says none while the switch is on leaves the check out, so say none only where the
 	# application issues no such way in.
 	not_written try-other-access
+	;;
+
+try-sign-in)
+	# Optional. $1 to $4 are as for open-access. Sign in anew to the account open-access
+	# opened access on, found by the application's own identifier that open-access kept,
+	# with the secret it kept and nothing from an earlier session, and try nothing else: not
+	# the act the switch allows, only whether the application lets the person in. Print one
+	# line and nothing else: yes when the person got in, no when the application refused.
+	# A server error, a timeout or a throttled sign-in is no answer: exit 3. The suite asks
+	# after a forget has given an account the connection did not make back to the person,
+	# who must be able to sign in, which is less than the access a switch gave where the
+	# switch gives something inside the account, such as a seat in a group, and a driver
+	# whose try-access fails there once the forget ended the seat would fail the case
+	# wrongly. Where access through the key is the sign-in itself, delete this branch: the
+	# program then answers 64, and the suite uses try-access with a fresh sign-in.
+	not_written try-sign-in
 	;;
 
 account-state)

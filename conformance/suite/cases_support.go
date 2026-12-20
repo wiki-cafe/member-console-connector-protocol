@@ -280,6 +280,19 @@ func (t *T) accountBeforeFirstRecord(rec *v0_1.Record) error {
 	return nil
 }
 
+// trySignInAlone tries the person's own sign-in without the act a switch allows, with the
+// driver's own check where it offers one and with a fresh try of the act where it does not,
+// for a driver whose access through the key is the sign-in itself.
+func (t *T) trySignInAlone(checker AccessChecker, r *v0_1.Recipient, email, key string) (bool, error) {
+	if s, ok := t.Driver.(SignInChecker); ok {
+		worked, err := s.TrySignIn(t.Ctx, r, email, key)
+		if !errors.Is(err, ErrNoSignInCheck) {
+			return worked, err
+		}
+	}
+	return checker.TryAccess(t.Ctx, r, email, key, true)
+}
+
 // madeByHand asks the driver for the account of a person and notes that the email address
 // has one, so that the suite asks no second time.
 func (t *T) madeByHand(maker AccountMaker, r *v0_1.Recipient, email, key string) error {

@@ -410,21 +410,31 @@ func (s *sidecarRun) control(stub *Stub) http.Handler {
 					ans.Out = "no\n"
 				}
 			}
-		case "set-password":
+		case "replace-secret":
 			if want(4) {
 				k, ok := kept[v[0]+"/"+v[1]+"/"+v[3]]
 				if !ok {
 					ans.Exit, ans.Err = exitCannot, "no access was opened for the recipient\n"
 					break
 				}
-				secret, set := stub.SetPassword(k.accountID, v[3])
+				secret, set := stub.ReplaceSecret(k.accountID, v[3])
 				if !set {
 					ans.Exit, ans.Err = exitCannot, "no access was opened for the recipient\n"
 					break
 				}
 				k.secret = secret
 				kept[v[0]+"/"+v[1]+"/"+v[3]] = k
-				ans.Out = "set\n"
+				ans.Out = "done\n"
+			}
+		case "try-sign-in":
+			if want(4) {
+				k, ok := kept[v[0]+"/"+v[1]+"/"+v[3]]
+				if !ok {
+					ans.Exit, ans.Err = exitCannot, "no access was opened for the recipient\n"
+					break
+				}
+				_, worked := stub.SignIn(k.accountID, v[3], k.secret)
+				ans.Out = map[bool]string{true: "yes\n", false: "no\n"}[worked]
 			}
 		case "account-state":
 			if want(4) {
