@@ -49,8 +49,8 @@ func (s *codeSpy) Write(p []byte) (int, error) {
 
 // runReference runs the cases of the core, filtered, against a reference connector
 // under a transport.
-func runReference(t *testing.T, transport string, keep func(id string) bool) Report {
-	return runWith(t, transport, keep, fixture.Faults{})
+func runReference(t *testing.T, transport string, keep func(id string) bool, edits ...func(*fixture.Options)) Report {
+	return runWith(t, transport, keep, fixture.Faults{}, edits...)
 }
 
 func runWith(t *testing.T, transport string, keep func(id string) bool, faults fixture.Faults, edits ...func(*fixture.Options)) Report {
@@ -504,8 +504,9 @@ func TestTheProgramExitsZeroAgainstTheReferenceConnector(t *testing.T) {
 				case Failed:
 					t.Errorf("%s failed: %s", r.ID, r.Message)
 				case Skipped:
-					// Only a case that is about the other transport is skipped.
-					if !strings.Contains(r.Message, "the case is about") {
+					// Only a case that is about the other transport, or about a connector that keeps
+					// `unlink`, is skipped.
+					if !skipIsExpected(r.Message) {
 						t.Errorf("%s was skipped: %s", r.ID, r.Message)
 					}
 				}

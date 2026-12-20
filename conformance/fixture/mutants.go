@@ -920,7 +920,7 @@ type identityOnly struct {
 
 func (i identityOnly) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
 	if !holdsSomething(entries) && !i.since.has(i.connection, r) {
-		return applyloop.LinkResult{Link: applyloop.Unlinked, NextAction: decode.NextActionSignIn}, nil
+		return applyloop.LinkResult{Link: applyloop.Unlinked}, nil
 	}
 	res, err := i.Application.Link(ctx, r, id, entries)
 	if err == nil && res.Link == applyloop.Linked {
@@ -944,6 +944,23 @@ func (u unlinkingAndEnding) Link(ctx context.Context, r *v0_1.Recipient, id appl
 		u.a.switchOffAccount(u.connection, r)
 	}
 	return u.Application.Link(ctx, r, id, entries)
+}
+
+// makingNoAccount is an application whose connector makes no account for a person: a record
+// links the account an administrator made by hand under the identity it carries, answers
+// `linked_elsewhere` for an identity another recipient's account holds, and for a person who has
+// none answers `unlinked`.
+type makingNoAccount struct {
+	applyloop.Application
+	a          *Application
+	connection string
+}
+
+func (m makingNoAccount) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
+	if r.GetKind() == decode.RecipientPerson && !m.a.linked(m.connection, r) && !m.a.hasHandmade(m.connection, id.Email) && !m.a.emailLinked(id.Email) {
+		return applyloop.LinkResult{Link: applyloop.Unlinked}, nil
+	}
+	return m.Application.Link(ctx, r, id, entries)
 }
 
 // quietOff is an application the connector makes no call to for a switch that is off.

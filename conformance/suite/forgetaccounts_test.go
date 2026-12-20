@@ -30,7 +30,8 @@ func onForget(value string) func(*fixture.Options) {
 }
 
 // A correct connector passes both cases of a forget under each value of the manifest and
-// each transport; under `unlink`, which a connector that makes no accounts keeps, the case
+// each transport, the connector that keeps `unlink` making no account for a person; under
+// `unlink`, which a connector that makes no accounts keeps, the case
 // of the account the connection made is skipped and says why, and the case of the account
 // made by hand still runs.
 func TestACorrectConnectorPassesTheCasesOfAForgetUnderEachValue(t *testing.T) {
@@ -38,7 +39,12 @@ func TestACorrectConnectorPassesTheCasesOfAForgetUnderEachValue(t *testing.T) {
 		for _, value := range []string{"delete", "detach", "unlink"} {
 			t.Run(tr+" "+value, func(t *testing.T) {
 				t.Parallel()
-				made := runCaseWith(t, tr, forgetMadeCase, fixture.Faults{}, nil, onForget(value))
+				edits := []func(*fixture.Options){onForget(value)}
+				if value == "unlink" {
+					// A connector that keeps `unlink` makes no account.
+					edits = append(edits, func(o *fixture.Options) { o.MakesNoAccountForAPerson = true })
+				}
+				made := runCaseWith(t, tr, forgetMadeCase, fixture.Faults{}, nil, edits...)
 				if value == "unlink" {
 					if made.Outcome != Skipped || !strings.Contains(made.Message, "on_forget unlink") || !strings.Contains(made.Message, "makes no accounts") {
 						t.Errorf("the case of the account made: %s: %s", made.Outcome, made.Message)
@@ -46,7 +52,7 @@ func TestACorrectConnectorPassesTheCasesOfAForgetUnderEachValue(t *testing.T) {
 				} else if made.Outcome != Passed {
 					t.Errorf("the case of the account made: %s: %s", made.Outcome, made.Message)
 				}
-				if hand := runCaseWith(t, tr, forgetHandmadeCase, fixture.Faults{}, nil, onForget(value)); hand.Outcome != Passed {
+				if hand := runCaseWith(t, tr, forgetHandmadeCase, fixture.Faults{}, nil, edits...); hand.Outcome != Passed {
 					t.Errorf("the case of the account made by hand: %s: %s", hand.Outcome, hand.Message)
 				}
 			})
@@ -137,5 +143,68 @@ func TestTheAuthorAnswersWhatTheApplicationHoldsOfAnAccountWithOneWord(t *testin
 		if err != nil && (errors.Is(err, ErrNotApplicable) || !strings.HasPrefix(err.Error(), "the case could not be run")) {
 			t.Errorf("%q: %v", tc.lines, err)
 		}
+	}
+}
+
+const unlinkMakesNoAccountCase = "connector-obligations/connector-that-keeps-unlink-makes-no-account-for-a-person-with-none"
+
+// A connector that declares `unlink` and makes no account passes the case of a person with no
+// account, under each transport; the case is skipped under `delete` and `detach`, which a
+// connector that makes accounts declares; and a connector that declares `unlink` and makes
+// an account for a person who has none fails it, both by the answer and by the count.
+func TestAConnectorThatDeclaresUnlinkMustMakeNoAccount(t *testing.T) {
+	makesNone := func(o *fixture.Options) { o.MakesNoAccountForAPerson = true }
+	for _, tr := range []string{Push, Pull} {
+		t.Run(tr, func(t *testing.T) {
+			t.Parallel()
+			if res := runCaseWith(t, tr, unlinkMakesNoAccountCase, fixture.Faults{}, nil, onForget("unlink"), makesNone); res.Outcome != Passed {
+				t.Errorf("a connector that makes no account: %s: %s", res.Outcome, res.Message)
+			}
+			for _, value := range []string{"delete", "detach"} {
+				if res := runCaseWith(t, tr, unlinkMakesNoAccountCase, fixture.Faults{}, nil, onForget(value)); res.Outcome != Skipped || !strings.Contains(res.Message, "on_forget "+value) {
+					t.Errorf("under %s: %s: %s", value, res.Outcome, res.Message)
+				}
+			}
+			res := runCaseWith(t, tr, unlinkMakesNoAccountCase, fixture.Faults{DeclaresUnlinkAndMakesAccounts: true}, nil)
+			if res.Outcome != Failed || !strings.Contains(res.Message, "was answered \"applied\", not \"unlinked\"") || res.MessageSent == "" {
+				t.Errorf("a connector that declares unlink and makes an account: %s: %s", res.Outcome, res.Message)
+			}
+		})
+	}
+}
+
+// A driver that cannot make the account of a person under `unlink` fails every case that
+// asks for a person.
+func TestADriverThatCannotMakeAnAccountFailsTheCasesUnderUnlink(t *testing.T) {
+	res := runCaseWith(t, Push, "connector-obligations/same-identity-for-a-second-recipient-is-linked-elsewhere", fixture.Faults{}, func(c *fixture.Connector) Driver { return cannotMakeAccounts{c} }, onForget("unlink"))
+	if res.Outcome != Failed || !strings.Contains(res.Message, "could not make an account by hand") {
+		t.Errorf("%s: %s", res.Outcome, res.Message)
+	}
+}
+
+// cannotMakeAccounts is a driver that cannot make an account by hand.
+type cannotMakeAccounts struct{ *fixture.Connector }
+
+func (cannotMakeAccounts) MakeAccount(context.Context, *v0_1.Recipient, string, string) error {
+	return errors.New("the driver program cannot make an account")
+}
+
+// A connector that declares `unlink` and makes no account passes every case, under each
+// transport, but the two that wait five minutes, which the tests that name them run.
+func TestAConnectorThatDeclaresUnlinkAndMakesNoAccountPassesEveryCase(t *testing.T) {
+	for _, tr := range []string{Push, Pull} {
+		t.Run(tr, func(t *testing.T) {
+			t.Parallel()
+			rep := runWith(t, tr, func(id string) bool { return !longCases[id] }, fixture.Faults{}, onForget("unlink"),
+				func(o *fixture.Options) { o.MakesNoAccountForAPerson = true })
+			for _, r := range rep.Results {
+				if r.Outcome == Failed {
+					t.Errorf("%s failed: %s", r.ID, r.Message)
+				}
+			}
+			if len(rep.Results) == 0 {
+				t.Error("no case ran")
+			}
+		})
 	}
 }

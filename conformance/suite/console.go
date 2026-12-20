@@ -87,6 +87,7 @@ type Console struct {
 	seq          int
 	noManifest   string               // why the connector holds no manifest, when a case left it unpaired
 	identities   map[string][2]string // a person's identifier to the email address and subject made for it
+	accountNotes map[string]bool      // an email address to whether the driver made, or was to make no, account for it
 	secrets      []string             // every secret a code of this run carried, in the forms shown or entered
 	retired      []ed25519.PrivateKey // keys of connections the console played before
 	pairings     int                  // pull: how many calls were answered `paired`
@@ -315,6 +316,24 @@ func (c *Console) IdentityOf(id string) (email, sub string) {
 	got := [2]string{"m" + c.Token() + "@conformance.invalid", "s" + c.Token()}
 	c.identities[id] = got
 	return got[0], got[1]
+}
+
+// NoteAccount notes that the person with the email address has an account the driver made
+// by hand, or is to have none, and AccountNoted says whether it was noted.
+func (c *Console) NoteAccount(email string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.accountNotes == nil {
+		c.accountNotes = map[string]bool{}
+	}
+	c.accountNotes[email] = true
+}
+
+// AccountNoted says whether NoteAccount noted the email address.
+func (c *Console) AccountNoted(email string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.accountNotes[email]
 }
 
 // NextSeq returns a number one above the last.

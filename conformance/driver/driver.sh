@@ -201,6 +201,12 @@ make-account)
 	#     store and the person is forgotten, and the account must still exist, with the
 	#     person's email address, and let the person in again: no on_forget value deletes
 	#     or detaches it.
+	# Where the manifest declares on_forget unlink, which a connector that makes no
+	# account keeps, the suite also asks for it before each other person's first record,
+	# so that a record that turns a switch on has an account to link. The application
+	# holds no account under a suite email that this verb did not make: a connector that
+	# declares unlink and makes one for a person who has none fails the case that gives
+	# a person none, which counts with count-held before and after the record.
 	# Exit 3 when you cannot make the account by hand.
 	not_written make-account
 	;;

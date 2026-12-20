@@ -197,7 +197,7 @@ func (s *Stub) records(rec recordJSON) resultJSON {
 			return resultJSON{Outcome: "linked_elsewhere"}
 		}
 		if !holdsSomething(rec.Entitlements) {
-			return resultJSON{Outcome: "unlinked", NextAction: "sign_in"}
+			return resultJSON{Outcome: "unlinked"}
 		}
 		// A record that gives something to hold links an account made by hand under the
 		// identity it carries.

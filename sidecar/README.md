@@ -131,8 +131,9 @@ included, and for no other key.
 - `outcome` is `applied`, `failed`, `unlinked` or `linked_elsewhere`. Any other value,
   `stale`, `conflict` and `forgotten` included, is not believed: the sidecar answers the
   console `failed`.
-- `next_action` is `"sign_in"` on an `unlinked` answer when the member signs in to the
-  application with the identity the record carries, and is read for no other outcome.
+- `next_action` is read on an `unlinked` answer alone, and the code writes none in this
+  version: the sidecar passes on what the code writes, and the conformance suite fails an
+  `unlinked` answer that carries one.
 - `entitlements` has one `ReportedEntry` for each entry of the posted record, the off
   entries the sidecar added included. Its members are `key`; for a switch `granted`; for a limit `limit`, `held`,
   `restricted`, `locked`, `before_delete` and `moved`. `moved` counts what the code moved

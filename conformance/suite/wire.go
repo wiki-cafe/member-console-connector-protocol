@@ -309,6 +309,9 @@ func (t *T) offerPull(id, op string, raw json.RawMessage, version string, wait t
 
 // ApplyBody is an `apply` message carrying rec, as the console writes it.
 func (t *T) ApplyBody(rec *v0_1.Record) ([]byte, error) {
+	if err := t.accountBeforeFirstRecord(rec); err != nil {
+		return nil, err
+	}
 	return decode.Marshal(&v0_1.Apply{
 		ProtocolVersion: v0_1.Version, ConnectionId: t.Console.ConnectionID(), Op: decode.OpApply, Record: rec,
 	})

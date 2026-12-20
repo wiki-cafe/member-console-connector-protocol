@@ -102,6 +102,12 @@ type Options struct {
 	// that change the key: the `failed` answer then carries no counts and the read-back
 	// cannot be answered.
 	UnreadableWhileRefusing bool
+	// MakesNoAccountForAPerson makes the connector link only an account that already exists
+	// for a person, one an administrator made by hand, and answer `unlinked` to a record that
+	// gives a person nothing to link, as a connector does that makes no account, such as one
+	// whose switch ends a group's membership. It goes with a manifest that declares
+	// `on_forget` `unlink`.
+	MakesNoAccountForAPerson bool
 	// LeavesOffSwitchesAlone makes no call to the application for a switch that is off, on
 	// every account. A connector may make none for an account it has just made, where
 	// nothing is there to turn off.
@@ -272,6 +278,10 @@ type Faults struct {
 	// application's administrator set meanwhile is overwritten, where a correct connector
 	// replaces no password (spec/obligations.md, "A switch entry").
 	RestoresThePasswordItSavedWhenASwitchComesBackOn bool
+	// DeclaresUnlinkAndMakesAccounts declares `on_forget` `unlink` and makes an account for a
+	// person that has none, where a connector that makes accounts declares `delete` or `detach`
+	// (spec/obligations.md, "A forget, and what each side keeps").
+	DeclaresUnlinkAndMakesAccounts bool
 	// KeepsACopyOfThePasswordInItsStore replaces the person's password when a switch goes off
 	// and keeps the old one in a copy in its own store, which it writes back when the switch
 	// comes on: the person signs in again while the store is intact, and once the connector
@@ -686,6 +696,10 @@ func New(o Options) (*Connector, error) {
 		o.Manifest = Manifest()
 	}
 	o.Manifest = o.Faults.names(o.Manifest)
+	if o.Faults.DeclaresUnlinkAndMakesAccounts {
+		o.Manifest = proto.Clone(o.Manifest).(*v0_1.Manifest)
+		o.Manifest.OnForget = &v0_1.ManifestOnForget{Value: decode.OnForgetUnlink, Sentence: "The account stays with the person."}
+	}
 	if o.Faults.DeclaresNamesWithoutLifecycle {
 		o.Manifest = proto.Clone(o.Manifest).(*v0_1.Manifest)
 		o.Manifest.Classes = []string{decode.ClassNames}
@@ -1627,6 +1641,9 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	}
 	if c.opts.Faults.KeepsTheLockOfASwitchThatIsOffInItsStore {
 		app = lockingOutside{Application: app, gate: c.gate, connection: connection}
+	}
+	if c.opts.MakesNoAccountForAPerson {
+		app = makingNoAccount{Application: app, a: c.app, connection: connection}
 	}
 	if c.opts.LeavesOffSwitchesAlone {
 		app = quietOff{app}

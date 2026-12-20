@@ -208,6 +208,21 @@ func (a *Application) MakeAccount(connection, email, key string) error {
 	return nil
 }
 
+// linked says whether the connection linked an account to the recipient.
+func (a *Application) linked(connection string, r *v0_1.Recipient) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.accounts[accountKey(connection, r)] != nil
+}
+
+// emailLinked says whether an account a recipient is linked to carries the email.
+func (a *Application) emailLinked(email string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	_, ok := a.emails[email]
+	return email != "" && ok
+}
+
 // hasHandmade says whether an account made by hand carries the email.
 func (a *Application) hasHandmade(connection, email string) bool {
 	a.mu.Lock()
@@ -543,7 +558,7 @@ func (c connected) Link(_ context.Context, r *v0_1.Recipient, id applyloop.Ident
 	// Nothing is linked without something held, also when an account made by hand carries
 	// the identity.
 	if !holdsSomething(entries) {
-		return applyloop.LinkResult{Link: applyloop.Unlinked, NextAction: decode.NextActionSignIn}, nil
+		return applyloop.LinkResult{Link: applyloop.Unlinked}, nil
 	}
 	if made := a.handmade[handmadeKey(c.connection, id.Email)]; id.Email != "" && made != nil {
 		delete(a.handmade, handmadeKey(c.connection, id.Email))

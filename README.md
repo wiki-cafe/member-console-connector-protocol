@@ -293,7 +293,13 @@ program answer in place of a person. The requests are:
   its identity does not name email. The case of nothing taken out for lack of a record
   also asks for such an account, before it deletes the connector's store, where the
   manifest declares a switch for a person. Make no link or claim for an account made by
-  hand in the connector's store or tables;
+  hand in the connector's store or tables. Where the manifest declares `on_forget`
+  `unlink`, which a connector that makes no account keeps, the suite asks for the account
+  of every person before the person's first record in each other case that makes a person,
+  so that a record that turns a switch on has an account to link; the application holds no
+  account under a suite email that `make-account` did not make, and a harness that gives
+  every email an account fails the case that gives a person none, whatever the connector
+  does;
 - count the things the application holds for a recipient under a key, and type the
   number. They are the accounts, instances or objects the key made, whether the switch is
   on or off; the number never shows whether the switch is on, and a recipient whose switch
@@ -304,6 +310,10 @@ program answer in place of a person. The requests are:
   - while a switch is on and after the record that turns it off was answered `applied`
     (the access case below), and fails a lower second count, since a switch going off
     destroys nothing the key made;
+  - under `on_forget` `unlink`, for a person that no `make-account` made an account for,
+    before and after a record that turns a switch on, which must be answered `unlinked`
+    with no next action, and fails any count above 0, since a connector that keeps
+    `unlink` makes no account;
   - after a restart with the store deleted, while the connector's first request for its
     records waits;
   - for an account made by hand, before and after the record that holds only a switch that
@@ -398,13 +408,14 @@ program answer in place of a person. The requests are:
   record, and the person is forgotten. Under `on_forget` `delete` the account must be `gone`;
   under `detach` it must be `anonymous`, and both tries, with the credential and by a fresh
   sign-in, must fail. The case is skipped under `unlink`, which a connector that makes no
-  accounts keeps and a connector whose switch locks sign-in to accounts it made does not
-  declare: the manifest's value is the one thing the suite knows a connector's accounts by.
-  In the second, the account was made by hand before any record, under the email address the
-  person's record carries, with `make-account`, and a record that turns the switch on linked
-  it; the same steps follow, and whatever the value, the account must not be `gone` and a
-  fresh sign-in with the secret you kept must work, since a forget gives an account the
-  connection did not make back to the person with the lock lifted;
+  account keeps and a connector that makes accounts, itself or through an invitation or a
+  reset it sends, does not declare: the manifest's value is the one thing the suite knows a
+  connector's accounts by. In the second, the account was made by hand before any record,
+  under the email address the person's record carries, with `make-account`, and a record
+  that turns the switch on linked it; the same steps follow, and whatever the value, the
+  account must stay `identified`, neither `gone` nor `anonymous`, and a fresh sign-in with
+  the secret you kept must work, since a forget gives an account the connection did not
+  make back to the person with the lock lifted and no value detaches it;
 - restart the connector, keeping its key and its store, or restart it with its key, its
   pairing and its store deleted and the application left as it is;
 - under pull, give the connector a pull code.
@@ -464,16 +475,18 @@ three: the case of a record that holds only a switch that is off, which asks for
 account made by hand that no record has linked; the case of nothing taken out for lack of
 a record, which asks for a second person made by hand; and the second case of a forget,
 which asks for an account made by hand before any record, that a record turning the switch
-on then links. `try-other-access` and `set-password` are asked by the access case alone,
-`set-password` for its second round; a driver that does not answer them fails the case,
-and one that answers `none` to `set-password` leaves that round out. `account-state` is
-asked by the two cases of a forget; a driver that does not answer it fails them.
-`open-access` and `try-access` are asked by the access case, by the three cases that ask
-`make-account` and by the first case of a forget; `count-held` by the access case, by the
-first two cases that ask `make-account` and by the lost-store case. The case of nothing
-taken out for lack of a record opens access on the account it links and on the account
-made by hand before it loses its store. A driver that does not answer a verb fails the
-cases that ask it.
+on then links. Where the manifest declares `on_forget` `unlink`, it is asked as well before
+each other person's first record, and a driver that does not answer it fails those cases.
+`try-other-access` and `set-password` are asked by the access case alone, `set-password`
+for its second round; a driver that does not answer them fails the case, and one that
+answers `none` to `set-password` leaves that round out. `account-state` is asked by the
+two cases of a forget; a driver that does not answer it fails them. `open-access` and
+`try-access` are asked by the access case, by the three cases that ask `make-account` and
+by the first case of a forget; `count-held` by the access case, by the first two cases that
+ask `make-account`, by the lost-store case and, under `unlink`, by the case of a person
+with no account. The case of nothing taken out for lack of a record opens access on the
+account it links and on the account made by hand before it loses its store. A driver that
+does not answer a verb fails the cases that ask it.
 
 `give-code` is sent for the first pull code too, at the start of the run, when the suite
 prints no code. The code is on the program's standard input, on one line, and never in its

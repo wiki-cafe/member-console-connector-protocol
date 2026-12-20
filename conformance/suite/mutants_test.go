@@ -388,6 +388,12 @@ var mutantRows = []mutantRow{
 		},
 	},
 	{
+		// The manifest declares `unlink` and the connector makes an account for a person who
+		// has none; every other case has the driver make the account the record links.
+		name: "declares unlink and makes an account for a person who has none", faults: fixture.Faults{DeclaresUnlinkAndMakesAccounts: true}, groups: true,
+		push: []string{"connector-obligations/connector-that-keeps-unlink-makes-no-account-for-a-person-with-none"},
+	},
+	{
 		name: "marks a lock without whether it made the account", faults: fixture.Faults{LeavesOutOfTheMarkWhetherItMadeTheAccount: true}, groups: true,
 		push: []string{"connector-obligations/forget-applies-the-declared-value-to-an-account-the-connection-made"},
 	},
