@@ -309,6 +309,17 @@ type Faults struct {
 	// lost store, the person's own included, where a correct connector links it with no note;
 	// it goes with KeepsItsNotesOnlyInItsStore.
 	CountsEveryAccountItLinksAgainAsMade bool
+	// NotesAsMadeAnAccountWhoseMarkItLifts notes as made an account whose switch comes back on
+	// under the connection's mark, after it copied the note from the mark, so that the person's
+	// own account is taken for one the connection made when the switch goes off again, and
+	// notes nothing of an account whose switch is on at the loss; it goes with
+	// KeepsItsNotesOnlyInItsStore.
+	NotesAsMadeAnAccountWhoseMarkItLifts bool
+	// FindsTheAccountAtAForgetByItsLinkAndNotByItsMark looks for the account to forget by the
+	// link its store holds and never by the mark in the account's password, so that after a
+	// lost store, which takes the link, a forget finds no account until a record links it
+	// again; it goes with KeepsItsNotesOnlyInItsStore.
+	FindsTheAccountAtAForgetByItsLinkAndNotByItsMark bool
 	// KeepsACopyOfThePasswordInItsStore replaces the person's password when a switch goes off
 	// and keeps the old one in a copy in its own store, which it writes back when the switch
 	// comes on: the person signs in again while the store is intact, and once the connector
@@ -730,7 +741,8 @@ func New(o Options) (*Connector, error) {
 		o.Manifest = Manifest()
 	}
 	o.Manifest = o.Faults.names(o.Manifest)
-	if o.Faults.LiftsTheMarkWithoutCopyingItsNote || o.Faults.CountsEveryAccountItLinksAgainAsMade {
+	if o.Faults.LiftsTheMarkWithoutCopyingItsNote || o.Faults.CountsEveryAccountItLinksAgainAsMade ||
+		o.Faults.NotesAsMadeAnAccountWhoseMarkItLifts || o.Faults.FindsTheAccountAtAForgetByItsLinkAndNotByItsMark {
 		o.KeepsItsNotesOnlyInItsStore = true
 	}
 	if o.Faults.DeclaresUnlinkAndMakesAccounts || o.Faults.MakesAnAccountAndAnswersUnlinked {
@@ -1741,6 +1753,9 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	}
 	if c.opts.Faults.CountsEveryAccountItLinksAgainAsMade && lost {
 		app = notingEveryLinkAsMade{Application: app, a: c.app, connection: connection}
+	}
+	if c.opts.Faults.NotesAsMadeAnAccountWhoseMarkItLifts {
+		app = notingAsMadeOnComingBackOn{Application: app, a: c.app, connection: connection}
 	}
 	if c.opts.Faults.MakesAgainAfterLostStore && lost {
 		app = remaking{Application: app, a: c.app, connection: connection}

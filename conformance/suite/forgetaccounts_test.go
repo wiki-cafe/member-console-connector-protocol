@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -187,6 +188,21 @@ func TestAConnectorThatDeclaresUnlinkMustMakeNoAccount(t *testing.T) {
 	}
 }
 
+// Where the manifest's identity names no email, the suite makes no account by hand, and the
+// case of a person with no account is skipped and says why.
+func TestTheCaseOfAPersonWithNoAccountIsSkippedWhereTheIdentityNamesNoEmail(t *testing.T) {
+	noEmail := func(o *fixture.Options) {
+		m := proto.Clone(fixture.Manifest()).(*v0_1.Manifest)
+		m.OnForget.Value = "unlink"
+		m.Identity = slices.DeleteFunc(slices.Clone(m.Identity), func(s string) bool { return s == "email" })
+		o.Manifest = m
+	}
+	res := runCaseWith(t, Push, unlinkMakesNoAccountCase, fixture.Faults{}, nil, noEmail, func(o *fixture.Options) { o.MakesNoAccountForAPerson = true })
+	if res.Outcome != Skipped || !strings.Contains(res.Message, "identity names no email") {
+		t.Errorf("%s: %s", res.Outcome, res.Message)
+	}
+}
+
 // A driver that cannot make the account of a person under `unlink` fails every case that
 // asks for a person.
 func TestADriverThatCannotMakeAnAccountFailsTheCasesUnderUnlink(t *testing.T) {
@@ -282,9 +298,12 @@ func TestAConnectorThatKeepsItsNotesOnlyInItsStorePassesTheCasesOfAForget(t *tes
 
 // A connector that keeps its notes only in its store and lifts the mark when a switch comes back
 // on without copying the note into its link loses whether it made the account, and a forget
-// after the cut-off keeps the account the connection made; one that counts every account it links
-// again as made deletes the account made by hand, as the person comes back on or is on at the loss. Each fails
-// the case that sees it, with the reason.
+// after the cut-off keeps the account the connection made; one that counts every account it
+// links again as made deletes the account made by hand whose switch comes back on, through the
+// link the cut-off makes, and the one whose switch is on at the loss; one that notes as made an
+// account whose mark it lifts deletes the first alone; and one that looks for the account by its
+// link and never by its mark finds none after a lost store, and keeps the account the connection
+// made. Each fails the case that sees it, with the reason.
 func TestAConnectorThatKeepsItsNotesOnlyInItsStoreAndLosesThemFailsTheCaseOfTheAccount(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -295,8 +314,12 @@ func TestAConnectorThatKeepsItsNotesOnlyInItsStoreAndLosesThemFailsTheCaseOfTheA
 	}{
 		{"lifts the mark without copying its note", forgetMadeCase, "delete", fixture.Faults{LiftsTheMarkWithoutCopyingItsNote: true}, "the switch came back on"},
 		{"lifts the mark without copying its note, under detach", forgetMadeCase, "detach", fixture.Faults{LiftsTheMarkWithoutCopyingItsNote: true}, "the switch came back on"},
-		{"counts every account it links again as made", forgetHandmadeCase, "delete", fixture.Faults{CountsEveryAccountItLinksAgainAsMade: true}, "lost its store while the switch was"},
-		{"counts every account it links again as made, under detach", forgetHandmadeCase, "detach", fixture.Faults{CountsEveryAccountItLinksAgainAsMade: true}, "lost its store while the switch was"},
+		{"counts every account it links again as made", forgetHandmadeCase, "delete", fixture.Faults{CountsEveryAccountItLinksAgainAsMade: true}, "lost its store while the switch was off, the switch came back on"},
+		{"counts every account it links again as made, under detach", forgetHandmadeCase, "detach", fixture.Faults{CountsEveryAccountItLinksAgainAsMade: true}, "lost its store while the switch was off, the switch came back on"},
+		{"notes as made an account whose mark it lifts", forgetHandmadeCase, "delete", fixture.Faults{NotesAsMadeAnAccountWhoseMarkItLifts: true}, "the switch came back on, the cut-off turned it off again"},
+		{"notes as made an account whose mark it lifts, under detach", forgetHandmadeCase, "detach", fixture.Faults{NotesAsMadeAnAccountWhoseMarkItLifts: true}, "the switch came back on, the cut-off turned it off again"},
+		{"finds the account by its link and not by its mark", forgetMadeCase, "delete", fixture.Faults{FindsTheAccountAtAForgetByItsLinkAndNotByItsMark: true}, "after the connector lost its store"},
+		{"finds the account by its link and not by its mark, under detach", forgetMadeCase, "detach", fixture.Faults{FindsTheAccountAtAForgetByItsLinkAndNotByItsMark: true}, "after the connector lost its store"},
 	} {
 		for _, tr := range []string{Push, Pull} {
 			t.Run(tr+" "+tc.name, func(t *testing.T) {

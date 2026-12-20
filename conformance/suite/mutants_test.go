@@ -419,6 +419,14 @@ var mutantRows = []mutantRow{
 		push: []string{"connector-obligations/forget-gives-back-an-account-the-connection-did-not-make"},
 	},
 	{
+		name: "notes as made an account whose mark it lifts", faults: fixture.Faults{NotesAsMadeAnAccountWhoseMarkItLifts: true}, groups: true,
+		push: []string{"connector-obligations/forget-gives-back-an-account-the-connection-did-not-make"},
+	},
+	{
+		name: "finds the account at a forget by its link and not by its mark", faults: fixture.Faults{FindsTheAccountAtAForgetByItsLinkAndNotByItsMark: true}, groups: true,
+		push: []string{"connector-obligations/forget-applies-the-declared-value-to-an-account-the-connection-made", "connector-obligations/forget-gives-back-an-account-the-connection-did-not-make"},
+	},
+	{
 		name: "drops its note of an account it made while its store is kept", faults: fixture.Faults{DropsTheNoteOfAnAccountItMadeWhileItsStoreIsKept: true}, groups: true,
 		push: []string{"connector-obligations/forget-applies-the-declared-value-to-an-account-the-connection-made"},
 	},

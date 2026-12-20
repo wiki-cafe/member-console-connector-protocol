@@ -107,6 +107,8 @@ func (f Faults) forgetQuirk() string {
 		return quirkKeepsTheIdentity
 	case f.LeavesTheAccountItDetachesOpen:
 		return quirkLeavesTheDetachedAccountOpen
+	case f.FindsTheAccountAtAForgetByItsLinkAndNotByItsMark:
+		return quirkIgnoresTheMark
 	}
 	return ""
 }
@@ -1059,6 +1061,35 @@ func (a answeringSignIn) Link(ctx context.Context, r *v0_1.Recipient, id applylo
 		res.NextAction = decode.NextActionSignIn
 	}
 	return res, err
+}
+
+// notingAsMadeOnComingBackOn is an application whose connector, once it lost its store, notes
+// as made an account whose switch comes back on under the connection's mark, after it copied
+// the note from the mark.
+type notingAsMadeOnComingBackOn struct {
+	applyloop.Application
+	a          *Application
+	connection string
+}
+
+func (n notingAsMadeOnComingBackOn) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
+	marked := false
+	if e.Kind == decode.KindSwitch && e.Granted {
+		n.a.mu.Lock()
+		if acc := n.a.accounts[accountKey(n.connection, r)]; acc != nil && acc.noteLost {
+			marked, _ = acc.markedAs(n.connection, r)
+		}
+		n.a.mu.Unlock()
+	}
+	moved, err := n.Application.Carry(ctx, r, e)
+	if err == nil && marked {
+		n.a.mu.Lock()
+		if acc := n.a.accounts[accountKey(n.connection, r)]; acc != nil {
+			acc.noted = true
+		}
+		n.a.mu.Unlock()
+	}
+	return moved, err
 }
 
 // notingEveryLinkAsMade is an application whose connector, once it lost its store, notes as

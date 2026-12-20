@@ -97,7 +97,11 @@ type account struct {
 	noted bool
 	// notesOnlyInStore is set on an account of such a connector.
 	notesOnlyInStore bool
-	holds            map[string]decode.Entry
+	// linkedSinceLoss is set when a record that gives the recipient something to hold linked
+	// the account after the connector lost its store. A connector that keeps its notes only in
+	// its store holds, until then, nothing but the mark that finds the account at a forget.
+	linkedSinceLoss bool
+	holds           map[string]decode.Entry
 	// extra counts the things made again under a key, beyond the account itself.
 	extra map[string]int64
 	// access holds, for each key, the ways to act through it that the application has
@@ -547,6 +551,7 @@ func (a *Application) noteLost(connection string) {
 	for k, acc := range a.accounts {
 		if strings.HasPrefix(k, connection+"/") {
 			acc.noteLost = true
+			acc.linkedSinceLoss = false
 			if acc.notesOnlyInStore {
 				acc.noted = false
 			}
@@ -584,7 +589,10 @@ func (c connected) Link(_ context.Context, r *v0_1.Recipient, id applyloop.Ident
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	key := accountKey(c.connection, r)
-	if _, ok := a.accounts[key]; ok {
+	if acc, ok := a.accounts[key]; ok {
+		if holdsSomething(entries) {
+			acc.linkedSinceLoss = true
+		}
 		return applyloop.LinkResult{Link: applyloop.Linked}, nil
 	}
 	if id.Email != "" {
@@ -600,12 +608,13 @@ func (c connected) Link(_ context.Context, r *v0_1.Recipient, id applyloop.Ident
 	if made := a.handmade[handmadeKey(c.connection, id.Email)]; id.Email != "" && made != nil {
 		delete(a.handmade, handmadeKey(c.connection, id.Email))
 		made.link = key
+		made.linkedSinceLoss = true
 		made.notesOnlyInStore = a.notesOnlyInStore
 		a.accounts[key] = made
 		a.emails[id.Email] = key
 		return applyloop.LinkResult{Link: applyloop.Linked}, nil
 	}
-	a.accounts[key] = &account{id: token("account"), link: key, made: true, noted: true, notesOnlyInStore: a.notesOnlyInStore, email: id.Email, holds: map[string]decode.Entry{}, extra: map[string]int64{}}
+	a.accounts[key] = &account{id: token("account"), link: key, made: true, noted: true, linkedSinceLoss: true, notesOnlyInStore: a.notesOnlyInStore, email: id.Email, holds: map[string]decode.Entry{}, extra: map[string]int64{}}
 	if id.Email != "" {
 		a.emails[id.Email] = key
 	}
@@ -696,21 +705,33 @@ const (
 	// connector does that keeps the note on the path after a lost store and not on the
 	// ordinary one, so that it keeps a made account as the person's own.
 	quirkDropsTheNoteWhileTheStoreIsKept = "drops the note while the store is kept"
+	// quirkIgnoresTheMark looks for the account by the link the connector keeps and never by
+	// the mark, as a connector does that writes a mark and reads none.
+	quirkIgnoresTheMark = "ignores the mark"
 )
 
 // byMark finds the account the identifier in the connection's mark names, before it looks by
-// the link the connector keeps, and returns the key it is held under. The caller holds the
-// lock.
-func (a *Application) byMark(connection string, r *v0_1.Recipient) (string, *account) {
-	for k, acc := range a.accounts {
-		if strings.HasPrefix(k, connection+"/") {
-			if found, _ := acc.markedAs(connection, r); found {
-				return k, acc
+// the link the connector keeps, and returns the key it is held under. A connector that keeps
+// its notes only in its store has no link after it lost the store, until a record that gives
+// the recipient something to hold links the account again, so that it finds an account by
+// the mark alone. ignoresTheMark makes the connector look by the link only. The caller holds
+// the lock.
+func (a *Application) byMark(connection string, r *v0_1.Recipient, ignoresTheMark bool) (string, *account) {
+	if !ignoresTheMark {
+		for k, acc := range a.accounts {
+			if strings.HasPrefix(k, connection+"/") {
+				if found, _ := acc.markedAs(connection, r); found {
+					return k, acc
+				}
 			}
 		}
 	}
 	key := accountKey(connection, r)
-	return key, a.accounts[key]
+	acc := a.accounts[key]
+	if acc != nil && acc.notesOnlyInStore && acc.noteLost && !acc.linkedSinceLoss {
+		return key, nil
+	}
+	return key, acc
 }
 
 // forget carries a forget out for a recipient under the application's `on_forget` value,
@@ -721,7 +742,7 @@ func (a *Application) byMark(connection string, r *v0_1.Recipient) (string, *acc
 func (a *Application) forget(connection string, r *v0_1.Recipient, quirk string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	key, acc := a.byMark(connection, r)
+	key, acc := a.byMark(connection, r, quirk == quirkIgnoresTheMark)
 	if acc == nil {
 		return
 	}

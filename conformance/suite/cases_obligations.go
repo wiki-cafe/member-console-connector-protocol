@@ -2426,6 +2426,9 @@ func unlinkMakesNoAccount(t *T) error {
 	if value := m.GetOnForget().GetValue(); value != decode.OnForgetUnlink {
 		return fmt.Errorf("%w: the manifest declares on_forget %s, which a connector that makes accounts declares, so that the connector is not held to make none", ErrNotApplicable, value)
 	}
+	if !slices.Contains(m.Identity, decode.IdentityEmail) {
+		return fmt.Errorf("%w: the manifest's identity names no email, so that the suite makes no account by hand and the case has no person to tell from one the suite made", ErrNotApplicable)
+	}
 	counter, ok := t.Driver.(HeldCounter)
 	if !ok {
 		return errNoCounter
@@ -2599,8 +2602,11 @@ func forgetGivesBackAnAccountItDidNotMake(t *T) error {
 	// Three people, each with an account made by hand: one whose switch goes off before the
 	// connector loses its store, one whose switch also comes back on after the loss and goes off
 	// again as the cut-off, and one whose switch is on at the loss. A connector that notes only
-	// in its store which accounts it made links each again with no note, and a connector that
-	// counts every account it links again as made deletes the second and the third.
+	// in its store which accounts it made links each again with no note. A connector that
+	// counts every account it links again as made deletes the second, through the link the
+	// cut-off makes after its switch came back on, and the third; a connector that, when a
+	// switch comes back on under a mark, replaces the note it copied from the mark with
+	// made deletes the second alone.
 	for _, path := range []forgetPath{forgetAfterALostStore, forgetAfterComingBackOn, forgetWithTheSwitchOnAtTheLoss} {
 		r := t.recipient(decode.RecipientPerson)
 		on := t.record(r, 1, append([]*v0_1.Entry{onSwitch(key)}, others...)...)
