@@ -405,6 +405,14 @@ var mutantRows = []mutantRow{
 		push: []string{"connector-obligations/switch-off-ends-the-recipients-access"},
 	},
 	{
+		// The connector marks the secret again only when its store says the switch is off
+		// already: the switch-off case, whose full read after a lost store carries the record
+		// out again with the note gone, marks nothing twice, and only the record that comes
+		// twice with the store kept shows it.
+		name: "marks a secret again only when its store says the switch is off already", faults: fixture.Faults{MarksAgainWhenItsStoreSaysTheSwitchIsOff: true}, groups: true,
+		push: []string{repeatedOffCase},
+	},
+	{
 		// The manifest declares `unlink` and the connector makes an account for a person who
 		// has none; every other case has the driver make the account the record links.
 		name: "declares unlink and makes an account for a person who has none", faults: fixture.Faults{DeclaresUnlinkAndMakesAccounts: true}, groups: true,

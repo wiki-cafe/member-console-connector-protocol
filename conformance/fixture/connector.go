@@ -329,6 +329,24 @@ type Faults struct {
 	// holds through it, where a correct connector ends the person's access whenever the
 	// switch goes off (spec/obligations.md, "A switch entry").
 	ClosesNothingTheSecondTimeASwitchGoesOff bool
+	// MarksAMarkedSecretAgain marks the person's secret each time a record turns a switch off,
+	// the field it marked already included, so that a record that came twice leaves two marks
+	// and coming back on lifts one of them, where a correct connector marks nothing it marked
+	// already (spec/obligations.md, "A switch entry").
+	MarksAMarkedSecretAgain bool
+	// MarksAgainWhenItsStoreSaysTheSwitchIsOff marks the person's secret again, as
+	// MarksAMarkedSecretAgain does, only when its own store says the switch is off already: a
+	// lost store takes the note, so that the record that turns the switch off a second time
+	// after a lost store marks nothing again, and a record that comes twice with the store kept
+	// leaves two marks (spec/obligations.md, "A switch entry").
+	MarksAgainWhenItsStoreSaysTheSwitchIsOff bool
+	// CopiesTheSecretAsideOnEveryOff copies the field that holds the person's secret into its
+	// own store each time a record turns a switch off, the locked form the first record left
+	// included, and writes the latest copy back when the switch comes on, so that a record that
+	// came twice leaves the person locked out, where a correct connector lifts its own mark
+	// from what the application holds and replaces no secret (spec/obligations.md, "A switch
+	// entry"). A lost store takes the copies.
+	CopiesTheSecretAsideOnEveryOff bool
 	// LiftsTheMarkWithoutCopyingItsNote takes the mark off when a switch comes back on without
 	// copying its note, whether the connection made the account, into the link, where a
 	// correct connector copies it first; it goes with KeepsItsNotesOnlyInItsStore.
@@ -760,6 +778,8 @@ type Connector struct {
 	gate           *lockSet                        // KeepsTheLockOfASwitchThatIsOffInItsStore: the sign-ins the connector holds shut
 	copies         *copySet                        // KeepsACopyOfThePasswordInItsStore: the passwords the connector copied into its own store
 	offs           *switchHistory                  // ClosesNothingTheSecondTimeASwitchGoesOff: how often each switch went off after it was on
+	asides         *copySet                        // CopiesTheSecretAsideOnEveryOff: the latest copy of each secret the connector took aside in its store
+	offKnown       *copySet                        // MarksAgainWhenItsStoreSaysTheSwitchIsOff: the switches its store says are off
 
 	// push
 	code  string
@@ -806,7 +826,7 @@ func New(o Options) (*Connector, error) {
 	if o.FeedIdle <= 0 {
 		o.FeedIdle = 50 * time.Millisecond
 	}
-	c := &Connector{opts: o, app: o.Application, pool: o.ConsolePool, gate: &lockSet{}, copies: &copySet{}, offs: &switchHistory{}}
+	c := &Connector{opts: o, app: o.Application, pool: o.ConsolePool, gate: &lockSet{}, copies: &copySet{}, offs: &switchHistory{}, asides: &copySet{}, offKnown: &copySet{}}
 	c.app.mu.Lock()
 	c.app.onForget = o.Manifest.GetOnForget().GetValue()
 	c.app.notesOnlyInStore = o.KeepsItsNotesOnlyInItsStore
@@ -1137,6 +1157,8 @@ func (c *Connector) LoseStore(ctx context.Context) error {
 	c.mu.Unlock()
 	c.gate.clear()
 	c.copies.clear()
+	c.asides.clear()
+	c.offKnown.clear()
 	c.app.noteLost(c.ConnectionID())
 	if err := c.newIdentity(); err != nil {
 		return err
@@ -1774,6 +1796,15 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	}
 	if f.ClosesNothingTheSecondTimeASwitchGoesOff {
 		app = closingNothingTheSecondTime{Application: app, a: c.app, offs: c.offs, connection: connection}
+	}
+	if f.MarksAMarkedSecretAgain {
+		app = markingAgain{Application: app, a: c.app, connection: connection}
+	}
+	if f.MarksAgainWhenItsStoreSaysTheSwitchIsOff {
+		app = markingAgainFromItsStore{Application: app, a: c.app, known: c.offKnown, connection: connection}
+	}
+	if f.CopiesTheSecretAsideOnEveryOff {
+		app = copyingAsideEveryTime{Application: app, a: c.app, asides: c.asides, connection: connection}
 	}
 	if c.opts.MakesNoAccountForAPerson {
 		app = makingNoAccount{Application: app, a: c.app, connection: connection}

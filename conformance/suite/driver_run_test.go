@@ -201,10 +201,11 @@ func helperScript(t *testing.T, url string) string {
 }
 
 var driverCases = map[string]bool{
-	"connector-pairing/restart-keeps-its-key":                                     true,
-	"connector-obligations/repeat-carried-out-again-restores-the-record":          true,
-	"connector-obligations/failed-entry-leaves-the-others-carried-out":            true,
-	"connector-obligations/switch-off-ends-the-recipients-access":                 true,
+	"connector-pairing/restart-keeps-its-key":                            true,
+	"connector-obligations/repeat-carried-out-again-restores-the-record": true,
+	"connector-obligations/failed-entry-leaves-the-others-carried-out":   true,
+	"connector-obligations/switch-off-ends-the-recipients-access":        true,
+	repeatedOffCase: true,
 	"connector-obligations/off-only-record-links-no-account":                      true,
 	"connector-obligations/lost-store-reads-every-record-and-makes-nothing-twice": true,
 	forgetMadeCase:     true,
@@ -288,8 +289,10 @@ func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
 			if got := caseOf("make-account"); got != offOnlyCase {
 				t.Errorf("make-account came for %q", got)
 			}
-			if n := len(ctl.calls("open-access")); n != 9 {
-				t.Errorf("open-access was sent %d times, want 9", n)
+			// The case of a record that turns a switch off twice opens access once for each of the two
+			// kinds of recipient, and tries the recipient's own sign-in alone twice for each.
+			if n := len(ctl.calls("open-access")); n != 11 {
+				t.Errorf("open-access was sent %d times, want 11", n)
 			}
 			tries := ctl.calls("try-access")
 			if len(tries) != 25 {
@@ -310,9 +313,12 @@ func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
 			if n := len(ctl.calls("account-state")); n != 6 {
 				t.Errorf("account-state was sent %d times, want 6", n)
 			}
-			// The case of the account made by hand tries the person's own sign-in alone, once.
-			if n := len(ctl.calls("try-sign-in")); n != 3 {
-				t.Errorf("try-sign-in was sent %d times, want 3", n)
+			// The case of the account made by hand tries the person's own sign-in alone, once, and
+			// the case of a record that turns a switch off twice does for each of the two kinds of
+			// recipient, a workspace's account included, before the switch goes off and after it
+			// comes back on.
+			if n := len(ctl.calls("try-sign-in")); n != 7 {
+				t.Errorf("try-sign-in was sent %d times, want 7", n)
 			}
 			if n := len(ctl.calls("replace-secret")); n != 2 {
 				t.Errorf("replace-secret was sent %d times, want 2", n)
@@ -374,8 +380,8 @@ func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
 				}
 			}
 			kept := conn.KeptSecrets()
-			if len(kept) != 18 {
-				t.Errorf("the driver kept %d credentials, want a secret and a session for each of nine recipients", len(kept))
+			if len(kept) != 22 {
+				t.Errorf("the driver kept %d credentials, want a secret and a session for each of eleven recipients", len(kept))
 			}
 			for _, secret := range kept {
 				if strings.Contains(text, strings.ToLower(secret)) {

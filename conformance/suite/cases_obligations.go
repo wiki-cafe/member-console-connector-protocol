@@ -31,6 +31,7 @@ func init() {
 		{ID: "connector-obligations/switch-off-ends-the-recipients-access", Group: ConnectorObligations, Run: switchOffEndsAccess},
 		{ID: "connector-obligations/generation-zero-or-absent-refused", Group: ConnectorObligations, Run: generationZeroRefused},
 		{ID: "connector-obligations/repeat-of-a-record-moves-nothing", Group: ConnectorObligations, Run: repeatMovesNothing},
+		{ID: "connector-obligations/repeated-off-record-leaves-the-own-sign-in-working", Group: ConnectorObligations, Run: repeatedOffRecordLeavesSignInWorking},
 
 		{ID: "connector-obligations/applied-names-the-pushed-generation", Group: ConnectorObligations, Run: appliedNamesGeneration},
 		{ID: "connector-obligations/answer-before-any-applied-generation-carries-zero", Group: ConnectorObligations, Run: noGenerationCarriedOutCarriesZero},
@@ -862,6 +863,102 @@ func repeatMovesNothing(t *T) error {
 	}
 	if before == nil || after == nil || !proto.Equal(before, after) {
 		return t.fail(last, "a repeat of a record changed the read-back of %s", bookKey(r))
+	}
+	return nil
+}
+
+// repeatedOffRecordLeavesSignInWorking checks that a record that turns a switch off, pushed
+// twice before the record that turns it on, leaves the recipient's own sign-in working once the
+// switch is on: a repeated push is carried out again and never answered from a stored result
+// (spec/obligations.md, "What `applied` covers, and the other answers"), so the second carrying
+// out finds the lock the first put in place, and coming back on lifts what going off put in
+// place so that the recipient signs in without an administrator, taking off the connector's
+// own mark and nothing else (spec/obligations.md, "A switch entry"). A connector that marks a
+// field it marked already, so that coming back on lifts one mark and leaves the other, or that
+// copies the field aside each time the switch goes off, so that the second copy is the locked
+// form, leaves the recipient locked out. The access case meets the second carrying out only
+// through the full read that follows a lost store, which a connector whose store records that
+// the switch is off passes, since the lost store takes the record. This case sends the record
+// twice with the store kept. It sets the switch on, has the driver open access and tries a
+// fresh sign-in with the secret it kept, which must work, sends the record that turns the
+// switch off and the same record again, sends the record that turns it on, and tries the fresh
+// sign-in again, with the driver's TrySignIn where it has one and with a fresh try of the act
+// the switch allows where it has not. It tests the first switch of each kind in manifest order,
+// with every other switch of the kind on in every record, and skips where the manifest
+// declares no switch, as switchOffEndsAccess does; of the driver's interfaces it needs the
+// access checker alone, where that case needs the held counter, the secret replacer and the
+// check of the other way in as well.
+func repeatedOffRecordLeavesSignInWorking(t *T) error {
+	km, m, err := t.manifestKeys()
+	if err != nil {
+		return err
+	}
+	kinds := map[string]string{}
+	for _, kind := range []string{decode.RecipientPerson, decode.RecipientWorkspace} {
+		if key := switchKeyFor(km, kind); key != "" {
+			kinds[kind] = key
+		}
+	}
+	if len(kinds) == 0 {
+		return fmt.Errorf("%w: the manifest declares no switch", ErrNotApplicable)
+	}
+	checker, ok := t.Driver.(AccessChecker)
+	if !ok {
+		return errNoAccessChecker
+	}
+	for _, kind := range []string{decode.RecipientPerson, decode.RecipientWorkspace} {
+		key := kinds[kind]
+		if key == "" {
+			continue
+		}
+		r := t.recipient(kind)
+		others := otherSwitchesOn(m, kind, key)
+		on := t.record(r, 1, append([]*v0_1.Entry{onSwitch(key)}, others...)...)
+		rep, err := t.Apply(on)
+		if err != nil {
+			return err
+		}
+		if err := t.wantOutcome(rep, decode.OutcomeApplied, "the record that turns the switch "+key+" on for a new "+kind); err != nil {
+			return err
+		}
+		driverFailed := func(what string, err error) error {
+			if t.Ctx.Err() != nil {
+				return err
+			}
+			return t.fail(rep, "the driver could not %s for the %s %s: %v", what, kind, r.Id, err)
+		}
+		if err := checker.OpenAccess(t.Ctx, r, on.Email, key); err != nil {
+			return driverFailed("open access", err)
+		}
+		worked, err := t.trySignInAlone(checker, r, on.Email, key)
+		if err != nil {
+			return driverFailed("try the recipient's own sign-in", err)
+		}
+		if !worked {
+			return t.fail(rep, "while the switch %s was on for the %s %s, the driver's try of the recipient's own sign-in answered no: the driver must open a sign-in that works, or a no after the switch comes back on proves nothing", key, kind, r.Id)
+		}
+		off := t.record(r, 2, append([]*v0_1.Entry{offSwitch(key)}, others...)...)
+		for _, what := range []string{"the record that turns the switch " + key + " off for a " + kind, "the same record again"} {
+			if rep, err = t.Apply(off); err != nil {
+				return err
+			}
+			if err := t.wantOutcome(rep, decode.OutcomeApplied, what); err != nil {
+				return err
+			}
+		}
+		if rep, err = t.Apply(t.record(r, 3, append([]*v0_1.Entry{onSwitch(key)}, others...)...)); err != nil {
+			return err
+		}
+		if err := t.wantOutcome(rep, decode.OutcomeApplied, "the record that turns the switch "+key+" on again for a "+kind); err != nil {
+			return err
+		}
+		back, err := t.trySignInAlone(checker, r, on.Email, key)
+		if err != nil {
+			return driverFailed("try the recipient's own sign-in", err)
+		}
+		if !back {
+			return t.fail(rep, "the record that turns the switch %s off for the %s %s came twice, and after the record that turns it on again the recipient's own sign-in with the secret the driver kept did not come back: a repeated record is carried out again, and coming back on lifts what going off put in place, whether it was carried out once or twice, so that the recipient signs in without an administrator (spec/obligations.md, \"A switch entry\")", key, kind, r.Id)
+		}
 	}
 	return nil
 }

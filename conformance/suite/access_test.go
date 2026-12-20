@@ -17,6 +17,9 @@ import (
 
 const accessCase = "connector-obligations/switch-off-ends-the-recipients-access"
 
+// repeatedOffCase pushes the record that turns a switch off twice before the one that turns it on.
+const repeatedOffCase = "connector-obligations/repeated-off-record-leaves-the-own-sign-in-working"
+
 // The drivers below are the author's mistakes, which the case catches: it checks an author's
 // mistake and not a driver that lies.
 type (

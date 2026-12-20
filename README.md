@@ -409,6 +409,18 @@ program answer in place of a person. The requests are:
   the connector ends it in the application's database or through a sign-in gate in front of
   it. Where sign-in goes only through the console's OIDC, mint the credential as the
   application's administrator or write a session;
+- for the case of a record that turns a switch off and comes twice before the one that turns
+  it on, once for each kind of recipient, the person and the workspace, for which the
+  manifest declares a switch, with the first switch of the kind in manifest order and the
+  others on: open access while the switch is on, as above,
+  and sign in anew with the secret you kept, which must work. The suite then sends the
+  record that turns the switch off, the same record again, and the record that turns the
+  switch on, and you sign in anew with the same secret, which must work without an
+  administrator. A repeated record is carried out again, so a connector that marks a secret it
+  marked already, or copies the secret aside each time the switch goes off, leaves the
+  recipient locked out. The sign-in is tried alone, with `try-sign-in`, for a workspace's
+  account as well, and with `try-access` and a fresh sign-in where the driver leaves
+  `try-sign-in` out;
 - after a forget, say what the application holds of an account: `gone` when it holds none,
   `identified` when it holds the account with the person's email address or provider
   identity, `anonymous` when it holds it with none of them. Find the account by the
@@ -493,7 +505,7 @@ verbs and their values are:
 | `replace-secret` | `KIND ID EMAIL KEY` | while the switch `KEY` is off for the recipient, replace the account's own secret that `open-access` opened, as the application's administrator or the person replaces it (a new password, or the account bound to another identity at your provider), write what that act writes and nothing else, and keep the new secret as the account's own in place of the old one; print `done`, or `none` when no act of the administrator or the person gives the account a secret the application then accepts at sign-in |
 | `account-state` | `KIND ID EMAIL KEY` | print `gone`, `identified` or `anonymous` for the account `open-access` noted, found by the application's own identifier of it and not by `EMAIL` |
 | `try-access` | `KIND ID EMAIL KEY MODE` | try the act `KEY` allows, with the kept credential (`MODE` `kept`) or by signing in anew with the kept secret (`fresh`); print `yes` or `no` |
-| `try-sign-in` | `KIND ID EMAIL KEY` | optional: sign in anew to the account `open-access` noted, with the kept secret, and try nothing else; print `yes` if the application let the person in or `no` if it refused |
+| `try-sign-in` | `KIND ID EMAIL KEY` | optional: sign in anew to the account `open-access` noted, for a person or for a workspace, with the kept secret, and try nothing else; print `yes` if the application let the person in or `no` if it refused |
 
 `make-account` is asked by three cases, and a driver that does not answer it fails all
 three: the case of a record that holds only a switch that is off, which asks for an
@@ -507,14 +519,16 @@ cases. `try-other-access` and `replace-secret` are asked by the access case alon
 naming the request, and one that answers `none` to `replace-secret` has the second round's
 last sign-in tried with the old secret. `account-state` is asked by the two cases of a
 forget; a driver that does not answer it fails them. `open-access` is asked by the access
-case, by the three cases that ask `make-account` and by the first case of a forget;
-`try-access` by the same, except that the second case of a forget asks `try-sign-in` and
-asks `try-access` only when the driver leaves `try-sign-in` out; `count-held` by the
-access case, by the first two cases that ask `make-account`, by the lost-store case and,
-under `unlink`, by the case of a person with no account. The case of nothing taken out for
-lack of a record opens access on the account it links and on the account made by hand
-before it loses its store. A driver that does not answer a verb fails the cases that ask
-it.
+case, by the three cases that ask `make-account`, by the first case of a forget and by the
+case of a record that turns a switch off and comes twice before the one that turns it on;
+`try-access` by the same, except that the second case of a forget and the case of the
+record that comes twice ask `try-sign-in` and ask `try-access` only when the driver leaves
+`try-sign-in` out, the case of the record that comes twice for a workspace's account as
+well as a person's; `count-held` by the access case, by the first two cases that ask
+`make-account`, by the lost-store case and, under `unlink`, by the case of a person with
+no account. The case of nothing taken out for lack of a record opens access on the account
+it links and on the account made by hand before it loses its store. A driver that does not
+answer a verb fails the cases that ask it.
 
 `give-code` is sent for the first pull code too, at the start of the run, when the suite
 prints no code. The code is on the program's standard input, on one line, and never in its

@@ -865,6 +865,24 @@ func (c *copySet) save(connection string, r *v0_1.Recipient, key, secret string)
 	}
 }
 
+// put keeps the secret as the latest copy, whatever the set held.
+func (c *copySet) put(connection string, r *v0_1.Recipient, key, secret string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.m == nil {
+		c.m = map[string]string{}
+	}
+	c.m[accountKey(connection, r)+"/"+key] = secret
+}
+
+// has says whether the set holds a copy.
+func (c *copySet) has(connection string, r *v0_1.Recipient, key string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, ok := c.m[accountKey(connection, r)+"/"+key]
+	return ok
+}
+
 func (c *copySet) take(connection string, r *v0_1.Recipient, key string) (string, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -906,6 +924,106 @@ func (x copyingThePassword) Carry(ctx context.Context, r *v0_1.Recipient, e deco
 	n, err := x.Application.Carry(ctx, r, e)
 	if err == nil && e.Kind == decode.KindSwitch && e.Granted {
 		if secret, ok := x.copies.take(x.connection, r, e.Key); ok {
+			x.a.mu.Lock()
+			if acc := x.a.accounts[accountKey(x.connection, r)]; acc != nil {
+				if ac := acc.access[e.Key]; ac != nil {
+					ac.secret = secret
+				}
+			}
+			x.a.mu.Unlock()
+		}
+	}
+	return n, err
+}
+
+// markingAgain is an application whose connector marks the person's secret each time a record
+// turns a switch off, the field it marked already included.
+type markingAgain struct {
+	applyloop.Application
+	a          *Application
+	connection string
+}
+
+func (x markingAgain) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
+	var marked bool
+	if e.Kind == decode.KindSwitch && !e.Granted {
+		x.a.mu.Lock()
+		if acc := x.a.accounts[accountKey(x.connection, r)]; acc != nil && acc.access[e.Key] != nil {
+			marked = strings.HasPrefix(acc.access[e.Key].secret, markPrefix(x.connection, r))
+		}
+		x.a.mu.Unlock()
+	}
+	n, err := x.Application.Carry(ctx, r, e)
+	if marked && err == nil {
+		x.a.mu.Lock()
+		if acc := x.a.accounts[accountKey(x.connection, r)]; acc != nil && acc.access[e.Key] != nil {
+			ac := acc.access[e.Key]
+			ac.secret = markPrefix(x.connection, r) + markOwn + ac.secret
+		}
+		x.a.mu.Unlock()
+	}
+	return n, err
+}
+
+// markingAgainFromItsStore is an application whose connector marks the person's secret again
+// when a record turns a switch off and its own store says the switch is off already, and
+// notes in the store that it is off.
+type markingAgainFromItsStore struct {
+	applyloop.Application
+	a          *Application
+	known      *copySet
+	connection string
+}
+
+func (x markingAgainFromItsStore) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
+	if e.Kind != decode.KindSwitch {
+		return x.Application.Carry(ctx, r, e)
+	}
+	again := !e.Granted && x.known.has(x.connection, r, e.Key)
+	n, err := x.Application.Carry(ctx, r, e)
+	if err != nil {
+		return n, err
+	}
+	if e.Granted {
+		x.known.take(x.connection, r, e.Key)
+		return n, nil
+	}
+	x.known.put(x.connection, r, e.Key, "off")
+	if again {
+		x.a.mu.Lock()
+		if acc := x.a.accounts[accountKey(x.connection, r)]; acc != nil && acc.access[e.Key] != nil {
+			ac := acc.access[e.Key]
+			ac.secret = markPrefix(x.connection, r) + markOwn + ac.secret
+		}
+		x.a.mu.Unlock()
+	}
+	return n, err
+}
+
+// copyingAsideEveryTime is an application whose connector copies the field that holds the
+// person's secret into its own store each time a record turns a switch off, before it marks
+// the field, and writes the latest copy back once a record turns the switch on. The copy is
+// in the connector's store, which a lost store takes.
+type copyingAsideEveryTime struct {
+	applyloop.Application
+	a          *Application
+	asides     *copySet
+	connection string
+}
+
+func (x copyingAsideEveryTime) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
+	if e.Kind == decode.KindSwitch && !e.Granted {
+		x.a.mu.Lock()
+		if acc := x.a.accounts[accountKey(x.connection, r)]; acc != nil {
+			if ac := acc.access[e.Key]; ac != nil {
+				x.asides.put(x.connection, r, e.Key, ac.secret)
+			}
+		}
+		x.a.mu.Unlock()
+	}
+	n, err := x.Application.Carry(ctx, r, e)
+	if err == nil && e.Kind == decode.KindSwitch && e.Granted {
+		if secret, ok := x.asides.take(x.connection, r, e.Key); ok {
 			x.a.mu.Lock()
 			if acc := x.a.accounts[accountKey(x.connection, r)]; acc != nil {
 				if ac := acc.access[e.Key]; ac != nil {
