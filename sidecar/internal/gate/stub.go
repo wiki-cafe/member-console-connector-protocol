@@ -423,32 +423,52 @@ func (s *Stub) OpenAccess(kind, id, email, key string) (secret, session string, 
 	return ac.secret, session, true
 }
 
+// byID returns the account the stub's own identifier names, wherever the stub holds it:
+// linked, made by hand, or left in the application by a forget. A person with access finds
+// the account this way once a forget has taken the email address off. The caller holds the
+// lock.
+func (s *Stub) byID(accountID string) *account {
+	if accountID == "" {
+		return nil
+	}
+	for _, group := range []map[string]*account{s.accounts, s.handmade, s.detached} {
+		for _, acc := range group {
+			if acc.id == accountID {
+				return acc
+			}
+		}
+	}
+	return nil
+}
+
 // ActWithOther does the act the switch allows with the feed client's password OpenAccess
-// issued, and reports it and whether the stub issued one.
-func (s *Stub) ActWithOther(kind, id, email, key string) (worked bool, issued bool) {
+// issued, for the account the stub's own identifier names, and reports it and whether the
+// stub issued one.
+func (s *Stub) ActWithOther(accountID, key string) (worked bool, issued bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	acc := s.find(kind, id, email)
+	acc := s.byID(accountID)
 	if acc == nil || acc.access[key] == nil || acc.access[key].other == "" {
 		return false, false
 	}
 	return acc.access[key].otherWorks, true
 }
 
-// Act does the act the switch allows, with a session the stub issued and has not ended.
-func (s *Stub) Act(kind, id, email, key, session string) bool {
+// Act does the act the switch allows, with a session the stub issued and has not ended, for
+// the account the stub's own identifier names.
+func (s *Stub) Act(accountID, key, session string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	acc := s.find(kind, id, email)
+	acc := s.byID(accountID)
 	return acc != nil && acc.access[key] != nil && acc.access[key].sessions[session]
 }
 
-// SignIn signs in anew through the key with the person's own secret, and returns a new
-// session, or nothing when the stub refuses it.
-func (s *Stub) SignIn(kind, id, email, key, secret string) (string, bool) {
+// SignIn signs in anew through the key to the account the stub's own identifier names, with
+// the person's own secret, and returns a new session, or nothing when the stub refuses it.
+func (s *Stub) SignIn(accountID, key, secret string) (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	acc := s.find(kind, id, email)
+	acc := s.byID(accountID)
 	if acc == nil || acc.access[key] == nil {
 		return "", false
 	}
@@ -461,13 +481,13 @@ func (s *Stub) SignIn(kind, id, email, key, secret string) (string, bool) {
 	return session, true
 }
 
-// SetPassword sets a new password for the recipient's account, as the application's
-// administrator does, and returns it. A sign-in the stub refuses while the switch is off
-// stays refused until the switch is on.
-func (s *Stub) SetPassword(kind, id, email, key string) (string, bool) {
+// SetPassword sets a new password for the account the stub's own identifier names, as the
+// application's administrator does, and returns it. A sign-in the stub refuses while the
+// switch is off stays refused until the switch is on.
+func (s *Stub) SetPassword(accountID, key string) (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	acc := s.find(kind, id, email)
+	acc := s.byID(accountID)
 	if acc == nil || acc.access[key] == nil {
 		return "", false
 	}

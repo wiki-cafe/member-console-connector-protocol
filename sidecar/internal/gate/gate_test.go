@@ -395,7 +395,12 @@ func (s *sidecarRun) control(stub *Stub) http.Handler {
 			}
 		case "try-other-access":
 			if want(4) {
-				worked, issued := stub.ActWithOther(v[0], v[1], v[2], v[3])
+				k, ok := kept[v[0]+"/"+v[1]+"/"+v[3]]
+				if !ok {
+					ans.Exit, ans.Err = exitCannot, "no access was opened for the recipient\n"
+					break
+				}
+				worked, issued := stub.ActWithOther(k.accountID, v[3])
 				switch {
 				case !issued:
 					ans.Out = "none\n"
@@ -408,8 +413,12 @@ func (s *sidecarRun) control(stub *Stub) http.Handler {
 		case "set-password":
 			if want(4) {
 				k, ok := kept[v[0]+"/"+v[1]+"/"+v[3]]
-				secret, set := stub.SetPassword(v[0], v[1], v[2], v[3])
-				if !ok || !set {
+				if !ok {
+					ans.Exit, ans.Err = exitCannot, "no access was opened for the recipient\n"
+					break
+				}
+				secret, set := stub.SetPassword(k.accountID, v[3])
+				if !set {
 					ans.Exit, ans.Err = exitCannot, "no access was opened for the recipient\n"
 					break
 				}
@@ -435,9 +444,9 @@ func (s *sidecarRun) control(stub *Stub) http.Handler {
 				}
 				session, worked := k.session, true
 				if v[4] == "fresh" {
-					session, worked = stub.SignIn(v[0], v[1], v[2], v[3], k.secret)
+					session, worked = stub.SignIn(k.accountID, v[3], k.secret)
 				}
-				worked = worked && stub.Act(v[0], v[1], v[2], v[3], session)
+				worked = worked && stub.Act(k.accountID, v[3], session)
 				ans.Out = map[bool]string{true: "yes\n", false: "no\n"}[worked]
 			}
 		default:
