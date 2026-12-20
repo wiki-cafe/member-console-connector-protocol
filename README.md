@@ -221,8 +221,8 @@ the connector's own software, so the report names none.
 
 A run takes 18 to 33 minutes on each transport in the runs measured so far, because cases
 wait out the delays the specification sets, up to five minutes each. Without `--report`,
-the program prints the report only when the run ends. What it writes on standard error while it runs
-is what it asks of the author, so a run that prints nothing is not stuck.
+the program prints the report only when the run ends. What it writes on standard error
+while it runs is what it asks of the author, so a run that prints nothing is not stuck.
 
 Under pull, the connector calls the console:
 
@@ -500,21 +500,21 @@ three: the case of a record that holds only a switch that is off, which asks for
 account made by hand that no record has linked; the case of nothing taken out for lack of
 a record, which asks for a second person made by hand; and the second case of a forget,
 which asks for an account made by hand before any record, that a record turning the switch
-on then links. Where the manifest declares `on_forget` `unlink`, it is asked as well before
-each other person's first record, and a driver that does not answer it fails those cases.
-`try-other-access` and `replace-secret` are asked by the access case alone, `replace-secret`
-for its second round; a driver that does not answer them fails the case, naming the
-request, and one that answers `none` to `replace-secret` has the second round's last sign-in
-tried with the old secret. `account-state` is asked by the two cases of a forget; a driver
-that does not answer it fails them. `open-access` is asked by the access case, by the
-three cases that ask `make-account` and by the first case of a forget; `try-access` by the
-same, except that the second case of a forget asks `try-sign-in` and asks `try-access`
-only when the driver leaves `try-sign-in` out; `count-held` by the access case, by the
-first two cases that ask `make-account`, by the lost-store case and, under `unlink`, by
-the case of a person with no account. The case of nothing taken out for lack of a record
-opens access on the account it links and on the account made by hand before it loses its
-store. A driver that does
-not answer a verb fails the cases that ask it.
+on then links. Where the manifest declares `on_forget` `unlink`, it is asked as well
+before each other person's first record, and a driver that does not answer it fails those
+cases. `try-other-access` and `replace-secret` are asked by the access case alone,
+`replace-secret` for its second round; a driver that does not answer them fails the case,
+naming the request, and one that answers `none` to `replace-secret` has the second round's
+last sign-in tried with the old secret. `account-state` is asked by the two cases of a
+forget; a driver that does not answer it fails them. `open-access` is asked by the access
+case, by the three cases that ask `make-account` and by the first case of a forget;
+`try-access` by the same, except that the second case of a forget asks `try-sign-in` and
+asks `try-access` only when the driver leaves `try-sign-in` out; `count-held` by the
+access case, by the first two cases that ask `make-account`, by the lost-store case and,
+under `unlink`, by the case of a person with no account. The case of nothing taken out for
+lack of a record opens access on the account it links and on the account made by hand
+before it loses its store. A driver that does not answer a verb fails the cases that ask
+it.
 
 `give-code` is sent for the first pull code too, at the start of the run, when the suite
 prints no code. The code is on the program's standard input, on one line, and never in its
@@ -560,10 +560,11 @@ program exits.
 
 `conformance/driver/driver.sh` is a template in POSIX sh, with one branch for each verb,
 each saying in its comments what the verb does in the application. Every branch of the
-template says it is not written and exits 3, so a template left unfinished fails every
-case that needs it. Copy it and write the branches for your application; the test doubles
-in this repository's tests (the sidecar's gate, and the reference connector's driver in
-the suite's tests) answer from their own memory and are not a template. As above, every
+template but `try-sign-in` says it is not written and exits 3, so a template left
+unfinished fails every case that needs it; the `try-sign-in` branch exits 64, which leaves
+the verb out. Copy it and write the branches for your application; the test doubles in
+this repository's tests (the sidecar's gate, and the reference connector's driver in the
+suite's tests) answer from their own memory and are not a template. As above, every
 request is carried out in the real application: a branch that answers from a variable, a
 stub or the connector's own store checks nothing.
 
