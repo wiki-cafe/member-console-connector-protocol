@@ -519,10 +519,11 @@ without a code and without `--repair`. A pull sidecar with no pairing and no cod
 to start: it writes `the sidecar is not paired` on standard error and exits with status 2.
 A store holds no pairing after `lose-store`, and after a pairing call that ended without a
 pairing, as above. Under pull `lose-store` therefore stops the sidecar and deletes its
-store, and the next `give-code` starts the sidecar. A `restart` under pull that finds the
-store without a pairing stops the programs, starts them as it would with a pairing, and
-exits 0, not 3: the connector was started as asked, it sends nothing while it holds no
-pairing, and the case reads from the console what the connector did.
+store, and the next `give-code` starts the sidecar. A `restart` request under pull that
+finds the store without a pairing stops the programs and starts the sidecar, which exits 2
+at once, as above, because it is not paired. The request itself exits 0, not 3, although
+the sidecar exits 2: the connector was started as asked, it sends nothing while it holds
+no pairing, and the case reads from the console what the connector did.
 
 ## The gate's test doubles
 

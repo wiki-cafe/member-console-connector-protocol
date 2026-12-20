@@ -357,7 +357,7 @@ program answer in place of a person. The requests are:
 
   What coming back on needs is kept in the application, wherever the connector would
   otherwise keep it: a connector that keeps it only in its own store, or in a table it made,
-  fails the case at the sign-in after the loss.
+  fails the case at the sign-in after the switch comes back on.
 
   The case tests the first switch of each kind in manifest order, one kind at a time. The
   other switches the manifest declares for that kind are on in every record, so that a
