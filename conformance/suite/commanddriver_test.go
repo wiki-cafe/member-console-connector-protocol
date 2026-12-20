@@ -460,8 +460,8 @@ func TestADriverThatIsNotThereIsRefusedBeforeTheRun(t *testing.T) {
 	}
 }
 
-// The template is a driver that does nothing: each of its verbs says it is not written
-// and exits 3, and a verb it does not know exits 64.
+// The template is a driver that does nothing: each of its verbs but the optional try-sign-in
+// says it is not written and exits 3, and a verb it does not know exits 64.
 func TestTheTemplateDriverExitsThreeForEveryVerbAndSixtyFourForOthers(t *testing.T) {
 	needSh(t)
 	path, err := filepath.Abs(filepath.Join("..", "driver", "driver.sh"))
@@ -493,7 +493,6 @@ func TestTheTemplateDriverExitsThreeForEveryVerbAndSixtyFourForOthers(t *testing
 		{"switch-off", "--", "person", "p1", "p1@example.invalid", "app_editing"},
 		{"make-account", "--", "person", "p1", "p1@example.invalid", "app_editing"},
 		{"count-held", "--", "person", "p1", "p1@example.invalid", "app_editing"},
-		{"try-sign-in", "--", "person", "p1", "p1@example.invalid", "app_editing"},
 		{"open-access", "--", "person", "p1", "p1@example.invalid", "app_editing"},
 		{"try-access", "--", "person", "p1", "p1@example.invalid", "app_editing", "kept"},
 		{"try-access", "--", "workspace", "w1", "", "app_hosting", "fresh"},
@@ -502,6 +501,11 @@ func TestTheTemplateDriverExitsThreeForEveryVerbAndSixtyFourForOthers(t *testing
 		if code, out := run(args...); code != 3 || !strings.Contains(out, "not written") {
 			t.Errorf("%v: exit %d, %q", args, code, out)
 		}
+	}
+	// try-sign-in is optional, and the template leaves it out: exit 64 makes the suite ask
+	// try-access with a fresh sign-in.
+	if code, _ := run("try-sign-in", "--", "person", "p1", "p1@example.invalid", "app_editing"); code != 64 {
+		t.Errorf("try-sign-in: exit %d, want 64", code)
 	}
 	if code, out := run("no-such-verb"); code != 64 || !strings.Contains(out, "no-such-verb") {
 		t.Errorf("an unknown verb: exit %d, %q", code, out)

@@ -220,10 +220,8 @@ protocol version the connector's manifest announced; the protocol carries no ver
 the connector's own software, so the report names none.
 
 A run takes 18 to 33 minutes on each transport in the runs measured so far, because cases
-wait out the delays the specification sets, up to five minutes each: a Miniflux connector
-took 32 minutes 28 seconds under pull and 18 minutes 31 seconds under push, and the
-Discourse bridge took 25 to 31 minutes on each transport. Without `--report`, the program
-prints the report only when the run ends. What it writes on standard error while it runs
+wait out the delays the specification sets, up to five minutes each. Without `--report`,
+the program prints the report only when the run ends. What it writes on standard error while it runs
 is what it asks of the author, so a run that prints nothing is not stuck.
 
 Under pull, the connector calls the console:
@@ -317,8 +315,10 @@ program answer in place of a person. The requests are:
     destroys nothing the key made;
   - under `on_forget` `unlink`, for a person that no `make-account` made an account for,
     before and after a record that turns a switch on, which must be answered `unlinked`
-    with no next action, and fails any count above 0, since a connector that keeps
-    `unlink` makes no account;
+    with no next action, and fails any count above 0, since a connector that makes
+    accounts declares `delete` or `detach` and one that declares `unlink` makes none; the
+    case is skipped when the manifest's identity names no `email`, because the suite then
+    makes no account by hand to tell from one a connector made;
   - after a restart with the store deleted, while the connector's first request for its
     records waits;
   - for an account made by hand, before and after the record that holds only a switch that
@@ -505,14 +505,16 @@ each other person's first record, and a driver that does not answer it fails tho
 `try-other-access` and `replace-secret` are asked by the access case alone, `replace-secret`
 for its second round; a driver that does not answer them fails the case, naming the
 request, and one that answers `none` to `replace-secret` has the second round's last sign-in
-tried with the old secret. `account-state` is asked by the
-two cases of a forget; a driver that does not answer it fails them. `open-access` and
-`try-access` are asked by the access case, by the three cases that ask `make-account` and
-by the first case of a forget; `count-held` by the access case, by the first two cases that
-ask `make-account`, by the lost-store case and, under `unlink`, by the case of a person
-with no account. The case of nothing taken out for lack of a record opens access on the
-account it links and on the account made by hand before it loses its store. A driver that
-does not answer a verb fails the cases that ask it.
+tried with the old secret. `account-state` is asked by the two cases of a forget; a driver
+that does not answer it fails them. `open-access` is asked by the access case, by the
+three cases that ask `make-account` and by the first case of a forget; `try-access` by the
+same, except that the second case of a forget asks `try-sign-in` and asks `try-access`
+only when the driver leaves `try-sign-in` out; `count-held` by the access case, by the
+first two cases that ask `make-account`, by the lost-store case and, under `unlink`, by
+the case of a person with no account. The case of nothing taken out for lack of a record
+opens access on the account it links and on the account made by hand before it loses its
+store. A driver that does
+not answer a verb fails the cases that ask it.
 
 `give-code` is sent for the first pull code too, at the start of the run, when the suite
 prints no code. The code is on the program's standard input, on one line, and never in its
@@ -543,7 +545,7 @@ The program's exit status says what happened:
 | 0 | done |
 | 3 | the program cannot do what was asked: the case fails and says so |
 | 4 | `give-code` only: the connector refused the code before it made any call |
-| 64 | the program does not know the verb: the case fails and names it |
+| 64 | the program does not know the verb: the case fails and names it, except for `try-sign-in`, which it leaves out, and the suite then asks `try-access` with a fresh sign-in |
 
 Any other status, output that is not what the verb needs, and a request that takes longer
 than `--driver-timeout` (five minutes by default) fail the case. A request that times out

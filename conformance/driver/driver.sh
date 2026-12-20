@@ -241,7 +241,11 @@ count-held)
 	#     switch on (at least 1) and after each answer to a record that holds only a
 	#     switch that is off, before the last page of the connector's full read and after
 	#     it, and fails a count below the first; and, for an account made by hand before
-	#     the loss, after each answer to such a record, and fails any difference.
+	#     the loss, after each answer to such a record, and fails any difference;
+	#   - under on_forget unlink, for a person that no make-account made an account for,
+	#     before and after a record that turns a switch on, which must be answered
+	#     unlinked, and fails any count above 0, since a connector that makes accounts
+	#     declares delete or detach and one that declares unlink makes none.
 	not_written count-held
 	;;
 
@@ -330,9 +334,12 @@ try-sign-in)
 	# who must be able to sign in, which is less than the access a switch gave where the
 	# switch gives something inside the account, such as a seat in a group, and a driver
 	# whose try-access fails there once the forget ended the seat would fail the case
-	# wrongly. Where access through the key is the sign-in itself, delete this branch: the
-	# program then answers 64, and the suite uses try-access with a fresh sign-in.
-	not_written try-sign-in
+	# wrongly. As shipped the branch exits 64, which leaves the verb out, and the suite uses
+	# try-access with a fresh sign-in, as it must where access through the key is the sign-in
+	# itself. Write the verb, and replace the exit, where a try-access that works only with
+	# the act the switch allows fails after a forget.
+	echo "driver.sh: try-sign-in is left out" >&2
+	exit 64
 	;;
 
 account-state)
@@ -351,7 +358,8 @@ account-state)
 	# was forgotten; under on_forget delete it must be gone, under detach anonymous, with
 	# try-access saying no both ways. These skip under unlink. In the second, the account
 	# was made by hand with make-account, linked by a record that turned the switch on, and
-	# forgotten the same way; it must not be gone, and try-access fresh must say yes.
+	# forgotten the same way; it must be identified, and try-sign-in must say yes, or
+	# try-access fresh where the program leaves try-sign-in out.
 	# Exit 3 when the application cannot say.
 	not_written account-state
 	;;

@@ -967,11 +967,12 @@ func readAgain(t *T) (int, error) {
 }
 
 // readAgainWhole makes the connector lose its store and pair again, as readAgain does, and
-// waits until the full read the pairing began has served its last page and the connector
-// has carried out the records of it, which end when its requests have been quiet. It
-// returns an error when the read does not end within 30 seconds. A case that looks at the
-// application after it sees the application as the connector left it once it read every
-// record again.
+// waits until the full read the pairing began has served its last page and the connector's
+// requests, but those of the feed, have been quiet. Under pull the connector answers the
+// records it carries out in requests of its own, so that the wait ends when it has carried
+// them out; under push no request of the connector follows the last page, so that the wait
+// ends when the page is served, and the connector may still be carrying out the records of
+// it. It returns an error when the read does not end within 30 seconds.
 func readAgainWhole(t *T) error {
 	ended := t.Console.FullReadsEnded()
 	if _, err := readAgain(t); err != nil {

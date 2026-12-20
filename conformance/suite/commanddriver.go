@@ -179,9 +179,10 @@ func (w *headWriter) Write(p []byte) (int, error) {
 // call runs the program for one request and returns what it printed on standard output.
 // stdin is the program's standard input, which is empty for every verb but give-code.
 func (d *commandDriver) call(ctx context.Context, stdin, verb string, values ...string) (string, error) {
-	// Only show-code, count-held, try-access, try-other-access, replace-secret and account-state print
-	// anything the suite reads; for every other verb standard output goes to the null device, so that a program that prints,
-	// and a connector it started that still holds the output, cost nothing.
+	// Only show-code, count-held, try-access, try-sign-in, try-other-access, replace-secret
+	// and account-state, seven verbs, print anything the suite reads; for every other verb
+	// standard output goes to the null device, so that a program that prints, and a connector
+	// it started that still holds the output, cost nothing.
 	reads := verb == "show-code" || verb == "count-held" || verb == "try-access" || verb == "try-other-access" || verb == "try-sign-in" || verb == "replace-secret" || verb == "account-state"
 	argv := []string{verb}
 	if len(values) > 0 {
