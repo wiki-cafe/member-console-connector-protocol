@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The sidecar's tests, run by Woodpecker on every push to main and every pull request.
+# They are a workflow of their own, apart from .woodpecker/ci.yaml, because the
+# conformance suite's tests alone take about an hour and a half, and the two in one
+# workflow pass the repository's time limit on the forge. Woodpecker gives each
+# workflow its own limit and its own status, ci/woodpecker/pr/sidecar on a pull request.
+when:
+  - event: push
+    branch: main
+  - event: pull_request
+
+steps:
+  test-sidecar:
+    image: golang:1.27.1
+    environment:
+      # The sidecar's tests run the conformance suite's core against it under each
+      # transport, and the suite waits out a Retry-After of five minutes in two cases.
+      # Under pull it also waits five and a half minutes in each of two cases for a call
+      # the sidecar rightly never makes, so the run under pull takes about half an hour
+      # on a contributor's machine and longer on the runner.
+      GOFLAGS: "-timeout=75m"
+    commands:
+      - cd sidecar
+      - go test ./...
