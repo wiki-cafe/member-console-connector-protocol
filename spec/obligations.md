@@ -446,13 +446,13 @@ because it lost its store.
   identifier a mark names ("A switch entry"), and carries the forget out on each.
 - It carries out its `on_forget` value as `manifest.md` reads it, on the accounts the
   connection made and those an operator gave it:
-  - under `delete`, it deletes the account the application keeps for the cooperative
-    and what the application holds in the person's name, whichever limit counts it;
+  - under `delete`, it deletes each such account and what the application holds in the
+    person's name, whichever limit counts it;
   - under `detach`, it keeps them with the identity and personal data removed, and
     closes every way into the account it keeps;
   - under `unlink`, it ends every membership, seat and role the connection gave, deletes
     what the application holds for the cooperative in the person's name, and changes
-    nothing else.
+    nothing else but lifting the connection's locks.
 - Any other account is the person's own, and no value deletes it: the connector handles
   it as under `unlink`. Under every value, it lifts the connection's locks on an account
   that stays with the person and ends every membership, seat and role the connection

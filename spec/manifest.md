@@ -234,15 +234,16 @@ entries, each with `kind` and `required`.
 
 `on_forget` carries `value` and `sentence`. The value governs the accounts the connection
 made and those an operator gave it (`obligations.md`, "Linking an account to a
-recipient"), and each value is read by what the application keeps for the cooperative:
+recipient"), and each value reads:
 
-- `delete`: the connector deletes the account the application keeps for the cooperative
-  and what the application holds in the person's name, whichever limit counts it;
-- `detach`: that account and those holdings stay, with the person's identity and
+- `delete`: the connector deletes each such account and what the application holds in
+  the person's name, whichever limit counts it;
+- `detach`: each such account and those holdings stay, with the person's identity and
   personal data removed, and the connector closes every way into the account;
 - `unlink`: the account is the person's own, and the connector ends every membership,
   seat and role the connection gave, deletes what the application holds for the
-  cooperative in the person's name, and changes nothing else.
+  cooperative in the person's name, and changes nothing else but lifting the
+  connection's locks.
 
 Under every value, any other account, one whose note of who made it was lost with the
 store included, is the person's own, and no value deletes it: it is handled as under
