@@ -316,11 +316,11 @@ The other answers are:
 A connector that answers `unlinked` or `linked_elsewhere` for a recipient carries out
 none of that recipient's entries, so neither answer comes with `failed`.
 
-An `unlinked` answer MAY carry `next_action` `sign_in`, only when the member signs in
-to the application with the identity the record carries. An application that makes
-accounts at first sign-in makes the account then. `next_action` is read only on an
-`unlinked` answer, a read-back item carries none, and an absent, empty or `null`
-value, the reserved value and any value outside the list mean none.
+A connector of this version sends no `next_action` with an `unlinked` answer. The field
+and its value `sign_in` stay in the wire format, and a later 0.y may allow the value
+again. `next_action` is read only on an `unlinked` answer, a read-back item carries none,
+and an absent, empty or `null` value, the reserved value and any value outside the list
+mean none.
 
 ## Linking an account to a recipient
 
@@ -351,15 +351,20 @@ changes the application's permission settings only when an operator asks.
 
 ### An account a connector makes
 
+Where a switch is sign-in to the account itself, the application's own creation of an
+account at first sign-in stays off, however the connector makes accounts, because it gives
+an account to anyone the provider admits, whatever the switch says, and a connector that
+can tell it is on refuses to start. Where a switch gives something inside an account, such
+as a group, a seat or a role, the application may make accounts at first sign-in. An
+account the application makes at a person's first sign-in is the person's own, as an
+account made by hand is. An account made when the person accepts an invitation or a reset
+link the connector sent counts as made by the connection.
+
 A connector that makes an account for a person gets the person into it as follows.
 
 - Where the application signs people in through the cooperative's provider and can make
   an account already bound to a provider identity, the connector makes the account bound
-  to the person's and answers `applied`. The application's own creation of an account at
-  first sign-in stays off, because it gives an account to anyone the provider admits,
-  whatever the switch says, and a connector that can tell it is on refuses to start. The
-  answer `unlinked` with `sign_in` is for an application that cannot bind an account
-  ahead, and an account found after that answer counts as made by the connection.
+  to the person's and answers `applied`.
 - Where the application has an invitation or a reset by email, the connector may use it
   and need not. A pending invitation or reset link is a way in that going off closes
   ("A switch entry").
@@ -457,9 +462,9 @@ because it lost its store.
   it as under `unlink`. Under every value, it lifts the connection's locks on an account
   that stays with the person and ends every membership, seat and role the connection
   gave.
-- A connector whose switch locks sign-in to an account it made declares `delete` or
-  `detach`, not `unlink`. A connector that makes no accounts, such as one whose switch
-  ends a group's membership, may declare `unlink`.
+- A connector that makes accounts, itself or through an invitation or a reset it sends,
+  declares `delete` or `detach`, not `unlink`. A connector that makes no account, such as
+  one whose switch ends a group's membership, keeps `unlink`.
 - What the person wrote into a space other people share stays without the person,
   unless the manifest's sentence says otherwise. It touches nothing else the
   application holds in a workspace's name.

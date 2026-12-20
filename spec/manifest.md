@@ -254,9 +254,9 @@ as files, a mailbox, repositories or a licence, is deleted. Under every value, w
 person wrote into a space other people share stays without the person, unless the
 sentence says otherwise.
 
-A connector whose switch locks sign-in to an account it made declares `delete` or
-`detach`, not `unlink`. A connector that makes no accounts, such as one whose switch ends
-a group's membership, may declare `unlink`.
+A connector that makes accounts, itself or through an invitation or a reset it sends,
+declares `delete` or `detach`, not `unlink`. A connector that makes no account, such as
+one whose switch ends a group's membership, keeps `unlink`.
 
 `sentence` is one sentence saying what the application keeps and what it deletes, and
 naming any time during which the application can still restore what was deleted. A
