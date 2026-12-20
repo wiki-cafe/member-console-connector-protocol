@@ -56,10 +56,12 @@ func (l *lockSet) set(connection string, r *v0_1.Recipient, key string, shut boo
 	l.m[accountKey(connection, r)+"/"+key] = shut
 }
 
-func (l *lockSet) shut(connection string, r *v0_1.Recipient, key string) bool {
+// shutLink says whether the sign-in under key of the account linked to the recipient whose
+// key is link is held shut.
+func (l *lockSet) shutLink(link, key string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.m[accountKey(connection, r)+"/"+key]
+	return l.m[link+"/"+key]
 }
 
 // clear forgets every lock, as a lost store does.
@@ -74,8 +76,13 @@ type account struct {
 	// finds it by when it carries no email address.
 	id    string
 	email string
+	// link is the key of the recipient the connector linked the account to, empty for an
+	// account no record linked.
+	link string
 	// made is set when the connector made the account, and not when an administrator made it
-	// by hand and a record linked it by its email.
+	// by hand and a record linked it by its email. It is the connector's own note, which a
+	// lost store takes: what survives is the mark in the password's field, which names
+	// whether the connection made the account.
 	made  bool
 	holds map[string]decode.Entry
 	// extra counts the things made again under a key, beyond the account itself.
@@ -86,15 +93,16 @@ type account struct {
 }
 
 // access is what the application issued for acting through one key: the person's own secret
-// to sign in with, the sessions in use, and whether the application still accepts the
-// secret. A switch going off ends the sessions and closes the sign-in, which are what the
-// person holds through the switch, and replaces nothing of the account; coming back on
-// lets the same secret work again, and the sessions stay ended (spec/obligations.md, "A
-// switch entry"); every other thing the account holds stays.
+// to sign in with, which the application keeps as the field it compares what the person
+// presents with, and the sessions in use. A switch going off ends the sessions and closes
+// the sign-in by marking the field, in place, so that the comparison fails; it replaces
+// nothing of the account. Coming back on takes the connection's own mark off and the same
+// secret works again, and the sessions stay ended (spec/obligations.md, "A switch entry");
+// every other thing the account holds stays. The field stands for a one-way hash of the
+// secret, which no one can present in its marked form.
 type access struct {
-	secret        string
-	sessions      map[string]bool
-	passwordWorks bool
+	secret   string
+	sessions map[string]bool
 	// other is a way in besides the person's sign-in and the sessions it opens, such as a
 	// feed client's password: a secret the application accepts for the act while otherWorks.
 	// Going off ends it with the password, and coming back on does not bring it back.
@@ -162,6 +170,24 @@ func (a *Application) byEmailOrRecipient(connection string, r *v0_1.Recipient, e
 	return a.detached[accountKey(connection, r)]
 }
 
+// byID returns the account the application's own identifier names, wherever the application
+// holds it: linked, made by hand, or left with the person by a forget. A person with access
+// finds the account this way once a forget has taken the email address off. The caller holds
+// the lock.
+func (a *Application) byID(id string) *account {
+	if id == "" {
+		return nil
+	}
+	for _, group := range []map[string]*account{a.accounts, a.handmade, a.detached} {
+		for _, acc := range group {
+			if acc.id == id {
+				return acc
+			}
+		}
+	}
+	return nil
+}
+
 func handmadeKey(connection, email string) string { return connection + "/" + email }
 
 // MakeAccount makes, as the application's administrator would, an account under the email
@@ -227,7 +253,7 @@ func (a *Application) OpenAccess(connection string, r *v0_1.Recipient, email, ke
 	}
 	ac := acc.access[key]
 	if ac == nil {
-		ac = &access{secret: token("secret"), sessions: map[string]bool{}, passwordWorks: true}
+		ac = &access{secret: token("secret"), sessions: map[string]bool{}}
 		acc.access[key] = ac
 	}
 	session = token("session")
@@ -238,10 +264,10 @@ func (a *Application) OpenAccess(connection string, r *v0_1.Recipient, email, ke
 // OpenOther issues, for the recipient's account, a feed client's password: a way to act
 // through the key that is neither the person's sign-in nor a session, which the application
 // accepts as long as it has not ended it. It returns the secret.
-func (a *Application) OpenOther(connection string, r *v0_1.Recipient, email, key string) (string, error) {
+func (a *Application) OpenOther(id, key string) (string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	acc := a.byEmailOrRecipient(connection, r, email)
+	acc := a.byID(id)
 	if acc == nil || acc.access[key] == nil {
 		return "", errNoAccount
 	}
@@ -253,11 +279,12 @@ func (a *Application) OpenOther(connection string, r *v0_1.Recipient, email, key
 	return ac.other, nil
 }
 
-// ActWithOther does the act the switch allows with the secret OpenOther issued.
-func (a *Application) ActWithOther(connection string, r *v0_1.Recipient, email, key, secret string) bool {
+// ActWithOther does the act the switch allows with the secret OpenOther issued, for the
+// account the application's own identifier names.
+func (a *Application) ActWithOther(id, key, secret string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	acc := a.byEmailOrRecipient(connection, r, email)
+	acc := a.byID(id)
 	if acc == nil || acc.access[key] == nil {
 		return false
 	}
@@ -273,33 +300,35 @@ func (acc *account) keepOtherWay(key string, works bool) {
 	}
 }
 
-// Act is the act the switch under key allows, done with a session: it works while the
-// application accepts the session. The application does not read the switch's entry
+// Act is the act the switch under key allows, done with a session of the account the
+// application's own identifier names: it works while the application accepts the session. The application does not read the switch's entry
 // here, as a real one does not read a marker: it reads what it issued and has not ended.
-func (a *Application) Act(connection string, r *v0_1.Recipient, email, key, session string) bool {
+func (a *Application) Act(id, key, session string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	acc := a.byEmailOrRecipient(connection, r, email)
+	acc := a.byID(id)
 	if acc == nil || acc.access[key] == nil {
 		return false
 	}
 	return acc.access[key].sessions[session]
 }
 
-// SignIn signs in anew through the key with the person's own secret and returns a new
-// session, or nothing when the application refuses the secret.
-func (a *Application) SignIn(connection string, r *v0_1.Recipient, email, key, secret string) (string, bool) {
+// SignIn signs in anew through the key, to the account the application's own identifier
+// names, with the person's own secret and returns a new session, or nothing when the
+// application refuses the secret: the field it compares the secret with is marked, so the
+// comparison fails.
+func (a *Application) SignIn(id, key, secret string) (string, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	acc := a.byEmailOrRecipient(connection, r, email)
+	acc := a.byID(id)
 	if acc == nil || acc.access[key] == nil {
 		return "", false
 	}
 	ac := acc.access[key]
-	if a.gate != nil && a.gate.shut(connection, r, key) {
+	if a.gate != nil && acc.link != "" && a.gate.shutLink(acc.link, key) {
 		return "", false
 	}
-	if !ac.passwordWorks || secret == "" || secret != ac.secret {
+	if secret == "" || secret != ac.secret {
 		return "", false
 	}
 	session := token("session")
@@ -307,28 +336,97 @@ func (a *Application) SignIn(connection string, r *v0_1.Recipient, email, key, s
 	return session, true
 }
 
-// endAccess ends, under key, every session when sessions is set and the application
-// password when password is, and destroys nothing the account holds. The caller holds the
-// lock.
-func (acc *account) endAccess(key string, sessions, password bool) {
+// endSessions ends, under key, every session and the feed client's password, and destroys
+// nothing the account holds. The caller holds the lock.
+func (acc *account) endSessions(key string) {
 	if ac := acc.access[key]; ac != nil {
-		if sessions {
-			ac.sessions = map[string]bool{}
-			ac.otherWorks = false
-		}
-		if password {
-			ac.passwordWorks = false
-		}
+		ac.sessions = map[string]bool{}
+		ac.otherWorks = false
 	}
 }
 
-// SetSecret sets a new password for the account, as the application's administrator does,
-// and returns it. It changes the secret and nothing else: a sign-in that the application
-// refuses while the switch is off stays refused until the switch is on.
-func (a *Application) SetSecret(connection string, r *v0_1.Recipient, email, key string) (string, error) {
+// A mark is what a connector puts in front of a password's own field to lock it: it names the
+// connection and the recipient's identifier, and says whether the connection made the
+// account, so that a connector that lost its store reads the three from the application
+// alone. The application gives it no meaning, and it differs from an administrator's own
+// lock and from another connection's mark.
+const (
+	markMade = "made!"
+	markOwn  = "own!"
+)
+
+// markPrefix is the start of the connection's marks on a recipient's account.
+func markPrefix(connection string, r *v0_1.Recipient) string {
+	return "!mc-" + connection + "!" + r.GetId() + "!"
+}
+
+// lockPassword marks, in place, the field the application compares the person's secret
+// with, so that the comparison fails. A field the connection marked already is not marked
+// again. withMade leaves out whether the connection made the account when it is false.
+// The caller holds the lock.
+func (acc *account) lockPassword(key, connection string, r *v0_1.Recipient, withMade bool) {
+	ac := acc.access[key]
+	if ac == nil {
+		return
+	}
+	prefix := markPrefix(connection, r)
+	if strings.HasPrefix(ac.secret, prefix) {
+		return
+	}
+	mark := prefix
+	if withMade {
+		if acc.made {
+			mark += markMade
+		} else {
+			mark += markOwn
+		}
+	}
+	ac.secret = mark + ac.secret
+}
+
+// liftMark takes off the connection's own mark, and nothing else: a field marked by an
+// administrator's lock or by another connection stays as it is. The caller holds the lock.
+func (acc *account) liftMark(key, connection string, r *v0_1.Recipient) {
+	ac := acc.access[key]
+	if ac == nil {
+		return
+	}
+	rest, ok := strings.CutPrefix(ac.secret, markPrefix(connection, r))
+	if !ok {
+		return
+	}
+	if after, ok := strings.CutPrefix(rest, markMade); ok {
+		rest = after
+	} else if after, ok := strings.CutPrefix(rest, markOwn); ok {
+		rest = after
+	}
+	ac.secret = rest
+}
+
+// markedAs reads, from the application alone, the mark the connection put on the account for
+// the recipient: whether there is one, and whether it says the connection made the account.
+func (acc *account) markedAs(connection string, r *v0_1.Recipient) (found, made bool) {
+	prefix := markPrefix(connection, r)
+	for _, ac := range acc.access {
+		if rest, ok := strings.CutPrefix(ac.secret, prefix); ok {
+			found = true
+			if strings.HasPrefix(rest, markMade) {
+				made = true
+			}
+		}
+	}
+	return found, made
+}
+
+// SetSecret sets a new password for the account the application's own identifier names, as
+// the application's administrator does, and returns it. It writes the field the application
+// compares the secret with and nothing else, so a mark the connection put on the old one is
+// gone with it, and the person signs in with the new password at once, as one does in an
+// application that locks a password by marking it.
+func (a *Application) SetSecret(id, key string) (string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	acc := a.byEmailOrRecipient(connection, r, email)
+	acc := a.byID(id)
 	if acc == nil || acc.access[key] == nil {
 		return "", errNoAccount
 	}
@@ -355,14 +453,6 @@ func (acc *account) restoreSecret(key string) {
 func (acc *account) replaceSecret(key string) {
 	if ac := acc.access[key]; ac != nil {
 		ac.secret = token("secret")
-	}
-}
-
-// allowAccess lets the person's own secret work again; the sessions it ended stay ended.
-// The caller holds the lock.
-func (acc *account) allowAccess(key string) {
-	if ac := acc.access[key]; ac != nil {
-		ac.passwordWorks = true
 	}
 }
 
@@ -405,6 +495,12 @@ func (a *Application) forConnection(connection string, keepsSessions, keepsPassw
 	return connected{a: a, connection: connection, keepsSessions: keepsSessions, keepsPassword: keepsPassword, replacesSecret: replacesSecret}
 }
 
+// forLostConnection is forConnection for a connector that may have lost its store, and that
+// may write a mark that leaves out whether the connection made the account.
+func (a *Application) forLostConnection(connection string, keepsSessions, keepsPassword, replacesSecret, lost, marksWithoutMade bool) applyloop.Application {
+	return connected{a: a, connection: connection, keepsSessions: keepsSessions, keepsPassword: keepsPassword, replacesSecret: replacesSecret, lost: lost, marksWithoutMade: marksWithoutMade}
+}
+
 type connected struct {
 	a                            *Application
 	connection                   string
@@ -413,6 +509,11 @@ type connected struct {
 	// does that ends a sign-in by setting a random password, so that coming back on cannot
 	// restore it.
 	replacesSecret bool
+	// lost is set once the connector lost its store, so that what it knew of the accounts it
+	// made is read from the marks in the application.
+	lost bool
+	// marksWithoutMade makes the mark leave out whether the connection made the account.
+	marksWithoutMade bool
 }
 
 // holdsSomething says whether a record gives the recipient anything to hold: a
@@ -446,11 +547,12 @@ func (c connected) Link(_ context.Context, r *v0_1.Recipient, id applyloop.Ident
 	}
 	if made := a.handmade[handmadeKey(c.connection, id.Email)]; id.Email != "" && made != nil {
 		delete(a.handmade, handmadeKey(c.connection, id.Email))
+		made.link = key
 		a.accounts[key] = made
 		a.emails[id.Email] = key
 		return applyloop.LinkResult{Link: applyloop.Linked}, nil
 	}
-	a.accounts[key] = &account{id: token("account"), made: true, email: id.Email, holds: map[string]decode.Entry{}, extra: map[string]int64{}}
+	a.accounts[key] = &account{id: token("account"), link: key, made: true, email: id.Email, holds: map[string]decode.Entry{}, extra: map[string]int64{}}
 	if id.Email != "" {
 		a.emails[id.Email] = key
 	}
@@ -476,9 +578,15 @@ func (c connected) Carry(_ context.Context, r *v0_1.Recipient, e decode.Entry) (
 	acc.holds[e.Key] = e
 	if e.Kind == decode.KindSwitch {
 		if e.Granted {
-			acc.allowAccess(e.Key)
+			// Coming back on takes off the connection's own mark and nothing else.
+			acc.liftMark(e.Key, c.connection, r)
 		} else {
-			acc.endAccess(e.Key, !c.keepsSessions, !c.keepsPassword)
+			if !c.keepsSessions {
+				acc.endSessions(e.Key)
+			}
+			if !c.keepsPassword {
+				acc.lockPassword(e.Key, c.connection, r, !c.marksWithoutMade)
+			}
 			if c.replacesSecret {
 				acc.replaceSecret(e.Key)
 			}
@@ -505,7 +613,7 @@ func (c connected) Read(_ context.Context, r *v0_1.Recipient, keys []applyloop.K
 }
 
 func (c connected) Forget(_ context.Context, r *v0_1.Recipient) error {
-	c.a.forget(c.connection, r, "")
+	c.a.forget(c.connection, r, "", c.lost)
 	return nil
 }
 
@@ -513,6 +621,9 @@ func (c connected) Forget(_ context.Context, r *v0_1.Recipient) error {
 const (
 	// quirkDeletesAnyAccount deletes the account its link names whoever made it.
 	quirkDeletesAnyAccount = "deletes any account"
+	// quirkDetachesAnyAccount detaches the account its link names whoever made it, under
+	// every value, so that an account it did not make stays without the person's identity.
+	quirkDetachesAnyAccount = "detaches any account"
 	// quirkKeepsTheLocks takes the link off an account it did not make and leaves the lock.
 	quirkKeepsTheLocks = "keeps the locks"
 	// quirkKeepsAMadeAccountUnderDelete keeps the account it made where `delete` asks for it
@@ -525,14 +636,23 @@ const (
 )
 
 // forget carries a forget out for a recipient under the application's `on_forget` value,
-// with the quirk of a connector that does it wrongly, or none.
-func (a *Application) forget(connection string, r *v0_1.Recipient, quirk string) {
+// with the quirk of a connector that does it wrongly, or none. A connector that lost its
+// store no longer knows which accounts it made: it reads that from the mark it put on the
+// account when it locked it, and takes an account that carries no mark of the connection's
+// as it did before, from the link the application keeps for it.
+func (a *Application) forget(connection string, r *v0_1.Recipient, quirk string, lost bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	key := accountKey(connection, r)
 	acc := a.accounts[key]
 	if acc == nil {
 		return
+	}
+	made := acc.made
+	if lost {
+		if found, marked := acc.markedAs(connection, r); found {
+			made = marked
+		}
 	}
 	if acc.email != "" && a.emails[acc.email] == key {
 		delete(a.emails, acc.email)
@@ -542,32 +662,39 @@ func (a *Application) forget(connection string, r *v0_1.Recipient, quirk string)
 	if value == "" {
 		value = decode.OnForgetDelete
 	}
-	switch {
-	case quirk == quirkDeletesAnyAccount:
-		// Gone, whoever made it.
-	case acc.made && value == decode.OnForgetDelete && quirk != quirkKeepsAMadeAccountUnderDelete:
-		// The account and everything it holds are gone.
-	case acc.made && value == decode.OnForgetDetach:
-		// The account stays, and nobody signs in to it, with no identity.
+	// detach leaves the account without the person's identity and lets nobody in.
+	detach := func() {
 		if quirk != quirkKeepsTheIdentity {
 			acc.email = ""
 		}
 		for k := range acc.access {
+			acc.endSessions(k)
 			if quirk == quirkLeavesTheDetachedAccountOpen {
 				// It lifts the lock, as for an account that stays with the person.
-				acc.allowAccess(k)
+				acc.liftMark(k, connection, r)
 			} else {
-				acc.endAccess(k, true, true)
+				acc.lockPassword(k, connection, r, true)
 			}
 		}
 		a.detached[key] = acc
+	}
+	switch {
+	case quirk == quirkDeletesAnyAccount:
+		// Gone, whoever made it.
+	case quirk == quirkDetachesAnyAccount:
+		detach()
+	case made && value == decode.OnForgetDelete && quirk != quirkKeepsAMadeAccountUnderDelete:
+		// The account and everything it holds are gone.
+	case made && value == decode.OnForgetDetach:
+		// The account stays, and nobody signs in to it, with no identity.
+		detach()
 	default:
 		// The person's own account, and an account the connection made under `unlink`, stay as
-		// they were with what the connection put in place taken off: the lock is lifted, and
+		// they were with what the connection put in place taken off: the mark is lifted, and
 		// what the connection gave, the switches it held on, ends.
 		if quirk != quirkKeepsTheLocks {
 			for k := range acc.access {
-				acc.allowAccess(k)
+				acc.liftMark(k, connection, r)
 			}
 		}
 		acc.holds = map[string]decode.Entry{}
@@ -624,7 +751,8 @@ func (a *Application) switchOffAccount(connection string, r *v0_1.Recipient) {
 	for key, e := range acc.holds {
 		if e.Kind == decode.KindSwitch {
 			acc.holds[key] = decode.Entry{Kind: decode.KindSwitch, Key: key}
-			acc.endAccess(key, true, true)
+			acc.endSessions(key)
+			acc.lockPassword(key, connection, r, true)
 		}
 	}
 }

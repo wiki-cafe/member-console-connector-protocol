@@ -2402,9 +2402,11 @@ func forgetAppliesTheValueToAMadeAccount(t *T) error {
 // lost its store (spec/obligations.md, "A forget, and what each side keeps"). The driver made
 // the account by hand before any record, and a record that turns the switch on linked it by
 // the person's email address. The switch then goes off, the connector loses its store, is
-// paired again, reads every record, and the person is forgotten: the account must still exist,
-// and the person's own sign-in must work, since a forget lifts the lock a switch going off put
-// in place. A connector that deletes whatever account its link names, or leaves the lock, fails.
+// paired again, reads every record, and the person is forgotten: the account must still exist
+// with the identity it carried, since no value detaches an account the connection did not
+// make, and the person's own sign-in must work, since a forget lifts the lock a switch going
+// off put in place. A connector that deletes or detaches whatever account its link names, or
+// leaves the lock, fails.
 // The case applies only where the record carries the email address the account is made under.
 func forgetGivesBackAnAccountItDidNotMake(t *T) error {
 	km, m, err := t.manifestKeys()
@@ -2465,6 +2467,9 @@ func forgetGivesBackAnAccountItDidNotMake(t *T) error {
 	}
 	if state == AccountGone {
 		return t.fail(rep, "the account the driver made by hand for the person %s and a record linked by the person's identity is gone after a forget: a forget applies the manifest's on_forget value only to accounts the connection made or an operator gave it, and gives every other account back to the person, which no value deletes (spec/obligations.md, \"A forget, and what each side keeps\")", r.Id)
+	}
+	if state != AccountIdentified {
+		return t.fail(rep, "the account the driver made by hand for the person %s and a record linked by the person's identity is %s after a forget: a forget gives an account the connection did not make back to the person, with the identity it carried, and no value detaches it (spec/obligations.md, \"A forget, and what each side keeps\")", r.Id, state)
 	}
 	worked, err := checker.TryAccess(t.Ctx, r, on.Email, key, true)
 	if err != nil {

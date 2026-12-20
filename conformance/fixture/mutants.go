@@ -95,6 +95,8 @@ func (f Faults) forgetQuirk() string {
 	switch {
 	case f.DeletesAnAccountItDidNotMakeOnForget:
 		return quirkDeletesAnyAccount
+	case f.DetachesAnAccountItDidNotMakeOnForget:
+		return quirkDetachesAnyAccount
 	case f.KeepsTheLockOfAnAccountItDidNotMakeOnForget:
 		return quirkKeepsTheLocks
 	case f.KeepsTheAccountItMadeWhereOnForgetIsDelete:
@@ -738,7 +740,7 @@ func (x restoringTheSecret) Carry(ctx context.Context, r *v0_1.Recipient, e deco
 		if acc := x.a.accounts[accountKey(x.connection, r)]; acc != nil {
 			if e.Granted {
 				acc.restoreSecret(e.Key)
-			} else if ac := acc.access[e.Key]; ac != nil && ac.passwordWorks {
+			} else if ac := acc.access[e.Key]; ac != nil && !strings.HasPrefix(ac.secret, markPrefix(x.connection, r)) {
 				// The first record that turns the switch off saves what the person signs in with;
 				// a repeat of it saves nothing newer.
 				acc.stashSecret(e.Key)
@@ -756,11 +758,83 @@ type forgettingWrongly struct {
 	a          *Application
 	connection string
 	quirk      string
+	lost       bool
 }
 
 func (f forgettingWrongly) Forget(_ context.Context, r *v0_1.Recipient) error {
-	f.a.forget(f.connection, r, f.quirk)
+	f.a.forget(f.connection, r, f.quirk, f.lost)
 	return nil
+}
+
+// copySet is what a connector keeps in its own store when it saves a password there: the
+// copies by connection, recipient and key. A lost store empties it.
+type copySet struct {
+	mu sync.Mutex
+	m  map[string]string
+}
+
+func (c *copySet) save(connection string, r *v0_1.Recipient, key, secret string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.m == nil {
+		c.m = map[string]string{}
+	}
+	if _, ok := c.m[accountKey(connection, r)+"/"+key]; !ok {
+		c.m[accountKey(connection, r)+"/"+key] = secret
+	}
+}
+
+func (c *copySet) take(connection string, r *v0_1.Recipient, key string) (string, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	secret, ok := c.m[accountKey(connection, r)+"/"+key]
+	delete(c.m, accountKey(connection, r)+"/"+key)
+	return secret, ok
+}
+
+// clear forgets every copy, as a lost store does.
+func (c *copySet) clear() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.m = nil
+}
+
+// copyingThePassword is an application whose connector ends a person's sign-in by replacing
+// the password when a switch goes off, keeping the old one in its own store, and writes the
+// old one back when the switch comes on. The inner application replaces the password and
+// marks nothing.
+type copyingThePassword struct {
+	applyloop.Application
+	a          *Application
+	copies     *copySet
+	connection string
+}
+
+func (x copyingThePassword) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
+	if e.Kind == decode.KindSwitch && !e.Granted {
+		x.a.mu.Lock()
+		if acc := x.a.accounts[accountKey(x.connection, r)]; acc != nil {
+			if ac := acc.access[e.Key]; ac != nil {
+				// The first record that turns the switch off copies the password; a repeat of it
+				// copies nothing newer.
+				x.copies.save(x.connection, r, e.Key, ac.secret)
+			}
+		}
+		x.a.mu.Unlock()
+	}
+	n, err := x.Application.Carry(ctx, r, e)
+	if err == nil && e.Kind == decode.KindSwitch && e.Granted {
+		if secret, ok := x.copies.take(x.connection, r, e.Key); ok {
+			x.a.mu.Lock()
+			if acc := x.a.accounts[accountKey(x.connection, r)]; acc != nil {
+				if ac := acc.access[e.Key]; ac != nil {
+					ac.secret = secret
+				}
+			}
+			x.a.mu.Unlock()
+		}
+	}
+	return n, err
 }
 
 // keepingTheFeedClientPassword is an application whose connector ends the person's sign-in

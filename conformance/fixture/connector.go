@@ -272,6 +272,25 @@ type Faults struct {
 	// application's administrator set meanwhile is overwritten, where a correct connector
 	// replaces no password (spec/obligations.md, "A switch entry").
 	RestoresThePasswordItSavedWhenASwitchComesBackOn bool
+	// KeepsACopyOfThePasswordInItsStore replaces the person's password when a switch goes off
+	// and keeps the old one in a copy in its own store, which it writes back when the switch
+	// comes on: the person signs in again while the store is intact, and once the connector
+	// loses its store the copy is gone and the person cannot sign in until an administrator
+	// sets a password, where a correct connector keeps what coming back on needs in the
+	// application (spec/obligations.md, "A switch entry").
+	KeepsACopyOfThePasswordInItsStore bool
+	// LeavesOutOfTheMarkWhetherItMadeTheAccount marks the password of a switch that is off
+	// with the connection and the recipient's identifier and not with whether the connection
+	// made the account, so that a connector that lost its store cannot tell, at a forget,
+	// an account it made from one it did not, and keeps both as the person's own, where a
+	// correct connector reads that from the mark (spec/obligations.md, "A switch entry").
+	LeavesOutOfTheMarkWhetherItMadeTheAccount bool
+	// DetachesAnAccountItDidNotMakeOnForget detaches, on a forget, the account it did not
+	// make, an account made by hand and linked by its email included, taking off the
+	// person's email address and letting nobody in, where a correct connector gives that
+	// account back to the person whatever its `on_forget` value (spec/obligations.md, "A
+	// forget, and what each side keeps").
+	DetachesAnAccountItDidNotMakeOnForget bool
 	// DeletesAnAccountItDidNotMakeOnForget deletes, on a forget, the account its link names
 	// whoever made it, an account made by hand and linked by its email included, where a
 	// correct connector gives that account back to the person (spec/obligations.md, "A
@@ -647,6 +666,7 @@ type Connector struct {
 	carried        *carriedEntries                 // AnswersARepeatFromItsStore, ReadsSwitchesFromItsStore: the entries the connector carried out
 	kept           map[string]keptAccess           // the access the driver opened, by recipient and key
 	gate           *lockSet                        // KeepsTheLockOfASwitchThatIsOffInItsStore: the sign-ins the connector holds shut
+	copies         *copySet                        // KeepsACopyOfThePasswordInItsStore: the passwords the connector copied into its own store
 
 	// push
 	code  string
@@ -685,7 +705,7 @@ func New(o Options) (*Connector, error) {
 	if o.FeedIdle <= 0 {
 		o.FeedIdle = 50 * time.Millisecond
 	}
-	c := &Connector{opts: o, app: o.Application, pool: o.ConsolePool, gate: &lockSet{}}
+	c := &Connector{opts: o, app: o.Application, pool: o.ConsolePool, gate: &lockSet{}, copies: &copySet{}}
 	c.app.mu.Lock()
 	c.app.onForget = o.Manifest.GetOnForget().GetValue()
 	c.app.mu.Unlock()
@@ -837,7 +857,7 @@ func (c *Connector) OpenAccess(ctx context.Context, r *v0_1.Recipient, email, ke
 	if err != nil {
 		return err
 	}
-	other, err := c.app.OpenOther(c.ConnectionID(), r, email, key)
+	other, err := c.app.OpenOther(id, key)
 	if err != nil {
 		return err
 	}
@@ -873,7 +893,7 @@ func (c *Connector) TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email
 	if !ok {
 		return "", errors.New("the driver holds no access opened for the recipient under the key")
 	}
-	if c.app.ActWithOther(c.ConnectionID(), r, email, key, k.other) {
+	if c.app.ActWithOther(k.accountID, key, k.other) {
 		return OtherWorked, nil
 	}
 	return OtherRefused, nil
@@ -900,16 +920,20 @@ const (
 // administrator does, and keeps it as the account's own secret in place of the one
 // OpenAccess kept.
 func (c *Connector) SetPassword(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
-	secret, err := c.app.SetSecret(c.ConnectionID(), r, email, key)
+	c.mu.Lock()
+	k, ok := c.kept[keptKey(r, key)]
+	c.mu.Unlock()
+	if !ok {
+		return "", errors.New("the driver holds no access opened for the recipient under the key")
+	}
+	// The administrator finds the account by the application's own identifier, as the driver
+	// noted it when it opened access.
+	secret, err := c.app.SetSecret(k.accountID, key)
 	if err != nil {
 		return "", err
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	k, ok := c.kept[keptKey(r, key)]
-	if !ok {
-		return "", errors.New("the driver holds no access opened for the recipient under the key")
-	}
 	k.secret = secret
 	c.kept[keptKey(r, key)] = k
 	return PasswordSet, nil
@@ -927,8 +951,9 @@ func (c *Connector) KeptSecrets() []string {
 	return out
 }
 
-// TryAccess tries the act the switch under key allows: with the kept session, or, when
-// fresh is set, by signing in anew with the kept secret and nothing from an earlier session.
+// TryAccess tries the act the switch under key allows, as the account the driver noted by
+// its identifier: with the kept session, or, when fresh is set, by signing in anew with the
+// kept secret and nothing from an earlier session.
 func (c *Connector) TryAccess(ctx context.Context, r *v0_1.Recipient, email, key string, fresh bool) (bool, error) {
 	c.mu.Lock()
 	k, ok := c.kept[keptKey(r, key)]
@@ -936,12 +961,13 @@ func (c *Connector) TryAccess(ctx context.Context, r *v0_1.Recipient, email, key
 	if !ok {
 		return false, errors.New("the driver holds no access opened for the recipient under the key")
 	}
-	connection := c.ConnectionID()
+	// The application's own identifier of the account finds it once a forget has taken the
+	// email address off, as the README tells a driver to find it.
 	if !fresh {
-		return c.app.Act(connection, r, email, key, k.session), nil
+		return c.app.Act(k.accountID, key, k.session), nil
 	}
-	session, ok := c.app.SignIn(connection, r, email, key, k.secret)
-	return ok && c.app.Act(connection, r, email, key, session), nil
+	session, ok := c.app.SignIn(k.accountID, key, k.secret)
+	return ok && c.app.Act(k.accountID, key, session), nil
 }
 
 // PublicKey is the connector's key: the `answer_key` a push connector answers with.
@@ -995,6 +1021,7 @@ func (c *Connector) LoseStore(ctx context.Context) error {
 	c.since = &linkedSince{}
 	c.mu.Unlock()
 	c.gate.clear()
+	c.copies.clear()
 	if err := c.newIdentity(); err != nil {
 		return err
 	}
@@ -1589,7 +1616,15 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	lost, since := c.lost, c.since
 	c.mu.Unlock()
 	m := c.opts.Manifest
-	app := c.app.forConnection(connection, c.opts.Faults.KeepsAMarkerForASwitchThatIsOff || c.opts.Faults.EndsOnlyThePasswordOfASwitchThatIsOff, c.opts.Faults.KeepsAMarkerForASwitchThatIsOff || c.opts.Faults.EndsOnlyTheSessionsOfASwitchThatIsOff || c.opts.Faults.KeepsTheLockOfASwitchThatIsOffInItsStore, c.opts.Faults.ReplacesTheSecretOfASwitchThatGoesOff)
+	f := c.opts.Faults
+	app := c.app.forLostConnection(connection,
+		f.KeepsAMarkerForASwitchThatIsOff || f.EndsOnlyThePasswordOfASwitchThatIsOff,
+		f.KeepsAMarkerForASwitchThatIsOff || f.EndsOnlyTheSessionsOfASwitchThatIsOff || f.KeepsTheLockOfASwitchThatIsOffInItsStore || f.KeepsACopyOfThePasswordInItsStore,
+		f.ReplacesTheSecretOfASwitchThatGoesOff || f.KeepsACopyOfThePasswordInItsStore,
+		lost, f.LeavesOutOfTheMarkWhetherItMadeTheAccount)
+	if f.KeepsACopyOfThePasswordInItsStore {
+		app = copyingThePassword{Application: app, a: c.app, copies: c.copies, connection: connection}
+	}
 	if c.opts.Faults.KeepsTheLockOfASwitchThatIsOffInItsStore {
 		app = lockingOutside{Application: app, gate: c.gate, connection: connection}
 	}
@@ -1606,7 +1641,7 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 		app = deletingOff{app}
 	}
 	if quirk := c.opts.Faults.forgetQuirk(); quirk != "" {
-		app = forgettingWrongly{Application: app, a: c.app, connection: connection, quirk: quirk}
+		app = forgettingWrongly{Application: app, a: c.app, connection: connection, quirk: quirk, lost: lost}
 	}
 	if c.opts.Faults.KeepsTheFeedClientPasswordOfASwitchThatIsOff {
 		app = keepingTheFeedClientPassword{Application: app, a: c.app, connection: connection}

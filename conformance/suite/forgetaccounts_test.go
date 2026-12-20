@@ -70,6 +70,9 @@ func TestAConnectorThatForgetsWronglyFailsTheCaseOfTheAccount(t *testing.T) {
 		{"keeps the identity of the account it detaches", forgetMadeCase, "detach", fixture.Faults{KeepsTheIdentityOfTheAccountItDetaches: true}, "carries none of the person's identity"},
 		{"leaves the account it detaches open", forgetMadeCase, "detach", fixture.Faults{LeavesTheAccountItDetachesOpen: true}, "closes every way into the account"},
 		{"deletes the account it was to detach", forgetMadeCase, "detach", fixture.Faults{DeletesAnAccountItDidNotMakeOnForget: true}, "account is gone"},
+		{"detaches the account it did not make", forgetHandmadeCase, "detach", fixture.Faults{DetachesAnAccountItDidNotMakeOnForget: true}, "no value detaches it"},
+		{"detaches the account it did not make, under delete", forgetHandmadeCase, "delete", fixture.Faults{DetachesAnAccountItDidNotMakeOnForget: true}, "no value detaches it"},
+		{"marks a lock without whether it made the account", forgetMadeCase, "delete", fixture.Faults{LeavesOutOfTheMarkWhetherItMadeTheAccount: true}, "still holds the account"},
 	} {
 		for _, tr := range []string{Push, Pull} {
 			t.Run(tr+" "+tc.name, func(t *testing.T) {

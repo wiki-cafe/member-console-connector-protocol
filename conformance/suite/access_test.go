@@ -349,6 +349,24 @@ func TestAPasswordWrittenBackOverTheOneTheAdministratorSetFailsTheAccessCase(t *
 	}
 }
 
+// A connector that replaces the password when a switch goes off and keeps the old one in a
+// copy in its own store, which it writes back when the switch comes on, passes while the copy
+// is there and fails the round that comes back on after the connector lost its store, with
+// the sign-in that no longer worked.
+func TestAPasswordCopiedIntoTheConnectorsStoreFailsTheRoundAfterALostStore(t *testing.T) {
+	for _, tr := range []string{Push, Pull} {
+		t.Run(tr, func(t *testing.T) {
+			t.Parallel()
+			res := runCaseWith(t, tr, accessCase, fixture.Faults{KeepsACopyOfThePasswordInItsStore: true}, nil)
+			if res.Outcome != Failed || !strings.Contains(res.Message, "that turns the switch") ||
+				!strings.Contains(res.Message, "on again for the person") || !strings.Contains(res.Message, "after it lost its store while the switch was off") ||
+				!strings.Contains(res.Message, "no longer worked") || res.MessageSent == "" {
+				t.Errorf("%s: %s", res.Outcome, res.Message)
+			}
+		})
+	}
+}
+
 // A driver that cannot set a password fails the case; it is never skipped.
 func TestADriverThatCannotSetAPasswordFailsTheAccessCase(t *testing.T) {
 	res := runCaseWith(t, Push, accessCase, fixture.Faults{}, func(c *fixture.Connector) Driver { return cannotSetPasswords{c} })

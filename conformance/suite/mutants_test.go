@@ -369,6 +369,29 @@ var mutantRows = []mutantRow{
 		push: []string{"connector-obligations/switch-off-ends-the-recipients-access"},
 	},
 	{
+		// The copy is gone once the access case loses the connector's store, so the person
+		// signs in to neither account of the cases of a forget, the second of which makes the
+		// account by hand and links it.
+		name: "keeps a copy of the password in its own store when a switch goes off", faults: fixture.Faults{KeepsACopyOfThePasswordInItsStore: true}, groups: true,
+		push: []string{
+			"connector-obligations/forget-gives-back-an-account-the-connection-did-not-make",
+			"connector-obligations/switch-off-ends-the-recipients-access",
+		},
+	},
+	{
+		// The manifest declares `delete`, so that the account the connection made, which this
+		// connector detaches too, is held where a forget deletes it.
+		name: "detaches an account it did not make when it forgets", faults: fixture.Faults{DetachesAnAccountItDidNotMakeOnForget: true}, groups: true,
+		push: []string{
+			"connector-obligations/forget-applies-the-declared-value-to-an-account-the-connection-made",
+			"connector-obligations/forget-gives-back-an-account-the-connection-did-not-make",
+		},
+	},
+	{
+		name: "marks a lock without whether it made the account", faults: fixture.Faults{LeavesOutOfTheMarkWhetherItMadeTheAccount: true}, groups: true,
+		push: []string{"connector-obligations/forget-applies-the-declared-value-to-an-account-the-connection-made"},
+	},
+	{
 		name: "ignores the timestamp tolerance", faults: fixture.Faults{IgnoresTimestampTolerance: true}, groups: true,
 		push: []string{
 			"protocol-signatures/future-timestamp-refused",
