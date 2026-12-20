@@ -76,9 +76,9 @@ const (
 // LinkResult is the answer of Application.Link.
 type LinkResult struct {
 	Link Link
-	// NextAction is `sign_in` when the member signs in to the application with the
-	// identity the record carries and an application that makes accounts at first
-	// sign-in makes the account then. It is read for Unlinked only.
+	// NextAction is read for Unlinked only, and a connector of this version sends none:
+	// leave it empty. The field and its value `sign_in` stay on the wire, and a later
+	// 0.y may allow the value again.
 	NextAction string
 }
 
