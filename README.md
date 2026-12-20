@@ -214,9 +214,9 @@ names none.
 A run takes 18 to 33 minutes on each transport in the runs measured so far, because cases
 wait out the delays the specification sets, up to five minutes each: a Miniflux connector
 took 32 minutes 28 seconds under pull and 18 minutes 31 seconds under push, and the
-Discourse bridge took 25 to 31 minutes on each transport. Without `--report`, the program prints the
-report only when the run ends. What it writes on standard error while it runs is what it
-asks of the author, so a run that prints nothing is not stuck.
+Discourse bridge took 25 to 31 minutes on each transport. Without `--report`, the program
+prints the report only when the run ends. What it writes on standard error while it runs
+is what it asks of the author, so a run that prints nothing is not stuck.
 
 Under pull, the connector calls the console:
 
@@ -455,17 +455,21 @@ verbs and their values are:
 | `account-state` | `KIND ID EMAIL KEY` | print `gone`, `identified` or `anonymous` for the account `open-access` noted, found by the application's own identifier of it and not by `EMAIL` |
 | `try-access` | `KIND ID EMAIL KEY MODE` | try the act `KEY` allows, with the kept credential (`MODE` `kept`) or by signing in anew with the kept secret (`fresh`); print `yes` or `no` |
 
-`make-account` is asked by the case of an account made by hand and by the case of nothing
-taken out for lack of a record, which makes a second person by hand; a driver that does not
-answer it fails both. `try-other-access` is asked by the access case alone, and `set-password` by
-the access case alone, for its second round; a driver that does not answer them fails the case,
-and one that answers `none` to `set-password` leaves that round out.
-`account-state` is asked by the two cases of a forget; a driver that does not answer it fails
-them, and they also ask `open-access` and `try-access`, and the second asks `make-account`.
-`count-held`, `open-access` and `try-access` are asked by the access case, by the two cases
-that ask `make-account` (the second opens access on the account it links and on the account
-made by hand before it loses its store) and, for `count-held`, by the lost-store case; a
-driver that does not answer them fails those cases.
+`make-account` is asked by three cases, and a driver that does not answer it fails all
+three: the case of a record that holds only a switch that is off, which asks for an
+account made by hand that no record has linked; the case of nothing taken out for lack of
+a record, which asks for a second person made by hand; and the second case of a forget,
+which asks for an account made by hand before any record, that a record turning the switch
+on then links. `try-other-access` and `set-password` are asked by the access case alone,
+`set-password` for its second round; a driver that does not answer them fails the case,
+and one that answers `none` to `set-password` leaves that round out. `account-state` is
+asked by the two cases of a forget; a driver that does not answer it fails them.
+`open-access` and `try-access` are asked by the access case, by the three cases that ask
+`make-account` and by the first case of a forget; `count-held` by the access case, by the
+first two cases that ask `make-account` and by the lost-store case. The case of nothing
+taken out for lack of a record opens access on the account it links and on the account
+made by hand before it loses its store. A driver that does not answer a verb fails the
+cases that ask it.
 
 `give-code` is sent for the first pull code too, at the start of the run, when the suite
 prints no code. The code is on the program's standard input, on one line, and never in its
@@ -475,17 +479,18 @@ application by it, and not through anything the connector keeps. `count-held` pr
 line that holds a whole number, 0 or more, and nothing else. `open-access` keeps the
 account's own secret and the credential in a file only the program reads, found again by
 `KIND ID KEY`, and prints neither. It also keeps there the other way in it opened and the
-application's own identifier of the account, which `account-state` finds the account by and
-`try-access` finds it by once a forget has taken the email address off. It exits 3 when the
-application issues no way to act through the key, which fails the case. `set-password`
-replaces the secret in that file and prints `set`, or prints `none` and changes nothing when
-the account has no password an administrator sets. `try-other-access` makes the same
-request with the other way in, and prints `yes`, `no` or `none`. `try-access` makes the recipient's own request,
-with the credential (`kept`) or after a fresh sign-in with the account's own secret
-(`fresh`), and prints one line, `yes` when the application did the act and `no` when it
-refused, and nothing else; it never reads the switch's state or anything the connector
-made. It exits 3 when it cannot try, which fails the case, and for a server error, a
-timeout or a throttled sign-in, which are no answer and not a `no`.
+application's own identifier of the account, which `account-state` finds the account by
+and `try-access` finds it by once a forget has taken the email address off. It exits 3
+when the application issues no way to act through the key, which fails the case.
+`set-password` replaces the secret in that file and prints `set`, or prints `none` and
+changes nothing when the account has no password an administrator sets. `try-other-access`
+makes the same request with the other way in, and prints `yes`, `no` or `none`.
+`try-access` makes the recipient's own request, with the credential (`kept`) or after a
+fresh sign-in with the account's own secret (`fresh`), and prints one line, `yes` when the
+application did the act and `no` when it refused, and nothing else; it never reads the
+switch's state or anything the connector made. It exits 3 when it cannot try, which fails
+the case, and for a server error, a timeout or a throttled sign-in, which are no answer
+and not a `no`.
 
 The program's exit status says what happened:
 
@@ -499,20 +504,21 @@ The program's exit status says what happened:
 Any other status, output that is not what the verb needs, and a request that takes longer
 than `--driver-timeout` (five minutes by default) fail the case. A request that times out
 kills the program and not what the program started, so a command it ran may still finish
-after the case has failed. Only `show-code`, `count-held`, `try-access`, `try-other-access`, `set-password` and
-`account-state` need standard output, and it is read for those six alone. What
-the program wrote on standard error, the last two kilobytes of it, is part of the failure,
-with every code the suite gave it left out. A program that starts the connector must leave
-it detached, with its output in a file: a connector still holding the program's output is cut
-off from it two seconds after the program exits.
+after the case has failed. Only `show-code`, `count-held`, `try-access`,
+`try-other-access`, `set-password` and `account-state` need standard output, and it is
+read for those six alone. What the program wrote on standard error, the last two kilobytes
+of it, is part of the failure, with every code the suite gave it left out. A program that
+starts the connector must leave it detached, with its output in a file: a connector still
+holding the program's output is cut off from it two seconds after the program exits.
 
-`conformance/driver/driver.sh` is a template in POSIX sh, with one branch for each verb, each
-saying in its comments what the verb does in the application. Every branch of the template
-says it is not written and exits 3, so a template left unfinished fails every case that needs
-it. Copy it and write the branches for your application; the test doubles in this
-repository's tests (the sidecar's gate, and the reference connector's driver in the suite's
-tests) answer from their own memory and are not a template. As above, every request is carried out in the real application: a
-branch that answers from a variable, a stub or the connector's own store checks nothing.
+`conformance/driver/driver.sh` is a template in POSIX sh, with one branch for each verb,
+each saying in its comments what the verb does in the application. Every branch of the
+template says it is not written and exits 3, so a template left unfinished fails every
+case that needs it. Copy it and write the branches for your application; the test doubles
+in this repository's tests (the sidecar's gate, and the reference connector's driver in
+the suite's tests) answer from their own memory and are not a template. As above, every
+request is carried out in the real application: a branch that answers from a variable, a
+stub or the connector's own store checks nothing.
 
 ### Trusting the suite's certificates
 

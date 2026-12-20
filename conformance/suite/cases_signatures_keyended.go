@@ -146,16 +146,17 @@ func (k keyEnding) run(t *T) error {
 //
 // The case first waits, under push, until the connector has announced since it was paired,
 // then until the full read that its pairing began has served its last page, which a slow
-// connector spreads over more than any stretch of quiet, and then until its requests end. A pull connector announces in the call that pairs it, which
-// is the first request since the pairing, so that it has announced when the case begins. A
-// push connector announces once it is paired, and a case that begins before
-// that first announcement has reached the console finds nothing in flight to wait for, so
-// that the announcement is the first request to the path and the script answers it
-// key_replaced. A provoke that restarts the connector ends the process that sent it in the
-// same moment, and a process ended with the answer in flight has read nothing: the key is
-// not ended, the connector sends nothing under it, and a connector that would send under
-// it after a wait is not seen to. The wait is one of events, not of time, so that how long
-// the connector takes to announce does not decide it.
+// connector spreads over more than any stretch of quiet, and then until its requests end.
+// A pull connector announces in the call that pairs it, which is the first request since
+// the pairing, so that it has announced when the case begins. A push connector announces
+// once it is paired, and a case that begins before that first announcement has reached
+// the console finds nothing in flight to wait for, so that the announcement is the first
+// request to the path and the script answers it key_replaced. A provoke that restarts the
+// connector ends the process that sent it in the same moment, and a process ended with
+// the answer in flight has read nothing: the key is not ended, the connector sends
+// nothing under it, and a connector that would send under it after a wait is not seen to.
+// The wait is one of events, not of time, so that how long the connector takes to
+// announce does not decide it.
 func answerKeyReplaced(t *T, path, op, what string, provoke func(t *T) error) (n int, at time.Time, err error) {
 	if t.Config.Transport == Push {
 		t.Console.Await(t.Ctx, restartPatience, func([]Event) bool {

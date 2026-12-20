@@ -184,16 +184,22 @@ make-account)
 	# connector has no link or claim for it, so make none in the connector's store or in a
 	# table the connector made. $1 and $2 name the recipient the suite sends records for
 	# next, so that open-access can keep what it opens by $1 $2 $4; the account itself
-	# belongs to no recipient. The suite then sends that recipient a record that holds only
-	# switches that are off, and the connector must answer unlinked and leave the account
-	# as it is (spec/obligations.md, "Linking an account to a recipient"). The suite
-	# counts and opens access on the account first, tries access twice and counts again
-	# after the record, and counts once more after the record that turns the switch on, so
-	# open-access, try-access and count-held must work for the account made here. The case
-	# of nothing taken out for lack of a record also asks for a second person made this way
-	# before the connector loses its store, opens access on it and counts it, and requires
-	# the connector to leave it as it is after the loss. Exit 3 when you cannot make the
-	# account by hand.
+	# belongs to no recipient. Three cases ask for it, and the account must work for
+	# open-access, try-access and, where the case counts, count-held:
+	#   - the case of a record that holds only switches that are off: the suite counts and
+	#     opens access on the account, sends the record, and the connector must answer
+	#     unlinked and leave the account as it is (spec/obligations.md, "Linking an
+	#     account to a recipient"); it tries access twice and counts again after the
+	#     record, and counts once more after the record that turns the switch on;
+	#   - the case of nothing taken out for lack of a record: a second person made this
+	#     way before the connector loses its store, with access opened and counted, which
+	#     the connector must leave as it is after the loss;
+	#   - the second case of a forget: the account is made before any record, a record
+	#     that turns the switch on links it, the switch goes off, the connector loses its
+	#     store and the person is forgotten, and the account must still exist, with the
+	#     person's email address, and let the person in again: no on_forget value deletes
+	#     or detaches it.
+	# Exit 3 when you cannot make the account by hand.
 	not_written make-account
 	;;
 
