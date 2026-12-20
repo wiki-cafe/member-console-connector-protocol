@@ -1025,6 +1025,42 @@ func (u unlinkingAndEnding) Link(ctx context.Context, r *v0_1.Recipient, id appl
 	return u.Application.Link(ctx, r, id, entries)
 }
 
+// invitingAndAnsweringUnlinked is an application whose connector, for a person who has no
+// account, makes one that waits for the person to accept an invitation and answers `unlinked`.
+type invitingAndAnsweringUnlinked struct {
+	applyloop.Application
+	a          *Application
+	connection string
+}
+
+func (i invitingAndAnsweringUnlinked) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
+	pending := r.GetKind() == decode.RecipientPerson && holdsSomething(entries) && !i.a.linked(i.connection, r) &&
+		!i.a.hasHandmade(i.connection, id.Email) && !i.a.emailLinked(id.Email)
+	res, err := i.Application.Link(ctx, r, id, entries)
+	if err != nil || !pending || res.Link != applyloop.Linked {
+		return res, err
+	}
+	// The invitation holds what the record turned on.
+	for _, e := range entries {
+		if _, err := i.Application.Carry(ctx, r, e); err != nil {
+			return res, err
+		}
+	}
+	return applyloop.LinkResult{Link: applyloop.Unlinked}, nil
+}
+
+// answeringSignIn is an application whose connector sends the next action `sign_in` with every
+// answer `unlinked`.
+type answeringSignIn struct{ applyloop.Application }
+
+func (a answeringSignIn) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
+	res, err := a.Application.Link(ctx, r, id, entries)
+	if err == nil && res.Link == applyloop.Unlinked {
+		res.NextAction = decode.NextActionSignIn
+	}
+	return res, err
+}
+
 // notingEveryLinkAsMade is an application whose connector, once it lost its store, notes as
 // made each account it links again.
 type notingEveryLinkAsMade struct {

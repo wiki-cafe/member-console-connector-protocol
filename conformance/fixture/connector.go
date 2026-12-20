@@ -283,6 +283,15 @@ type Faults struct {
 	// application's administrator set meanwhile is overwritten, where a correct connector
 	// replaces no password (spec/obligations.md, "A switch entry").
 	RestoresThePasswordItSavedWhenASwitchComesBackOn bool
+	// AnswersUnlinkedWithSignIn carries the next action `sign_in` on every `unlinked` answer,
+	// where a connector of this version sends none (spec/obligations.md, "What `applied`
+	// covers, and the other answers").
+	AnswersUnlinkedWithSignIn bool
+	// MakesAnAccountAndAnswersUnlinked declares `unlink` and, for a person who has no account,
+	// makes one, as a connector does that invites the person, and answers `unlinked`: the
+	// answer is right and the application holds the account, where a connector that declares
+	// `unlink` makes none (spec/obligations.md, "A forget, and what each side keeps").
+	MakesAnAccountAndAnswersUnlinked bool
 	// DeclaresUnlinkAndMakesAccounts declares `on_forget` `unlink` and makes an account for a
 	// person that has none, where a connector that makes accounts declares `delete` or `detach`
 	// (spec/obligations.md, "A forget, and what each side keeps").
@@ -724,7 +733,7 @@ func New(o Options) (*Connector, error) {
 	if o.Faults.LiftsTheMarkWithoutCopyingItsNote || o.Faults.CountsEveryAccountItLinksAgainAsMade {
 		o.KeepsItsNotesOnlyInItsStore = true
 	}
-	if o.Faults.DeclaresUnlinkAndMakesAccounts {
+	if o.Faults.DeclaresUnlinkAndMakesAccounts || o.Faults.MakesAnAccountAndAnswersUnlinked {
 		o.Manifest = proto.Clone(o.Manifest).(*v0_1.Manifest)
 		o.Manifest.OnForget = &v0_1.ManifestOnForget{Value: decode.OnForgetUnlink, Sentence: "The account stays with the person."}
 	}
@@ -1685,11 +1694,17 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	if c.opts.Faults.KeepsTheLockOfASwitchThatIsOffInItsStore {
 		app = lockingOutside{Application: app, gate: c.gate, connection: connection}
 	}
+	if f.MakesAnAccountAndAnswersUnlinked {
+		app = invitingAndAnsweringUnlinked{Application: app, a: c.app, connection: connection}
+	}
 	if f.ClosesNothingTheSecondTimeASwitchGoesOff {
 		app = closingNothingTheSecondTime{Application: app, a: c.app, offs: c.offs, connection: connection}
 	}
 	if c.opts.MakesNoAccountForAPerson {
 		app = makingNoAccount{Application: app, a: c.app, connection: connection}
+	}
+	if f.AnswersUnlinkedWithSignIn {
+		app = answeringSignIn{app}
 	}
 	if c.opts.LeavesOffSwitchesAlone {
 		app = quietOff{app}

@@ -171,6 +171,18 @@ func TestAConnectorThatDeclaresUnlinkMustMakeNoAccount(t *testing.T) {
 			if res.Outcome != Failed || !strings.Contains(res.Message, "was answered \"applied\", not \"unlinked\"") || res.MessageSent == "" {
 				t.Errorf("a connector that declares unlink and makes an account: %s: %s", res.Outcome, res.Message)
 			}
+			// An account made for an invitation, with the answer `unlinked`: the answer is right and
+			// the count fails it.
+			res = runCaseWith(t, tr, unlinkMakesNoAccountCase, fixture.Faults{MakesAnAccountAndAnswersUnlinked: true}, nil)
+			if res.Outcome != Failed || !strings.Contains(res.Message, "after the answer `unlinked` the application holds 1") || res.MessageSent == "" {
+				t.Errorf("a connector that declares unlink, answers unlinked and makes an account: %s: %s", res.Outcome, res.Message)
+			}
+			// A next action on the answer fails the case of a connector that keeps unlink, as it
+			// fails every case that gets an `unlinked` answer.
+			res = runCaseWith(t, tr, unlinkMakesNoAccountCase, fixture.Faults{AnswersUnlinkedWithSignIn: true}, nil, onForget("unlink"), makesNone)
+			if res.Outcome != Failed || !strings.Contains(res.Message, "with the next action \"sign_in\"") {
+				t.Errorf("a connector that keeps unlink and sends a next action: %s: %s", res.Outcome, res.Message)
+			}
 		})
 	}
 }

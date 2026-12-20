@@ -319,6 +319,8 @@ var breakRows = []struct {
 	{"leaves a feed client's password working when a switch goes off", Pull, accessCase, fixture.Faults{KeepsTheFeedClientPasswordOfASwitchThatIsOff: true}},
 	{"answers applied to the second record that turns a switch off and closes nothing", Push, accessCase, fixture.Faults{ClosesNothingTheSecondTimeASwitchGoesOff: true}},
 	{"answers applied to the second record that turns a switch off and closes nothing", Pull, accessCase, fixture.Faults{ClosesNothingTheSecondTimeASwitchGoesOff: true}},
+	{"answers unlinked with the next action sign_in", Push, offOnlyCase, fixture.Faults{AnswersUnlinkedWithSignIn: true}},
+	{"answers unlinked with the next action sign_in", Pull, offOnlyCase, fixture.Faults{AnswersUnlinkedWithSignIn: true}},
 	{"deletes the account when its switch goes off", Push, accessCase, fixture.Faults{DeletesTheAccountWhenItsSwitchGoesOff: true}},
 	{"deletes the account when its switch goes off", Pull, accessCase, fixture.Faults{DeletesTheAccountWhenItsSwitchGoesOff: true}},
 	{"links an account by a record that holds nothing after a lost store", Push, nothingTakenOutCase, fixture.Faults{LinksAnAccountByARecordThatHoldsNothingAfterALostStore: true}},

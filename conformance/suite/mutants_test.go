@@ -388,6 +388,17 @@ var mutantRows = []mutantRow{
 		},
 	},
 	{
+		// Each case that gets an `unlinked` answer reads it for a next action.
+		name: "answers unlinked with the next action sign_in", faults: fixture.Faults{AnswersUnlinkedWithSignIn: true}, groups: true,
+		push: []string{
+			"connector-obligations/answer-before-any-applied-generation-carries-zero",
+			"connector-obligations/nothing-is-linked-without-something-held",
+			"connector-obligations/nothing-taken-out-for-lack-of-a-record",
+			"connector-obligations/off-only-record-links-no-account",
+			"connector-obligations/pending-link-never-lands-after-a-forget",
+		},
+	},
+	{
 		// The connector answers applied to the second record that turns a switch off and ends
 		// nothing: the try before the secret is replaced still works.
 		name: "answers applied to the second record that turns a switch off and closes nothing", faults: fixture.Faults{ClosesNothingTheSecondTimeASwitchGoesOff: true}, groups: true,
@@ -410,6 +421,12 @@ var mutantRows = []mutantRow{
 	{
 		name: "drops its note of an account it made while its store is kept", faults: fixture.Faults{DropsTheNoteOfAnAccountItMadeWhileItsStoreIsKept: true}, groups: true,
 		push: []string{"connector-obligations/forget-applies-the-declared-value-to-an-account-the-connection-made"},
+	},
+	{
+		// The answer is `unlinked`, as a connector that keeps `unlink` gives, and the account an
+		// invitation waits for is held: the count fails it.
+		name: "declares unlink, answers unlinked and makes an account for a person who has none", faults: fixture.Faults{MakesAnAccountAndAnswersUnlinked: true}, groups: true,
+		push: []string{"connector-obligations/connector-that-keeps-unlink-makes-no-account-for-a-person-with-none"},
 	},
 	{
 		name: "marks a lock without whether it made the account", faults: fixture.Faults{LeavesOutOfTheMarkWhetherItMadeTheAccount: true}, groups: true,
