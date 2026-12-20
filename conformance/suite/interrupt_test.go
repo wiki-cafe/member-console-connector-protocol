@@ -240,6 +240,46 @@ func TestRevisionIsNamedForADevelopmentBuildOnly(t *testing.T) {
 	if rev, modified := buildRevision("development"); rev != "" || modified != nil {
 		t.Errorf("a build with no revision named %q, %v", rev, modified)
 	}
+	// A build that recorded no version-control data but whose main module's version is a
+	// pseudo-version, as `go install module@commit` leaves it, names the commit the version
+	// names.
+	for _, tc := range []struct {
+		version  string
+		wantRev  string
+		modified bool
+		named    bool
+	}{
+		{"v0.0.0-20261219101530-0123456789ab", "0123456789ab", false, true},
+		{"v1.2.4-0.20261219101530-0123456789ab", "0123456789ab", false, true},
+		{"v1.2.4-rc.1.0.20261219101530-0123456789ab", "0123456789ab", false, true},
+		{"v2.0.0-20261219101530-0123456789ab+incompatible", "0123456789ab", false, true},
+		{"v0.0.0-20261219101530-0123456789ab+dirty", "0123456789ab", true, true},
+		{"v2.0.0-20261219101530-0123456789ab+incompatible+dirty", "0123456789ab", true, true},
+		{"v0.1.0", "", false, false},
+		{"(devel)", "", false, false},
+		{"", "", false, false},
+		{"v0.0.0-20261219101530-0123456789", "", false, false},
+		{"v0.0.0-20261219-0123456789ab", "", false, false},
+		{"v0.0.0-20261219101530-0123456789AB", "", false, false},
+	} {
+		readBuildInfo = func() (*debug.BuildInfo, bool) {
+			return &debug.BuildInfo{Main: debug.Module{Version: tc.version}}, true
+		}
+		rev, modified := buildRevision("development")
+		if rev != tc.wantRev || (modified != nil) != tc.named || (modified != nil && *modified != tc.modified) {
+			t.Errorf("the main module's version %q: revision %q, modified %v", tc.version, rev, modified)
+		}
+	}
+	// The revision the build recorded wins over the pseudo-version.
+	readBuildInfo = func() (*debug.BuildInfo, bool) {
+		return &debug.BuildInfo{
+			Main:     debug.Module{Version: "v0.0.0-20261219101530-0123456789ab"},
+			Settings: []debug.BuildSetting{{Key: "vcs.revision", Value: "fedcba9876543210fedcba9876543210fedcba98"}},
+		}, true
+	}
+	if rev, modified := buildRevision("development"); rev != "fedcba9876543210fedcba9876543210fedcba98" || modified != nil {
+		t.Errorf("a recorded revision: %q, %v", rev, modified)
+	}
 	b, err := Report{Revision: "0123abc", RevisionModified: new(bool)}.JSON()
 	if err != nil {
 		t.Fatal(err)

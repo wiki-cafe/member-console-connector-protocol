@@ -207,9 +207,12 @@ A run that is killed, or ended by a second signal, leaves a file that lists the 
 ended and claims no pass. The report also names when the run ended (`ended_at`, RFC 3339 in
 UTC) and, for a suite built without a release (`development`), the revision it was built
 from (`revision`) and whether the tree held changes (`revision_modified`), when the build
-recorded them. `connector_version` is the protocol version the connector's manifest
-announced; the protocol carries no version of the connector's own software, so the report
-names none.
+recorded them. `go build` in a checkout records both. Installing from a commit with
+`go install membcons.dev/connector/conformance/cmd/membcons-conformance@COMMIT`
+records the commit, as the first twelve digits of its hash, in the program's version.
+`go run` and `go test` record neither, and the report then names neither.
+`connector_version` is the protocol version the connector's manifest announced; the
+protocol carries no version of the connector's own software, so the report names none.
 
 A run takes 18 to 33 minutes on each transport in the runs measured so far, because cases
 wait out the delays the specification sets, up to five minutes each: a Miniflux connector

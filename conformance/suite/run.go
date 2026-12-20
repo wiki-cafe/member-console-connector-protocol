@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"regexp"
 	"runtime/debug"
 	"strings"
 	"time"
@@ -326,7 +327,11 @@ func Run(ctx context.Context, cfg Config, o Options) (Report, error) {
 
 // buildRevision is the revision the suite was built from and whether its tree held
 // changes, for a release that is "development"; a released suite is named by its release
-// alone, and a build that recorded no revision (go run, go test) names none.
+// alone. The revision is the commit the build recorded (`vcs.revision`, written by `go build`
+// in a checkout). Where the build recorded none, as `go run` and `go test` do not, and the
+// main module's version is a pseudo-version, as `go install module@commit` leaves it, the
+// revision is the twelve digits of the commit the pseudo-version names, and the tree held
+// changes only when the version says `+dirty`. A build that recorded neither names none.
 func buildRevision(release string) (string, *bool) {
 	if release != "development" {
 		return "", nil
@@ -347,9 +352,29 @@ func buildRevision(release string) (string, *bool) {
 		}
 	}
 	if rev == "" {
+		if r, dirty, ok := pseudoVersionRevision(info.Main.Version); ok {
+			rev, modified = r, &dirty
+		}
+	}
+	if rev == "" {
 		return "", nil
 	}
 	return rev, modified
+}
+
+// pseudoVersion matches the end of a pseudo-version (golang.org/ref/mod, "Pseudo-versions"):
+// a 14-digit UTC time, the first twelve digits of the commit's hash, and the build suffixes
+// that follow, such as `+incompatible` and `+dirty`.
+var pseudoVersion = regexp.MustCompile(`[-.][0-9]{14}-([0-9a-f]{12})((?:\+[A-Za-z]+)*)$`)
+
+// pseudoVersionRevision reads the commit a pseudo-version names, and whether it says the
+// tree held changes.
+func pseudoVersionRevision(version string) (rev string, dirty, ok bool) {
+	m := pseudoVersion.FindStringSubmatch(version)
+	if m == nil {
+		return "", false, false
+	}
+	return m[1], strings.Contains(m[2], "+dirty"), true
 }
 
 // readBuildInfo is debug.ReadBuildInfo; a test replaces it.
