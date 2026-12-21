@@ -11,8 +11,9 @@
 // the repository depends on a Temporal SDK), breaking (buf breaking from 1.0),
 // signoff (the sign-off of each commit of a pull request) and approval-notice (run
 // before a root-module tag is pushed: an issue announced the tag two weeks or more
-// before, when the tag approves text; docs/maintainers.md, "Releases"). Run from the
-// repository's root, or give -root.
+// before, when the tag approves text, and no commit has changed the text since the
+// issue unless the maintainer accepts it with -accept; docs/maintainers.md,
+// "Releases"). Run from the repository's root, or give -root.
 package main
 
 import (
@@ -44,8 +45,11 @@ func main() {
 	update := flag.Bool("update", false, "rewrite the committed list of scalar-presence or version-package-kept")
 	tag := flag.String("tag", "", "for approval-notice, the root-module tag to push on HEAD, as v0.1.0")
 	forge := flag.String("forge", "https://git.wiki.cafe/api/v1/repos/wiki-cafe/member-console-connector-protocol", "for approval-notice, the repository's API address on its forge")
+	var accept stringList
+	flag.Var(&accept, "accept", "for approval-notice, a commit that touches proto/ or spec/ after the notice and only clarifies, as a git revision; repeatable")
+	message := flag.String("message", "", "for approval-notice, a file to write the annotated tag's message to when the check passes")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: membcons-check [-root dir] [-against ref] [-base ref] [-update] [-tag vX.Y.Z] [-forge url] all|closed-lists|scalar-presence|reserved-names|personal-data-marks|version-package-kept|generated|dependencies|breaking|signoff|approval-notice")
+		fmt.Fprintln(os.Stderr, "usage: membcons-check [-root dir] [-against ref] [-base ref] [-update] [-tag vX.Y.Z] [-accept commit]... [-message file] [-forge url] all|closed-lists|scalar-presence|reserved-names|personal-data-marks|version-package-kept|generated|dependencies|breaking|signoff|approval-notice")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -55,7 +59,7 @@ func main() {
 	}
 	var err error
 	if flag.Arg(0) == checks.ApprovalNotice {
-		err = approvalNotice(*root, *tag, *forge, time.Now())
+		err = approvalNotice(*root, *tag, *forge, accept, *message, time.Now())
 	} else {
 		err = run(*root, flag.Arg(0), *against, *base, *update)
 	}
@@ -69,6 +73,12 @@ func main() {
 		os.Exit(2)
 	}
 }
+
+// stringList is a flag that may be given more than once.
+type stringList []string
+
+func (l *stringList) String() string     { return strings.Join(*l, ",") }
+func (l *stringList) Set(v string) error { *l = append(*l, v); return nil }
 
 type failed struct{ n int }
 
@@ -213,12 +223,13 @@ func breaking(root, against string) error {
 	return nil
 }
 
-// signoff checks the commits of a pull request: those on HEAD that are not on the
-// target branch, which the pipeline has fetched as origin/<target>.
 // approvalNotice checks that tag may be pushed on HEAD now: either it approves no
 // text, or an open issue labelled checks.NoticeLabel announced it checks.NoticePeriod
-// or more before now.
-func approvalNotice(root, tag, forge string, now time.Time) error {
+// or more before now and no commit that touches the text is newer than that issue,
+// except the commits named in accept, which the maintainer takes as clarifications
+// and which are printed. When the check passes and messagePath is not empty, the
+// annotated tag's message is written to that file.
+func approvalNotice(root, tag, forge string, accept []string, messagePath string, now time.Time) error {
 	if tag == "" {
 		return errors.New("approval-notice: give -tag, the root-module tag to push, as v0.1.0")
 	}
@@ -226,10 +237,21 @@ func approvalNotice(root, tag, forge string, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	rng, err := checks.ListTextRange(root, prev, "HEAD")
+	if err != nil {
+		return err
+	}
+	accepted, err := checks.ResolveAccepted(root, rng, accept)
+	if err != nil {
+		return err
+	}
+	for _, c := range accepted {
+		fmt.Printf("%s: %s: accepted as a clarification: %s\n", checks.ApprovalNotice, tag, c)
+	}
 	if !need {
 		fmt.Printf("%s: %s: %s are unchanged since %s, so the tag approves no text and needs no notice\n",
 			checks.ApprovalNotice, tag, strings.Join(checks.SpecPaths, "/ and ")+"/", prev)
-		return nil
+		return writeMessage(messagePath, fmt.Sprintf("%s\n\n%s are unchanged since %s.\n", tag, strings.Join(checks.SpecPaths, "/ and ")+"/", prev))
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -238,14 +260,36 @@ func approvalNotice(root, tag, forge string, now time.Time) error {
 		return err
 	}
 	is, fs := checks.CheckApprovalNotice(tag, issues, now)
+	if is != nil {
+		more := checks.CheckOneNotice(tag, issues)
+		late, err := checks.CheckTextAfterNotice(root, "HEAD", tag, rng, accepted, is, len(more) > 0)
+		if err != nil {
+			return err
+		}
+		fs = append(fs, more...)
+		fs = append(fs, late...)
+	}
 	if err := report(fs); err != nil {
 		return err
 	}
 	fmt.Printf("%s: %s: issue #%d announced it on %s; push the tag, then close the issue\n",
 		checks.ApprovalNotice, tag, is.Number, is.Created.UTC().Format("2006-01-02"))
-	return nil
+	msg, err := checks.TagMessage(root, "HEAD", tag, rng, accepted, is)
+	if err != nil {
+		return err
+	}
+	return writeMessage(messagePath, msg)
 }
 
+func writeMessage(path, msg string) error {
+	if path == "" {
+		return nil
+	}
+	return os.WriteFile(path, []byte(msg), 0o644)
+}
+
+// signoff checks the commits of a pull request: those on HEAD that are not on the
+// target branch, which the pipeline has fetched as origin/<target>.
 func signoff(root, base string) error {
 	if base == "" {
 		target := os.Getenv("CI_COMMIT_TARGET_BRANCH")

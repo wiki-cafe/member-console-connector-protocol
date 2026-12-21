@@ -45,18 +45,59 @@ change to the text of an Approved version, is pushed two weeks or more after an 
 announced it, because the push approves that text (`GOVERNANCE.md`).
 
 The announcing issue carries the label `approval-notice` and names the tag in its
-title, as `v0.1.0`. The tag is pushed through the check, from the commit it tags:
+title, as `v0.1.0`. The tag is annotated and is pushed through the check, from the commit
+it tags:
 
 ```sh
-go run ./cmd/membcons-check -tag v0.1.0 approval-notice && git tag v0.1.0 && git push origin v0.1.0
+go run ./cmd/membcons-check -tag v0.1.0 -message /tmp/tag-message approval-notice && git tag -a v0.1.0 -F /tmp/tag-message && git push origin v0.1.0
 ```
 
 The check passes when neither `proto/` nor `spec/` changed since the highest earlier
-root-module tag, because the tag then approves no text, or when an open issue with the
-label names the tag in its title and was opened two weeks or more before. It reads the
-issues from git.wiki.cafe. Otherwise it fails, so the rest of the line does not run,
-and says from which date the tag can be pushed. The issue is closed once the tag is pushed; a closed issue no longer
-counts.
+root-module tag, because the tag then approves no text, or when all of these hold:
+
+- exactly one open issue with the label names the tag in its title, and it was opened
+  two weeks or more before. The check reads the issues from git.wiki.cafe. When
+  several are open and name the tag, it fails and names them all: the oldest counts,
+  so close the one that a later notice replaced.
+- no first-parent commit from the tagged commit back to the earlier root-module tag, or
+  to the root when there is none, touches `proto/` or `spec/` later than that issue's
+  creation, unless the text at the tagged commit equals the text at the newest commit
+  made before the issue, as after a change and its revert. A merge counts as a change of
+  the files it brings, at the time it was made. A commit's time is the latest committer
+  time on the first-parent history up to it, so that a commit made later and given an
+  older committer time still counts as late.
+
+Merge a change to `spec/` or `proto/` only with the forge's merge commit, whose
+committer time is the merge's. Never merge one with "Fast-forward only", or with a
+rebase that has nothing to rewrite: both keep the branch's own commits and their
+committer times from before the notice, so they can slip a change past the check. A
+forge's "Rebase and merge" gives rewritten commits the merge's time, and its explicit
+form makes a merge commit; either is safe. The repository's settings should offer only
+the merge-commit style.
+
+A change that could make a connector or a console fail that met the text before it, or
+the reverse, merges first. Then the fresh notice opens, and then the one it replaces
+closes. While both are open the check fails, and when the old one is closed the fresh
+one counts.
+
+Otherwise the check fails, so the rest of the line does not run. It says from which date
+the tag can be pushed, and lists each late commit with its short hash, time and
+subject. A late commit that only clarifies is accepted by name with `-accept`, once for
+each commit, as any git revision on the first-parent history that touches `proto/` or
+`spec/`:
+
+```sh
+go run ./cmd/membcons-check -tag v0.1.0 -accept 3f2a9c1 -accept 7be04d2 -message /tmp/tag-message approval-notice && git tag -a v0.1.0 -F /tmp/tag-message && git push origin v0.1.0
+```
+
+The check prints each accepted commit with its subject, and refuses a name that is no
+commit, one outside that history, or one that touches neither folder. When it passes,
+`-message` writes the tag's message to the file: the notice that counted, by number,
+title and address, and the commits since it that touched `proto/` or `spec/`, each with
+its full hash and as a clarification when accepted by name and as a change otherwise, so
+that the record stays in the repository's history when the forge moves. The issue is
+closed once the tag is pushed; a closed issue no longer counts. The check finds the
+earlier root-module tag among the repository's local tags.
 
 ## Exclusion notices
 
