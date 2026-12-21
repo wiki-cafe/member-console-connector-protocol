@@ -40,6 +40,8 @@ type account struct {
 	// id is the stub's own identifier of the account, which a person with access finds it
 	// by when it carries no email address.
 	id string
+	// name is the username the stub knows the account by, which nothing finds it by.
+	name string
 	// made is set for an account the stub made when a record gave something to hold, and
 	// not for one an administrator made by hand and a record linked by its email.
 	made  bool
@@ -213,7 +215,7 @@ func (s *Stub) records(rec recordJSON) resultJSON {
 			delete(s.handmade, rec.Email)
 			acc = made
 		} else {
-			acc = &account{id: token("account"), made: true, email: rec.Email, holds: map[string]entry{}}
+			acc = &account{id: token("account"), name: rec.Email, made: true, email: rec.Email, holds: map[string]entry{}}
 		}
 		s.accounts[key] = acc
 		if rec.Email != "" {
@@ -366,7 +368,7 @@ func (s *Stub) MakeAccount(email, key string) bool {
 	if _, ok := s.emails[email]; ok || email == "" || s.handmade[email] != nil {
 		return false
 	}
-	s.handmade[email] = &account{id: token("account"), email: email, holds: map[string]entry{key: {kind: "switch", granted: true}}}
+	s.handmade[email] = &account{id: token("account"), name: email, email: email, holds: map[string]entry{key: {kind: "switch", granted: true}}}
 	return true
 }
 
@@ -476,6 +478,23 @@ func (s *Stub) ActWithReader(accountID, key string) (worked bool, issued bool) {
 		return false, false
 	}
 	return acc.access[key].readerWorks, true
+}
+
+// Rename gives the account the stub's own identifier names another username, as its holder or
+// an administrator does, and returns the one it had.
+func (s *Stub) Rename(accountID, name string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	acc := s.byID(accountID)
+	if acc == nil {
+		return "", false
+	}
+	was := acc.name
+	if was == "" {
+		was = acc.id
+	}
+	acc.name = name
+	return was, true
 }
 
 // Act does the act the switch allows, with a session the stub issued and has not ended, for

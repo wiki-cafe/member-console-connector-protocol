@@ -535,6 +535,7 @@ var (
 	openAcc       = regexp.MustCompile(`^open, in the application, for the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))?, whose switch (\S+) is on`)
 	replaceSecret = regexp.MustCompile(`^replace, in the application, for the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))?, whose switch (\S+) is off`)
 	claimId       = regexp.MustCompile(`^make an account for the stranger (\S+) (\S+) in the application, .* with the switch (\S+) off, .* to the address (\S+) every field`)
+	renameAcc     = regexp.MustCompile(`^rename the account you opened access on for the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))? under the key (\S+) to the name ([^\s,]+),`)
 	makeAdmin     = regexp.MustCompile(`^give the account you opened access on for the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))? under the key (\S+),`)
 	trySignIn     = regexp.MustCompile(`^sign in anew to the account you opened access on for the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))? under the key (\S+),`)
 	acctState     = regexp.MustCompile(`^say what the application holds of the account you opened access on for the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))? under the key (\S+),`)
@@ -612,6 +613,9 @@ func author(t *testing.T, conn *fixture.Connector, stderr io.Reader, stdin io.Wr
 			case strings.HasPrefix(what, "open, in the application"):
 				m := openAcc.FindStringSubmatch(what)
 				derr = conn.OpenAccess(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3], m[4])
+			case strings.HasPrefix(what, "rename the account"):
+				m := renameAcc.FindStringSubmatch(what)
+				answer, derr = conn.RenameAccount(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3], m[4], m[5])
 			case strings.HasPrefix(what, "replace, in the application"):
 				m := replaceSecret.FindStringSubmatch(what)
 				answer, derr = conn.ReplaceSecret(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3], m[4])
@@ -852,6 +856,8 @@ func TestEveryPromptTheAuthorIsShownMatchesWhatTheTestAnswers(t *testing.T) {
 			func(d suite.Driver) { _, _ = d.(suite.SecretReplacer).ReplaceSecret(ctx, person, email, key) }},
 		{"make-admin", "give the account you opened access on", makeAdmin, func(m []string) got { return got{m[1], m[2], m[3], m[4]} },
 			func(d suite.Driver) { _, _ = d.(suite.AdminMaker).MakeAdmin(ctx, person, email, key) }},
+		{"rename-account", "rename the account", renameAcc, func(m []string) got { return got{m[1], m[2], m[3], m[4]} },
+			func(d suite.Driver) { _, _ = d.(suite.AccountRenamer).RenameAccount(ctx, person, email, key, "mc1") }},
 		{"account-state", "say what the application holds of the account", acctState, func(m []string) got { return got{m[1], m[2], m[3], m[4]} },
 			func(d suite.Driver) { _, _ = d.(suite.AccountInspector).AccountState(ctx, person, email, key) }},
 		{"try-sign-in", "sign in anew to the account", trySignIn, func(m []string) got { return got{m[1], m[2], m[3], m[4]} },

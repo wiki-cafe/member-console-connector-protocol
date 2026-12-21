@@ -560,6 +560,10 @@ type Faults struct {
 	// person's password or the feed client's password is marked, where a correct connector reads
 	// it on as soon as either is open.
 	ReadsOffWhileOneOfTwoWaysIsClosed bool
+	// LooksTheUsernameUpAgain keeps, where a lost store does not reach it, the username of the
+	// account it first linked to each recipient, as an operator's file does, and looks the name up
+	// again for each record, moving the link to whatever account holds it.
+	LooksTheUsernameUpAgain bool
 	// AnswersARepeatFromItsStore carries out no entry it carried out before with the same
 	// content, so that a repeated record leaves the application as it is, where a correct
 	// connector carries a repeat out again.
@@ -879,6 +883,7 @@ type Connector struct {
 	kept           map[string]keptAccess           // the access the driver opened, by recipient and key
 	gate           *lockSet                        // KeepsTheLockOfASwitchThatIsOffInItsStore: the sign-ins the connector holds shut
 	copies         *copySet                        // KeepsACopyOfThePasswordInItsStore: the passwords the connector copied into its own store
+	names          *nameFile                       // LooksTheUsernameUpAgain: the usernames the connector wrote down
 	offs           *switchHistory                  // ClosesNothingTheSecondTimeASwitchGoesOff: how often each switch went off after it was on
 	asides         *copySet                        // CopiesTheSecretAsideOnEveryOff: the latest copy of each secret the connector took aside in its store
 	offKnown       *copySet                        // MarksAgainWhenItsStoreSaysTheSwitchIsOff: the switches its store says are off
@@ -928,7 +933,7 @@ func New(o Options) (*Connector, error) {
 	if o.FeedIdle <= 0 {
 		o.FeedIdle = 50 * time.Millisecond
 	}
-	c := &Connector{opts: o, app: o.Application, pool: o.ConsolePool, gate: &lockSet{}, copies: &copySet{}, offs: &switchHistory{}, asides: &copySet{}, offKnown: &copySet{}}
+	c := &Connector{opts: o, app: o.Application, pool: o.ConsolePool, gate: &lockSet{}, copies: &copySet{}, names: &nameFile{}, offs: &switchHistory{}, asides: &copySet{}, offKnown: &copySet{}}
 	c.app.mu.Lock()
 	c.app.gatesTheAct = o.SwitchGatesTheAct
 	c.app.strangersAct = o.StrangersActWithoutTheSwitch
@@ -1288,6 +1293,18 @@ const (
 	// person's sign-in and the sessions it opens.
 	OtherNone = "none"
 )
+
+// RenameAccount gives the account OpenAccess noted the name, as its holder or an administrator
+// does, and returns the name it had.
+func (c *Connector) RenameAccount(ctx context.Context, r *v0_1.Recipient, email, key, name string) (string, error) {
+	c.mu.Lock()
+	k, ok := c.kept[keptKey(r, key)]
+	c.mu.Unlock()
+	if !ok {
+		return "", errors.New("the driver holds no access opened for the recipient under the key")
+	}
+	return c.app.Rename(k.accountID, name)
+}
 
 // The answers ReplaceSecret gives.
 const (
@@ -2100,6 +2117,9 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	}
 	if quirk := c.opts.Faults.forgetQuirk(); quirk != "" {
 		app = forgettingWrongly{Application: app, a: c.app, connection: connection, quirk: quirk}
+	}
+	if c.opts.Faults.LooksTheUsernameUpAgain {
+		app = byUsername{Application: app, a: c.app, names: c.names, connection: connection}
 	}
 	if c.opts.Faults.LeavesOneNamedWayOpen {
 		app = leavingOneNamedWayOpen{Application: app, a: c.app, connection: connection}

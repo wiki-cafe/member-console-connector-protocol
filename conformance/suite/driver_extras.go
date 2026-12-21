@@ -175,6 +175,24 @@ type OtherWay = struct {
 	Worked bool
 }
 
+// AccountRenamer is what a Driver offers when it can rename an account in the application, as
+// its holder or an administrator does: a link is to one account and not to a name
+// (spec/obligations.md, "Linking an account to a recipient"), and only a rename, with another
+// account taking the old name, shows a connector that looks the name up again. A Driver that
+// does not offer it fails the case, naming the request `rename-account`.
+type AccountRenamer interface {
+	// RenameAccount gives the account OpenAccess opened access on for the recipient under key,
+	// found by the application's own identifier of it, the name given (its username or login
+	// name, of lowercase letters and digits where the suite supplies it), writing what that act
+	// writes and nothing else, and returns the name the account had before, or RenameNone,
+	// having changed nothing, where no act of the holder or an administrator gives the account
+	// that name. email is as for CountHeld.
+	RenameAccount(ctx context.Context, r *v0_1.Recipient, email, key, name string) (string, error)
+}
+
+// RenameNone is the answer RenameAccount gives where it renamed nothing.
+const RenameNone = "none"
+
 // SecretReplacer is what a Driver offers when it can replace the account's own secret, as the
 // application's administrator or the person replaces it: a connector that writes back the
 // secret it kept when a switch comes back on overwrites a secret replaced meanwhile, which only
@@ -346,6 +364,7 @@ var (
 	errNoGiver          = errors.New("the case could not be run: the driver cannot answer the request give-account, which gives an account to a recipient the way the connector's documentation says an operator gives one")
 	errNoClaimer        = errors.New("the case could not be run: the driver cannot answer the request claim-identity, which sets, as a stranger signed in to an account of their own, every field the holder can set without answering a message to the address of a member")
 	errNoAdminMaker     = errors.New("the case could not be run: the driver cannot answer the request make-admin, which gives the account of a recipient the role of an administrator of the application")
+	errNoRenamer        = errors.New("the case could not be run: the driver cannot answer the request rename-account, which renames an account as its holder or an administrator does")
 	errNoSecretReplacer = errors.New("the case could not be run: the driver cannot answer the request replace-secret, which replaces the account's own secret as the application's administrator or the person replaces it")
 	errNoAccessChecker  = errors.New("the case could not be run: the driver cannot open and try a way to act through a switch")
 	errNoCounter        = errors.New("the case could not be run: the driver cannot say how many things the application holds")
@@ -503,6 +522,23 @@ func (d stdinDriver) ReplaceSecret(ctx context.Context, r *v0_1.Recipient, email
 			return strings.ToLower(line), nil
 		}
 		prompt = "membcons-conformance: type done or none, or a line that starts with skip:\n"
+	}
+}
+
+func (d stdinDriver) RenameAccount(ctx context.Context, r *v0_1.Recipient, email, key, name string) (string, error) {
+	prompt := fmt.Sprintf("membcons-conformance: the case %s needs you to rename the account you opened access on for the %s %s%s under the key %s to the name %s, as its holder or an administrator renames an account, writing what that act writes and nothing else\n"+
+		"(type a line that starts with skip if the application cannot be made to; the case then fails)\n"+
+		"and type the name the account had before, or none if no act of the holder or an administrator gives it that name, then press Enter:\n",
+		d.caseID, r.Kind, r.Id, withIdentity(email, ctxOIDC(ctx)), key, name)
+	for {
+		line, err := d.readLine(ctx, prompt, false)
+		if err != nil {
+			return "", fmt.Errorf("the case could not be run: %w", err)
+		}
+		if line != "" {
+			return line, nil
+		}
+		prompt = "membcons-conformance: type the name the account had before, or none, or a line that starts with skip:\n"
 	}
 }
 

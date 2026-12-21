@@ -505,6 +505,11 @@ func (w findsByIdentityOnly) TryOtherAccess(ctx context.Context, r *v0_1.Recipie
 	return w.Connector.TryOtherAccess(ctx, n, e, key)
 }
 
+func (w findsByIdentityOnly) RenameAccount(ctx context.Context, r *v0_1.Recipient, email, key, name string) (string, error) {
+	n, e := w.named(ctx, r, email)
+	return w.Connector.RenameAccount(ctx, n, e, key, name)
+}
+
 func (w findsByIdentityOnly) ReplaceSecret(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
 	n, e := w.named(ctx, r, email)
 	return w.Connector.ReplaceSecret(ctx, n, e, key)

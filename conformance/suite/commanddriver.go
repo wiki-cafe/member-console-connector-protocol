@@ -54,7 +54,8 @@ const DefaultDriverTimeout = 5 * time.Minute
 //
 // The verbs are restart, lose-store, give-code, show-code, refuse-entry, allow-entries,
 // switch-off, make-account, count-held, open-access, try-access, try-sign-in,
-// try-other-access, replace-secret, make-admin, claim-identity, give-account and account-state. A code goes to the program on its
+// try-other-access, replace-secret, make-admin, claim-identity, give-account, account-state and
+// rename-account. A code goes to the program on its
 // standard input, one line,
 // and never in its arguments, which other processes can read. The program exits 0 when
 // it did what was asked, 3 when it cannot, 4 when the connector refused the code (give-code
@@ -214,11 +215,11 @@ func (w *noneScanner) end() {
 // stdin is the program's standard input, which is empty for every verb but give-code.
 func (d *commandDriver) call(ctx context.Context, stdin, verb string, values ...string) (string, error) {
 	// Only show-code, switch-off, count-held, try-access, try-sign-in, try-other-access,
-	// replace-secret, make-admin, claim-identity, make-account, give-account and account-state,
-	// twelve verbs, print anything the suite reads; for every other verb
+	// replace-secret, make-admin, claim-identity, make-account, give-account, account-state and
+	// rename-account, thirteen verbs, print anything the suite reads; for every other verb
 	// standard output goes to the null device, so that a program that prints, and a connector
 	// it started that still holds the output, cost nothing.
-	reads := verb == "show-code" || verb == "count-held" || verb == "try-access" || verb == "try-other-access" || verb == "try-sign-in" || verb == "replace-secret" || verb == "make-admin" || verb == "claim-identity" || verb == "make-account" || verb == "give-account" || verb == "account-state" || verb == "switch-off"
+	reads := verb == "show-code" || verb == "count-held" || verb == "try-access" || verb == "try-other-access" || verb == "try-sign-in" || verb == "replace-secret" || verb == "make-admin" || verb == "claim-identity" || verb == "make-account" || verb == "give-account" || verb == "account-state" || verb == "switch-off" || verb == "rename-account"
 	argv := []string{verb}
 	if len(values) > 0 {
 		argv = append(argv, "--")
@@ -578,6 +579,24 @@ func (d *commandDriver) AccountState(ctx context.Context, r *v0_1.Recipient, ema
 		shown = shown[:80] + "..."
 	}
 	return "", errors.New(d.secrets.cut(fmt.Sprintf("the case could not be run: the driver program printed %q for account-state, which asks for one line, gone, identified or anonymous", shown)))
+}
+
+// RenameAccount asks the program to rename the account it noted and reads one line: the name
+// the account had, or none.
+func (d *commandDriver) RenameAccount(ctx context.Context, r *v0_1.Recipient, email, key, name string) (string, error) {
+	out, err := d.callAbout(ctx, "rename-account", r, email, key, name)
+	if err != nil {
+		return "", cannotRun(err)
+	}
+	was := strings.TrimSuffix(strings.TrimSuffix(out, "\n"), "\r")
+	if was != "" && !strings.ContainsAny(was, "\r\n") {
+		return was, nil
+	}
+	lines := strings.Count(out, "\n")
+	if out != "" && !strings.HasSuffix(out, "\n") {
+		lines++
+	}
+	return "", fmt.Errorf("the case could not be run: the driver program printed %d bytes on %d lines for rename-account, which asks for one line, the name the account had before or none", len(out), lines)
 }
 
 // ReplaceSecret asks the program to replace the account's own secret as the application's

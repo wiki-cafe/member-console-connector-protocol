@@ -272,6 +272,12 @@ var mutantRows = []mutantRow{
 		push: []string{"connector-obligations/switch-off-ends-the-recipients-access"},
 	},
 	{
+		// The account a stranger renamed to the member's old name is linked and locked in the
+		// member's place.
+		name: "looks a username up again", faults: fixture.Faults{LooksTheUsernameUpAgain: true}, groups: true,
+		push: []string{linkStaysCase},
+	},
+	{
 		name: "reads every limit as 0", faults: fixture.Faults{ReadsEveryLimitAsZero: true}, groups: true,
 		// The records of the vectors with a limit above 0 read it as 0, so the reported limit
 		// differs, and a recipient given a limit first holds nothing and is not linked. After
@@ -402,7 +408,7 @@ var mutantRows = []mutantRow{
 	},
 	{
 		name: "keeps a marker for a switch that is off", faults: fixture.Faults{KeepsAMarkerForASwitchThatIsOff: true}, groups: true,
-		push: []string{"connector-obligations/switch-off-ends-the-recipients-access"},
+		push: []string{linkStaysCase, "connector-obligations/switch-off-ends-the-recipients-access"},
 	},
 	{
 		// The copy is gone once the access case loses the connector's store, so the person

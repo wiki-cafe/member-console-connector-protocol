@@ -463,6 +463,28 @@ func (a *Application) usernameTaken(name string) bool {
 	return false
 }
 
+// Rename gives the account the application's own identifier names another username, as its
+// holder or an administrator does, and returns the one it had. The application refuses a name
+// another account holds, unless its usernames need not be unique.
+func (a *Application) Rename(id, name string) (string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	acc := a.byID(id)
+	if acc == nil {
+		return "", errNoAccount
+	}
+	// An account made with no address has its identifier for a name.
+	was := acc.username
+	if was == "" {
+		was = acc.id
+	}
+	if name != acc.username && !a.rules.usernamesNotUnique && a.usernameTaken(name) {
+		return "", errAccountExists
+	}
+	acc.username = name
+	return was, nil
+}
+
 // identityMatch is an account a connector finds by an address, with where the application holds
 // it: linked to a recipient, under the key of its link, or made by hand, under its key there.
 // loose is set when only a field the holder can set found it.

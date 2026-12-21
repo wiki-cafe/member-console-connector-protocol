@@ -436,6 +436,20 @@ func (s *sidecarRun) control(stub *Stub) http.Handler {
 				kept[v[0]+"/"+v[1]+"/"+v[3]] = k
 				ans.Out = "done\n"
 			}
+		case "rename-account":
+			if want(5) {
+				k, ok := kept[v[0]+"/"+v[1]+"/"+v[3]]
+				if !ok {
+					ans.Exit, ans.Err = exitCannot, "no access was opened for the recipient\n"
+					break
+				}
+				was, renamed := stub.Rename(k.accountID, v[4])
+				if !renamed {
+					ans.Exit, ans.Err = exitCannot, "the stub holds no such account\n"
+					break
+				}
+				ans.Out = was + "\n"
+			}
 		case "claim-identity":
 			// The stub finds an account by the email in a field only its administrator sets, and
 			// has no field a holder sets without proof to claim, so that the case is skipped.

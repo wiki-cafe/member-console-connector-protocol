@@ -43,6 +43,7 @@ func init() {
 		{ID: "connector-obligations/every-answer-and-item-names-begun-generation", Group: ConnectorObligations, Run: everyAnswerNamesBegun},
 		{ID: "connector-obligations/repeat-carried-out-again-restores-the-record", Group: ConnectorObligations, Run: repeatRestores},
 		{ID: "connector-obligations/same-identity-for-a-second-recipient-is-linked-elsewhere", Group: ConnectorObligations, Run: linkedElsewhere},
+		{ID: "connector-obligations/link-stays-on-the-account-whatever-its-name", Group: ConnectorObligations, Run: linkStaysOnTheAccount},
 
 		{ID: "connector-obligations/nothing-is-linked-without-something-held", Group: ConnectorObligations, Run: nothingLinkedWithoutHolding},
 		{ID: "connector-obligations/off-only-record-links-no-account", Group: ConnectorObligations, Run: offOnlyRecordLinksNoAccount},

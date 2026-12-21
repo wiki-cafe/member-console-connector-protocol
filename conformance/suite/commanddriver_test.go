@@ -639,6 +639,7 @@ func TestTheTemplateDriverExitsThreeForEveryVerbAndSixtyFourForOthers(t *testing
 		{"open-access", "--", "person", "p1", "p1@example.invalid", "app_editing"},
 		{"make-admin", "--", "person", "p1", "p1@example.invalid", "app_editing"},
 		{"claim-identity", "--", "person", "p1", "p1@example.invalid", "app_editing"},
+		{"rename-account", "--", "person", "p1", "p1@example.invalid", "app_editing", "mc1"},
 		{"try-access", "--", "person", "p1", "p1@example.invalid", "app_editing", "kept"},
 		{"try-access", "--", "workspace", "w1", "", "app_hosting", "fresh"},
 		{"switch-off", "--", "workspace", "w1", "", "app_hosting"},
@@ -667,7 +668,7 @@ func TestTheTemplateNamesEveryVerbTheSuiteSends(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, verb := range []string{"restart", "lose-store", "give-code", "show-code", "refuse-entry", "allow-entries", "switch-off", "make-account", "give-account", "count-held", "open-access", "try-access", "try-sign-in", "try-other-access", "replace-secret", "make-admin", "claim-identity", "account-state"} {
+	for _, verb := range []string{"restart", "lose-store", "give-code", "show-code", "refuse-entry", "allow-entries", "switch-off", "make-account", "give-account", "count-held", "open-access", "try-access", "try-sign-in", "try-other-access", "replace-secret", "make-admin", "claim-identity", "account-state", "rename-account"} {
 		if !strings.Contains(string(raw), "\n"+verb+")\n") {
 			t.Errorf("the template has no branch for %s", verb)
 		}
@@ -831,5 +832,27 @@ func TestEveryRequestAboutAPersonCarriesTheProviderIdentityAfterItsValues(t *tes
 				t.Errorf("a workspace was given a provider identity: %s", got)
 			}
 		})
+	}
+}
+
+// rename-account takes the new name after the key, before the provider identity, and reads one
+// line: the name the account had, or none.
+func TestRenameAccountReadsTheNameTheAccountHad(t *testing.T) {
+	person := &v0_1.Recipient{Kind: "person", Id: "p"}
+	d, dir := recorded(t)
+	put(t, dir, "out", "old name\n")
+	ctx := WithIdentity(context.Background(), "", &v0_1.OidcSubject{Iss: "https://idp.example", Sub: "s-1"})
+	was, err := d.RenameAccount(ctx, person, "", "k", "mc1")
+	if err != nil || was != "old name" {
+		t.Fatalf("%q, %v", was, err)
+	}
+	if got, want := read(t, dir, "argv-rename-account"), "case=some-group/some-case\narg=rename-account\narg=--\narg=person\narg=p\narg=\narg=k\narg=mc1\narg=https://idp.example\narg=s-1\n"; got != want {
+		t.Errorf("the program was run with\n%s\nwant\n%s", got, want)
+	}
+	for _, out := range []string{"", "\n", "a\nb\n"} {
+		put(t, dir, "out", out)
+		if _, err := d.RenameAccount(ctx, person, "", "k", "mc1"); err == nil {
+			t.Errorf("%q was read as a name", out)
+		}
 	}
 }

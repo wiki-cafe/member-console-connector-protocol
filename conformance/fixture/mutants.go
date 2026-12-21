@@ -1072,6 +1072,48 @@ func (l leavingOneNamedWayOpen) Carry(ctx context.Context, r *v0_1.Recipient, e 
 	return n, err
 }
 
+// nameFile is the usernames a connector wrote down for its recipients, where a lost store does
+// not reach them.
+type nameFile struct {
+	mu sync.Mutex
+	by map[string]string
+}
+
+// byUsername is an application whose connector links by a username it wrote down.
+type byUsername struct {
+	applyloop.Application
+	a          *Application
+	names      *nameFile
+	connection string
+}
+
+func (b byUsername) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
+	key := accountKey(b.connection, r)
+	b.names.mu.Lock()
+	defer b.names.mu.Unlock()
+	if name := b.names.by[key]; name != "" {
+		b.a.mu.Lock()
+		for at, acc := range b.a.handmade {
+			if strings.HasPrefix(at, b.connection+"/") && acc.username == name {
+				delete(b.a.handmade, at)
+				acc.link = key
+				b.a.accounts[key] = acc
+			}
+		}
+		b.a.mu.Unlock()
+	}
+	res, err := b.Application.Link(ctx, r, id, entries)
+	b.a.mu.Lock()
+	defer b.a.mu.Unlock()
+	if acc := b.a.accounts[key]; acc != nil && b.names.by[key] == "" {
+		if b.names.by == nil {
+			b.names.by = map[string]string{}
+		}
+		b.names.by[key] = acc.username
+	}
+	return res, err
+}
+
 // keepingTheFeedClientPassword is an application whose connector ends the person's sign-in
 // and sessions when a switch goes off and leaves a feed client's password working, as one
 // does that thinks the password no way in.

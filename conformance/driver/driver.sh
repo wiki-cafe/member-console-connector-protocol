@@ -47,7 +47,7 @@
 # program writes on standard error is part of the failure, so say there what went wrong;
 # never write a code, a secret or a credential there. Only show-code, switch-off, count-held,
 # try-access, try-sign-in, try-other-access, replace-secret, make-admin, claim-identity,
-# make-account, give-account and account-state write on standard output; make-account may
+# make-account, give-account, account-state and rename-account write on standard output; make-account may
 # print nothing, and prints none only as a line that is exactly none.
 #
 # MEMBCONS_CASE is the identifier of the case that asks; for the first pull code, which
@@ -423,6 +423,23 @@ make-admin)
 	# Exit 3 when you cannot give the role, which fails the case; none is for an application
 	# that has no such role or an account that cannot hold it, not for one you cannot reach.
 	not_written make-admin
+	;;
+
+rename-account)
+	# $1 to $4 are as for open-access, and $5 is a name the suite supplies, lowercase letters
+	# and digits; the provider identity, ISSUER and SUBJECT, comes after it. Give the account
+	# open-access noted for $1 $2 $4, found by the application's own identifier of it that
+	# open-access kept, the name $5 (its username or login name), the way its holder or an
+	# administrator renames an account: in its settings, its administration or its database.
+	# Write what that act writes and nothing else, and no field of the connector's. Print one
+	# line and nothing else: the name the account had before, exactly as the application holds
+	# it, or none, changing nothing, when no act of the holder or an administrator gives the
+	# account that name, as for an application whose accounts have no name apart from the
+	# address. The case then asks you to give a stranger's account the name the first one had,
+	# through this verb with that name as $5, so that try-access must still sign both in
+	# afterwards, by the identifier and not by the name you noted. After none the case is
+	# skipped. Exit 3 when you cannot rename the account, which fails the case.
+	not_written rename-account
 	;;
 
 try-other-access)
