@@ -426,6 +426,12 @@ func (s *sidecarRun) control(stub *Stub) http.Handler {
 				kept[v[0]+"/"+v[1]+"/"+v[3]] = k
 				ans.Out = "done\n"
 			}
+		case "make-admin":
+			// The stub has no role of an administrator to give, so the case that needs one is
+			// skipped.
+			if want(4) {
+				ans.Out = "none\n"
+			}
 		case "try-sign-in":
 			if want(4) {
 				k, ok := kept[v[0]+"/"+v[1]+"/"+v[3]]

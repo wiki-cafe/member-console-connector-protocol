@@ -207,8 +207,9 @@ ends. A run that is killed, or ended by a second signal, leaves a file that list
 cases that ended and claims no pass. A case that passed may carry a `note`, in the suite's
 own fixed words and never in the driver's, that names a round or a try it left out and
 why: the second round's replacement of the secret after the driver answered `none` to
-`replace-secret`, and the try of the other way in after it answered `none` to
-`try-other-access`. The note changes neither the case's outcome nor `core`. The report
+`replace-secret`, the try of the other way in after it answered `none` to
+`try-other-access`, and the case of an administrator's account for a kind after `make-admin`
+answered `none` for it. The note changes neither the case's outcome nor `core`. The report
 also names when the run ended (`ended_at`, RFC 3339 in UTC) and, for a suite built without
 a release (`development`), the revision it was built from (`revision`) and whether the
 tree held changes (`revision_modified`), when the build recorded them. `go build` in a
@@ -388,7 +389,8 @@ program answer in place of a person. The requests are:
   switch that cannot be used alone is not what fails.
 
   When a switch goes off, the connector ends what the recipient holds through that switch
-  and nothing else (`spec/obligations.md`, "A switch entry"): the recipient's sign-in, open
+  and nothing else, other than for an administrator's account (`spec/obligations.md`, "A
+  switch entry" and "An administrator's account, and the connector's own"): the recipient's sign-in, open
   sessions and every token, key and application password held through the switch; anything
   that would act later in the recipient's name through it, such as a scheduled post or job;
   use to publish or share, where that is the switch's own use; and links the recipient made
@@ -421,6 +423,39 @@ program answer in place of a person. The requests are:
   recipient locked out. The sign-in is tried alone, with `try-sign-in`, for a workspace's
   account as well, and with `try-access` and a fresh sign-in where the driver leaves
   `try-sign-in` out;
+- for the case of an administrator's account, once for each kind of recipient for which the
+  manifest declares a switch, with the first switch of the kind in manifest order and the
+  others on: open access while the switch is on, as above, and try it, the other way in
+  included, which must work. Then give the account the role or group of an administrator of
+  the application, the kind that can change the connector's own credentials or the
+  application's permission settings beyond what the holder's own workspaces hold, the way
+  an administrator gives it by hand, and say `made`, or `none` when the application has no
+  such role or the recipient's account cannot hold it; the suite then leaves the case out
+  for that kind, and the report says so, or skips the case where every kind said `none`. The
+  suite tries the credential you kept, a fresh sign-in and the other way in again, which
+  must still work: a role that changes a way in fails the case at that try, and the failure
+  names `make-admin`. The suite then sends the record that turns the switch off, and then a
+  record that leaves the switch out, which reads as off, each followed by the record that
+  turns it on again. Where going off would end a way into the account, which is a sign-in,
+  a session, a token, a key or an application password, the connector must leave it as the
+  application holds it and answer `failed`, and report the switch held, in the answer and
+  in the read-back, with `applied_generation` below the record's generation and
+  `begun_generation` at or above it; the credential you kept, a fresh sign-in and the other
+  way in must still work, since nothing a connector carries out ends a way into an
+  administrator's account, closes another, marks a secret of it or deletes it
+  (`spec/obligations.md`, "An administrator's account, and the connector's own"). Where
+  going off ends no way in, as for a switch that is the membership of a group, the connector
+  answers `applied`, with the switch reported off; the suite then tries the person's own
+  sign-in alone with `try-sign-in`, which must work, and the credential you kept and a fresh
+  try of the act, which must agree. That branch needs `try-sign-in`: a switch that ends no
+  way in is told from a lock only by the sign-in tried alone, and a driver that leaves
+  `try-sign-in` out fails the case there, naming the verb. The count of what the key made
+  must not fall. The record that turns the switch on again must be answered `applied`, and
+  a fresh try of the act must work. The case fails a connector that ends the way into the
+  account, one that answers `unlinked` for it, one that answers `applied` with the switch
+  still reported held, and one that ends the other way in or a credential. The suite takes
+  the role off nowhere: the account is left an administrator's, with a password you kept,
+  so remove the account or the role after the run;
 - after a forget, say what the application holds of an account: `gone` when it holds none,
   `identified` when it holds the account with the person's email address or provider
   identity, `anonymous` when it holds it with none of them. Find the account by the
@@ -503,6 +538,7 @@ verbs and their values are:
 | `open-access` | `KIND ID EMAIL KEY` | while the switch `KEY` is on for the recipient, open the account's own sign-in the way the connector's documentation says the person gets it (where that is the administrator setting the first password, set it as the administrator does), and keep the secret and a credential in use |
 | `try-other-access` | `KIND ID EMAIL KEY` | try the act `KEY` allows with the other way in `open-access` kept, a feed client's password, an application password or a key, which is neither the account's own sign-in nor a session; print `yes`, `no`, or `none` when the application issues no such way in |
 | `replace-secret` | `KIND ID EMAIL KEY` | while the switch `KEY` is off for the recipient, replace the account's own secret that `open-access` opened, as the application's administrator or the person replaces it (a new password, or the account bound to another identity at your provider), write what that act writes and nothing else, and keep the new secret as the account's own in place of the old one; print `done`, or `none` when no act of the administrator or the person gives the account a secret the application then accepts at sign-in |
+| `make-admin` | `KIND ID EMAIL KEY` | while the switch `KEY` is on for the recipient, give the account `open-access` opened the role or group of an administrator of the application, the kind that can change the connector's own credentials or the application's permission settings beyond what the holder's own workspaces hold, the way an administrator of the application gives it by hand; end no sign-in, session, token, key or application password of the account; print `made`, or `none` when the application has no such role or the recipient's account cannot hold it |
 | `account-state` | `KIND ID EMAIL KEY` | print `gone`, `identified` or `anonymous` for the account `open-access` noted, found by the application's own identifier of it and not by `EMAIL` |
 | `try-access` | `KIND ID EMAIL KEY MODE` | try the act `KEY` allows, with the kept credential (`MODE` `kept`) or by signing in anew with the kept secret (`fresh`); print `yes` or `no` |
 | `try-sign-in` | `KIND ID EMAIL KEY` | optional: sign in anew to the account `open-access` noted, for a person or for a workspace, with the kept secret, and try nothing else; print `yes` if the application let the person in or `no` if it refused |
@@ -517,16 +553,27 @@ before each other person's first record, and a driver that does not answer it fa
 cases. `try-other-access` and `replace-secret` are asked by the access case alone,
 `replace-secret` for its second round; a driver that does not answer them fails the case,
 naming the request, and one that answers `none` to `replace-secret` has the second round's
-last sign-in tried with the old secret. `account-state` is asked by the two cases of a
+last sign-in tried with the old secret. `make-admin` is asked by the case of an
+administrator's account alone, once for each kind of recipient for which the manifest
+declares a switch; a driver that does not answer it fails the case, naming the request, and
+one that answers `none` has the case left out for that kind, with a note in the report, or skipped
+where it answers `none` for every kind.
+`try-other-access` is asked by this case too.
+`account-state` is asked by the two cases of a
 forget; a driver that does not answer it fails them. `open-access` is asked by the access
-case, by the three cases that ask `make-account`, by the first case of a forget and by the
-case of a record that turns a switch off and comes twice before the one that turns it on;
-`try-access` by the same, except that the second case of a forget and the case of the
-record that comes twice ask `try-sign-in` and ask `try-access` only when the driver leaves
-`try-sign-in` out, the case of the record that comes twice for a workspace's account as
-well as a person's; `count-held` by the access case, by the first two cases that ask
-`make-account`, by the lost-store case and, under `unlink`, by the case of a person with
-no account. The case of nothing taken out for lack of a record opens access on the account
+case, by the case of an administrator's account, by the three cases that ask `make-account`,
+by the first case of a forget and by the case of a record that turns a switch off and comes
+twice before the one that turns it on; `try-access` by the same, except that the second case
+of a forget and the case of the record that comes twice ask `try-sign-in` and ask
+`try-access` only when the driver leaves `try-sign-in` out, the case of the record that
+comes twice for a workspace's account as well as a person's, and except that the case of an
+administrator's account asks `try-sign-in` after each `applied` answer to a record that
+takes the switch off, and requires it there, since only the sign-in tried alone tells a
+switch whose going off ends no way in from a lock, and `try-access` throughout;
+`count-held` by the access case, by the
+case of an administrator's account, by the first two cases that ask `make-account`, by the
+lost-store case and, under `unlink`, by the case of a person with no account. The case of
+nothing taken out for lack of a record opens access on the account
 it links and on the account made by hand before it loses its store. A driver that does not
 answer a verb fails the cases that ask it.
 
@@ -565,8 +612,8 @@ Any other status, output that is not what the verb needs, and a request that tak
 than `--driver-timeout` (five minutes by default) fail the case. A request that times out
 kills the program and not what the program started, so a command it ran may still finish
 after the case has failed. Only `show-code`, `count-held`, `try-access`, `try-sign-in`,
-`try-other-access`, `replace-secret` and `account-state` need standard output, and it is
-read for those seven alone. What the program wrote on standard error, the last two
+`try-other-access`, `replace-secret`, `make-admin` and `account-state` need standard output,
+and it is read for those eight alone. What the program wrote on standard error, the last two
 kilobytes of it, is part of the failure, with every code the suite gave it left out. A
 program that starts the connector must leave it detached, with its output in a file: a
 connector still holding the program's output is cut off from it two seconds after the

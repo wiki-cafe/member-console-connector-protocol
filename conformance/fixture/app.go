@@ -40,6 +40,10 @@ type Application struct {
 	// gate, when set, is a lock in front of the application that a connector keeps outside
 	// it: a sign-in it holds shut is refused whatever the application holds.
 	gate *lockSet
+	// gatesTheAct makes the act a switch allows depend on the switch being on, as the act of a
+	// group's member depends on the membership: it does not work for any session while the
+	// switch is off, whatever the person signs in with.
+	gatesTheAct bool
 }
 
 // lockSet is what a connector that locks sign-in outside the application keeps: the
@@ -107,6 +111,12 @@ type account struct {
 	// access holds, for each key, the ways to act through it that the application has
 	// issued to the person.
 	access map[string]*access
+	// admin is set while the account holds the role of an administrator of the application:
+	// one that can change the connector's own credentials or the permission settings of the
+	// application. The application holds it as a field of its own, and a connector reads it
+	// each time it carries out a record or a forget (spec/obligations.md, "An administrator's
+	// account, and the connector's own").
+	admin bool
 }
 
 // access is what the application issued for acting through one key: the person's own secret
@@ -225,6 +235,64 @@ func (a *Application) MakeAccount(connection, email, key string) error {
 	return nil
 }
 
+// MakeAdmin gives the account a person with access finds by the email, or by the recipient,
+// the role of an administrator of the application, as an administrator of the application
+// does by hand. It ends nothing the account holds.
+func (a *Application) MakeAdmin(connection string, r *v0_1.Recipient, email string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	acc := a.byEmailOrRecipient(connection, r, email)
+	if acc == nil {
+		return errNoAccount
+	}
+	acc.admin = true
+	return nil
+}
+
+// TakeAdminOff takes the role of an administrator of the application off the account a
+// person with access finds by the email, or by the recipient, as an administrator does by
+// hand.
+func (a *Application) TakeAdminOff(connection string, r *v0_1.Recipient, email string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	acc := a.byEmailOrRecipient(connection, r, email)
+	if acc == nil {
+		return errNoAccount
+	}
+	acc.admin = false
+	return nil
+}
+
+// EndSessionsOf ends the sessions the account holds under the key, as an application does that
+// ends them when an account is given a role.
+func (a *Application) EndSessionsOf(connection string, r *v0_1.Recipient, email, key string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	acc := a.byEmailOrRecipient(connection, r, email)
+	if acc == nil {
+		return errNoAccount
+	}
+	acc.endSessions(key)
+	return nil
+}
+
+// administrator says whether the account the connection linked to the recipient holds the
+// role of an administrator of the application, read as the application holds it now.
+func (a *Application) administrator(connection string, r *v0_1.Recipient) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	acc := a.accounts[accountKey(connection, r)]
+	return acc != nil && acc.admin
+}
+
+// holdsAWayIn says whether the account holds a way in under the key that a switch going off
+// ends: the sign-in the application issued, a session or a feed client's password. An account
+// the application issued none to has none for the switch to end, and the switch goes off for
+// it as for any other account.
+func (acc *account) holdsAWayIn(key string) bool {
+	return acc.access[key] != nil
+}
+
 // linked says whether the connection linked an account to the recipient.
 func (a *Application) linked(connection string, r *v0_1.Recipient) bool {
 	a.mu.Lock()
@@ -340,6 +408,9 @@ func (a *Application) Act(id, key, session string) bool {
 	defer a.mu.Unlock()
 	acc := a.byID(id)
 	if acc == nil || acc.access[key] == nil {
+		return false
+	}
+	if a.gatesTheAct && !acc.holds[key].Granted {
 		return false
 	}
 	return acc.access[key].sessions[session]
@@ -539,8 +610,8 @@ func (a *Application) forConnection(connection string, keepsSessions, keepsPassw
 
 // forMarkingConnection is forConnection for a connector that may write a mark that leaves out
 // whether the connection made the account.
-func (a *Application) forMarkingConnection(connection string, keepsSessions, keepsPassword, replacesSecret, marksWithoutMade, liftsWithoutCopying bool) applyloop.Application {
-	return connected{a: a, connection: connection, keepsSessions: keepsSessions, keepsPassword: keepsPassword, replacesSecret: replacesSecret, marksWithoutMade: marksWithoutMade, liftsWithoutCopying: liftsWithoutCopying}
+func (a *Application) forMarkingConnection(connection string, keepsSessions, keepsPassword, replacesSecret, marksWithoutMade, liftsWithoutCopying, locksAdministrators, endsNoWayIn bool) applyloop.Application {
+	return connected{a: a, connection: connection, keepsSessions: keepsSessions, keepsPassword: keepsPassword, replacesSecret: replacesSecret, marksWithoutMade: marksWithoutMade, liftsWithoutCopying: liftsWithoutCopying, locksAdministrators: locksAdministrators, endsNoWayIn: endsNoWayIn}
 }
 
 // noteLost takes the connector's note of the accounts it made, as a lost store does: from now
@@ -571,6 +642,14 @@ type connected struct {
 	marksWithoutMade bool
 	// liftsWithoutCopying takes the mark off without copying its note into the link.
 	liftsWithoutCopying bool
+	// locksAdministrators ends the way in a switch gives, when the switch goes off, for an
+	// administrator's account too, where a correct connector leaves it as the application
+	// holds it.
+	locksAdministrators bool
+	// endsNoWayIn says the connector's switch ends no way into an account when it goes off, as
+	// one does that ends a membership of a group, so that it goes off for an administrator's
+	// account as for any other.
+	endsNoWayIn bool
 }
 
 // holdsSomething says whether a record gives the recipient anything to hold: a
@@ -632,6 +711,13 @@ func (c connected) Carry(_ context.Context, r *v0_1.Recipient, e decode.Entry) (
 	if a.refused[e.Key] {
 		return 0, errRefused
 	}
+	// An entry whose carrying out would end a way into an administrator's account is left as
+	// the application holds it, and the record is answered `failed` with the link and the note
+	// kept. The role is read now, from the application. A switch whose going off ends no way in
+	// goes off for the account as for any other.
+	if e.Kind == decode.KindSwitch && !e.Granted && acc.admin && acc.holdsAWayIn(e.Key) && !c.endsNoWayIn && !c.locksAdministrators {
+		return 0, errAdministrator
+	}
 	// The application holds no things behind a limit, so nothing is moved for one.
 	var moved int64
 	if old, ok := acc.holds[e.Key]; e.Kind == decode.KindSwitch && (!ok || old.Granted != e.Granted) {
@@ -681,8 +767,7 @@ func (c connected) Read(_ context.Context, r *v0_1.Recipient, keys []applyloop.K
 }
 
 func (c connected) Forget(_ context.Context, r *v0_1.Recipient) error {
-	c.a.forget(c.connection, r, "")
-	return nil
+	return c.a.forget(c.connection, r, "")
 }
 
 // The quirks of a connector that forgets wrongly; a correct connector has none.
@@ -738,13 +823,16 @@ func (a *Application) byMark(connection string, r *v0_1.Recipient, ignoresTheMar
 // with the quirk of a connector that does it wrongly, or none. A connector that lost its
 // store after it noted an account no longer knows whether it made it: it reads that from the
 // mark it put on the account when it locked it, and takes an account that carries no mark of
-// the connection's as it did before, from the link the application keeps for it.
-func (a *Application) forget(connection string, r *v0_1.Recipient, quirk string) {
+// the connection's as it did before, from the link the application keeps for it. An account
+// the connection made that holds the role of an administrator of the application is changed by
+// no value until the role is gone: the forget gives no answer and the console sends it again
+// (spec/obligations.md, "A forget, and what each side keeps").
+func (a *Application) forget(connection string, r *v0_1.Recipient, quirk string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	key, acc := a.byMark(connection, r, quirk == quirkIgnoresTheMark)
 	if acc == nil {
-		return
+		return nil
 	}
 	made := acc.made
 	if acc.notesOnlyInStore {
@@ -757,6 +845,9 @@ func (a *Application) forget(connection string, r *v0_1.Recipient, quirk string)
 		if found, marked := acc.markedAs(connection, r); found {
 			made = marked
 		}
+	}
+	if acc.admin && made {
+		return errAdministrator
 	}
 	if acc.email != "" && a.emails[acc.email] == key {
 		delete(a.emails, acc.email)
@@ -804,6 +895,7 @@ func (a *Application) forget(connection string, r *v0_1.Recipient, quirk string)
 		acc.holds = map[string]decode.Entry{}
 		a.detached[key] = acc
 	}
+	return nil
 }
 
 // AccountID returns the application's own identifier of the account a person with access
@@ -906,4 +998,5 @@ const (
 	errSwitchNotOn   = fixtureError("the switch is not on for the recipient")
 	errNoEmail       = fixtureError("an account made by hand needs an email address")
 	errAccountExists = fixtureError("the application already holds an account under the email address")
+	errAdministrator = fixtureError("the account holds the role of an administrator of the application, and carrying the entry out would end a way into it")
 )

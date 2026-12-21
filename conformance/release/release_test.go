@@ -531,6 +531,7 @@ var (
 	makeAcc       = regexp.MustCompile(`^make, in the application, by hand .* the switch (\S+) gates, for the (\S+) (\S+?)(?: \(email (\S+)\))?; no record`)
 	openAcc       = regexp.MustCompile(`^open, in the application, for the (\S+) (\S+?)(?: \(email (\S+)\))?, whose switch (\S+) is on`)
 	replaceSecret = regexp.MustCompile(`^replace, in the application, for the (\S+) (\S+?)(?: \(email (\S+)\))?, whose switch (\S+) is off`)
+	makeAdmin     = regexp.MustCompile(`^give the account you opened access on for the (\S+) (\S+?)(?: \(email (\S+)\))? under the key (\S+),`)
 	trySignIn     = regexp.MustCompile(`^sign in anew to the account you opened access on for the (\S+) (\S+?)(?: \(email (\S+)\))? under the key (\S+),`)
 	acctState     = regexp.MustCompile(`^say what the application holds of the account you opened access on for the (\S+) (\S+?)(?: \(email (\S+)\))? under the key (\S+),`)
 	tryOther      = regexp.MustCompile(`^try the act the switch (\S+) allows \([^)]*\) for the (\S+) (\S+?)(?: \(email (\S+)\))?, with the other way in`)
@@ -588,6 +589,9 @@ func author(t *testing.T, conn *fixture.Connector, stderr io.Reader, stdin io.Wr
 			case strings.HasPrefix(what, "replace, in the application"):
 				m := replaceSecret.FindStringSubmatch(what)
 				answer, derr = conn.ReplaceSecret(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3], m[4])
+			case strings.HasPrefix(what, "give the account you opened access on"):
+				m := makeAdmin.FindStringSubmatch(what)
+				answer, derr = conn.MakeAdmin(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3], m[4])
 			case strings.HasPrefix(what, "say what the application holds of the account"):
 				m := acctState.FindStringSubmatch(what)
 				answer, derr = conn.AccountState(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3], m[4])

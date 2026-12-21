@@ -163,6 +163,33 @@ const (
 	SecretNone     = "none"
 )
 
+// AdminMaker is what a Driver offers when it can give the account of a recipient the role of an
+// administrator of the application, as an administrator of the application would by hand: the
+// specification holds a connector to leave an administrator's way in as the application holds it
+// and answer `failed`, and the wire cannot show that an account holds the role. A Driver that
+// does not offer it fails the case, naming the request `make-admin`, as one that offers no
+// EntryRefuser does; a Driver whose application has no such role, or whose account cannot hold
+// it, answers AdminNone, and the case is left out for the kind with a note, or skipped where
+// every kind answers it.
+type AdminMaker interface {
+	// MakeAdmin gives, while the switch under key is on for the recipient, the account OpenAccess
+	// opened access on the role or group of the kind no key gives, which can change the connector's
+	// own credentials or the application's permission settings beyond what the holder's own
+	// workspaces hold, the way an administrator of the application gives it by hand: in its
+	// administration, through its own interface or in its database. It writes what that act writes
+	// and never a field of the connector's, and ends nothing the account holds, a sign-in, a
+	// session or a key included. It answers AdminMade when the account holds the role, and
+	// AdminNone when the application has no such role, or the recipient's account cannot hold
+	// it. email is as for CountHeld.
+	MakeAdmin(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error)
+}
+
+// The answers MakeAdmin gives.
+const (
+	AdminMade = "made"
+	AdminNone = "none"
+)
+
 // The states AccountState answers.
 const (
 	// AccountGone is an account the application no longer holds.
@@ -207,6 +234,7 @@ var (
 	errNoAccountMaker   = errors.New("the case could not be run: the driver cannot make an account in the application by hand")
 	errNoInspector      = errors.New("the case could not be run: the driver cannot say what the application holds of an account after a forget")
 	errNoOtherAccess    = errors.New("the case could not be run: the driver cannot try the other ways in the application offers through a switch")
+	errNoAdminMaker     = errors.New("the case could not be run: the driver cannot answer the request make-admin, which gives the account of a recipient the role of an administrator of the application")
 	errNoSecretReplacer = errors.New("the case could not be run: the driver cannot answer the request replace-secret, which replaces the account's own secret as the application's administrator or the person replaces it")
 	errNoAccessChecker  = errors.New("the case could not be run: the driver cannot open and try a way to act through a switch")
 	errNoCounter        = errors.New("the case could not be run: the driver cannot say how many things the application holds")
@@ -279,6 +307,24 @@ func (d stdinDriver) ReplaceSecret(ctx context.Context, r *v0_1.Recipient, email
 			return strings.ToLower(line), nil
 		}
 		prompt = "membcons-conformance: type done or none, or a line that starts with skip:\n"
+	}
+}
+
+func (d stdinDriver) MakeAdmin(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	prompt := fmt.Sprintf("membcons-conformance: the case %s needs you to give the account you opened access on for the %s %s%s under the key %s, whose switch is on, the role or group of an administrator of the application: the kind that can change the connector's own credentials or the application's permission settings beyond what the holder's own workspaces hold, as an administrator of the application gives it by hand, writing what that act writes and nothing else, and ending no sign-in, session or key of the account\n"+
+		"(type a line that starts with skip if the application cannot be made to; the case then fails)\n"+
+		"and type made when the account holds the role, or none if the application has no such role or the account cannot hold it, then press Enter:\n",
+		d.caseID, r.Kind, r.Id, withEmail(email), key)
+	for {
+		line, err := d.readLine(ctx, prompt, false)
+		if err != nil {
+			return "", fmt.Errorf("the case could not be run: %w", err)
+		}
+		switch strings.ToLower(line) {
+		case AdminMade, AdminNone:
+			return strings.ToLower(line), nil
+		}
+		prompt = "membcons-conformance: type made or none, or a line that starts with skip:\n"
 	}
 }
 

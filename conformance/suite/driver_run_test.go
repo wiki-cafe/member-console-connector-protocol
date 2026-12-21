@@ -165,6 +165,11 @@ func (c *controlled) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if got, err = c.conn.ReplaceSecret(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3]); err == nil {
 			ans.Out = got + "\n"
 		}
+	case "make-admin":
+		var got string
+		if got, err = c.conn.MakeAdmin(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3]); err == nil {
+			ans.Out = got + "\n"
+		}
 	case "open-access":
 		err = c.conn.OpenAccess(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3])
 	case "try-access":
@@ -205,7 +210,8 @@ var driverCases = map[string]bool{
 	"connector-obligations/repeat-carried-out-again-restores-the-record": true,
 	"connector-obligations/failed-entry-leaves-the-others-carried-out":   true,
 	"connector-obligations/switch-off-ends-the-recipients-access":        true,
-	repeatedOffCase: true,
+	administratorCase: true,
+	repeatedOffCase:   true,
 	"connector-obligations/off-only-record-links-no-account":                      true,
 	"connector-obligations/lost-store-reads-every-record-and-makes-nothing-twice": true,
 	forgetMadeCase:     true,
@@ -291,12 +297,22 @@ func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
 			}
 			// The case of a record that turns a switch off twice opens access once for each of the two
 			// kinds of recipient, and tries the recipient's own sign-in alone twice for each.
-			if n := len(ctl.calls("open-access")); n != 11 {
-				t.Errorf("open-access was sent %d times, want 11", n)
+			// The case of an administrator's account opens access once for each of the two kinds of
+			// recipient, and tries the kept credential and a fresh sign-in before the role is given,
+			// after it, after each of the two records that take the switch off, which are answered
+			// failed, and a fresh sign-in once after each of the two records that turn it on again.
+			if n := len(ctl.calls("open-access")); n != 13 {
+				t.Errorf("open-access was sent %d times, want 13", n)
 			}
 			tries := ctl.calls("try-access")
-			if len(tries) != 25 {
-				t.Errorf("try-access was sent %d times, want 25", len(tries))
+			if len(tries) != 45 {
+				t.Errorf("try-access was sent %d times, want 45", len(tries))
+			}
+			if got := caseOf("make-admin"); got != administratorCase {
+				t.Errorf("make-admin came for %q", got)
+			}
+			if n := len(ctl.calls("make-admin")); n != 2 {
+				t.Errorf("make-admin was sent %d times, want 2", n)
 			}
 			if got := caseOf("replace-secret"); got != accessCase {
 				t.Errorf("replace-secret came for %q", got)
@@ -307,8 +323,11 @@ func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
 			// The access case tries the other way in three times for each of the two kinds of
 			// recipient: while the switch is on, after the record that turns it off and after the
 			// connector lost its store.
-			if n := len(ctl.calls("try-other-access")); n != 6 {
-				t.Errorf("try-other-access was sent %d times, want 6", n)
+			// The case of an administrator's account tries it four times for each of the two kinds: while
+			// the switch is on, after the role is given and after each of the two records that take the
+			// switch off.
+			if n := len(ctl.calls("try-other-access")); n != 14 {
+				t.Errorf("try-other-access was sent %d times, want 14", n)
 			}
 			if n := len(ctl.calls("account-state")); n != 6 {
 				t.Errorf("account-state was sent %d times, want 6", n)
@@ -344,6 +363,11 @@ func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
 			}
 			// The case of an account made by hand counts before the records, after each of the two
 			// that hold only a switch that is off, and after the record that turns the switch on.
+			// The case of an administrator's account counts before the role is given and after each of
+			// the two records that take the switch off, for each of the two kinds of recipient.
+			if byCase[administratorCase] != 6 {
+				t.Errorf("the case of an administrator's account counted %d times, want 6", byCase[administratorCase])
+			}
 			if byCase[offOnlyCase] != 4 {
 				t.Errorf("the case of an account made by hand counted %d times, want 4", byCase[offOnlyCase])
 			}
@@ -380,8 +404,8 @@ func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
 				}
 			}
 			kept := conn.KeptSecrets()
-			if len(kept) != 22 {
-				t.Errorf("the driver kept %d credentials, want a secret and a session for each of eleven recipients", len(kept))
+			if len(kept) != 26 {
+				t.Errorf("the driver kept %d credentials, want a secret and a session for each of thirteen recipients", len(kept))
 			}
 			for _, secret := range kept {
 				if strings.Contains(text, strings.ToLower(secret)) {

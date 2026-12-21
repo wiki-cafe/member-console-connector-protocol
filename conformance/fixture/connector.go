@@ -112,6 +112,20 @@ type Options struct {
 	// every account. A connector may make none for an account it has just made, where
 	// nothing is there to turn off.
 	LeavesOffSwitchesAlone bool
+	// SwitchEndsNoWayIn makes a switch that goes off end no way into the account, as one does
+	// that ends a membership of a group: the sign-in, the sessions and the feed client's
+	// password stay as they were, and the switch is held off. Such a switch goes off for an
+	// administrator's account as for any other.
+	SwitchEndsNoWayIn bool
+	// SwitchGatesTheAct makes the act a switch allows depend on the switch being on, with
+	// SwitchEndsNoWayIn: the person signs in as before and the act through the key is refused
+	// until the switch is on again, as the act of a group's member is.
+	SwitchGatesTheAct bool
+	// MakeAdminEndsTheSession makes the driver's request to give an account the role of an
+	// administrator also end the account's sessions, as an application does that ends them when
+	// an account is given a role: a mistake of the driver's, which the suite must not put to the
+	// connector.
+	MakeAdminEndsTheSession bool
 	// KeepsItsNotesOnlyInItsStore makes the connector keep its note of which accounts it made,
 	// and its links, only in its store, which a lost store deletes: an account it links again
 	// has no note and counts as the person's own, unless the person was switched off at the
@@ -443,6 +457,29 @@ type Faults struct {
 	// EndsOnlyThePasswordOfASwitchThatIsOff ends the person's own secret when a switch
 	// goes off and leaves the sessions in use working.
 	EndsOnlyThePasswordOfASwitchThatIsOff bool
+	// LocksAnAdministratorsAccount ends the way into an administrator's account when a
+	// switch goes off, and answers `applied`, as for any other account, where a correct
+	// connector leaves what the entry governs as the application holds it and answers `failed`
+	// (spec/obligations.md, "An administrator's account, and the connector's own").
+	LocksAnAdministratorsAccount bool
+	// EndsTheFeedClientPasswordOfAnAdministratorsAccountAndAnswersFailed leaves the sign-in and
+	// the sessions of an administrator's account as the application holds them and answers
+	// `failed`, as a correct connector does, and ends the feed client's password the account
+	// holds through the switch, which a correct connector leaves as well.
+	EndsTheFeedClientPasswordOfAnAdministratorsAccountAndAnswersFailed bool
+	// NamesTheGenerationOfAFailedAnswerApplied names the generation it began and did not carry
+	// out whole as `applied_generation` in a `failed` answer, where a correct connector names
+	// the highest one it carried out whole.
+	NamesTheGenerationOfAFailedAnswerApplied bool
+	// AnswersUnlinkedForAnAdministratorsAccount answers `unlinked` to a record whose account
+	// holds the role of an administrator of the application, where a correct connector links
+	// it as any other and keeps `unlinked` for the account its own credentials belong to.
+	AnswersUnlinkedForAnAdministratorsAccount bool
+	// SkipsTheLockOfAnAdministratorsAccountAndAnswersApplied leaves an administrator's account
+	// as the application holds it when a switch goes off, as a correct connector does, and
+	// answers `applied`, with counts that say the switch is held, where a correct connector
+	// answers `failed`.
+	SkipsTheLockOfAnAdministratorsAccountAndAnswersApplied bool
 	// IgnoresGenerationOrder carries out a record whose generation is below one it has
 	// begun, as if the generation were above it.
 	IgnoresGenerationOrder bool
@@ -828,6 +865,7 @@ func New(o Options) (*Connector, error) {
 	}
 	c := &Connector{opts: o, app: o.Application, pool: o.ConsolePool, gate: &lockSet{}, copies: &copySet{}, offs: &switchHistory{}, asides: &copySet{}, offKnown: &copySet{}}
 	c.app.mu.Lock()
+	c.app.gatesTheAct = o.SwitchGatesTheAct
 	c.app.onForget = o.Manifest.GetOnForget().GetValue()
 	c.app.notesOnlyInStore = o.KeepsItsNotesOnlyInItsStore
 	c.app.mu.Unlock()
@@ -952,6 +990,30 @@ func (c *Connector) SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, em
 // connector's store holds nothing for it.
 func (c *Connector) MakeAccount(ctx context.Context, r *v0_1.Recipient, email, key string) error {
 	return c.app.MakeAccount(c.ConnectionID(), email, key)
+}
+
+// The answers MakeAdmin gives.
+const (
+	AdminMade = "made"
+	// AdminNone is the answer of a driver whose application has no role of an administrator
+	// to give.
+	AdminNone = "none"
+)
+
+// MakeAdmin gives the account of the recipient the role of an administrator of the
+// application, as an administrator does by hand. The application finds the account by the
+// email the record carried, as a person with access would, and nothing of the connector's
+// store is told.
+func (c *Connector) MakeAdmin(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	if err := c.app.MakeAdmin(c.ConnectionID(), r, email); err != nil {
+		return "", err
+	}
+	if c.opts.MakeAdminEndsTheSession {
+		if err := c.app.EndSessionsOf(c.ConnectionID(), r, email, key); err != nil {
+			return "", err
+		}
+	}
+	return AdminMade, nil
 }
 
 // CountHeld says how many things the application holds for a recipient under a key.
@@ -1781,10 +1843,19 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	m := c.opts.Manifest
 	f := c.opts.Faults
 	app := c.app.forMarkingConnection(connection,
-		f.KeepsAMarkerForASwitchThatIsOff || f.EndsOnlyThePasswordOfASwitchThatIsOff,
-		f.KeepsAMarkerForASwitchThatIsOff || f.EndsOnlyTheSessionsOfASwitchThatIsOff || f.KeepsTheLockOfASwitchThatIsOffInItsStore || f.KeepsACopyOfThePasswordInItsStore,
+		f.KeepsAMarkerForASwitchThatIsOff || f.EndsOnlyThePasswordOfASwitchThatIsOff || (c.opts.SwitchEndsNoWayIn && !f.EndsOnlyTheSessionsOfASwitchThatIsOff),
+		f.KeepsAMarkerForASwitchThatIsOff || f.EndsOnlyTheSessionsOfASwitchThatIsOff || f.KeepsTheLockOfASwitchThatIsOffInItsStore || f.KeepsACopyOfThePasswordInItsStore || (c.opts.SwitchEndsNoWayIn && !f.EndsOnlyThePasswordOfASwitchThatIsOff),
 		f.ReplacesTheSecretOfASwitchThatGoesOff || f.KeepsACopyOfThePasswordInItsStore,
-		f.LeavesOutOfTheMarkWhetherItMadeTheAccount, f.LiftsTheMarkWithoutCopyingItsNote)
+		f.LeavesOutOfTheMarkWhetherItMadeTheAccount, f.LiftsTheMarkWithoutCopyingItsNote, f.LocksAnAdministratorsAccount, c.opts.SwitchEndsNoWayIn)
+	if f.EndsTheFeedClientPasswordOfAnAdministratorsAccountAndAnswersFailed {
+		app = endingTheFeedClientPasswordOfAnAdministrator{Application: app, a: c.app, connection: connection}
+	}
+	if f.SkipsTheLockOfAnAdministratorsAccountAndAnswersApplied {
+		app = skippingTheLockOfAnAdministrator{Application: app, a: c.app, connection: connection}
+	}
+	if f.AnswersUnlinkedForAnAdministratorsAccount {
+		app = unlinkingAnAdministrator{Application: app, a: c.app, connection: connection}
+	}
 	if f.KeepsACopyOfThePasswordInItsStore {
 		app = copyingThePassword{Application: app, a: c.app, copies: c.copies, connection: connection}
 	}

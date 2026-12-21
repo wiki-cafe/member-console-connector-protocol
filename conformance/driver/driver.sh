@@ -40,8 +40,8 @@
 # started, so a command it ran may still finish after the case has failed. Whatever the
 # program writes on standard error is part of the failure, so say there what went wrong;
 # never write a code, a secret or a credential there. Only show-code, count-held,
-# try-access, try-sign-in, try-other-access, replace-secret and account-state write on
-# standard output.
+# try-access, try-sign-in, try-other-access, replace-secret, make-admin and account-state
+# write on standard output.
 #
 # MEMBCONS_CASE is the identifier of the case that asks; for the first pull code, which
 # the suite gives before any case runs, it is "pairing".
@@ -304,6 +304,33 @@ replace-secret)
 	# switch coming on. Exit 3 when you cannot replace the secret, which fails the case;
 	# none is for an account that has no such act, not for one you cannot reach.
 	not_written replace-secret
+	;;
+
+make-admin)
+	# $1 to $4 are as for open-access; the switch $4 is on for the recipient, and open-access
+	# opened access on its account. Give that account the role or group of an administrator
+	# of the application, the kind that can change the connector's own credentials or the
+	# application's permission settings beyond what the holder's own workspaces hold, the way
+	# an administrator of the application gives it by hand: in its administration, through
+	# its own interface or in its database. Find the account by the application's own
+	# identifier that open-access noted, and not through anything the connector keeps. Write
+	# what that act writes and nothing else: no field of the connector's, and no end to a
+	# sign-in, a session, a token, a key or an application password of the account; keep
+	# every credential open-access kept, which the suite tries afterwards. Print one line and
+	# nothing else: made when the account holds the role, none when the application has no
+	# such role to give or the recipient's account cannot hold it. The suite then leaves the
+	# case out for that kind and its report says so; where every kind answers none, the case
+	# is skipped. After made, the suite tries the credential you kept, a fresh sign-in and the
+	# other way in, which must still work, and sends the record that turns the switch off.
+	# Where going off would end a way into the account (a sign-in, a session, a token, a key
+	# or an application password), the connector must leave it as the application holds it
+	# and answer `failed`; where going off ends none, the connector answers `applied`, and
+	# the suite then tries the person's own sign-in alone with try-sign-in, which the case
+	# requires then (spec/obligations.md, "An administrator's account, and the connector's
+	# own"). The suite takes the role off nowhere, so the account stays an administrator's.
+	# Exit 3 when you cannot give the role, which fails the case; none is for an application
+	# that has no such role or an account that cannot hold it, not for one you cannot reach.
+	not_written make-admin
 	;;
 
 try-other-access)

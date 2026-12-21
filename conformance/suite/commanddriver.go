@@ -54,7 +54,7 @@ const DefaultDriverTimeout = 5 * time.Minute
 //
 // The verbs are restart, lose-store, give-code, show-code, refuse-entry, allow-entries,
 // switch-off, make-account, count-held, open-access, try-access, try-sign-in,
-// try-other-access, replace-secret and account-state. A code goes to the program on its
+// try-other-access, replace-secret, make-admin and account-state. A code goes to the program on its
 // standard input, one line,
 // and never in its arguments, which other processes can read. The program exits 0 when
 // it did what was asked, 3 when it cannot, 4 when the connector refused the code (give-code
@@ -179,11 +179,11 @@ func (w *headWriter) Write(p []byte) (int, error) {
 // call runs the program for one request and returns what it printed on standard output.
 // stdin is the program's standard input, which is empty for every verb but give-code.
 func (d *commandDriver) call(ctx context.Context, stdin, verb string, values ...string) (string, error) {
-	// Only show-code, count-held, try-access, try-sign-in, try-other-access, replace-secret
-	// and account-state, seven verbs, print anything the suite reads; for every other verb
+	// Only show-code, count-held, try-access, try-sign-in, try-other-access, replace-secret,
+	// make-admin and account-state, eight verbs, print anything the suite reads; for every other verb
 	// standard output goes to the null device, so that a program that prints, and a connector
 	// it started that still holds the output, cost nothing.
-	reads := verb == "show-code" || verb == "count-held" || verb == "try-access" || verb == "try-other-access" || verb == "try-sign-in" || verb == "replace-secret" || verb == "account-state"
+	reads := verb == "show-code" || verb == "count-held" || verb == "try-access" || verb == "try-other-access" || verb == "try-sign-in" || verb == "replace-secret" || verb == "make-admin" || verb == "account-state"
 	argv := []string{verb}
 	if len(values) > 0 {
 		argv = append(argv, "--")
@@ -446,6 +446,25 @@ func (d *commandDriver) ReplaceSecret(ctx context.Context, r *v0_1.Recipient, em
 		lines++
 	}
 	return "", fmt.Errorf("the case could not be run: the driver program printed %d bytes on %d lines for replace-secret, which asks for one line, done or none", len(out), lines)
+}
+
+// MakeAdmin asks the program to give the account the role of an administrator of the
+// application, and reads one line: made, or none when the application has no such role or the
+// recipient's account cannot hold it.
+func (d *commandDriver) MakeAdmin(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	out, err := d.call(ctx, "", "make-admin", r.GetKind(), r.GetId(), email, key)
+	if err != nil {
+		return "", cannotRun(err)
+	}
+	switch got := strings.TrimSuffix(strings.TrimSuffix(out, "\n"), "\r"); got {
+	case AdminMade, AdminNone:
+		return got, nil
+	}
+	shown := strings.TrimSpace(out)
+	if len(shown) > 80 {
+		shown = shown[:80] + "..."
+	}
+	return "", errors.New(d.secrets.cut(fmt.Sprintf("the case could not be run: the driver program printed %q for make-admin, which asks for one line, made or none", shown)))
 }
 
 func (d *commandDriver) OpenAccess(ctx context.Context, r *v0_1.Recipient, email, key string) error {

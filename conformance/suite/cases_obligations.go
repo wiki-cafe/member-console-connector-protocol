@@ -29,6 +29,7 @@ func init() {
 		{ID: "connector-obligations/granted-absent-and-null", Group: ConnectorObligations, Probe: true, Run: grantedAbsentAndNull},
 		{ID: "connector-obligations/switch-off-ends-use-and-on-restores-it", Group: ConnectorObligations, Run: switchOffThenOn},
 		{ID: "connector-obligations/switch-off-ends-the-recipients-access", Group: ConnectorObligations, Run: switchOffEndsAccess},
+		{ID: "connector-obligations/switch-off-leaves-an-administrators-way-in", Group: ConnectorObligations, Run: switchOffLeavesAnAdministratorsWayIn},
 		{ID: "connector-obligations/generation-zero-or-absent-refused", Group: ConnectorObligations, Run: generationZeroRefused},
 		{ID: "connector-obligations/repeat-of-a-record-moves-nothing", Group: ConnectorObligations, Run: repeatMovesNothing},
 		{ID: "connector-obligations/repeated-off-record-leaves-the-own-sign-in-working", Group: ConnectorObligations, Run: repeatedOffRecordLeavesSignInWorking},

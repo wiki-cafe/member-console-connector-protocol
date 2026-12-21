@@ -294,6 +294,43 @@ func TestAReplaceSecretThatPrintsNeitherDoneNorNoneFailsTheCase(t *testing.T) {
 	}
 }
 
+// make-admin answers made or none, on one line; anything else is left out of the failure, and a
+// program that does not know the verb fails the case, naming it, and never leaves it out.
+func TestAMakeAdminThatPrintsNeitherMadeNorNoneFailsTheCase(t *testing.T) {
+	r := &v0_1.Recipient{Kind: "person", Id: "p"}
+	for _, tc := range []struct {
+		out  string
+		want string
+		ok   bool
+	}{
+		{"made\n", AdminMade, true}, {"none\n", AdminNone, true}, {"made", AdminMade, true}, {"none\r\n", AdminNone, true},
+		{"", "", false}, {"\n", "", false}, {"yes\n", "", false}, {"hunter2\n", "", false}, {"made\nnone\n", "", false},
+	} {
+		d, dir := recorded(t)
+		put(t, dir, "out", tc.out)
+		got, err := d.MakeAdmin(context.Background(), r, "e", "k")
+		if (err == nil) != tc.ok || got != tc.want {
+			t.Errorf("%q: %q, %v", tc.out, got, err)
+		}
+		if err != nil && (errors.Is(err, ErrNotApplicable) || !strings.HasPrefix(err.Error(), "the case could not be run")) {
+			t.Errorf("%q: %v", tc.out, err)
+		}
+	}
+	d, dir := recorded(t)
+	put(t, dir, "out", "made\n")
+	if _, err := d.MakeAdmin(context.Background(), &v0_1.Recipient{Kind: "person", Id: "a person"}, "p@x.invalid", "app_editing"); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := read(t, dir, "argv-make-admin"), "case=some-group/some-case\narg=make-admin\narg=--\narg=person\narg=a person\narg=p@x.invalid\narg=app_editing\n"; got != want {
+		t.Errorf("the program was run with\n%s\nwant\n%s", got, want)
+	}
+	d, dir = recorded(t)
+	put(t, dir, "exit", "64")
+	if _, err := d.MakeAdmin(context.Background(), r, "e", "k"); err == nil || errors.Is(err, ErrNotApplicable) || !strings.Contains(err.Error(), "make-admin") {
+		t.Errorf("a program that does not know make-admin: %v", err)
+	}
+}
+
 // try-sign-in answers yes or no on one line, and a program that does not know it, which exits
 // 64, offers no check of the sign-in alone: the driver says so with ErrNoSignInCheck and the
 // case uses a fresh try of the act. Anything else printed may be the secret and is left out of
@@ -494,6 +531,7 @@ func TestTheTemplateDriverExitsThreeForEveryVerbAndSixtyFourForOthers(t *testing
 		{"make-account", "--", "person", "p1", "p1@example.invalid", "app_editing"},
 		{"count-held", "--", "person", "p1", "p1@example.invalid", "app_editing"},
 		{"open-access", "--", "person", "p1", "p1@example.invalid", "app_editing"},
+		{"make-admin", "--", "person", "p1", "p1@example.invalid", "app_editing"},
 		{"try-access", "--", "person", "p1", "p1@example.invalid", "app_editing", "kept"},
 		{"try-access", "--", "workspace", "w1", "", "app_hosting", "fresh"},
 		{"switch-off", "--", "workspace", "w1", "", "app_hosting"},
@@ -522,7 +560,7 @@ func TestTheTemplateNamesEveryVerbTheSuiteSends(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, verb := range []string{"restart", "lose-store", "give-code", "show-code", "refuse-entry", "allow-entries", "switch-off", "make-account", "count-held", "open-access", "try-access", "try-sign-in", "try-other-access", "replace-secret", "account-state"} {
+	for _, verb := range []string{"restart", "lose-store", "give-code", "show-code", "refuse-entry", "allow-entries", "switch-off", "make-account", "count-held", "open-access", "try-access", "try-sign-in", "try-other-access", "replace-secret", "make-admin", "account-state"} {
 		if !strings.Contains(string(raw), "\n"+verb+")\n") {
 			t.Errorf("the template has no branch for %s", verb)
 		}
