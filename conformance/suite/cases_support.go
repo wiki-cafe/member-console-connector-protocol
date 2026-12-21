@@ -322,6 +322,29 @@ func (t *T) accountBeforeFirstRecord(rec *v0_1.Record) error {
 	return nil
 }
 
+// accountBeforeRefusal makes or gives, before a case starts a refusal, the account the suite asks
+// the driver for before a person's first record, so that the driver makes it in an application
+// that refuses nothing, and says whether the person of the record has an account made or given so.
+// Such an account already has the first switch of the person kind on, so that a record that turns
+// that switch on changes nothing, and a connector may answer it `applied` under the refusal.
+func (t *T) accountBeforeRefusal(rec *v0_1.Record) (bool, error) {
+	if err := t.accountBeforeFirstRecord(rec); err != nil {
+		return false, err
+	}
+	m := t.Console.Manifest()
+	return t.probe == nil && m != nil && m.GetOnForget().GetValue() == decode.OnForgetUnlink && keyMapOf(m).person != "" &&
+		rec.GetRecipient().GetKind() == decode.RecipientPerson && recordHoldsSomething(rec), nil
+}
+
+// offEntry is the entry that turns off what e gives: a switch that is off, or a limit of 0.
+func offEntry(e *v0_1.Entry) *v0_1.Entry {
+	if e.GetKind() == decode.KindLimit {
+		zero := int64(0)
+		return &v0_1.Entry{Kind: decode.KindLimit, Key: e.GetKey(), Limit: &zero}
+	}
+	return offSwitch(e.GetKey())
+}
+
 // giveAccount asks the driver to give the person of a record an account, and returns its answer.
 func (t *T) giveAccount(rec *v0_1.Record) (string, error) {
 	m := t.Console.Manifest()

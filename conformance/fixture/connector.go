@@ -112,6 +112,9 @@ type Options struct {
 	// every account. A connector may make none for an account it has just made, where
 	// nothing is there to turn off.
 	LeavesOffSwitchesAlone bool
+	// LeavesWhatIsHeldAlone makes no call to the application for an entry the application holds
+	// already as the record gives it, so that a refusal of its key is not met.
+	LeavesWhatIsHeldAlone bool
 	// SwitchEndsNoWayIn makes a switch that goes off end no way into the account, as one does
 	// that ends a membership of a group: the sign-in, the sessions and the feed client's
 	// password stay as they were, and the switch is held off. Such a switch goes off for an
@@ -2026,6 +2029,9 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	}
 	if c.opts.LeavesOffSwitchesAlone {
 		app = quietOff{app}
+	}
+	if c.opts.LeavesWhatIsHeldAlone {
+		app = heldAlone{app}
 	}
 	if c.opts.StoppedWhileRefusing {
 		app = stopped{Application: app, a: c.app}

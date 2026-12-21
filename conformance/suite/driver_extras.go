@@ -13,7 +13,7 @@ import (
 )
 
 // EntryRefuser is what a Driver offers when it can make the connector's calls that change
-// a key fail: the protocol has no message that makes a connector fail to carry out an
+// a key fail, whether they turn it on or off: the protocol has no message that makes a connector fail to carry out an
 // entry, so a case about a record that cannot be carried out whole asks the connector's
 // author. The failure comes from something outside the connector, never from the
 // connector, and the application still answers what it holds, as one that refuses to
@@ -322,6 +322,7 @@ func (d stdinDriver) RefuseEntry(ctx context.Context, key string) error {
 		"  a trigger or a constraint in the application's database on what the key writes;\n"+
 		"  a proxy between the connector and the application that fails the requests that change the key;\n"+
 		"  stopping the application, which blocks reads too, so it serves only when the manifest declares no other key (switch or limit) for the same kind of recipient.\n"+
+		"The calls fail in both directions, turning the key on and turning it off: a quota that blocks only one does not serve.\n"+
 		"Do not do it in the connector", key)))
 }
 

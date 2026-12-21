@@ -432,15 +432,19 @@ func noFreeText(t *T) error {
 // answer. The refusal ends before it returns, and a failure to end it is part of the
 // error.
 func refusedAnswer(t *T, mk func(*v0_1.Recipient, int64, ...*v0_1.Entry) (*v0_1.Record, error), kind, key string, other *v0_1.Entry) (rep *Reply, err error) {
+	rec, err := mk(t.recipient(kind), 1, onSwitch(key), other)
+	if err != nil {
+		return nil, err
+	}
+	// An account the record needs is made before the refusal starts.
+	if _, err := t.accountBeforeRefusal(rec); err != nil {
+		return nil, err
+	}
 	refused, err := refuse(t, other.Key)
 	if err != nil {
 		return nil, err
 	}
 	defer refused.endOnReturn(&err)
-	rec, err := mk(t.recipient(kind), 1, onSwitch(key), other)
-	if err != nil {
-		return nil, err
-	}
 	return t.applyUnbooked(rec)
 }
 
@@ -453,20 +457,42 @@ func failedCarriesNoText(t *T) (err error) {
 	if other == nil {
 		return fmt.Errorf("%w: the manifest declares no second key for a %s", ErrNotApplicable, kind)
 	}
+	if _, ok := t.Driver.(EntryRefuser); !ok {
+		return errNoRefuser
+	}
+	r := t.recipient(kind)
+	rec := t.record(r, 1, onSwitch(key), other)
+	// An account the record needs is made before the refusal starts. The record may then change
+	// nothing the application refuses and be answered `applied`: the record that turns both
+	// entries off follows under the same refusal, and is answered `failed`.
+	supplied, err := t.accountBeforeRefusal(rec)
+	if err != nil {
+		return err
+	}
 	refused, err := refuse(t, other.Key)
 	if err != nil {
 		return err
 	}
 	defer refused.endOnReturn(&err)
-	rep, err := t.applyUnbooked(t.record(t.recipient(kind), 1, onSwitch(key), other))
+	rep, err := t.Apply(rec)
 	if err != nil {
 		return err
+	}
+	what, after := "a record one of whose entries cannot be carried out", false
+	if supplied && rep.Outcome == decode.OutcomeApplied {
+		what, after = "the record that turns both entries off while the refusal holds, after the record that turns them on was answered applied", true
+		if rep, err = t.applyUnbooked(t.record(r, 2, offSwitch(key), offEntry(other))); err != nil {
+			return err
+		}
 	}
 	if err := refused.end(); err != nil {
 		return err
 	}
-	if err := t.wantOutcome(rep, decode.OutcomeFailed, "a record one of whose entries cannot be carried out"); err != nil {
+	if err := t.wantOutcome(rep, decode.OutcomeFailed, what); err != nil {
 		return err
+	}
+	if after && rep.AppliedGeneration != 1 {
+		return t.fail(rep, "a `failed` answer after generation 1 was carried out whole names %d as applied, not 1", rep.AppliedGeneration)
 	}
 	var msg proto.Message = new(v0_1.ApplyResult)
 	if t.Config.Transport == Pull {

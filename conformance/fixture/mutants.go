@@ -1312,6 +1312,18 @@ func (q quietOff) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) 
 	return q.Application.Carry(ctx, r, e)
 }
 
+// heldAlone is an application the connector makes no call to for an entry it reads as held
+// already.
+type heldAlone struct{ applyloop.Application }
+
+func (h heldAlone) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
+	held, err := h.Application.Read(ctx, r, []applyloop.KeyRef{{Key: e.Key, Kind: e.Kind}})
+	if err == nil && len(held) == 1 && held[0].Granted == e.Granted && held[0].Limit == e.Limit {
+		return 0, nil
+	}
+	return h.Application.Carry(ctx, r, e)
+}
+
 // stopping is an application that, once it refuses an entry of a record, carries out
 // none of the record's later entries.
 type stopping struct {

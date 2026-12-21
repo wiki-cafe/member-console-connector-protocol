@@ -260,7 +260,11 @@ program answer in place of a person. The requests are:
 
 - make the connector's calls that change a key fail, by something outside the connector,
   until the refusal ends, and later end the refusal, which returns only once the
-  application answers again. The application still answers what it holds, as one that
+  application answers again. The refusal holds in both directions, turning the key on and
+  turning it off: an account the author made before it has its switch on already, so that the
+  record that turns it on may be answered `applied` and only the record that turns it off, under
+  the same refusal, meets it. A quota that blocks only one direction does not serve. The
+  application still answers what it holds, as one that
   refuses to hold something still shows what it does hold. For any application this can
   be done by a setting, a permission or a quota of the application; by a trigger or a
   constraint in the application's database on what the key writes, on a table of the

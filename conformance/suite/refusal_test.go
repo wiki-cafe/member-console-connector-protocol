@@ -30,8 +30,8 @@ func TestABegunGenerationOfAFailedRecordIsTheOnePushedOrNothingBegun(t *testing.
 		begun int64
 		ok    bool
 	}{{0, true}, {1, false}, {3, false}, {4, true}, {9, true}} {
-		if got := begunOrNotYet(tc.begun, 4); got != tc.ok {
-			t.Errorf("begunOrNotYet(%d, 4) = %v, want %v", tc.begun, got, tc.ok)
+		if got := begunOrNotYet(tc.begun, 0, 4); got != tc.ok {
+			t.Errorf("begunOrNotYet(%d, 0, 4) = %v, want %v", tc.begun, got, tc.ok)
 		}
 	}
 }
@@ -51,6 +51,39 @@ func TestTheZeroCaseAcceptsAFailureThatCameBeforeTheConnectorBegan(t *testing.T)
 	rep = runWith(t, Push, only, fixture.Faults{ReadsAppliedAsBegun: true})
 	if len(rep.Results) != 1 || rep.Results[0].Outcome != Failed {
 		t.Fatalf("a connector that names a generation it did not carry out as applied: %+v", rep.Results)
+	}
+}
+
+// An account the suite asks the driver for is made before the refusal starts, with its switch on,
+// so that a connector that writes nothing the application holds already answers `applied` to the
+// record that turns it on. The cases pass it, on the record that turns the switch off under the
+// same refusal, and fail a connector that ignores the refusal there too.
+func TestARecordThatChangesNothingIsAcceptedAndTheOffRecordMustFail(t *testing.T) {
+	in := func(got string) bool { return got == zeroCase || got == leavesOthers || got == carriesNoText }
+	// Two switches for a person and no other key, so that the cases refuse a person's.
+	given := func(o *fixture.Options) {
+		m := proto.Clone(fixture.Manifest()).(*v0_1.Manifest)
+		second := proto.Clone(m.Keys[0]).(*v0_1.ManifestKey)
+		second.Key = "refapp_publishing"
+		m.Keys = []*v0_1.ManifestKey{m.Keys[0], second}
+		m.OnForget.Value = "unlink"
+		o.Manifest = m
+		o.MakesNoAccountForAPerson, o.LeavesWhatIsHeldAlone = true, true
+	}
+	for _, tr := range []string{Push, Pull} {
+		t.Run(tr, func(t *testing.T) {
+			t.Parallel()
+			rep := runWith(t, tr, in, fixture.Faults{}, given)
+			for _, r := range rep.Results {
+				if r.Outcome != Passed {
+					t.Errorf("%s: %s %s", r.ID, r.Outcome, r.Message)
+				}
+			}
+			rep = runWith(t, tr, func(got string) bool { return got == zeroCase }, fixture.Faults{AppliesHalfARecord: true}, given)
+			if len(rep.Results) != 1 || rep.Results[0].Outcome != Failed || !strings.Contains(rep.Results[0].Message, "off while the refusal holds") {
+				t.Errorf("a connector that ignores refusals: %+v", rep.Results)
+			}
+		})
 	}
 }
 

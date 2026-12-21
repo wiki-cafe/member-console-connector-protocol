@@ -155,6 +155,10 @@ refuse-entry)
 	#     change the key (see below);
 	#   - stopping the application, which blocks reads too, so it serves only when the
 	#     manifest declares no other key (switch or limit) for the same kind of recipient.
+	# The refusal holds in both directions: a call that turns the key on and one that turns it
+	# off, or sets a limit higher or lower, both fail. A quota that blocks only one of them does
+	# not serve: the account may hold the switch on already, so that the record that turns it
+	# on changes nothing and only the record that turns it off meets the refusal.
 	# Never in the connector: a refusal kept in the connector's code, files, store or
 	# tables checks nothing. Exiting 3 fails the case.
 	# A proxy: the connector reaches it through its configured address, or through
