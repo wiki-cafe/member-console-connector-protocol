@@ -73,10 +73,19 @@ type HeldCounter interface {
 type AccessChecker interface {
 	// OpenAccess opens, while the switch under key is on for the recipient, the
 	// longest-lived way to act through the key that the application issues, as the
-	// recipient would hold it: a secret to sign in with (a password or an application
-	// password) and a credential in use (a session or a token). The driver keeps both
-	// itself, found again by the recipient and the key, never in the connector, and shows
-	// neither in the report. email is as for CountHeld.
+	// recipient would hold it: a secret to sign in with (the account's own password, not an
+	// application password) and a credential in use (a session or a token). It opens the
+	// account's own sign-in the way the connector's documentation says the person gets
+	// it: where that is an invitation, a reset by email or the person's provider, the way
+	// the application offers it; where the person gets it only when an administrator sets
+	// the first password, the driver sets it as the administrator does and writes no copy
+	// of it anywhere but its own file. The driver keeps both itself, found again by the
+	// recipient and the key, never in the connector, and shows neither in the report. It
+	// opens too every other way in that the application issues through the key and keeps
+	// it, when the application issues one: a feed client's password, an application
+	// password or a key. It also notes the application's own identifier of the account,
+	// which AccountState and a TryAccess after a forget find the account by, since a forget
+	// under `detach` takes the email address off. email is as for CountHeld.
 	OpenAccess(ctx context.Context, r *v0_1.Recipient, email, key string) error
 	// TryAccess tries the act the switch under key allows (its own use: reading for a
 	// sign-in switch, publishing for a publishing switch), with the credential OpenAccess
@@ -84,6 +93,99 @@ type AccessChecker interface {
 	// from an earlier session. It reports whether the act worked. An error means the
 	// driver could not try, which fails the case.
 	TryAccess(ctx context.Context, r *v0_1.Recipient, email, key string, fresh bool) (bool, error)
+}
+
+// SignInChecker is what a Driver offers when it can try the person's own sign-in alone,
+// apart from the act a switch allows: where a switch gives something inside an account, such
+// as a seat in a group, the act needs more than the sign-in, and an account the connection did
+// not make and a forget gave back to the person must let the person sign in whatever the
+// switch gave. A Driver whose access through the key is the sign-in itself leaves it out, and
+// the case that asks for the sign-in uses TryAccess with a fresh sign-in.
+type SignInChecker interface {
+	// TrySignIn signs in anew to the account OpenAccess opened access on, with the secret the
+	// driver kept and nothing from an earlier session, and reports whether the application let
+	// the person in. It tries no act the switch allows. A driver that leaves the check out
+	// returns ErrNoSignInCheck, and an error otherwise means the driver could not try, which
+	// fails the case. email is as for CountHeld.
+	TrySignIn(ctx context.Context, r *v0_1.Recipient, email, key string) (bool, error)
+}
+
+// ErrNoSignInCheck is what TrySignIn returns for a driver that offers no check of the sign-in
+// alone.
+var ErrNoSignInCheck = errors.New("the driver offers no check of the person's own sign-in alone")
+
+// OtherAccessChecker is what a Driver offers when it can try the ways in that the
+// application offers besides the person's sign-in and the sessions it opens: a feed client's
+// password, an application password or a key. A connector names the ways in that it closes,
+// and a switch going off closes every one of them (spec/obligations.md, "A switch entry"); the
+// access case tries the sign-in and a credential in use, and a connector that ends only those
+// leaves the rest working. A Driver that does not offer it fails the case, as one that offers
+// no EntryRefuser does.
+type OtherAccessChecker interface {
+	// TryOtherAccess tries the act the switch under key allows with the other way in that
+	// OpenAccess opened and kept for the recipient, which is neither the account's own
+	// sign-in nor a session (a feed client's password, an application password or a key), and
+	// answers OtherWorked when the act worked, OtherRefused when the application refused
+	// it, and OtherNone when the application issues no such way in through the key. email is
+	// as for CountHeld.
+	TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error)
+}
+
+// The answers TryOtherAccess gives.
+const (
+	OtherWorked  = "yes"
+	OtherRefused = "no"
+	OtherNone    = "none"
+)
+
+// SecretReplacer is what a Driver offers when it can replace the account's own secret, as the
+// application's administrator or the person replaces it: a connector that writes back the
+// secret it kept when a switch comes back on overwrites a secret replaced meanwhile, which only
+// the replacement shows. A Driver that does not offer it fails the case, naming the request
+// `replace-secret`, as one that offers no EntryRefuser does.
+type SecretReplacer interface {
+	// ReplaceSecret replaces, while the switch under key is off for the recipient, the account's
+	// own secret that OpenAccess opened, the way the application's administrator or the person
+	// replaces it: a new password, set in the administrator's screen or through the person's
+	// reset by email, or the account bound to another identity at the driver's provider. It
+	// writes what that act writes and nothing else. The driver keeps the new secret as the
+	// account's own, in place of the one OpenAccess kept, so that the next fresh TryAccess signs
+	// in with it, and shows it nowhere. It answers SecretReplaced when it replaced the secret,
+	// and SecretNone when no act of the administrator or the person gives the account a secret
+	// the application then accepts at sign-in; the case then goes on with the old secret and
+	// notes that it left the replacement out. email is as for CountHeld.
+	ReplaceSecret(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error)
+}
+
+// The answers ReplaceSecret gives.
+const (
+	SecretReplaced = "done"
+	SecretNone     = "none"
+)
+
+// The states AccountState answers.
+const (
+	// AccountGone is an account the application no longer holds.
+	AccountGone = "gone"
+	// AccountIdentified is an account the application holds with the person's identity.
+	AccountIdentified = "identified"
+	// AccountAnonymous is an account the application holds with none of the person's
+	// identity: the email address and any provider identity are gone.
+	AccountAnonymous = "anonymous"
+)
+
+// AccountInspector is what a Driver offers when it can say what the application holds of an
+// account after a forget: the wire shows only that the connector answered `forgotten`, and a
+// forget is correct by what became of the account, which `detach` strips of the email
+// address a driver would otherwise find it by. A Driver that does not offer it fails the
+// case, as one that offers no EntryRefuser does.
+type AccountInspector interface {
+	// AccountState says whether the application holds the account that OpenAccess opened
+	// access on for the recipient under key, found by the application's own identifier of it
+	// that the driver noted then (a row, user or site identifier) and never by the email
+	// address, and whether it still carries the person's identity. email is the address the
+	// record carried, which the driver does not look the account up by.
+	AccountState(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error)
 }
 
 // AccountMaker is what a Driver offers when it can make an account in the application by
@@ -102,11 +204,14 @@ type AccountMaker interface {
 }
 
 var (
-	errNoAccountMaker  = errors.New("the case could not be run: the driver cannot make an account in the application by hand")
-	errNoAccessChecker = errors.New("the case could not be run: the driver cannot open and try a way to act through a switch")
-	errNoCounter       = errors.New("the case could not be run: the driver cannot say how many things the application holds")
-	errNoRefuser       = errors.New("the case could not be run: the driver cannot make the connector's calls that change a key fail")
-	errNoChanger       = errors.New("the case could not be run: the driver cannot change the application directly")
+	errNoAccountMaker   = errors.New("the case could not be run: the driver cannot make an account in the application by hand")
+	errNoInspector      = errors.New("the case could not be run: the driver cannot say what the application holds of an account after a forget")
+	errNoOtherAccess    = errors.New("the case could not be run: the driver cannot try the other ways in the application offers through a switch")
+	errNoSecretReplacer = errors.New("the case could not be run: the driver cannot answer the request replace-secret, which replaces the account's own secret as the application's administrator or the person replaces it")
+	errNoAccessChecker  = errors.New("the case could not be run: the driver cannot open and try a way to act through a switch")
+	errNoCounter        = errors.New("the case could not be run: the driver cannot say how many things the application holds")
+	errNoRefuser        = errors.New("the case could not be run: the driver cannot make the connector's calls that change a key fail")
+	errNoChanger        = errors.New("the case could not be run: the driver cannot change the application directly")
 )
 
 func (d stdinDriver) RefuseEntry(ctx context.Context, key string) error {
@@ -156,7 +261,85 @@ func (d stdinDriver) MakeAccount(ctx context.Context, r *v0_1.Recipient, email, 
 }
 
 func (d stdinDriver) OpenAccess(ctx context.Context, r *v0_1.Recipient, email, key string) error {
-	return d.askOrSkip(ctx, fmt.Sprintf("open, in the application, for the %s %s%s, whose switch %s is on, the longest-lived way to act through it that the application issues: the account's own secret to sign in with, the password the person signs in with and not an application password, and a credential in use (a session or a token). Keep both yourself, never in the connector", r.Kind, r.Id, withEmail(email), key))
+	return d.askOrSkip(ctx, fmt.Sprintf("open, in the application, for the %s %s%s, whose switch %s is on, the longest-lived way to act through it that the application issues: the account's own secret to sign in with, the password the person signs in with and not an application password, and a credential in use (a session or a token). Open the account's own sign-in the way the connector's documentation says the person gets it, and where that is the administrator setting the first password, set it as the administrator does and write no copy of it anywhere but your own file. Open too every other way in that the application issues through the key, when it issues one (a feed client's password, an application password or a key), and note the application's own identifier of the account (a row, user or site identifier), which the later questions find the account by. Keep all of it yourself, never in the connector", r.Kind, r.Id, withEmail(email), key))
+}
+
+func (d stdinDriver) ReplaceSecret(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	prompt := fmt.Sprintf("membcons-conformance: the case %s needs you to replace, in the application, for the %s %s%s, whose switch %s is off, the account's own secret that you opened, as the application's administrator or the person replaces it (a new password, set in the administrator's screen or through the person's reset by email, or the account bound to another identity at your provider), writing what that act writes and nothing else, and to keep the new secret yourself as the account's own, in place of the one you kept, never in the connector\n"+
+		"(type a line that starts with skip if the application cannot be made to; the case then fails)\n"+
+		"and type done when you have replaced it, or none if no act of the administrator or the person gives the account a secret the application then accepts at sign-in, then press Enter:\n",
+		d.caseID, r.Kind, r.Id, withEmail(email), key)
+	for {
+		line, err := d.readLine(ctx, prompt, false)
+		if err != nil {
+			return "", fmt.Errorf("the case could not be run: %w", err)
+		}
+		switch strings.ToLower(line) {
+		case SecretReplaced, SecretNone:
+			return strings.ToLower(line), nil
+		}
+		prompt = "membcons-conformance: type done or none, or a line that starts with skip:\n"
+	}
+}
+
+func (d stdinDriver) TrySignIn(ctx context.Context, r *v0_1.Recipient, email, key string) (bool, error) {
+	prompt := fmt.Sprintf("membcons-conformance: the case %s needs you to sign in anew to the account you opened access on for the %s %s%s under the key %s, with the secret you kept and nothing from an earlier session, and to try nothing else: not the act the switch allows, only whether the application lets the person in\n"+
+		"(type a line that starts with skip if the application cannot be tried; the case then fails; a server error, a timeout or a throttled sign-in is no answer)\n"+
+		"and type yes if the person got in, no if the application refused, or access if the access through the key is the sign-in itself, then press Enter:\n",
+		d.caseID, r.Kind, r.Id, withEmail(email), key)
+	for {
+		line, err := d.readLine(ctx, prompt, false)
+		if err != nil {
+			return false, fmt.Errorf("the case could not be run: %w", err)
+		}
+		switch strings.ToLower(line) {
+		case "yes":
+			return true, nil
+		case "no":
+			return false, nil
+		case "access":
+			return false, ErrNoSignInCheck
+		}
+		prompt = "membcons-conformance: type yes, no or access, or a line that starts with skip:\n"
+	}
+}
+
+func (d stdinDriver) TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	prompt := fmt.Sprintf("membcons-conformance: the case %s needs you to try the act the switch %s allows (reading for a sign-in switch, publishing for a publishing switch) for the %s %s%s, with the other way in that you opened and kept, which is neither the account's own sign-in nor a session (a feed client's password, an application password or a key),\n"+
+		"as the recipient's own request, and never from the switch's state or anything the connector made\n"+
+		"(type a line that starts with skip if the application cannot be tried; the case then fails; a server error, a timeout or a throttled sign-in is no answer)\n"+
+		"and type yes if the act worked, no if the application refused it, or none if the application issues no such way in through the key, then press Enter:\n",
+		d.caseID, key, r.Kind, r.Id, withEmail(email))
+	for {
+		line, err := d.readLine(ctx, prompt, false)
+		if err != nil {
+			return "", fmt.Errorf("the case could not be run: %w", err)
+		}
+		switch strings.ToLower(line) {
+		case OtherWorked, OtherRefused, OtherNone:
+			return strings.ToLower(line), nil
+		}
+		prompt = "membcons-conformance: type yes, no or none, or a line that starts with skip:\n"
+	}
+}
+
+func (d stdinDriver) AccountState(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	prompt := fmt.Sprintf("membcons-conformance: the case %s needs you to say what the application holds of the account you opened access on for the %s %s%s under the key %s,\n"+
+		"found by the application's own identifier of it that you noted then and never by the email address, which a forget may have taken off\n"+
+		"(type a line that starts with skip if the application cannot say; the case then fails)\n"+
+		"and type gone if the application no longer holds it, identified if it holds it with the person's email address or provider identity, or anonymous if it holds it with none of them, then press Enter:\n",
+		d.caseID, r.Kind, r.Id, withEmail(email), key)
+	for {
+		line, err := d.readLine(ctx, prompt, false)
+		if err != nil {
+			return "", fmt.Errorf("the case could not be run: %w", err)
+		}
+		switch strings.ToLower(line) {
+		case AccountGone, AccountIdentified, AccountAnonymous:
+			return strings.ToLower(line), nil
+		}
+		prompt = "membcons-conformance: type gone, identified or anonymous, or a line that starts with skip:\n"
+	}
 }
 
 func (d stdinDriver) TryAccess(ctx context.Context, r *v0_1.Recipient, email, key string, fresh bool) (bool, error) {

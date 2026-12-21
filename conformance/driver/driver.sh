@@ -12,6 +12,16 @@
 # marked "not written" says so on standard error and exits 3, which fails the cases that
 # need it and says why; the cases that need no verb still run.
 #
+# EVERY VERB ACTS IN THE APPLICATION AS ITS ADMINISTRATOR OR THE PERSON WOULD, AND NO MORE.
+# A verb changes in the application what the same act by its administrator or by the person
+# changes, and writes nothing else. It never writes a file or a table that the connector's
+# code made (a copy of a password hash, a link, a marker, a table of the connector's own in
+# the application's database), and never a column or a row the application has no use for.
+# The one exception is lose-store, which deletes what the connector's code made. Nothing in
+# the suite sees what a verb wrote, so a verb that keeps for the connector what the
+# connector needs makes a case pass that the connector would fail; the author and a
+# reviewer answer for it.
+#
 # EVERY REQUEST IS CARRIED OUT IN THE REAL APPLICATION. The cases check the connector
 # through what the application holds and refuses, so a branch that answers from a
 # variable, a file of its own, a stub or the connector's own store checks nothing. If a
@@ -29,8 +39,9 @@
 # by default), fails the case. A request that times out kills this program and not what it
 # started, so a command it ran may still finish after the case has failed. Whatever the
 # program writes on standard error is part of the failure, so say there what went wrong;
-# never write a code, a secret or a credential there. Only show-code, count-held and
-# try-access write on standard output.
+# never write a code, a secret or a credential there. Only show-code, count-held,
+# try-access, try-sign-in, try-other-access, replace-secret and account-state write on
+# standard output.
 #
 # MEMBCONS_CASE is the identifier of the case that asks; for the first pull code, which
 # the suite gives before any case runs, it is "pairing".
@@ -70,17 +81,23 @@ restart)
 
 lose-store)
 	# Stop every process that belongs to the connector. Delete its key, its pairing and
-	# its store: whatever the connector's own programs made to keep their own state,
-	# wherever it lives. With the sidecar that is its --store file; for the connector's
-	# own code it is every file or table the code made, such as a link from a recipient
-	# to an account or a copy of counts, including a table the code made in the
-	# application's own database. The address and credentials the code reaches the
-	# application with are its configuration, and stay. This is the lost store of
-	# spec/obligations.md, "The store, and a loss of it". Start the connector again
-	# unpaired, detached as above. Leave everything else the application holds as it is:
-	# the accounts, instances and objects the connector made for recipients stay. A link
-	# the connector kept only in what this branch deletes is gone with it, and count-held
-	# must not fall after a record that holds only a switch that is off.
+	# its store: the files and the tables the connector's own programs made to keep their
+	# own state. With the sidecar that is its --store file; for the connector's own code
+	# it is every file or table the code made, such as a link from a recipient to an
+	# account or a copy of counts, including a table the code made in the application's
+	# own database. Never delete a field of the application's own rows: the mark that
+	# locks a password sits in the password's own field, and is meant to survive a lost
+	# store. The address and credentials the code reaches the application with are its
+	# configuration, and stay. This is the lost store of spec/obligations.md, "The store,
+	# and a loss of it". Start the connector again unpaired, detached as above. Leave
+	# everything else the application holds as it is: the accounts, instances and objects
+	# the connector made for recipients stay. A link the connector kept only in what this
+	# branch deletes is gone with it, and count-held must not fall after a record that
+	# holds only a switch that is off. So is a note of which accounts the connector made,
+	# kept only there: the connector links such an account again with no note, and a later
+	# forget gives it back to the person, unless the person was switched off at the loss and
+	# came back on, which copies the note from the mark in the password's field into the
+	# link.
 	not_written lose-store
 	;;
 
@@ -120,8 +137,10 @@ refuse-entry)
 	# one that refuses to hold something still shows what it does hold. Ways to do it, for
 	# any application:
 	#   - a setting, a permission or a quota of the application;
-	#   - a trigger or a constraint in the application's database on what the key writes
-	#     (in PostgreSQL a trigger's function runs with the privileges of the role that
+	#   - a trigger or a constraint in the application's database on what the key writes,
+	#     on a table of the application and never on a table the connector made: a
+	#     refusal on the connector's own table checks only that the connector writes that
+	#     table first (in PostgreSQL a trigger's function runs with the privileges of the role that
 	#     writes the row, normally the application's own, unless it is declared SECURITY
 	#     DEFINER, so a function that reads a table that role cannot read makes every write
 	#     that fires the trigger fail, the application's own included);
@@ -129,8 +148,8 @@ refuse-entry)
 	#     change the key (see below);
 	#   - stopping the application, which blocks reads too, so it serves only when the
 	#     manifest declares no other key (switch or limit) for the same kind of recipient.
-	# Never in the connector: a refusal kept in the connector's code, files or store
-	# checks nothing. Exiting 3 fails the case.
+	# Never in the connector: a refusal kept in the connector's code, files, store or
+	# tables checks nothing. Exiting 3 fails the case.
 	# A proxy: the connector reaches it through its configured address, or through
 	# HTTPS_PROXY, a hosts entry and a certificate authority added to the trust store its
 	# runtime already reads. Do not edit the connector's code or dependencies, and do not
@@ -172,16 +191,28 @@ make-account)
 	# connector has no link or claim for it, so make none in the connector's store or in a
 	# table the connector made. $1 and $2 name the recipient the suite sends records for
 	# next, so that open-access can keep what it opens by $1 $2 $4; the account itself
-	# belongs to no recipient. The suite then sends that recipient a record that holds only
-	# switches that are off, and the connector must answer unlinked and leave the account
-	# as it is (spec/obligations.md, "Linking an account to a recipient"). The suite
-	# counts and opens access on the account first, tries access twice and counts again
-	# after the record, and counts once more after the record that turns the switch on, so
-	# open-access, try-access and count-held must work for the account made here. The case
-	# of nothing taken out for lack of a record also asks for a second person made this way
-	# before the connector loses its store, opens access on it and counts it, and requires
-	# the connector to leave it as it is after the loss. Exit 3 when you cannot make the
-	# account by hand.
+	# belongs to no recipient. Three cases ask for it, and the account must work for
+	# open-access, try-access and, where the case counts, count-held:
+	#   - the case of a record that holds only switches that are off: the suite counts and
+	#     opens access on the account, sends the record, and the connector must answer
+	#     unlinked and leave the account as it is (spec/obligations.md, "Linking an
+	#     account to a recipient"); it tries access twice and counts again after the
+	#     record, and counts once more after the record that turns the switch on;
+	#   - the case of nothing taken out for lack of a record: a second person made this
+	#     way before the connector loses its store, with access opened and counted, which
+	#     the connector must leave as it is after the loss;
+	#   - the second case of a forget: the account is made before any record, a record
+	#     that turns the switch on links it, the switch goes off, the connector loses its
+	#     store and the person is forgotten, and the account must still exist, with the
+	#     person's email address, and let the person in again: no on_forget value deletes
+	#     or detaches it.
+	# Where the manifest declares on_forget unlink, which a connector that makes no
+	# account keeps, the suite also asks for it before each other person's first record,
+	# so that a record that turns a switch on has an account to link. The application
+	# holds no account under a suite email that this verb did not make: a connector that
+	# declares unlink and makes one for a person who has none fails the case that gives
+	# a person none, which counts with count-held before and after the record.
+	# Exit 3 when you cannot make the account by hand.
 	not_written make-account
 	;;
 
@@ -210,7 +241,11 @@ count-held)
 	#     switch on (at least 1) and after each answer to a record that holds only a
 	#     switch that is off, before the last page of the connector's full read and after
 	#     it, and fails a count below the first; and, for an account made by hand before
-	#     the loss, after each answer to such a record, and fails any difference.
+	#     the loss, after each answer to such a record, and fails any difference;
+	#   - under on_forget unlink, for a person that no make-account made an account for,
+	#     before and after a record that turns a switch on, which must be answered
+	#     unlinked, and fails any count above 0, since a connector that makes accounts
+	#     declares delete or detach and one that declares unlink makes none.
 	not_written count-held
 	;;
 
@@ -224,13 +259,109 @@ open-access)
 	# secret to sign in with, the password the person signs in with, and not an application
 	# password, which going off may end; and a credential in use (a session or a token).
 	# Keep a credential the application can end, such as a refresh or offline token, not a
-	# self-contained token it cannot revoke. Keep both in a file only this program
-	# reads, found again by $1 $2 $4; never in the connector, the application's records or
-	# the connector's store, and never on standard output or error. Where the application
+	# self-contained token it cannot revoke. Open the account's own sign-in the way the
+	# connector's documentation says the person gets it: where that is the application's
+	# invitation, its reset by email or the person's provider, use it; where the person
+	# gets it only when the application's administrator sets the first password, set it the
+	# way the administrator does (its administration, its API or its own command), and
+	# write what that act writes and nothing else: no copy of the password or its hash in
+	# any file or table the connector made, in a spare column or anywhere the application
+	# has no use for it. Open too every other way in that the application issues through
+	# the key, when it issues one: a feed client's password, an application password or
+	# a key, which try-other-access tries. Keep what you opened in a file only this
+	# program reads, found again by
+	# $1 $2 $4; never in the connector, the application's records or the connector's
+	# store, and never on standard output or error. Note in that file, too, the
+	# application's own identifier of the account (a row, user or site identifier):
+	# account-state finds the account by it, and try-access finds it by it once a forget
+	# has taken the email address off. Where the application
 	# signs in only through the console's OIDC, mint the credential as its administrator or
 	# write a session. Exit 3 when the application issues no way to act through the key,
 	# which fails the case.
 	not_written open-access
+	;;
+
+replace-secret)
+	# $1, $2, $3 and $4 are as for open-access; the switch $4 is off for the recipient.
+	# Replace the account's own secret that open-access opened, the way the application's
+	# administrator or the person replaces it: a new password, set in the administrator's
+	# screen or through the person's reset by email, or the account bound to another
+	# identity at your provider. Write what that act writes and nothing else: no copy of
+	# the secret or its hash in a file or table the connector made, or in a spare column of
+	# the application's own row. Keep the new secret in the file where open-access keeps
+	# the account's own secret, in place of that secret, so that the next try-access fresh
+	# signs in with it; print one line, done, and show the secret nowhere. Print none, and
+	# change nothing, when no act of the administrator or the person gives the account a
+	# secret the application then accepts at sign-in: an application whose sign-in runs
+	# only through the provider, with no second identity at your provider to bind the
+	# account to. The suite then tries the old secret after the switch comes back on, and
+	# its report says the secret was not replaced. After done, the suite turns the switch
+	# on again, and the sign-in with the new secret must work: coming back on takes off
+	# what going off put in place and replaces no secret. The suite tried the old secret
+	# just before this request, with the switch off, and it failed. Where the application
+	# lets the person in with a secret replaced while the switch is off, as one that locks
+	# a password by marking it does, the suite makes no try between this request and the
+	# switch coming on. Exit 3 when you cannot replace the secret, which fails the case;
+	# none is for an account that has no such act, not for one you cannot reach.
+	not_written replace-secret
+	;;
+
+try-other-access)
+	# $1 to $4 are as for open-access. Try the act the switch allows (its own use, as for
+	# try-access) with the other way in that open-access opened and kept: a feed client's
+	# password, an application password or a key, which is neither the account's own
+	# sign-in nor a session. Print one line and nothing else: yes when it did the act, no
+	# when the application refused, none when the application issues no such way in
+	# through the key. Print a secret nowhere. A server error, a timeout or a throttled
+	# sign-in is no answer: exit 3. The suite asks while the switch is on, where it must
+	# not say no, and after the record that turns it off and after the connector lost its
+	# store, where it must say no, since a switch going off closes every way in the
+	# application offers (spec/obligations.md, "A switch entry"), a feed client's
+	# password included, and a connector names the ways in that it closes. A driver that
+	# says none while the switch is on leaves the check out, so say none only where the
+	# application issues no such way in.
+	not_written try-other-access
+	;;
+
+try-sign-in)
+	# Optional. $1 to $4 are as for open-access. Sign in anew to the account open-access
+	# opened access on, found by the application's own identifier that open-access kept,
+	# with the secret it kept and nothing from an earlier session, and try nothing else: not
+	# the act the switch allows, only whether the application lets the person in. Print one
+	# line and nothing else: yes when the person got in, no when the application refused.
+	# A server error, a timeout or a throttled sign-in is no answer: exit 3. The suite asks
+	# after a forget has given an account the connection did not make back to the person,
+	# who must be able to sign in, which is less than the access a switch gave where the
+	# switch gives something inside the account, such as a seat in a group, and a driver
+	# whose try-access fails there once the forget ended the seat would fail the case
+	# wrongly. As shipped the branch exits 64, which leaves the verb out, and the suite uses
+	# try-access with a fresh sign-in, as it must where access through the key is the sign-in
+	# itself. Write the verb, and replace the exit, where a try-access that works only with
+	# the act the switch allows fails after a forget.
+	echo "driver.sh: try-sign-in is left out" >&2
+	exit 64
+	;;
+
+account-state)
+	# $1 to $4 are as for open-access. Print on standard output one line and nothing else,
+	# what the application holds of the account open-access noted for $1 $2 $4, found by
+	# the application's own identifier of it that open-access kept and never by the email
+	# address $3, which a forget under detach removes:
+	#   gone        the application no longer holds the account;
+	#   identified  it holds the account with the person's email address or provider
+	#               identity;
+	#   anonymous   it holds the account with none of them.
+	# Read it in the application, as its administrator would, and never from the
+	# connector's store or a table the connector made. The suite asks after a forget, in
+	# two cases. In the first, the account is one the connector made: the switch went off,
+	# the connector lost its store, was paired again and read every record, and the person
+	# was forgotten; under on_forget delete it must be gone, under detach anonymous, with
+	# try-access saying no both ways. These skip under unlink. In the second, the account
+	# was made by hand with make-account, linked by a record that turned the switch on, and
+	# forgotten the same way; it must be identified, and try-sign-in must say yes, or
+	# try-access fresh where the program leaves try-sign-in out.
+	# Exit 3 when the application cannot say.
+	not_written account-state
 	;;
 
 try-access)
@@ -254,7 +385,11 @@ try-access)
 	# turns the switch on again is answered applied, the suite asks for a fresh try once
 	# more: it must say yes, because coming back on lifts what going off put in place and
 	# the person signs in with their own secret without an administrator. The credential in
-	# use need not work again.
+	# use need not work again. Between going off and coming back on the suite also runs
+	# lose-store and waits for the connector to read every record again, and asks for one
+	# fresh try, which must say no: what coming back on needs is kept in the application,
+	# so that the loss of what the connector made leaves the person locked out while the
+	# switch is off and able to sign in once it is on.
 	not_written try-access
 	;;
 

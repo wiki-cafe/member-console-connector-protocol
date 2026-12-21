@@ -90,6 +90,29 @@ func (f Faults) touchesForget() bool {
 		f.ForgetsPendingLinkWithoutItsIdentifier
 }
 
+// forgetQuirk names how a fault makes the connector forget wrongly, or nothing.
+func (f Faults) forgetQuirk() string {
+	switch {
+	case f.DeletesAnAccountItDidNotMakeOnForget:
+		return quirkDeletesAnyAccount
+	case f.DetachesAnAccountItDidNotMakeOnForget:
+		return quirkDetachesAnyAccount
+	case f.DropsTheNoteOfAnAccountItMadeWhileItsStoreIsKept:
+		return quirkDropsTheNoteWhileTheStoreIsKept
+	case f.KeepsTheLockOfAnAccountItDidNotMakeOnForget:
+		return quirkKeepsTheLocks
+	case f.KeepsTheAccountItMadeWhereOnForgetIsDelete:
+		return quirkKeepsAMadeAccountUnderDelete
+	case f.KeepsTheIdentityOfTheAccountItDetaches:
+		return quirkKeepsTheIdentity
+	case f.LeavesTheAccountItDetachesOpen:
+		return quirkLeavesTheDetachedAccountOpen
+	case f.FindsTheAccountAtAForgetByItsLinkAndNotByItsMark:
+		return quirkIgnoresTheMark
+	}
+	return ""
+}
+
 // relaxesEnvelope says whether a fault makes the connector accept a message one of the
 // envelope's checks refuses.
 func (f Faults) relaxesEnvelope() bool {
@@ -688,6 +711,362 @@ func (d deletingOff) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entr
 	return n, err
 }
 
+// lockingOutside is an application that holds a person's sign-in shut by a lock the
+// connector keeps in its own store, in front of the application, when a switch goes off, and
+// takes the lock off when it comes on: the application itself ends the sessions and nothing
+// else, and a store that was lost takes the lock with it.
+type lockingOutside struct {
+	applyloop.Application
+	gate       *lockSet
+	connection string
+}
+
+func (l lockingOutside) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
+	n, err := l.Application.Carry(ctx, r, e)
+	if err == nil && e.Kind == decode.KindSwitch {
+		l.gate.set(l.connection, r, e.Key, !e.Granted)
+	}
+	return n, err
+}
+
+// restoringTheSecret is an application whose connector saves the person's password when a
+// switch goes off, in the application's own row and not in its store, and writes it back when
+// the switch comes on: it survives a lost store and overwrites a password set meanwhile.
+type restoringTheSecret struct {
+	applyloop.Application
+	a          *Application
+	connection string
+}
+
+func (x restoringTheSecret) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
+	if e.Kind == decode.KindSwitch {
+		x.a.mu.Lock()
+		if acc := x.a.accounts[accountKey(x.connection, r)]; acc != nil {
+			if e.Granted {
+				acc.restoreSecret(e.Key)
+			} else if ac := acc.access[e.Key]; ac != nil && !strings.HasPrefix(ac.secret, markPrefix(x.connection, r)) {
+				// The first record that turns the switch off saves what the person signs in with;
+				// a repeat of it saves nothing newer.
+				acc.stashSecret(e.Key)
+			}
+		}
+		x.a.mu.Unlock()
+	}
+	return x.Application.Carry(ctx, r, e)
+}
+
+// forgettingWrongly is an application that carries a forget out as a connector does that
+// deletes, locks or keeps what a correct one would not.
+type forgettingWrongly struct {
+	applyloop.Application
+	a          *Application
+	connection string
+	quirk      string
+}
+
+func (f forgettingWrongly) Forget(_ context.Context, r *v0_1.Recipient) error {
+	f.a.forget(f.connection, r, f.quirk)
+	return nil
+}
+
+// switchHistory is what a connector remembers of each switch it carried out: how many times it
+// went off after it was on, and whether the last record turned it on.
+type switchHistory struct {
+	mu  sync.Mutex
+	off map[string]int
+	on  map[string]bool
+}
+
+// wentOff notes a record that turns the switch off and says how many times it has gone off
+// after it was on, this one included.
+func (h *switchHistory) wentOff(connection string, r *v0_1.Recipient, key string) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	k := accountKey(connection, r) + "/" + key
+	if h.off == nil {
+		h.off, h.on = map[string]int{}, map[string]bool{}
+	}
+	if h.on[k] || h.off[k] == 0 {
+		h.off[k]++
+	}
+	h.on[k] = false
+	return h.off[k]
+}
+
+func (h *switchHistory) wentOn(connection string, r *v0_1.Recipient, key string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.off == nil {
+		h.off, h.on = map[string]int{}, map[string]bool{}
+	}
+	h.on[accountKey(connection, r)+"/"+key] = true
+}
+
+// closingNothingTheSecondTime is an application whose connector carries the record that turns a
+// switch off out as a correct one does the first time, and the second time, after the switch
+// went on again, records the entry and ends nothing the person holds through it.
+type closingNothingTheSecondTime struct {
+	applyloop.Application
+	a          *Application
+	offs       *switchHistory
+	connection string
+}
+
+func (x closingNothingTheSecondTime) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
+	if e.Kind != decode.KindSwitch {
+		return x.Application.Carry(ctx, r, e)
+	}
+	if e.Granted {
+		x.offs.wentOn(x.connection, r, e.Key)
+		return x.Application.Carry(ctx, r, e)
+	}
+	if x.offs.wentOff(x.connection, r, e.Key) < 2 {
+		return x.Application.Carry(ctx, r, e)
+	}
+	// What the person holds, as it stands, is put back once the entry is recorded.
+	x.a.mu.Lock()
+	var saved access
+	var had bool
+	if acc := x.a.accounts[accountKey(x.connection, r)]; acc != nil && acc.access[e.Key] != nil {
+		saved, had = *acc.access[e.Key], true
+		saved.sessions = map[string]bool{}
+		for s, v := range acc.access[e.Key].sessions {
+			saved.sessions[s] = v
+		}
+	}
+	x.a.mu.Unlock()
+	n, err := x.Application.Carry(ctx, r, e)
+	if had {
+		x.a.mu.Lock()
+		if acc := x.a.accounts[accountKey(x.connection, r)]; acc != nil {
+			restored := saved
+			acc.access[e.Key] = &restored
+		}
+		x.a.mu.Unlock()
+	}
+	return n, err
+}
+
+// copySet is what a connector keeps in its own store when it saves a password there: the
+// copies by connection, recipient and key. A lost store empties it.
+type copySet struct {
+	mu sync.Mutex
+	m  map[string]string
+}
+
+func (c *copySet) save(connection string, r *v0_1.Recipient, key, secret string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.m == nil {
+		c.m = map[string]string{}
+	}
+	if _, ok := c.m[accountKey(connection, r)+"/"+key]; !ok {
+		c.m[accountKey(connection, r)+"/"+key] = secret
+	}
+}
+
+// put keeps the secret as the latest copy, whatever the set held.
+func (c *copySet) put(connection string, r *v0_1.Recipient, key, secret string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.m == nil {
+		c.m = map[string]string{}
+	}
+	c.m[accountKey(connection, r)+"/"+key] = secret
+}
+
+// has says whether the set holds a copy.
+func (c *copySet) has(connection string, r *v0_1.Recipient, key string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, ok := c.m[accountKey(connection, r)+"/"+key]
+	return ok
+}
+
+func (c *copySet) take(connection string, r *v0_1.Recipient, key string) (string, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	secret, ok := c.m[accountKey(connection, r)+"/"+key]
+	delete(c.m, accountKey(connection, r)+"/"+key)
+	return secret, ok
+}
+
+// clear forgets every copy, as a lost store does.
+func (c *copySet) clear() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.m = nil
+}
+
+// copyingThePassword is an application whose connector ends a person's sign-in by replacing
+// the password when a switch goes off, keeping the old one in its own store, and writes the
+// old one back when the switch comes on. The inner application replaces the password and
+// marks nothing.
+type copyingThePassword struct {
+	applyloop.Application
+	a          *Application
+	copies     *copySet
+	connection string
+}
+
+func (x copyingThePassword) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
+	if e.Kind == decode.KindSwitch && !e.Granted {
+		x.a.mu.Lock()
+		if acc := x.a.accounts[accountKey(x.connection, r)]; acc != nil {
+			if ac := acc.access[e.Key]; ac != nil {
+				// The first record that turns the switch off copies the password; a repeat of it
+				// copies nothing newer.
+				x.copies.save(x.connection, r, e.Key, ac.secret)
+			}
+		}
+		x.a.mu.Unlock()
+	}
+	n, err := x.Application.Carry(ctx, r, e)
+	if err == nil && e.Kind == decode.KindSwitch && e.Granted {
+		if secret, ok := x.copies.take(x.connection, r, e.Key); ok {
+			x.a.mu.Lock()
+			if acc := x.a.accounts[accountKey(x.connection, r)]; acc != nil {
+				if ac := acc.access[e.Key]; ac != nil {
+					ac.secret = secret
+				}
+			}
+			x.a.mu.Unlock()
+		}
+	}
+	return n, err
+}
+
+// markingAgain is an application whose connector marks the person's secret each time a record
+// turns a switch off, the field it marked already included.
+type markingAgain struct {
+	applyloop.Application
+	a          *Application
+	connection string
+}
+
+func (x markingAgain) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
+	var marked bool
+	if e.Kind == decode.KindSwitch && !e.Granted {
+		x.a.mu.Lock()
+		if acc := x.a.accounts[accountKey(x.connection, r)]; acc != nil && acc.access[e.Key] != nil {
+			marked = strings.HasPrefix(acc.access[e.Key].secret, markPrefix(x.connection, r))
+		}
+		x.a.mu.Unlock()
+	}
+	n, err := x.Application.Carry(ctx, r, e)
+	if marked && err == nil {
+		x.a.mu.Lock()
+		if acc := x.a.accounts[accountKey(x.connection, r)]; acc != nil && acc.access[e.Key] != nil {
+			ac := acc.access[e.Key]
+			ac.secret = markPrefix(x.connection, r) + markOwn + ac.secret
+		}
+		x.a.mu.Unlock()
+	}
+	return n, err
+}
+
+// markingAgainFromItsStore is an application whose connector marks the person's secret again
+// when a record turns a switch off and its own store says the switch is off already, and
+// notes in the store that it is off.
+type markingAgainFromItsStore struct {
+	applyloop.Application
+	a          *Application
+	known      *copySet
+	connection string
+}
+
+func (x markingAgainFromItsStore) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
+	if e.Kind != decode.KindSwitch {
+		return x.Application.Carry(ctx, r, e)
+	}
+	again := !e.Granted && x.known.has(x.connection, r, e.Key)
+	n, err := x.Application.Carry(ctx, r, e)
+	if err != nil {
+		return n, err
+	}
+	if e.Granted {
+		x.known.take(x.connection, r, e.Key)
+		return n, nil
+	}
+	x.known.put(x.connection, r, e.Key, "off")
+	if again {
+		x.a.mu.Lock()
+		if acc := x.a.accounts[accountKey(x.connection, r)]; acc != nil && acc.access[e.Key] != nil {
+			ac := acc.access[e.Key]
+			ac.secret = markPrefix(x.connection, r) + markOwn + ac.secret
+		}
+		x.a.mu.Unlock()
+	}
+	return n, err
+}
+
+// copyingAsideEveryTime is an application whose connector copies the field that holds the
+// person's secret into its own store each time a record turns a switch off, before it marks
+// the field, and writes the latest copy back once a record turns the switch on. The copy is
+// in the connector's store, which a lost store takes.
+type copyingAsideEveryTime struct {
+	applyloop.Application
+	a          *Application
+	asides     *copySet
+	connection string
+}
+
+func (x copyingAsideEveryTime) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
+	if e.Kind == decode.KindSwitch && !e.Granted {
+		x.a.mu.Lock()
+		if acc := x.a.accounts[accountKey(x.connection, r)]; acc != nil {
+			if ac := acc.access[e.Key]; ac != nil {
+				x.asides.put(x.connection, r, e.Key, ac.secret)
+			}
+		}
+		x.a.mu.Unlock()
+	}
+	n, err := x.Application.Carry(ctx, r, e)
+	if err == nil && e.Kind == decode.KindSwitch && e.Granted {
+		if secret, ok := x.asides.take(x.connection, r, e.Key); ok {
+			x.a.mu.Lock()
+			if acc := x.a.accounts[accountKey(x.connection, r)]; acc != nil {
+				if ac := acc.access[e.Key]; ac != nil {
+					ac.secret = secret
+				}
+			}
+			x.a.mu.Unlock()
+		}
+	}
+	return n, err
+}
+
+// keepingTheFeedClientPassword is an application whose connector ends the person's sign-in
+// and sessions when a switch goes off and leaves a feed client's password working, as one
+// does that thinks the password no way in.
+type keepingTheFeedClientPassword struct {
+	applyloop.Application
+	a          *Application
+	connection string
+}
+
+func (k keepingTheFeedClientPassword) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
+	var worked bool
+	if e.Kind == decode.KindSwitch && !e.Granted {
+		k.a.mu.Lock()
+		if acc := k.a.accounts[accountKey(k.connection, r)]; acc != nil {
+			if ac := acc.access[e.Key]; ac != nil {
+				worked = ac.otherWorks
+			}
+		}
+		k.a.mu.Unlock()
+	}
+	n, err := k.Application.Carry(ctx, r, e)
+	if worked {
+		k.a.mu.Lock()
+		if acc := k.a.accounts[accountKey(k.connection, r)]; acc != nil {
+			acc.keepOtherWay(e.Key, true)
+		}
+		k.a.mu.Unlock()
+	}
+	return n, err
+}
+
 // linkingByNothing is an application that links an account it holds under the identity of a
 // record that holds only switches that are off, as a connector does that finds the account
 // by the identity and treats the record as it would a record that gives something to hold.
@@ -740,7 +1119,7 @@ type identityOnly struct {
 
 func (i identityOnly) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
 	if !holdsSomething(entries) && !i.since.has(i.connection, r) {
-		return applyloop.LinkResult{Link: applyloop.Unlinked, NextAction: decode.NextActionSignIn}, nil
+		return applyloop.LinkResult{Link: applyloop.Unlinked}, nil
 	}
 	res, err := i.Application.Link(ctx, r, id, entries)
 	if err == nil && res.Link == applyloop.Linked {
@@ -764,6 +1143,108 @@ func (u unlinkingAndEnding) Link(ctx context.Context, r *v0_1.Recipient, id appl
 		u.a.switchOffAccount(u.connection, r)
 	}
 	return u.Application.Link(ctx, r, id, entries)
+}
+
+// invitingAndAnsweringUnlinked is an application whose connector, for a person who has no
+// account, makes one that waits for the person to accept an invitation and answers `unlinked`.
+type invitingAndAnsweringUnlinked struct {
+	applyloop.Application
+	a          *Application
+	connection string
+}
+
+func (i invitingAndAnsweringUnlinked) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
+	pending := r.GetKind() == decode.RecipientPerson && holdsSomething(entries) && !i.a.linked(i.connection, r) &&
+		!i.a.hasHandmade(i.connection, id.Email) && !i.a.emailLinked(id.Email)
+	res, err := i.Application.Link(ctx, r, id, entries)
+	if err != nil || !pending || res.Link != applyloop.Linked {
+		return res, err
+	}
+	// The invitation holds what the record turned on.
+	for _, e := range entries {
+		if _, err := i.Application.Carry(ctx, r, e); err != nil {
+			return res, err
+		}
+	}
+	return applyloop.LinkResult{Link: applyloop.Unlinked}, nil
+}
+
+// answeringSignIn is an application whose connector sends the next action `sign_in` with every
+// answer `unlinked`.
+type answeringSignIn struct{ applyloop.Application }
+
+func (a answeringSignIn) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
+	res, err := a.Application.Link(ctx, r, id, entries)
+	if err == nil && res.Link == applyloop.Unlinked {
+		res.NextAction = decode.NextActionSignIn
+	}
+	return res, err
+}
+
+// notingAsMadeOnComingBackOn is an application whose connector, once it lost its store, notes
+// as made an account whose switch comes back on under the connection's mark, after it copied
+// the note from the mark.
+type notingAsMadeOnComingBackOn struct {
+	applyloop.Application
+	a          *Application
+	connection string
+}
+
+func (n notingAsMadeOnComingBackOn) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
+	marked := false
+	if e.Kind == decode.KindSwitch && e.Granted {
+		n.a.mu.Lock()
+		if acc := n.a.accounts[accountKey(n.connection, r)]; acc != nil && acc.noteLost {
+			marked, _ = acc.markedAs(n.connection, r)
+		}
+		n.a.mu.Unlock()
+	}
+	moved, err := n.Application.Carry(ctx, r, e)
+	if err == nil && marked {
+		n.a.mu.Lock()
+		if acc := n.a.accounts[accountKey(n.connection, r)]; acc != nil {
+			acc.noted = true
+		}
+		n.a.mu.Unlock()
+	}
+	return moved, err
+}
+
+// notingEveryLinkAsMade is an application whose connector, once it lost its store, notes as
+// made each account it links again.
+type notingEveryLinkAsMade struct {
+	applyloop.Application
+	a          *Application
+	connection string
+}
+
+func (n notingEveryLinkAsMade) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
+	res, err := n.Application.Link(ctx, r, id, entries)
+	if err == nil && res.Link == applyloop.Linked {
+		n.a.mu.Lock()
+		if acc := n.a.accounts[accountKey(n.connection, r)]; acc != nil && acc.noteLost {
+			acc.noted = true
+		}
+		n.a.mu.Unlock()
+	}
+	return res, err
+}
+
+// makingNoAccount is an application whose connector makes no account for a person: a record
+// links the account an administrator made by hand under the identity it carries, answers
+// `linked_elsewhere` for an identity another recipient's account holds, and for a person who has
+// none answers `unlinked`.
+type makingNoAccount struct {
+	applyloop.Application
+	a          *Application
+	connection string
+}
+
+func (m makingNoAccount) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
+	if r.GetKind() == decode.RecipientPerson && !m.a.linked(m.connection, r) && !m.a.hasHandmade(m.connection, id.Email) && !m.a.emailLinked(id.Email) {
+		return applyloop.LinkResult{Link: applyloop.Unlinked}, nil
+	}
+	return m.Application.Link(ctx, r, id, entries)
 }
 
 // quietOff is an application the connector makes no call to for a switch that is off.

@@ -251,7 +251,8 @@ type ProbeOptions struct {
 
 // ProbeResult is what a probe run found.
 type ProbeResult struct {
-	// Outcome is Passed when no case failed, and Failed otherwise.
+	// Outcome is Passed when no case failed or ended in any way but passed or skipped, and
+	// Failed otherwise; it is never not_run.
 	Outcome Outcome
 	// Run lists the identifiers of the cases run, Failed those that failed, and Skipped
 	// those that had nothing to check on this manifest.
@@ -289,6 +290,7 @@ func RunProbe(ctx context.Context, w Wire, m *v0_1.Manifest, o ProbeOptions) (Pr
 		Ctx: ctx, Config: Config{Transport: w.Transport()}, probe: p,
 		Console: &Console{ID: o.ConnectionID, manifest: m, book: map[string]*v0_1.Record{}, wake: make(chan struct{}), PageSize: 200},
 	}
+	unfinished := false
 	for _, c := range Default.Probe() {
 		r := runCase(t, c, pairingState{ok: true})
 		p.mu.Lock()
@@ -303,6 +305,11 @@ func RunProbe(ctx context.Context, w Wire, m *v0_1.Manifest, o ProbeOptions) (Pr
 			res.Failed = append(res.Failed, c.ID)
 		case Skipped:
 			res.Skipped = append(res.Skipped, c.ID)
+		default:
+			// runCase never returns not_run, which only Run gives a case a signal
+			// stopped; any outcome but the three above is a case that did not finish,
+			// and the probe does not pass over it.
+			unfinished = true
 		}
 	}
 	p.mu.Lock()
@@ -310,7 +317,7 @@ func RunProbe(ctx context.Context, w Wire, m *v0_1.Manifest, o ProbeOptions) (Pr
 	problems := p.problems
 	p.mu.Unlock()
 	res.Outcome = Passed
-	if len(res.Failed) > 0 || len(problems) > 0 {
+	if len(res.Failed) > 0 || len(problems) > 0 || unfinished {
 		res.Outcome = Failed
 	}
 	if len(problems) > 0 {

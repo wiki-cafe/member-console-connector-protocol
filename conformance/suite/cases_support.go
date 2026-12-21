@@ -247,6 +247,63 @@ func (t *T) recipient(kind string) *v0_1.Recipient {
 	return &v0_1.Recipient{Kind: kind, Id: fmt.Sprintf("pr-%s-%d", t.Console.Tag(), n)}
 }
 
+// accountBeforeFirstRecord asks the driver, where the manifest declares `on_forget` `unlink`,
+// to make by hand the account of a person under the email address the person's first record
+// carries. A connector that keeps `unlink` makes no account, and the application holds no
+// account under a suite email that `make-account` did not make, so a record that turns a
+// switch on has an account to link only where the driver made one (spec/obligations.md, "A
+// forget, and what each side keeps"). A case that asks for the account itself, or that tests a
+// person who has none, says so with madeByHand and withoutAccount, and an email address the
+// suite gave an account to once is not asked for again.
+func (t *T) accountBeforeFirstRecord(rec *v0_1.Record) error {
+	if t.probe != nil || rec.GetRecipient().GetKind() != decode.RecipientPerson || rec.GetEmail() == "" {
+		return nil
+	}
+	m := t.Console.Manifest()
+	if m == nil || m.GetOnForget().GetValue() != decode.OnForgetUnlink || !slices.Contains(m.Identity, decode.IdentityEmail) {
+		return nil
+	}
+	key := keyMapOf(m).person
+	if key == "" || t.Console.AccountNoted(rec.Email) {
+		return nil
+	}
+	maker, ok := t.Driver.(AccountMaker)
+	if !ok {
+		return errNoAccountMaker
+	}
+	if err := t.madeByHand(maker, rec.Recipient, rec.Email, key); err != nil {
+		if t.Ctx.Err() != nil {
+			return err
+		}
+		return fmt.Errorf("the driver could not make an account by hand for the person %s, which the manifest's on_forget unlink asks for before the person's first record: %w", rec.Recipient.GetId(), err)
+	}
+	return nil
+}
+
+// trySignInAlone tries the person's own sign-in without the act a switch allows, with the
+// driver's own check where it offers one and with a fresh try of the act where it does not,
+// for a driver whose access through the key is the sign-in itself.
+func (t *T) trySignInAlone(checker AccessChecker, r *v0_1.Recipient, email, key string) (bool, error) {
+	if s, ok := t.Driver.(SignInChecker); ok {
+		worked, err := s.TrySignIn(t.Ctx, r, email, key)
+		if !errors.Is(err, ErrNoSignInCheck) {
+			return worked, err
+		}
+	}
+	return checker.TryAccess(t.Ctx, r, email, key, true)
+}
+
+// madeByHand asks the driver for the account of a person and notes that the email address
+// has one, so that the suite asks no second time.
+func (t *T) madeByHand(maker AccountMaker, r *v0_1.Recipient, email, key string) error {
+	t.Console.NoteAccount(email)
+	return maker.MakeAccount(t.Ctx, r, email, key)
+}
+
+// withoutAccount notes that a person with the email address is to have no account, so that the
+// suite asks the driver for none before the person's first record.
+func (t *T) withoutAccount(email string) { t.Console.NoteAccount(email) }
+
 // onSwitch is an entry of a switch that is on, and offSwitch one that is off.
 func onSwitch(key string) *v0_1.Entry {
 	g := true

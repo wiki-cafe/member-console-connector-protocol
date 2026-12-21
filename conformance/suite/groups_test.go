@@ -10,6 +10,13 @@ import (
 // runGroup runs the cases of one group against the reference connector under a
 // transport, and fails the test for each case that does not pass or is skipped for a
 // reason other than a case that is about the other transport.
+// skipIsExpected says whether a skipped case is one the reference connector skips: a case about
+// the other transport, and the case of a connector that keeps `unlink`, which the reference
+// connector, declaring `delete`, is not held to.
+func skipIsExpected(message string) bool {
+	return strings.Contains(message, "the case is about") || strings.Contains(message, "the manifest declares on_forget delete")
+}
+
 func runGroup(t *testing.T, transport, group string) {
 	t.Helper()
 	// The cases of five minutes are run by TestTheProgramExitsZeroAgainstTheReferenceConnector.
@@ -21,7 +28,7 @@ func runGroup(t *testing.T, transport, group string) {
 		switch r.Outcome {
 		case Passed:
 		case Skipped:
-			if !strings.Contains(r.Message, "the case is about") {
+			if !skipIsExpected(r.Message) {
 				t.Errorf("%s was skipped: %s", r.ID, r.Message)
 			}
 		default:

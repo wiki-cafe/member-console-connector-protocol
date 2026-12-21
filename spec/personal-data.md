@@ -26,9 +26,10 @@ a person:
 | `OidcSubject` | `iss`, `sub` |
 
 `email` and `oidc_subject` are the two identity items a manifest may declare
-(`manifest.md`). A record for a person carries exactly the items its connection's
-approved manifest declares, and no other personal data. A person's record carries no
-display name, no address and no other item in this version.
+(`manifest.md`). A record for a person carries the items its connection's approved
+manifest declares, `email` only as `manifest.md` allows ("The identity items"), and no
+other personal data. A person's record carries no display name, no address and no other
+item in this version.
 
 A check of this repository fails a definition that adds a field of either kind without
 the mark. The helpers carry a mask generated from the definition that lists the marked
@@ -57,6 +58,10 @@ one of:
   in a field that names one;
 - in the version that defines lifecycle requests, a lifecycle state that the
   connection's approved manifest declares.
+
+None of these values is a link or a secret by which a person first signs in to an account
+the connector made ("An account a connector makes" in `obligations.md`): a connector sends
+none in this version.
 
 A manifest's provider key, key names, step identifiers, labels and sentences are chosen
 by the application and read and approved by an operator (`manifest.md`). A console

@@ -17,6 +17,9 @@ import (
 
 const accessCase = "connector-obligations/switch-off-ends-the-recipients-access"
 
+// repeatedOffCase pushes the record that turns a switch off twice before the one that turns it on.
+const repeatedOffCase = "connector-obligations/repeated-off-record-leaves-the-own-sign-in-working"
+
 // The drivers below are the author's mistakes, which the case catches: it checks an author's
 // mistake and not a driver that lies.
 type (
@@ -30,7 +33,13 @@ type (
 	onlyKept struct{ *fixture.Connector }
 	// countsNothing counts 0 whatever the application holds.
 	countsNothing struct{ *fixture.Connector }
+	// cannotReplaceSecrets cannot replace the account's own secret.
+	cannotReplaceSecrets struct{ *fixture.Connector }
 )
+
+func (cannotReplaceSecrets) ReplaceSecret(context.Context, *v0_1.Recipient, string, string) (string, error) {
+	return "", errors.New("the case could not be run: the driver program cannot replace the secret")
+}
 
 func (alwaysNo) TryAccess(context.Context, *v0_1.Recipient, string, string, bool) (bool, error) {
 	return false, nil
@@ -248,8 +257,8 @@ func TestTheAccessCaseKeepsTheOtherSwitchesOfTheKindOn(t *testing.T) {
 	if res.Outcome != Passed {
 		t.Fatalf("%s: %s", res.Outcome, res.Message)
 	}
-	if watch.tries != 5 {
-		t.Errorf("%d tries, want 5", watch.tries)
+	if watch.tries != 8 {
+		t.Errorf("%d tries, want 8", watch.tries)
 	}
 }
 
@@ -306,4 +315,242 @@ func TestASwitchThatComesBackOnMustLetTheRecipientSignInAgain(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A connector that holds the person's sign-in shut by a lock it keeps in its own store ends
+// the access while the switch is off and lets it come back, and answers every record as a
+// correct one does; the loss of its store between going off and coming back on takes the lock
+// with it, and the person signs in with the switch off. The case fails it there, under each
+// transport.
+func TestALockKeptOnlyInTheConnectorsStoreFailsTheAccessCaseAfterALostStore(t *testing.T) {
+	for _, tr := range []string{Push, Pull} {
+		t.Run(tr, func(t *testing.T) {
+			t.Parallel()
+			res := runCaseWith(t, tr, accessCase, fixture.Faults{KeepsTheLockOfASwitchThatIsOffInItsStore: true}, nil)
+			if res.Outcome != Failed || !strings.Contains(res.Message, "lost its store while the switch") ||
+				!strings.Contains(res.Message, "worked") || res.MessageSent == "" {
+				t.Errorf("%s: %s", res.Outcome, res.Message)
+			}
+		})
+	}
+}
+
+// A connector that writes back, when the switch comes on, the password it saved in the
+// application's row when the switch went off passes the round with the lost store and fails
+// the one in which the driver replaced the account's secret meanwhile, with the reason.
+func TestASecretWrittenBackOverTheOneTheDriverReplacedFailsTheAccessCase(t *testing.T) {
+	for _, tr := range []string{Push, Pull} {
+		t.Run(tr, func(t *testing.T) {
+			t.Parallel()
+			res := runCaseWith(t, tr, accessCase, fixture.Faults{RestoresThePasswordItSavedWhenASwitchComesBackOn: true}, nil)
+			if res.Outcome != Failed || !strings.Contains(res.Message, "replaced the account's own secret") ||
+				!strings.Contains(res.Message, "no longer worked") || res.MessageSent == "" {
+				t.Errorf("%s: %s", res.Outcome, res.Message)
+			}
+		})
+	}
+}
+
+// A connector that answers applied to the second record that turns a switch off and closes
+// nothing fails the try with the old secret that comes before the replacement, and fails it
+// there and not after the replacement.
+func TestASwitchThatGoesOffASecondTimeAndClosesNothingFailsTheTryBeforeTheReplacement(t *testing.T) {
+	for _, tr := range []string{Push, Pull} {
+		t.Run(tr, func(t *testing.T) {
+			t.Parallel()
+			cfg, o, conn := startReference(t, tr, func(got string) bool { return got == accessCase }, fixture.Faults{ClosesNothingTheSecondTimeASwitchGoesOff: true})
+			driver := &replacementSpy{Connector: conn}
+			o.Driver = driver
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+			defer cancel()
+			rep, err := Run(ctx, cfg, o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res := rep.Results[0]
+			if res.Outcome != Failed || !strings.Contains(res.Message, "a second time, and the driver's try by a fresh sign-in with the secret it kept still worked") || res.MessageSent == "" {
+				t.Errorf("%s: %s", res.Outcome, res.Message)
+			}
+			// The failing try came before the replacement: the first kind to go through the second
+			// round never reached it.
+			if driver.replaced != 0 {
+				t.Errorf("the secret was replaced %d times after a try that failed the case", driver.replaced)
+			}
+		})
+	}
+}
+
+// replacementSpy counts the replacements the case asks for.
+type replacementSpy struct {
+	*fixture.Connector
+	replaced int
+}
+
+func (d *replacementSpy) ReplaceSecret(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	d.replaced++
+	return d.Connector.ReplaceSecret(ctx, r, email, key)
+}
+
+// A connector that replaces the password when a switch goes off and keeps the old one in a
+// copy in its own store, which it writes back when the switch comes on, passes while the copy
+// is there and fails the round that comes back on after the connector lost its store, with
+// the sign-in that no longer worked.
+func TestAPasswordCopiedIntoTheConnectorsStoreFailsTheRoundAfterALostStore(t *testing.T) {
+	for _, tr := range []string{Push, Pull} {
+		t.Run(tr, func(t *testing.T) {
+			t.Parallel()
+			res := runCaseWith(t, tr, accessCase, fixture.Faults{KeepsACopyOfThePasswordInItsStore: true}, nil)
+			if res.Outcome != Failed || !strings.Contains(res.Message, "that turns the switch") ||
+				!strings.Contains(res.Message, "on again for the person") || !strings.Contains(res.Message, "after it lost its store while the switch was off") ||
+				!strings.Contains(res.Message, "no longer worked") || res.MessageSent == "" {
+				t.Errorf("%s: %s", res.Outcome, res.Message)
+			}
+		})
+	}
+}
+
+// A driver that cannot replace the account's secret fails the case, as one that lacks the
+// request does, with a message that names it; neither is skipped.
+func TestADriverThatCannotReplaceTheSecretFailsTheAccessCase(t *testing.T) {
+	res := runCaseWith(t, Push, accessCase, fixture.Faults{}, func(c *fixture.Connector) Driver { return cannotReplaceSecrets{c} })
+	if res.Outcome != Failed || !strings.Contains(res.Message, "cannot replace the secret") {
+		t.Errorf("%s: %s", res.Outcome, res.Message)
+	}
+	res = runCaseWith(t, Push, accessCase, fixture.Faults{}, func(c *fixture.Connector) Driver {
+		return withoutSecretReplacer{Driver: c, AccessChecker: c, HeldCounter: c}
+	})
+	if res.Outcome != Failed || !strings.Contains(res.Message, "replace-secret") {
+		t.Errorf("a driver with no such request: %s: %s", res.Outcome, res.Message)
+	}
+}
+
+// noSecretToReplace is a driver for which no act of the administrator or the person gives the
+// account a secret the application accepts, as for an account bound to the person's provider
+// identity.
+type noSecretToReplace struct{ *fixture.Connector }
+
+func (noSecretToReplace) ReplaceSecret(context.Context, *v0_1.Recipient, string, string) (string, error) {
+	return SecretNone, nil
+}
+
+// A driver that answers none still has the second round's tries made with the old secret, and
+// the report notes, in the suite's own words, that the secret was not replaced; the case passes
+// and the core is not affected. A driver that answers done passes with no note about it.
+func TestADriverThatReplacesNoSecretPassesTheAccessCaseWithANote(t *testing.T) {
+	for _, tr := range []string{Push, Pull} {
+		t.Run(tr, func(t *testing.T) {
+			t.Parallel()
+			for _, faults := range []fixture.Faults{{}, {RestoresThePasswordItSavedWhenASwitchComesBackOn: true}} {
+				res := runCaseWith(t, tr, accessCase, faults, func(c *fixture.Connector) Driver { return noSecretToReplace{c} })
+				if res.Outcome != Passed {
+					t.Fatalf("%+v: %s: %s", faults, res.Outcome, res.Message)
+				}
+				if !strings.Contains(res.Note, "the secret was not replaced: the driver answered none to replace-secret") ||
+					strings.Contains(res.Note, "secret-") {
+					t.Errorf("%+v: the note is %q", faults, res.Note)
+				}
+			}
+			if res := runCaseWith(t, tr, accessCase, fixture.Faults{}, nil); res.Outcome != Passed || res.Note != "" {
+				t.Errorf("a driver that replaces the secret: %s: %q: %s", res.Outcome, res.Note, res.Message)
+			}
+		})
+	}
+}
+
+// A driver that answers none to try-other-access leaves the other way in out, and the report
+// notes it.
+func TestAnAccessCaseThatLeftTheOtherWayInOutSaysSo(t *testing.T) {
+	res := runCaseWith(t, Push, accessCase, fixture.Faults{}, func(c *fixture.Connector) Driver { return otherNone{c} })
+	if res.Outcome != Passed || !strings.Contains(res.Note, "the other way in was not tried: the driver answered none to try-other-access") {
+		t.Errorf("%s: %q: %s", res.Outcome, res.Note, res.Message)
+	}
+}
+
+// withoutSecretReplacer offers what the case asks of the driver before it asks for the
+// replacement of the secret, and not the replacement.
+type withoutSecretReplacer struct {
+	Driver
+	AccessChecker
+	HeldCounter
+}
+
+// A connector that ends the sign-in and the sessions of a switch that goes off and leaves a
+// feed client's password working answers every record as a correct one does, and the driver's
+// try with the other way in it opened shows it, under each transport.
+func TestAFeedClientPasswordThatWorksWithTheSwitchOffFailsTheAccessCase(t *testing.T) {
+	for _, tr := range []string{Push, Pull} {
+		t.Run(tr, func(t *testing.T) {
+			t.Parallel()
+			res := runCaseWith(t, tr, accessCase, fixture.Faults{KeepsTheFeedClientPasswordOfASwitchThatIsOff: true}, nil)
+			if res.Outcome != Failed || !strings.Contains(res.Message, "with the other way in it kept") ||
+				!strings.Contains(res.Message, "still worked") || res.MessageSent == "" {
+				t.Errorf("%s: %s", res.Outcome, res.Message)
+			}
+		})
+	}
+}
+
+// otherNone is a driver whose application issues no way in beside the sign-in and the
+// sessions, and otherNeverWorks one whose own other way in does not work while the switch
+// is on.
+type (
+	otherNone       struct{ *fixture.Connector }
+	otherNeverWorks struct{ *fixture.Connector }
+	otherGoesNone   struct {
+		*fixture.Connector
+		tries int
+	}
+)
+
+func (otherNone) TryOtherAccess(context.Context, *v0_1.Recipient, string, string) (string, error) {
+	return OtherNone, nil
+}
+func (otherNeverWorks) TryOtherAccess(context.Context, *v0_1.Recipient, string, string) (string, error) {
+	return OtherRefused, nil
+}
+
+// TryOtherAccess works once and then says the application issues none, which is no answer
+// to a way in that was opened.
+func (d *otherGoesNone) TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	d.tries++
+	if d.tries == 1 {
+		return d.Connector.TryOtherAccess(ctx, r, email, key)
+	}
+	return OtherNone, nil
+}
+
+// A driver whose application issues no other way in leaves that try out, and passes a
+// connector that would fail it; a driver whose own way in does not work while the switch is
+// on, or that says none after it opened one, fails the case; a driver that cannot try it
+// fails the case and is never skipped.
+func TestTheOtherWaysInAreHeldToTheDriversOwnAnswers(t *testing.T) {
+	res := runCaseWith(t, Push, accessCase, fixture.Faults{KeepsTheFeedClientPasswordOfASwitchThatIsOff: true}, func(c *fixture.Connector) Driver { return otherNone{c} })
+	if res.Outcome != Passed {
+		t.Errorf("a driver whose application issues no other way in: %s: %s", res.Outcome, res.Message)
+	}
+	for _, tc := range []struct {
+		name   string
+		driver func(*fixture.Connector) Driver
+		want   string
+	}{
+		{"never works", func(c *fixture.Connector) Driver { return otherNeverWorks{c} }, "the driver's try with the other way in it kept"},
+		{"says none after opening one", func(c *fixture.Connector) Driver { return &otherGoesNone{Connector: c} }, "answered none"},
+		{"cannot try", func(c *fixture.Connector) Driver {
+			return withoutOtherAccess{Driver: c, AccessChecker: c, HeldCounter: c, SecretReplacer: c}
+		}, "cannot try the other ways in"},
+	} {
+		res := runCaseWith(t, Push, accessCase, fixture.Faults{}, tc.driver)
+		if res.Outcome != Failed || !strings.Contains(res.Message, tc.want) {
+			t.Errorf("%s: %s: %s", tc.name, res.Outcome, res.Message)
+		}
+	}
+}
+
+// withoutOtherAccess offers what the case asks of the driver before it asks for the other
+// ways in.
+type withoutOtherAccess struct {
+	Driver
+	AccessChecker
+	HeldCounter
+	SecretReplacer
 }

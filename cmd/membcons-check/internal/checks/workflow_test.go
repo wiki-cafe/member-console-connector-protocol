@@ -59,10 +59,13 @@ func TestStepProblemsFindsAStepThatCannotFail(t *testing.T) {
 	}
 }
 
-// The workflow runs the commands of task 3.6 and fails the build on each: every
-// step is a plain command, none is allowed to fail, and none is conditional.
+// The workflows ci.yaml and sidecar.yaml run the commands of task 3.6 and fail
+// the build on each: every step is a plain command, none is allowed to fail, and
+// none is conditional. The sidecar's tests are a workflow of their own only to
+// stay inside the forge's time limit, so that workflow runs on the same events.
 func TestWorkflowRunsEveryCheck(t *testing.T) {
-	var wf struct {
+	type workflow struct {
+		When  any `yaml:"when"`
 		Steps map[string]struct {
 			Commands    []string          `yaml:"commands"`
 			Environment map[string]string `yaml:"environment"`
@@ -70,26 +73,35 @@ func TestWorkflowRunsEveryCheck(t *testing.T) {
 			When        any               `yaml:"when"`
 		} `yaml:"steps"`
 	}
-	if err := yaml.Unmarshal(realFile(t, ".woodpecker/ci.yaml"), &wf); err != nil {
+	var ci, sidecar workflow
+	if err := yaml.Unmarshal(realFile(t, ".woodpecker/ci.yaml"), &ci); err != nil {
 		t.Fatal(err)
+	}
+	if err := yaml.Unmarshal(realFile(t, ".woodpecker/sidecar.yaml"), &sidecar); err != nil {
+		t.Fatal(err)
+	}
+	if ci.When == nil || !reflect.DeepEqual(sidecar.When, ci.When) {
+		t.Errorf("sidecar.yaml runs on %v, ci.yaml on %v, want the same events", sidecar.When, ci.When)
 	}
 	var runs []string
 	var tests []string
 	rootAlone := false
-	for name, s := range wf.Steps {
-		if s.Failure != "" || s.When != nil {
-			t.Errorf("step %q can pass without running", name)
-		}
-		dir := ""
-		for _, c := range s.Commands {
-			runs = append(runs, c)
-			if d, ok := strings.CutPrefix(c, "cd "); ok {
-				dir = strings.TrimSpace(d)
+	for file, wf := range map[string]workflow{"ci.yaml": ci, "sidecar.yaml": sidecar} {
+		for name, s := range wf.Steps {
+			if s.Failure != "" || s.When != nil {
+				t.Errorf("step %q of %s can pass without running", name, file)
 			}
-			if strings.Contains(c, "go test ./...") {
-				tests = append(tests, dir)
-				if dir == "" && s.Environment["GOWORK"] == "off" {
-					rootAlone = true
+			dir := ""
+			for _, c := range s.Commands {
+				runs = append(runs, c)
+				if d, ok := strings.CutPrefix(c, "cd "); ok {
+					dir = strings.TrimSpace(d)
+				}
+				if strings.Contains(c, "go test ./...") {
+					tests = append(tests, dir)
+					if dir == "" && s.Environment["GOWORK"] == "off" {
+						rootAlone = true
+					}
 				}
 			}
 		}

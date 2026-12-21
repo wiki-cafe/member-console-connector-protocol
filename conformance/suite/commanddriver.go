@@ -53,7 +53,9 @@ const DefaultDriverTimeout = 5 * time.Minute
 //	program VERB [-- VALUE...]
 //
 // The verbs are restart, lose-store, give-code, show-code, refuse-entry, allow-entries,
-// switch-off, make-account, count-held, open-access and try-access. A code goes to the program on its standard input, one line,
+// switch-off, make-account, count-held, open-access, try-access, try-sign-in,
+// try-other-access, replace-secret and account-state. A code goes to the program on its
+// standard input, one line,
 // and never in its arguments, which other processes can read. The program exits 0 when
 // it did what was asked, 3 when it cannot, 4 when the connector refused the code (give-code
 // alone) and 64 when it does not know the verb; any other status is a failure of the
@@ -177,10 +179,11 @@ func (w *headWriter) Write(p []byte) (int, error) {
 // call runs the program for one request and returns what it printed on standard output.
 // stdin is the program's standard input, which is empty for every verb but give-code.
 func (d *commandDriver) call(ctx context.Context, stdin, verb string, values ...string) (string, error) {
-	// Only show-code, count-held and try-access print anything the suite reads; for every
-	// other verb standard output goes to the null device, so that a program that prints,
-	// and a connector it started that still holds the output, cost nothing.
-	reads := verb == "show-code" || verb == "count-held" || verb == "try-access"
+	// Only show-code, count-held, try-access, try-sign-in, try-other-access, replace-secret
+	// and account-state, seven verbs, print anything the suite reads; for every other verb
+	// standard output goes to the null device, so that a program that prints, and a connector
+	// it started that still holds the output, cost nothing.
+	reads := verb == "show-code" || verb == "count-held" || verb == "try-access" || verb == "try-other-access" || verb == "try-sign-in" || verb == "replace-secret" || verb == "account-state"
 	argv := []string{verb}
 	if len(values) > 0 {
 		argv = append(argv, "--")
@@ -238,7 +241,9 @@ func (d *commandDriver) call(ctx context.Context, stdin, verb string, values ...
 			f.refused = true
 			return "", f
 		case code == driverUnknown:
-			return "", say("does not know the request %q (exit status %d)", verb, code)
+			f := say("does not know the request %q (exit status %d)", verb, code)
+			f.unknown = true
+			return "", f
 		case code < 0:
 			return "", say("was ended by a signal on %q: %v", verb, exit)
 		default:
@@ -254,10 +259,10 @@ func (d *commandDriver) call(ctx context.Context, stdin, verb string, values ...
 }
 
 // driverFailure is a request the program did not carry out. cannot is set for its exit
-// status 3 and refused for 4 on give-code.
+// status 3, refused for 4 on give-code and unknown for 64.
 type driverFailure struct {
-	msg             string
-	cannot, refused bool
+	msg                      string
+	cannot, refused, unknown bool
 }
 
 func (f *driverFailure) Error() string { return f.msg }
@@ -354,6 +359,93 @@ func (d *commandDriver) CountHeld(ctx context.Context, r *v0_1.Recipient, email,
 		return 0, errors.New(d.secrets.cut(fmt.Sprintf("the case could not be run: the driver program printed %q for count-held, which asks for one line holding a whole number", shown)))
 	}
 	return int64(n), nil
+}
+
+// TrySignIn asks the program to sign in anew with the secret it kept and nothing else, and
+// reads one line, yes or no. A program that does not know the request, which exits 64, offers
+// no such check, and the case then tries a fresh sign-in through TryAccess.
+func (d *commandDriver) TrySignIn(ctx context.Context, r *v0_1.Recipient, email, key string) (bool, error) {
+	out, err := d.call(ctx, "", "try-sign-in", r.GetKind(), r.GetId(), email, key)
+	if err != nil {
+		var f *driverFailure
+		if errors.As(err, &f) && f.unknown {
+			return false, fmt.Errorf("%w: %w", ErrNoSignInCheck, err)
+		}
+		return false, cannotRun(err)
+	}
+	switch strings.TrimSuffix(strings.TrimSuffix(out, "\n"), "\r") {
+	case "yes":
+		return true, nil
+	case "no":
+		return false, nil
+	}
+	// What the program printed instead may be the secret it kept, so the report says how much
+	// it printed and not what.
+	lines := strings.Count(out, "\n")
+	if out != "" && !strings.HasSuffix(out, "\n") {
+		lines++
+	}
+	return false, fmt.Errorf("the case could not be run: the driver program printed %d bytes on %d lines for try-sign-in, which asks for one line, yes or no", len(out), lines)
+}
+
+// TryOtherAccess asks the program to try the act the key allows with the other way in it
+// kept, and reads one line: yes, no or none.
+func (d *commandDriver) TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	out, err := d.call(ctx, "", "try-other-access", r.GetKind(), r.GetId(), email, key)
+	if err != nil {
+		return "", cannotRun(err)
+	}
+	switch got := strings.TrimSuffix(strings.TrimSuffix(out, "\n"), "\r"); got {
+	case OtherWorked, OtherRefused, OtherNone:
+		return got, nil
+	}
+	// What the program printed instead may be the credential it kept, so the report says how
+	// much it printed and not what.
+	lines := strings.Count(out, "\n")
+	if out != "" && !strings.HasSuffix(out, "\n") {
+		lines++
+	}
+	return "", fmt.Errorf("the case could not be run: the driver program printed %d bytes on %d lines for try-other-access, which asks for one line, yes, no or none", len(out), lines)
+}
+
+// AccountState asks the program what the application holds of the account it noted, and
+// reads one line: gone, identified or anonymous.
+func (d *commandDriver) AccountState(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	out, err := d.call(ctx, "", "account-state", r.GetKind(), r.GetId(), email, key)
+	if err != nil {
+		return "", cannotRun(err)
+	}
+	switch got := strings.TrimSuffix(strings.TrimSuffix(out, "\n"), "\r"); got {
+	case AccountGone, AccountIdentified, AccountAnonymous:
+		return got, nil
+	}
+	shown := strings.TrimSpace(out)
+	if len(shown) > 80 {
+		shown = shown[:80] + "..."
+	}
+	return "", errors.New(d.secrets.cut(fmt.Sprintf("the case could not be run: the driver program printed %q for account-state, which asks for one line, gone, identified or anonymous", shown)))
+}
+
+// ReplaceSecret asks the program to replace the account's own secret as the application's
+// administrator or the person replaces it and keep the new one, and reads one line: done, or
+// none when no act of the administrator or the person gives the account a secret the
+// application accepts at sign-in.
+func (d *commandDriver) ReplaceSecret(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	out, err := d.call(ctx, "", "replace-secret", r.GetKind(), r.GetId(), email, key)
+	if err != nil {
+		return "", cannotRun(err)
+	}
+	switch got := strings.TrimSuffix(strings.TrimSuffix(out, "\n"), "\r"); got {
+	case SecretReplaced, SecretNone:
+		return got, nil
+	}
+	// What the program printed instead may be the secret it set, so the report says how much
+	// it printed and not what.
+	lines := strings.Count(out, "\n")
+	if out != "" && !strings.HasSuffix(out, "\n") {
+		lines++
+	}
+	return "", fmt.Errorf("the case could not be run: the driver program printed %d bytes on %d lines for replace-secret, which asks for one line, done or none", len(out), lines)
 }
 
 func (d *commandDriver) OpenAccess(ctx context.Context, r *v0_1.Recipient, email, key string) error {

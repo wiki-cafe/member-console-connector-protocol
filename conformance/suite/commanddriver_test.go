@@ -194,12 +194,13 @@ func TestTheProgramsExitStatusSaysWhatHappened(t *testing.T) {
 		"count-held":    func(d *commandDriver) error { _, err := d.CountHeld(ctx, r, "e", "k"); return err },
 		"open-access":   func(d *commandDriver) error { return d.OpenAccess(ctx, r, "e", "k") },
 		"try-access":    func(d *commandDriver) error { _, err := d.TryAccess(ctx, r, "e", "k", true); return err },
+		"try-sign-in":   func(d *commandDriver) error { _, err := d.TrySignIn(ctx, r, "e", "k"); return err },
 		"show-code":     func(d *commandDriver) error { _, err := d.ShowCode(ctx); return err },
 	}
 	for verb, run := range requests {
 		t.Run(verb, func(t *testing.T) {
 			d, dir := recorded(t)
-			put(t, dir, "out", map[bool]string{true: "yes\n", false: "1\n"}[verb == "try-access"])
+			put(t, dir, "out", map[bool]string{true: "yes\n", false: "1\n"}[verb == "try-access" || verb == "try-sign-in"])
 			if err := run(d); err != nil {
 				t.Fatalf("exit 0: %v", err)
 			}
@@ -266,6 +267,63 @@ func TestACountThatIsNotOneWholeNumberFailsTheCase(t *testing.T) {
 		if err != nil && (errors.Is(err, ErrNotApplicable) || !strings.HasPrefix(err.Error(), "the case could not be run")) {
 			t.Errorf("%q: %v", tc.out, err)
 		}
+	}
+}
+
+// replace-secret answers done or none, on one line; anything else may be the secret it set and
+// is left out of the failure.
+func TestAReplaceSecretThatPrintsNeitherDoneNorNoneFailsTheCase(t *testing.T) {
+	r := &v0_1.Recipient{Kind: "person", Id: "p"}
+	for _, tc := range []struct {
+		out  string
+		want string
+		ok   bool
+	}{
+		{"done\n", SecretReplaced, true}, {"none\n", SecretNone, true}, {"done", SecretReplaced, true}, {"none\r\n", SecretNone, true},
+		{"", "", false}, {"\n", "", false}, {"set\n", "", false}, {"hunter2\n", "", false}, {"done\nnone\n", "", false},
+	} {
+		d, dir := recorded(t)
+		put(t, dir, "out", tc.out)
+		got, err := d.ReplaceSecret(context.Background(), r, "e", "k")
+		if (err == nil) != tc.ok || got != tc.want {
+			t.Errorf("%q: %q, %v", tc.out, got, err)
+		}
+		if err != nil && (errors.Is(err, ErrNotApplicable) || !strings.HasPrefix(err.Error(), "the case could not be run") || strings.Contains(err.Error(), "hunter2")) {
+			t.Errorf("%q: %v", tc.out, err)
+		}
+	}
+}
+
+// try-sign-in answers yes or no on one line, and a program that does not know it, which exits
+// 64, offers no check of the sign-in alone: the driver says so with ErrNoSignInCheck and the
+// case uses a fresh try of the act. Anything else printed may be the secret and is left out of
+// the failure.
+func TestATrySignInThatPrintsNeitherYesNorNoFailsTheCaseAndOneThatIsUnknownIsLeftOut(t *testing.T) {
+	ctx := context.Background()
+	r := &v0_1.Recipient{Kind: "person", Id: "p"}
+	for _, tc := range []struct {
+		out  string
+		want bool
+		ok   bool
+	}{{"yes\n", true, true}, {"no\n", false, true}, {"no", false, true}, {"", false, false}, {"maybe\n", false, false}, {"hunter2\n", false, false}, {"yes\nno\n", false, false}} {
+		d, dir := recorded(t)
+		put(t, dir, "out", tc.out)
+		got, err := d.TrySignIn(ctx, r, "e", "k")
+		if (err == nil) != tc.ok || got != tc.want {
+			t.Errorf("%q: %v, %v", tc.out, got, err)
+		}
+		if err != nil && (errors.Is(err, ErrNoSignInCheck) || strings.Contains(err.Error(), "hunter2") || !strings.HasPrefix(err.Error(), "the case could not be run")) {
+			t.Errorf("%q: %v", tc.out, err)
+		}
+	}
+	d, dir := recorded(t)
+	put(t, dir, "exit", "64")
+	if _, err := d.TrySignIn(ctx, r, "e", "k"); !errors.Is(err, ErrNoSignInCheck) {
+		t.Errorf("a program that does not know try-sign-in: %v", err)
+	}
+	put(t, dir, "exit", "3")
+	if _, err := d.TrySignIn(ctx, r, "e", "k"); err == nil || errors.Is(err, ErrNoSignInCheck) || !strings.HasPrefix(err.Error(), "the case could not be run") {
+		t.Errorf("a program that cannot sign in: %v", err)
 	}
 }
 
@@ -402,8 +460,8 @@ func TestADriverThatIsNotThereIsRefusedBeforeTheRun(t *testing.T) {
 	}
 }
 
-// The template is a driver that does nothing: each of its verbs says it is not written
-// and exits 3, and a verb it does not know exits 64.
+// The template is a driver that does nothing: each of its verbs but the optional try-sign-in
+// says it is not written and exits 3, and a verb it does not know exits 64.
 func TestTheTemplateDriverExitsThreeForEveryVerbAndSixtyFourForOthers(t *testing.T) {
 	needSh(t)
 	path, err := filepath.Abs(filepath.Join("..", "driver", "driver.sh"))
@@ -444,6 +502,11 @@ func TestTheTemplateDriverExitsThreeForEveryVerbAndSixtyFourForOthers(t *testing
 			t.Errorf("%v: exit %d, %q", args, code, out)
 		}
 	}
+	// try-sign-in is optional, and the template leaves it out: exit 64 makes the suite ask
+	// try-access with a fresh sign-in.
+	if code, _ := run("try-sign-in", "--", "person", "p1", "p1@example.invalid", "app_editing"); code != 64 {
+		t.Errorf("try-sign-in: exit %d, want 64", code)
+	}
 	if code, out := run("no-such-verb"); code != 64 || !strings.Contains(out, "no-such-verb") {
 		t.Errorf("an unknown verb: exit %d, %q", code, out)
 	}
@@ -459,7 +522,7 @@ func TestTheTemplateNamesEveryVerbTheSuiteSends(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, verb := range []string{"restart", "lose-store", "give-code", "show-code", "refuse-entry", "allow-entries", "switch-off", "make-account", "count-held", "open-access", "try-access"} {
+	for _, verb := range []string{"restart", "lose-store", "give-code", "show-code", "refuse-entry", "allow-entries", "switch-off", "make-account", "count-held", "open-access", "try-access", "try-sign-in", "try-other-access", "replace-secret", "account-state"} {
 		if !strings.Contains(string(raw), "\n"+verb+")\n") {
 			t.Errorf("the template has no branch for %s", verb)
 		}

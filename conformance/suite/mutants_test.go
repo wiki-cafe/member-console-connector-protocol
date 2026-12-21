@@ -356,11 +356,97 @@ var mutantRows = []mutantRow{
 	},
 	{
 		name: "makes again after losing its store", faults: fixture.Faults{MakesAgainAfterLostStore: true}, groups: true,
-		push: []string{"connector-obligations/lost-store-reads-every-record-and-makes-nothing-twice"},
+		// The access case loses the connector's store, and the connector then makes again an
+		// account for every record that links one, so that the case of an account made by hand,
+		// which runs later in the group, finds a second account beside the one it made.
+		push: []string{
+			"connector-obligations/lost-store-reads-every-record-and-makes-nothing-twice",
+			"connector-obligations/off-only-record-links-no-account",
+		},
 	},
 	{
 		name: "keeps a marker for a switch that is off", faults: fixture.Faults{KeepsAMarkerForASwitchThatIsOff: true}, groups: true,
 		push: []string{"connector-obligations/switch-off-ends-the-recipients-access"},
+	},
+	{
+		// The copy is gone once the access case loses the connector's store, so the person
+		// signs in to neither account of the cases of a forget, the second of which makes the
+		// account by hand and links it.
+		name: "keeps a copy of the password in its own store when a switch goes off", faults: fixture.Faults{KeepsACopyOfThePasswordInItsStore: true}, groups: true,
+		push: []string{
+			"connector-obligations/forget-gives-back-an-account-the-connection-did-not-make",
+			"connector-obligations/switch-off-ends-the-recipients-access",
+		},
+	},
+	{
+		// The manifest declares `delete`, so that the account the connection made, which this
+		// connector detaches too, is held where a forget deletes it.
+		name: "detaches an account it did not make when it forgets", faults: fixture.Faults{DetachesAnAccountItDidNotMakeOnForget: true}, groups: true,
+		push: []string{
+			"connector-obligations/forget-applies-the-declared-value-to-an-account-the-connection-made",
+			"connector-obligations/forget-gives-back-an-account-the-connection-did-not-make",
+		},
+	},
+	{
+		// Each case that gets an `unlinked` answer reads it for a next action.
+		name: "answers unlinked with the next action sign_in", faults: fixture.Faults{AnswersUnlinkedWithSignIn: true}, groups: true,
+		push: []string{
+			"connector-obligations/answer-before-any-applied-generation-carries-zero",
+			"connector-obligations/nothing-is-linked-without-something-held",
+			"connector-obligations/nothing-taken-out-for-lack-of-a-record",
+			"connector-obligations/off-only-record-links-no-account",
+			"connector-obligations/pending-link-never-lands-after-a-forget",
+		},
+	},
+	{
+		// The connector answers applied to the second record that turns a switch off and ends
+		// nothing: the try before the secret is replaced still works.
+		name: "answers applied to the second record that turns a switch off and closes nothing", faults: fixture.Faults{ClosesNothingTheSecondTimeASwitchGoesOff: true}, groups: true,
+		push: []string{"connector-obligations/switch-off-ends-the-recipients-access"},
+	},
+	{
+		// The connector marks the secret again only when its store says the switch is off
+		// already: the switch-off case, whose full read after a lost store carries the record
+		// out again with the note gone, marks nothing twice, and only the record that comes
+		// twice with the store kept shows it.
+		name: "marks a secret again only when its store says the switch is off already", faults: fixture.Faults{MarksAgainWhenItsStoreSaysTheSwitchIsOff: true}, groups: true,
+		push: []string{repeatedOffCase},
+	},
+	{
+		// The manifest declares `unlink` and the connector makes an account for a person who
+		// has none; every other case has the driver make the account the record links.
+		name: "declares unlink and makes an account for a person who has none", faults: fixture.Faults{DeclaresUnlinkAndMakesAccounts: true}, groups: true,
+		push: []string{"connector-obligations/connector-that-keeps-unlink-makes-no-account-for-a-person-with-none"},
+	},
+	{
+		name: "lifts the mark when a switch comes back on without copying its note", faults: fixture.Faults{LiftsTheMarkWithoutCopyingItsNote: true}, groups: true,
+		push: []string{"connector-obligations/forget-applies-the-declared-value-to-an-account-the-connection-made"},
+	},
+	{
+		name: "counts every account it links again after a lost store as made", faults: fixture.Faults{CountsEveryAccountItLinksAgainAsMade: true}, groups: true,
+		push: []string{"connector-obligations/forget-gives-back-an-account-the-connection-did-not-make"},
+	},
+	{
+		name: "notes as made an account whose mark it lifts", faults: fixture.Faults{NotesAsMadeAnAccountWhoseMarkItLifts: true}, groups: true,
+		push: []string{"connector-obligations/forget-gives-back-an-account-the-connection-did-not-make"},
+	},
+	{
+		name: "finds the account at a forget by its link and not by its mark", faults: fixture.Faults{FindsTheAccountAtAForgetByItsLinkAndNotByItsMark: true}, groups: true,
+		push: []string{"connector-obligations/forget-applies-the-declared-value-to-an-account-the-connection-made", "connector-obligations/forget-gives-back-an-account-the-connection-did-not-make"},
+	},
+	{
+		name: "drops its note of an account it made while its store is kept", faults: fixture.Faults{DropsTheNoteOfAnAccountItMadeWhileItsStoreIsKept: true}, groups: true,
+		push: []string{"connector-obligations/forget-applies-the-declared-value-to-an-account-the-connection-made"},
+	},
+	{
+		// The answer is `unlinked`, as a connector that keeps `unlink` gives, and the account an
+		// invitation waits for is held: the count fails it.
+		name: "declares unlink, answers unlinked and makes an account for a person who has none", faults: fixture.Faults{MakesAnAccountAndAnswersUnlinked: true}, groups: true,
+		push: []string{"connector-obligations/connector-that-keeps-unlink-makes-no-account-for-a-person-with-none"},
+	},
+	{
+		name: "marks a lock without whether it made the account", faults: fixture.Faults{LeavesOutOfTheMarkWhetherItMadeTheAccount: true}, groups: true,
+		push: []string{"connector-obligations/forget-applies-the-declared-value-to-an-account-the-connection-made"},
 	},
 	{
 		name: "ignores the timestamp tolerance", faults: fixture.Faults{IgnoresTimestampTolerance: true}, groups: true,
@@ -446,10 +532,13 @@ var mutantRows = []mutantRow{
 	{
 		name: "takes out accounts no record covers", faults: fixture.Faults{TakesOutUncoveredAccounts: true}, groups: true,
 		// It takes the accounts out as its read begins, so that the application holds none of
-		// what the connector made while the first page of the read after a lost store is held.
+		// what the connector made while the first page of the read after a lost store is held,
+		// and the account the access case needs once the switch comes back on is gone.
 		push: []string{
+			"connector-obligations/forget-gives-back-an-account-the-connection-did-not-make",
 			"connector-obligations/lost-store-reads-every-record-and-makes-nothing-twice",
 			"connector-obligations/nothing-taken-out-for-lack-of-a-record",
+			"connector-obligations/switch-off-ends-the-recipients-access",
 		},
 	},
 	{

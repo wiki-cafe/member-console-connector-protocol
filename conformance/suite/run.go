@@ -14,6 +14,8 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"regexp"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -56,6 +58,21 @@ type T struct {
 	probe *probeRun
 	// retryPatience is Options.retryPatience.
 	retryPatience time.Duration
+	// keyAnswered, when a test set it, is told which answer the key-ended cases gave and how
+	// many requests to its path they let through before it.
+	keyAnswered func(ans keyAnswer, letThrough int)
+	// caseNotes takes what a case that passes still tells the author, such as a round it left
+	// out, in the suite's own words; it is the case's Result.Note and may be nil.
+	caseNotes *[]string
+}
+
+// note adds to the note of a case that passes what it left out and why, so that a round a
+// case left out because the driver said it does not apply is not silent. The words are the
+// suite's own: nothing the driver printed goes into them.
+func (t *T) note(format string, args ...any) {
+	if t.caseNotes != nil {
+		*t.caseNotes = append(*t.caseNotes, fmt.Sprintf(format, args...))
+	}
 }
 
 // patienceForRetry is how long the case waits for a request it refused to come again,
@@ -104,10 +121,17 @@ type Options struct {
 	// Listener serves the console in place of the --listen address.
 	Listener net.Listener
 	Now      func() time.Time
+	// Progress takes a snapshot of the report, redacted as the final report is, when the
+	// run begins and after every case. An error from the first call ends the run before
+	// it pairs, and an error from a later one is written to Stderr and does not stop the
+	// run, since the report the run returns is written last. It may be nil.
+	Progress func(Report) error
 
 	// retryPatience is how long a case waits for a request it refused to be sent again;
 	// a test of the suite shortens it. It defaults to retryPatience.
 	retryPatience time.Duration
+	// keyAnswered is T.keyAnswered, for a test of the suite.
+	keyAnswered func(ans keyAnswer, letThrough int)
 }
 
 // scheduleRun is the longest the cases allow between the runs of a connector that sends
@@ -135,8 +159,10 @@ type pairingState struct {
 
 // Run plays the console toward one connector: it serves the console, pairs, runs
 // each group of the registry in order, and returns the report. A case that fails
-// does not stop its group or a later one. An error is returned only when the run
-// could not begin.
+// does not stop its group or a later one. Once ctx is cancelled no further case begins:
+// the case in flight, whatever it returned, and every later case are reported not_run,
+// and pairing that ctx cut short is not reported failed. An error is returned only when
+// the run could not begin.
 func Run(ctx context.Context, cfg Config, o Options) (Report, error) {
 	if err := cfg.Normalise(); err != nil {
 		return Report{}, err
@@ -181,13 +207,40 @@ func Run(ctx context.Context, cfg Config, o Options) (Report, error) {
 	} else if o.Stdin != nil {
 		in = bufio.NewReader(o.Stdin)
 	}
-	t := &T{Ctx: ctx, Config: cfg, Console: console, Driver: o.Driver, retryPatience: o.retryPatience}
+	t := &T{Ctx: ctx, Config: cfg, Console: console, Driver: o.Driver, retryPatience: o.retryPatience, keyAnswered: o.keyAnswered}
 	t.drive = func(caseID string) Driver { return stdinDriver{in: in, out: o.Stderr, caseID: caseID} }
 	if cmdDriver != nil {
 		t.Driver = nil
 		t.drive = func(caseID string) Driver { return cmdDriver.forCase(caseID) }
 	}
 	var secrets func() []string
+	rep := Report{Release: Release, ProtocolVersion: v0_1.Version, Transport: cfg.Transport}
+	rep.Revision, rep.RevisionModified = buildRevision(Release)
+	// snapshot is the report as it stands, redacted: the secrets are those held now, so a
+	// code shown for a later case is cut from the results of the cases before it too.
+	snapshot := func() Report {
+		r := rep
+		r.Results = append([]Result(nil), rep.Results...)
+		if m := console.Manifest(); m != nil {
+			r.ConnectorVersion = m.ProtocolVersion
+		}
+		var held []string
+		if secrets != nil {
+			held = secrets()
+		}
+		held = append(held, keyForms(console.PrivateKey())...)
+		for _, k := range console.RetiredKeys() {
+			held = append(held, keyForms(k)...)
+		}
+		r.Redact(held...)
+		r.Core = r.Verdict()
+		return r
+	}
+	if o.Progress != nil {
+		if err := o.Progress(snapshot()); err != nil {
+			return Report{}, fmt.Errorf("--report: %w", err)
+		}
+	}
 	var ps pairingState
 	switch cfg.Transport {
 	case Push:
@@ -230,11 +283,7 @@ func Run(ctx context.Context, cfg Config, o Options) (Report, error) {
 		}
 	}
 
-	rep := Report{Release: Release, ProtocolVersion: v0_1.Version, Transport: cfg.Transport}
-	if m := console.Manifest(); m != nil {
-		rep.ConnectorVersion = m.ProtocolVersion
-	}
-	if !ps.ok {
+	if !ps.ok && ctx.Err() == nil {
 		// Pairing is reported whatever the registry holds, so a connector that never
 		// answered does not pass a run in which no case needs it.
 		msg := "pairing did not succeed"
@@ -247,16 +296,95 @@ func Run(ctx context.Context, cfg Config, o Options) (Report, error) {
 		}
 		fmt.Fprintf(o.Stderr, "membcons-conformance: %s\n", msg)
 	}
-	for _, c := range o.Registry.Cases() {
-		rep.Results = append(rep.Results, runCase(t, c, ps))
+	end := func() {
+		rep.ended = true
+		rep.EndedAt = o.Now().UTC().Format(time.RFC3339)
 	}
-	held := append(secrets(), keyForms(console.PrivateKey())...)
-	for _, k := range console.RetiredKeys() {
-		held = append(held, keyForms(k)...)
+	warned := false
+	cases := o.Registry.Cases()
+	for i, c := range cases {
+		var res Result
+		if ctx.Err() != nil {
+			res = Result{ID: c.ID, Outcome: NotRun, Message: "the run was stopped before the case began"}
+		} else if res = runCase(t, c, ps); ctx.Err() != nil {
+			// A case that returns once the run was stopped may have failed for that
+			// reason alone, so it says nothing of the connector.
+			res = Result{ID: c.ID, Outcome: NotRun, Message: "the run was stopped while the case ran"}
+		}
+		rep.Results = append(rep.Results, res)
+		last := i == len(cases)-1
+		if last {
+			end()
+		}
+		// After a stop, the cases left are reported at once, and the file is written
+		// again when the last of them is.
+		if o.Progress != nil && (res.Outcome != NotRun || last) {
+			if err := o.Progress(snapshot()); err != nil && !warned {
+				warned = true
+				fmt.Fprintf(o.Stderr, "membcons-conformance: --report: %v; the report is written again when the run ends\n", err)
+			}
+		}
 	}
-	rep.Redact(held...)
-	return rep, nil
+	if !rep.ended {
+		end()
+	}
+	return snapshot(), nil
 }
+
+// buildRevision is the revision the suite was built from and whether its tree held
+// changes, for a release that is "development"; a released suite is named by its release
+// alone. The revision is the commit the build recorded (`vcs.revision`, written by `go build`
+// in a checkout). Where the build recorded none, as `go run` and `go test` do not, and the
+// main module's version is a pseudo-version, as `go install module@commit` leaves it, the
+// revision is the twelve digits of the commit the pseudo-version names, and the tree held
+// changes only when the version says `+dirty`. A build that recorded neither names none.
+func buildRevision(release string) (string, *bool) {
+	if release != "development" {
+		return "", nil
+	}
+	info, ok := readBuildInfo()
+	if !ok {
+		return "", nil
+	}
+	var rev string
+	var modified *bool
+	for _, s := range info.Settings {
+		switch s.Key {
+		case "vcs.revision":
+			rev = s.Value
+		case "vcs.modified":
+			m := s.Value == "true"
+			modified = &m
+		}
+	}
+	if rev == "" {
+		if r, dirty, ok := pseudoVersionRevision(info.Main.Version); ok {
+			rev, modified = r, &dirty
+		}
+	}
+	if rev == "" {
+		return "", nil
+	}
+	return rev, modified
+}
+
+// pseudoVersion matches the end of a pseudo-version (golang.org/ref/mod, "Pseudo-versions"):
+// a 14-digit UTC time, the first twelve digits of the commit's hash, and the build suffixes
+// that follow, such as `+incompatible` and `+dirty`.
+var pseudoVersion = regexp.MustCompile(`[-.][0-9]{14}-([0-9a-f]{12})((?:\+[A-Za-z]+)*)$`)
+
+// pseudoVersionRevision reads the commit a pseudo-version names, and whether it says the
+// tree held changes.
+func pseudoVersionRevision(version string) (rev string, dirty, ok bool) {
+	m := pseudoVersion.FindStringSubmatch(version)
+	if m == nil {
+		return "", false, false
+	}
+	return m[1], strings.Contains(m[2], "+dirty"), true
+}
+
+// readBuildInfo is debug.ReadBuildInfo; a test replaces it.
+var readBuildInfo = debug.ReadBuildInfo
 
 func announceAuthority(c *Console, kit *Kit, cfg Config, w io.Writer) error {
 	if kit != nil {
@@ -336,6 +464,8 @@ func runCase(t *T, c Case, ps pairingState) (res Result) {
 	}
 	ct := *t
 	ct.ID, ct.last = c.ID, nil
+	var notes []string
+	ct.caseNotes = &notes
 	if ct.Driver == nil {
 		if ct.drive != nil {
 			ct.Driver = ct.drive(c.ID)
@@ -355,6 +485,7 @@ func runCase(t *T, c Case, ps pairingState) (res Result) {
 	}()
 	if err == nil {
 		res.Outcome = Passed
+		res.Note = strings.Join(notes, " ")
 		return res
 	}
 	if errors.Is(err, ErrNotApplicable) {

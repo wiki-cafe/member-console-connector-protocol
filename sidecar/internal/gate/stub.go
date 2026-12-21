@@ -29,10 +29,20 @@ type Stub struct {
 	emails   map[string]string // email -> account key
 	// handmade holds the accounts made by hand, by email, which no record linked.
 	handmade map[string]*account
+	// detached holds, by recipient, the accounts a forget left in the application: the one the
+	// stub made, without its email address and closed (the gate's manifest declares
+	// `detach`), and one made by hand, given back to the person.
+	detached map[string]*account
 	refused  map[string]bool
 }
 
 type account struct {
+	// id is the stub's own identifier of the account, which a person with access finds it
+	// by when it carries no email address.
+	id string
+	// made is set for an account the stub made when a record gave something to hold, and
+	// not for one an administrator made by hand and a record linked by its email.
+	made  bool
 	email string
 	holds map[string]entry
 	// access holds, for each key, the ways to act through it that the stub issued.
@@ -46,6 +56,10 @@ type access struct {
 	secret        string
 	sessions      map[string]bool
 	passwordWorks bool
+	// other is a way in besides the sign-in and the sessions, a feed client's password,
+	// which the stub accepts for the act until a switch going off ends it.
+	other      string
+	otherWorks bool
 }
 
 type entry struct {
@@ -56,7 +70,7 @@ type entry struct {
 
 // NewStub returns a stub with no account.
 func NewStub() *Stub {
-	return &Stub{accounts: map[string]*account{}, emails: map[string]string{}, handmade: map[string]*account{}, refused: map[string]bool{}}
+	return &Stub{accounts: map[string]*account{}, emails: map[string]string{}, handmade: map[string]*account{}, detached: map[string]*account{}, refused: map[string]bool{}}
 }
 
 // The JSON the local interface carries, as much of it as the stub reads and writes. A
@@ -183,7 +197,7 @@ func (s *Stub) records(rec recordJSON) resultJSON {
 			return resultJSON{Outcome: "linked_elsewhere"}
 		}
 		if !holdsSomething(rec.Entitlements) {
-			return resultJSON{Outcome: "unlinked", NextAction: "sign_in"}
+			return resultJSON{Outcome: "unlinked"}
 		}
 		// A record that gives something to hold links an account made by hand under the
 		// identity it carries.
@@ -191,7 +205,7 @@ func (s *Stub) records(rec recordJSON) resultJSON {
 			delete(s.handmade, rec.Email)
 			acc = made
 		} else {
-			acc = &account{email: rec.Email, holds: map[string]entry{}}
+			acc = &account{id: token("account"), made: true, email: rec.Email, holds: map[string]entry{}}
 		}
 		s.accounts[key] = acc
 		if rec.Email != "" {
@@ -219,7 +233,7 @@ func (s *Stub) records(rec recordJSON) resultJSON {
 				if x.granted {
 					ac.passwordWorks = true
 				} else {
-					ac.sessions, ac.passwordWorks = map[string]bool{}, false
+					ac.sessions, ac.passwordWorks, ac.otherWorks = map[string]bool{}, false, false
 				}
 			}
 		}
@@ -276,12 +290,30 @@ func (s *Stub) forget(r recipientJSON) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	key := keyOf(r)
-	if acc := s.accounts[key]; acc != nil {
-		if acc.email != "" && s.emails[acc.email] == key {
-			delete(s.emails, acc.email)
-		}
-		delete(s.accounts, key)
+	acc := s.accounts[key]
+	if acc == nil {
+		return
 	}
+	if acc.email != "" && s.emails[acc.email] == key {
+		delete(s.emails, acc.email)
+	}
+	delete(s.accounts, key)
+	if acc.made {
+		// The gate's manifest declares `detach`: the account stays without the person's
+		// email address, and nobody signs in to it.
+		acc.email = ""
+		for _, ac := range acc.access {
+			ac.sessions, ac.passwordWorks, ac.otherWorks = map[string]bool{}, false, false
+		}
+	} else {
+		// An account the stub did not make is the person's own again: the lock a switch going
+		// off put in place is lifted, and what the stub gave, the switches it held on, ends.
+		for _, ac := range acc.access {
+			ac.passwordWorks = true
+		}
+		acc.holds = map[string]entry{}
+	}
+	s.detached[key] = acc
 }
 
 // RefuseEntry makes the application refuse to hold any entry under key.
@@ -306,9 +338,15 @@ func (s *Stub) find(kind, id, email string) *account {
 		if k, ok := s.emails[email]; ok {
 			return s.accounts[k]
 		}
-		return s.handmade[email]
+		if acc := s.handmade[email]; acc != nil {
+			return acc
+		}
+		return s.detached[kind+"/"+id]
 	}
-	return s.accounts[kind+"/"+id]
+	if acc := s.accounts[kind+"/"+id]; acc != nil {
+		return acc
+	}
+	return s.detached[kind+"/"+id]
 }
 
 // MakeAccount makes an account by hand under the email, as the application's
@@ -320,7 +358,7 @@ func (s *Stub) MakeAccount(email, key string) bool {
 	if _, ok := s.emails[email]; ok || email == "" || s.handmade[email] != nil {
 		return false
 	}
-	s.handmade[email] = &account{email: email, holds: map[string]entry{key: {kind: "switch", granted: true}}}
+	s.handmade[email] = &account{id: token("account"), email: email, holds: map[string]entry{key: {kind: "switch", granted: true}}}
 	return true
 }
 
@@ -376,25 +414,61 @@ func (s *Stub) OpenAccess(kind, id, email, key string) (secret, session string, 
 		ac = &access{secret: token("secret"), sessions: map[string]bool{}, passwordWorks: true}
 		acc.access[key] = ac
 	}
+	if ac.other == "" {
+		ac.other = token("feed")
+	}
+	ac.otherWorks = true
 	session = token("session")
 	ac.sessions[session] = true
 	return ac.secret, session, true
 }
 
-// Act does the act the switch allows, with a session the stub issued and has not ended.
-func (s *Stub) Act(kind, id, email, key, session string) bool {
+// byID returns the account the stub's own identifier names, wherever the stub holds it:
+// linked, made by hand, or left in the application by a forget. A person with access finds
+// the account this way once a forget has taken the email address off. The caller holds the
+// lock.
+func (s *Stub) byID(accountID string) *account {
+	if accountID == "" {
+		return nil
+	}
+	for _, group := range []map[string]*account{s.accounts, s.handmade, s.detached} {
+		for _, acc := range group {
+			if acc.id == accountID {
+				return acc
+			}
+		}
+	}
+	return nil
+}
+
+// ActWithOther does the act the switch allows with the feed client's password OpenAccess
+// issued, for the account the stub's own identifier names, and reports it and whether the
+// stub issued one.
+func (s *Stub) ActWithOther(accountID, key string) (worked bool, issued bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	acc := s.find(kind, id, email)
+	acc := s.byID(accountID)
+	if acc == nil || acc.access[key] == nil || acc.access[key].other == "" {
+		return false, false
+	}
+	return acc.access[key].otherWorks, true
+}
+
+// Act does the act the switch allows, with a session the stub issued and has not ended, for
+// the account the stub's own identifier names.
+func (s *Stub) Act(accountID, key, session string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	acc := s.byID(accountID)
 	return acc != nil && acc.access[key] != nil && acc.access[key].sessions[session]
 }
 
-// SignIn signs in anew through the key with the person's own secret, and returns a new
-// session, or nothing when the stub refuses it.
-func (s *Stub) SignIn(kind, id, email, key, secret string) (string, bool) {
+// SignIn signs in anew through the key to the account the stub's own identifier names, with
+// the person's own secret, and returns a new session, or nothing when the stub refuses it.
+func (s *Stub) SignIn(accountID, key, secret string) (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	acc := s.find(kind, id, email)
+	acc := s.byID(accountID)
 	if acc == nil || acc.access[key] == nil {
 		return "", false
 	}
@@ -405,4 +479,46 @@ func (s *Stub) SignIn(kind, id, email, key, secret string) (string, bool) {
 	session := token("session")
 	ac.sessions[session] = true
 	return session, true
+}
+
+// ReplaceSecret replaces the own secret of the account the stub's own identifier names, as the
+// application's administrator or the person replaces it, and returns the new one. A sign-in the stub refuses while the
+// switch is off stays refused until the switch is on.
+func (s *Stub) ReplaceSecret(accountID, key string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	acc := s.byID(accountID)
+	if acc == nil || acc.access[key] == nil {
+		return "", false
+	}
+	acc.access[key].secret = token("secret")
+	return acc.access[key].secret, true
+}
+
+// AccountID returns the stub's own identifier of the account a person with access finds.
+func (s *Stub) AccountID(kind, id, email string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if acc := s.find(kind, id, email); acc != nil {
+		return acc.id, true
+	}
+	return "", false
+}
+
+// AccountState says whether the stub holds the account with the identifier, and whether it
+// still carries the person's email address: gone, identified or anonymous.
+func (s *Stub) AccountState(accountID string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, group := range []map[string]*account{s.accounts, s.handmade, s.detached} {
+		for _, acc := range group {
+			if acc.id == accountID {
+				if acc.email == "" {
+					return "anonymous"
+				}
+				return "identified"
+			}
+		}
+	}
+	return "gone"
 }

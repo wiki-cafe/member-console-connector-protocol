@@ -127,6 +127,12 @@ func runProbe(t *testing.T, w Wire, console *Console, highest int64) ProbeResult
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, r := range res.Results {
+		// Only Run reports a case not_run, when a signal stopped the run.
+		if r.Outcome == NotRun {
+			t.Errorf("the probe reported %s not_run", r.ID)
+		}
+	}
 	return res
 }
 

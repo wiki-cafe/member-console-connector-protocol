@@ -30,7 +30,7 @@ never `0`.
 
 | Call | Path | Body | Answer |
 | --- | --- | --- | --- |
-| the sidecar posts a record | `POST <connector>/records` | `recipient` (`kind`, `id` and, for a workspace, `organization_id`), `generation`, `entitlements` with an entry for each key the record lists and an off entry for each key an earlier record for that kind of holder listed and this one omits, and for a person the identity items the manifest declares (`email`; `oidc_subject` as `iss` and `sub`) | `outcome` (`applied`, `failed`, `unlinked` or `linked_elsewhere`) and, per entry, the counts the code knows |
+| the sidecar posts a record | `POST <connector>/records` | `recipient` (`kind`, `id` and, for a workspace, `organization_id`), `generation`, `entitlements` with an entry for each key the record lists and an off entry for each key an earlier record for that kind of holder listed and this one omits, and for a person the identity items the manifest declares (`email`, absent when the console has not proved the address; `oidc_subject` as `iss` and `sub`) | `outcome` (`applied`, `failed`, `unlinked` or `linked_elsewhere`) and, per entry, the counts the code knows |
 | the sidecar asks what is held | `POST <connector>/counts` | `recipient` and `entitlements` naming the keys | the same shape with the counts the code knows |
 | the sidecar forgets a recipient | `POST <connector>/forget` | `recipient` | `{"outcome": "forgotten"}` once the code has finished |
 | the code asks for a push code | `POST /pairing` on `--listen` | none | the code, see below |
@@ -46,13 +46,15 @@ the specification reserves for tests, a person and a workspace (`spec/reservatio
 carried out in the sidecar's own store and never posted. The sidecar never asks for an
 optional class the manifest does not declare.
 
-`spec/obligations.md`, "What `applied` covers, and the other answers", says when the
-code may answer `applied` and when it gives each other answer. A record that turns a
-switch off must end what the recipient holds through it and leave no other way in, and one
-that turns it on again must give the recipient's own sign-in back without an administrator
-("A switch entry"); the conformance suite tries both. The code's own documentation names
-the ways in it closes, and the code refuses to start where it can tell that one it cannot
-close is turned on.
+`spec/obligations.md`, "What `applied` covers, and the other answers", says when the code
+may answer `applied` and when it gives each other answer. A record that turns a switch off
+must end what the recipient holds through it and leave no other way in; for an
+administrator's account, the code leaves an entry whose carrying out would end a way in, and
+a switch whose going off ends no way in still goes off (`spec/obligations.md`, "An
+administrator's account, and the connector's own"). A record that turns it on again must
+give the recipient's own sign-in back without an administrator ("A switch entry"); the
+conformance suite tries both. The code's own documentation names the ways in it closes, and
+the code refuses to start where it can tell that one it cannot close is turned on.
 
 The local interface listens on `127.0.0.1` and `::1` only. `--listen` and `--connector`
 refuse any address that is not a loopback address.
@@ -78,12 +80,12 @@ The definitions are in `proto/membcons/connector/v0_1/`.
 
 ### `POST /records`
 
-The body is a `Record` (`shared.proto`): `recipient`, `generation`, `entitlements` and,
-for a person, the identity items the approved manifest declares, `email` and `oidc_subject`
-(as `iss` and `sub`). It carries no `content_hash`. In the examples that follow, the
-manifest is `spec/sample-manifest.json` with the key `wikifarm_sites` of `spec/manifest.md`
-added; that key is declared for a workspace, so a person's record never lists it. An entry of `entitlements` is an
-`Entry`:
+The body is a `Record` (`shared.proto`): `recipient`, `generation`, `entitlements` and, for
+a person, the identity items the approved manifest declares, `email`, absent when the
+console has not proved the address, and `oidc_subject` (as `iss` and `sub`). It carries no
+`content_hash`. In the examples that follow, the manifest is `spec/sample-manifest.json`
+with the key `wikifarm_sites` of `spec/manifest.md` added; that key is declared for a
+workspace, so a person's record never lists it. An entry of `entitlements` is an `Entry`:
 
 | Entry | Members |
 | --- | --- |
@@ -131,8 +133,9 @@ included, and for no other key.
 - `outcome` is `applied`, `failed`, `unlinked` or `linked_elsewhere`. Any other value,
   `stale`, `conflict` and `forgotten` included, is not believed: the sidecar answers the
   console `failed`.
-- `next_action` is `"sign_in"` on an `unlinked` answer when the member signs in to the
-  application with the identity the record carries, and is read for no other outcome.
+- `next_action` is read on an `unlinked` answer alone, and the code writes none in this
+  version: the sidecar passes on what the code writes, and the conformance suite fails an
+  `unlinked` answer that carries one.
 - `entitlements` has one `ReportedEntry` for each entry of the posted record, the off
   entries the sidecar added included. Its members are `key`; for a switch `granted`; for a limit `limit`, `held`,
   `restricted`, `locked`, `before_delete` and `moved`. `moved` counts what the code moved
@@ -167,11 +170,15 @@ included, and for no other key.
 ```
 
 A record whose entries the code did not all carry out is answered `failed`, with the counts
-the application holds in `entitlements` where the code can read them. A request that was
-sent counts as handed to the code, whatever came back: an HTTP status other than 200, a body
-that does not read, an outcome the code may not give, or no answer within the time. The
-sidecar then answers the console `failed`, and a record with an older generation that
-arrives next is answered `stale`.
+the application holds in `entitlements` where the code can read them. For an administrator's
+account, the code leaves an entry whose carrying out would end a way in, mark a secret or
+delete the account, carries out the record's other entries and answers `failed`, and the
+link and its note stay; a switch whose going off ends no way in, such as a group's
+membership, still goes off (`spec/obligations.md`, "An administrator's account, and the
+connector's own"). A request that was sent counts as handed to the code, whatever came back:
+an HTTP status other than 200, a body that does not read, an outcome the code may not give,
+or no answer within the time. The sidecar then answers the console `failed`, and a record
+with an older generation that arrives next is answered `stale`.
 
 ### `POST /counts`
 
@@ -205,13 +212,27 @@ application.
 ### `POST /forget`
 
 The body is a `Forget` (`operations.proto`) with the `recipient` alone, a person or a
-workspace. The answer is a `ForgetResult` whose `outcome` is `"forgotten"`, written once
-the code has done what the manifest's `on_forget` value requires
-(`spec/obligations.md`, "A forget, and what each side keeps"). Any other answer, and any
-error, leaves the forget unanswered and the console sends it again, so the code carries
-it out again each time. After a lost store the code answers `forgotten` for a recipient it
-can no longer resolve, as for one it never held, though the account that link named stays
-in the application until someone deletes it there.
+workspace. The answer is a `ForgetResult` whose `outcome` is `"forgotten"`, written once the
+code has done what the manifest's `on_forget` value requires (`spec/obligations.md`, "A
+forget, and what each side keeps"). Any other answer, and any error, leaves the forget
+unanswered and the console sends it again, so the code carries it out again each time. For
+an administrator's account the connection made or an operator gave it, the code answers each
+forget with anything but `forgotten`, an HTTP 503 for one, until the role is gone or the
+account is deleted, and never holds the request open, which runs into the limits above; it
+then carries out the value and answers `forgotten`. For an administrator's account that is
+the person's own, the code leaves anything the connection gave whose end would close a way
+in, such as a seat that sign-in requires, carries out the rest, and answers anything but
+`forgotten` until a person has taken the role off the account, ended that thing or deleted
+the account; it then ends what it left and answers `forgotten`. Until then the code keeps in
+its own store the link and the note of who made the account, and does not delete the link on
+the first `/forget`, so that the forget finds the account once the role is gone. The value
+is still carried out on the recipient's other accounts (`spec/obligations.md`, "A forget,
+and what each side keeps", and "An administrator's account, and the connector's own"). After
+a lost store the code finds the recipient's accounts by the identifier a mark names
+(`spec/obligations.md`, "A switch entry") and carries the forget out on them. It answers
+`forgotten` for a recipient it finds in no link and no mark, as for one it never held,
+though an account it can no longer name stays in the application until someone deletes it
+there.
 
 <!-- example: forget-request -->
 ```json
@@ -261,29 +282,89 @@ the recipient and nothing else, so the code makes the link from recipient to acc
 carries a record out, and reads it back when one of those two calls comes. What the
 specification rules about that link:
 
-- The code links an account to a recipient only by an identity the console sent for that
-  recipient, and only when the record holds a switch that is on or a limit above 0 that
-  names no `through` key. A record of switches that are all off links no account
-  (`spec/obligations.md`, "Linking an account to a recipient").
+- The code links an account to a recipient only when the record holds a switch that is on
+  or a limit above 0 that names no `through` key. A record of switches that are all off
+  links no account (`spec/obligations.md`, "Linking an account to a recipient"). It links an
+  account it did not make and no operator gave it only by an identity the console sent for
+  that recipient, found as the next bullet says.
+- The code finds an account by an identity item only in a field of the application that
+  the account's holder cannot set to a value they have not proved. For `email`, that is an
+  address the application took only once the holder answered a message sent to it or a
+  sign-in provider proved it, or one that only the administrator or the code can set; an
+  address the administrator confirmed by hand, one at a time or in bulk, counts as one the
+  administrator set, and an address the application marked confirmed by itself does not.
+  For `oidc_subject`, that is the subject the application holds from the console's issuer,
+  received when the person signed in through that issuer, or set by the administrator or
+  the code. The proof holds for the value the field holds now: a value the holder changed
+  after it was proved is not proved until it is proved again. A username, a display name,
+  an address the holder can set or add without answering a message, and an address the
+  application marks as confirmed without having sent it a message are not such fields.
+- Where the application holds an item in no such field, the code finds no account by it,
+  looks in no other field, and links only the accounts it made and those an operator gave
+  it. An operator gives an account to a recipient in the way the code's documentation names,
+  such as its own configuration; this version of the protocol carries no message for it.
+  Where it finds two or more accounts, even where one of them is linked to another
+  recipient, it links none and answers `unlinked`. Where another account holds the identity
+  in a field not allowed, such as a username, and the application refuses the code a second
+  account under the same value, the code links no account, changes nothing of the account
+  the application names, and answers `unlinked`, never `failed`; it makes no account through
+  a call that would take over or merge into an existing account it may not find. A record
+  may carry no `email`; where the manifest declares one or more identity items and the
+  record carries none of them, the code answers `unlinked`, unless it already holds a link
+  for the recipient, which it keeps and carries out. Its documentation names the field for
+  each item, why the holder cannot set it and any setting this depends on, and the code
+  refuses to start where it can tell that setting is off (`spec/obligations.md`, "The field
+  an identity is found in").
+- It notes which accounts it made and which an operator gave it, where it keeps the link,
+  and a forget deletes or detaches only those, never an account with no note
+  (`spec/obligations.md`, "Linking an account to a recipient", and `spec/manifest.md`,
+  "The forget").
 - It finds each thing it made, and that thing's holder, by the identifiers the console
   sent, kept in the application where the application allows, so that the recipient's
   identifier written into a field, a note or a label the application keeps beside the account
   is the link that survives a lost store (`spec/obligations.md`, "The store, and a loss of
   it"; `spec/pairing.md`, "The identifiers a connector keeps for good").
 - Whatever the application has no place for, the code keeps in a store of its own, which a
-  lost store takes with it. The sidecar then reads every record of the connection again
-  and posts each to `/records`, where the code resolves the account by the identity again
-  and makes nothing twice. A link the code kept only there ends with the loss, and a link
-  kept in a place the application offers survives it. For an account the code finds only by
-  the identity, a record of switches that are all off is then answered `unlinked` and the
-  code changes nothing of that account (`spec/obligations.md`, "Linking an account to a
-  recipient"); a record that holds something links the account again.
+  lost store takes with it. The sidecar then reads every record of the connection again and
+  posts each to `/records`, where the code resolves the account by the identity again and
+  makes nothing twice. A link the code kept only there ends with the loss, and a link kept
+  in a place the application offers survives it. For an account the code finds only by the
+  identity, a record of switches that are all off is then answered `unlinked` and the code
+  changes nothing of that account (`spec/obligations.md`, "Linking an account to a
+  recipient"); a record that holds something links the account again where the code finds
+  the account in an allowed field. Where it cannot, the code answers `unlinked`, the account
+  keeps what it held until an operator gives it back to the recipient, a later forget finds
+  nothing of it, and the code's documentation names this consequence (`spec/obligations.md`,
+  "The store, and a loss of it").
 - The code takes no account out because no record covers it, except one an operator named
-  in a confirmed request, and never the application's administrators or its own
-  credentials (`spec/obligations.md`, "Linking an account to a recipient"). That holds
-  before and after a lost store alike.
-- A link ends with a forget, when the application no longer has the account, when an
-  operator ends or moves it, or when a lost store takes a link the code kept nowhere else.
+  in a confirmed request, and never an administrator's account or an account its
+  credentials belong to (`spec/obligations.md`, "Linking an account to a recipient", and
+  "An administrator's account, and the connector's own"). That holds before and after a
+  lost store alike.
+- A record whose recipient's identity resolves to the account the code's own credentials
+  belong to is answered `unlinked`: the code links no recipient to that account and ends any
+  link it holds to it, and no record or forget changes anything of that account
+  (`spec/obligations.md`, "An administrator's account, and the connector's own").
+- An administrator's account is one that holds a role or group of the kind no key gives:
+  one that can change the code's own credentials, or the application's permission settings
+  beyond what the holder's own workspaces hold (`spec/obligations.md`, "An administrator's
+  account, and the connector's own").
+- The code reads an account's roles and groups from the application each time it carries
+  out a record, a full read or a forget for it, counts an account whose roles it cannot read
+  as an administrator's, and names the roles and groups it counts in its own documentation
+  (`spec/obligations.md`, "An administrator's account, and the connector's own").
+- Until the code has carried out the value on an administrator's account, it keeps the link
+  and the note of who made the account in its own store, and the account stays linked to the
+  forgotten identifier: a record whose recipient's identity resolves to it, where the code
+  finds it in an allowed field, is answered `linked_elsewhere`, and otherwise `unlinked`. A
+  new recipient gets an account once the forget is answered, where the application allows
+  one under the same value. The sidecar keeps only the identifier (`spec/obligations.md`, "A
+  forget, and what each side keeps", and "An administrator's account, and the connector's
+  own").
+- A link ends with a forget (other than one to an administrator's account the forget still
+  waits on), when the application no longer has the account, when an operator ends or moves it,
+  when the code's own credentials belong to the account, or when a lost store takes a link
+  the code kept nowhere else.
 
 ## Flags
 
@@ -510,8 +591,14 @@ pairing took the code and made its call, so `give-code` exits 0 and not 3: a che
 readiness made after the process has exited for this reason does not fail the request, and
 the case reads from the console what the connector did. `restart` starts the sidecar
 without a code and without `--repair`. A pull sidecar with no pairing and no code refuses
-to start, so under pull `lose-store` stops the sidecar and deletes its store, and the next
-`give-code` starts the sidecar.
+to start: it writes `the sidecar is not paired` on standard error and exits with status 2.
+A store holds no pairing after `lose-store`, and after a pairing call that ended without a
+pairing, as above. Under pull `lose-store` therefore stops the sidecar and deletes its
+store, and the next `give-code` starts the sidecar. A `restart` request under pull that
+finds the store without a pairing stops the programs and starts the sidecar, which exits 2
+at once, as above, because it is not paired. The request itself exits 0, not 3, although
+the sidecar exits 2: the connector was started as asked, it sends nothing while it holds
+no pairing, and the case reads from the console what the connector did.
 
 ## The gate's test doubles
 
@@ -536,14 +623,18 @@ store, and a loss of it"), whether or not the store holds the console's refusal 
 file: the console answers again, and a refusal is shown and kept again. A pairing again
 clears the refusal, and an answer of the console to other content clears or replaces it,
 so it holds back an announcement only when the file returns to the refused bytes before
-the console answered other content. The sidecar saves a position only once it has answered
-every item before it, except an item whose `op` is outside the list, which it answers
-nothing for, and an apply item that a later apply item of the same record settles. An item
-that the code refused or did not finish, or whose answer the console refused, stays
-unanswered and holds the position back until a later answer settles it, a full read after
-`position_lost` ends, or the sidecar restarts. When the first full read ends while an item
-is unanswered, the sidecar saves the position the feed began from, not the one the read's
-last first page gave. Keep the file private: it holds the sidecar's private key.
+the console answered other content. The store says a connection was read once the full
+read has carried out its last record, not once the console has served its last page, so a
+restart before that, which a slow application can make long, announces and then reads
+every record again at once, under the key the sidecar still holds. The sidecar saves a
+position only once it has answered every item before it, except an item whose `op` is
+outside the list, which it answers nothing for, and an apply item that a later apply item
+of the same record settles. An item that the code refused or did not finish, or whose
+answer the console refused, stays unanswered and holds the position back until a later
+answer settles it, a full read after `position_lost` ends, or the sidecar restarts. When
+the first full read ends while an item is unanswered, the sidecar saves the position the
+feed began from, not the one the read's last first page gave. Keep the file private: it
+holds the sidecar's private key.
 
 The sidecar holds an exclusive lock on the store while it runs, and a second sidecar on
 the same store refuses to start. On an update, stop the old process and wait for it to

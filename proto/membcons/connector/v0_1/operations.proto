@@ -234,9 +234,9 @@ message ApplyResult {
   // one, as not done: it sends the record again and shows it.
   string outcome = 5 [(membcons.connector.closed_list) = {values: ["applied", "failed", "unlinked", "linked_elsewhere", "stale", "conflict", "forgotten", "key_replaced", "code_proved_twice"]}];
 
-  // next_action is read only when the outcome is `unlinked`. `sign_in` means the
-  // member signs in to the application with the identity the record carries, and
-  // an application that makes accounts at first sign-in makes the account then.
+  // next_action is read only when the outcome is `unlinked`. A connector of this
+  // version sends none: the field and its value `sign_in` stay on the wire, and a
+  // later 0.y may allow the value again.
   //
   // An absent, empty or `null` value, the reserved value and a value outside the
   // list mean none.

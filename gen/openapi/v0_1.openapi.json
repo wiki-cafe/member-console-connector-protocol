@@ -402,7 +402,7 @@
         "type": "object",
         "properties": {
           "value": {
-            "description": "value is `delete`, `detach` or `unlink`, each read by what the application\nkeeps for the cooperative.\n\nThe console refuses a manifest whose value is outside the list.",
+            "description": "value is `delete`, `detach` or `unlink`. It governs the accounts the connection\nmade and those an operator gave it, and a connector that makes accounts declares\n`delete` or `detach`, not `unlink`.\n\nThe console refuses a manifest whose value is outside the list.",
             "type": "string",
             "x-membcons-values": [
               "delete",
@@ -1328,7 +1328,7 @@
             ]
           },
           "next_action": {
-            "description": "next_action is read only when the outcome is `unlinked`. `sign_in` means the\nmember signs in to the application with the identity the record carries, and\nan application that makes accounts at first sign-in makes the account then.\n\nAn absent, empty or `null` value, the reserved value and a value outside the\nlist mean none.",
+            "description": "next_action is read only when the outcome is `unlinked`. A connector of this\nversion sends none: the field and its value `sign_in` stay on the wire, and a\nlater 0.y may allow the value again.\n\nAn absent, empty or `null` value, the reserved value and a value outside the\nlist mean none.",
             "type": [
               "string",
               "null"

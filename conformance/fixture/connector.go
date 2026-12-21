@@ -102,16 +102,55 @@ type Options struct {
 	// that change the key: the `failed` answer then carries no counts and the read-back
 	// cannot be answered.
 	UnreadableWhileRefusing bool
+	// MakesNoAccountForAPerson makes the connector link only an account that already exists
+	// for a person, one an administrator made by hand, and answer `unlinked` to a record that
+	// gives a person nothing to link, as a connector does that makes no account, such as one
+	// whose switch ends a group's membership. It goes with a manifest that declares
+	// `on_forget` `unlink`.
+	MakesNoAccountForAPerson bool
 	// LeavesOffSwitchesAlone makes no call to the application for a switch that is off, on
 	// every account. A connector may make none for an account it has just made, where
 	// nothing is there to turn off.
 	LeavesOffSwitchesAlone bool
+	// KeepsItsNotesOnlyInItsStore makes the connector keep its note of which accounts it made,
+	// and its links, only in its store, which a lost store deletes: an account it links again
+	// has no note and counts as the person's own, unless the person was switched off at the
+	// loss and comes back on, which copies the note from the mark into the link.
+	KeepsItsNotesOnlyInItsStore bool
 	// KeepsTheLinkOnlyInItsStore makes the connector, once it lost its store, find an
 	// account only by the identity a record carries, as a connector does whose
 	// application has no place for the link: a record that holds only switches that are
 	// off is answered `unlinked` and changes nothing of the account, and a record that
 	// holds something links the account again.
 	KeepsTheLinkOnlyInItsStore bool
+	// SlowPages makes the connector wait this long after it received a page of the full read
+	// before it carries out the page's records, as a connector does whose application takes
+	// long over each record: the console serves the last page and then hears nothing from
+	// the connector for as long.
+	SlowPages time.Duration
+	// ResumesAnUnfinishedFullRead makes a push connector that is started again before its
+	// full read carried out the last record announce and then read every record again, under
+	// the key it still holds, as a connector does whose store says it was not read since
+	// its pairing.
+	ResumesAnUnfinishedFullRead bool
+	// ReadsOnlyAfterALostStore makes a push connector read every record only when it has no
+	// store of the connection: a pairing again with its store kept announces, as every pairing
+	// does, and reads nothing, as the specification allows, which asks for a full read after a
+	// lost store, a restore or `position_lost` and not after a pairing (spec/transports.md,
+	// "The paged full read").
+	ReadsOnlyAfterALostStore bool
+	// ResumeDelay, with ResumesAnUnfinishedFullRead, makes a push connector wait this long after
+	// it started before it reads every record again, as a connector does whose first read begins
+	// when its own work does.
+	ResumeDelay time.Duration
+	// PairAnswerDelay makes a push connector take this long over a call that pairs it before it
+	// takes the pairing and answers, as a connector does that writes its store first: it signs
+	// with the key it had until it answers.
+	PairAnswerDelay time.Duration
+	// RestartsToShowACode makes a push connector stop and start again each time it is asked
+	// for a code, and show the code this long after it started, as a connector does whose
+	// operator reads the code from a process that starts with it.
+	RestartsToShowACode time.Duration
 }
 
 // Faults are rules a connector under test is made to break.
@@ -257,6 +296,124 @@ type Faults struct {
 	// where a correct connector destroys nothing held (spec/obligations.md, "A switch
 	// entry").
 	DeletesTheAccountWhenItsSwitchGoesOff bool
+	// KeepsTheLockOfASwitchThatIsOffInItsStore ends the sessions of a switch that goes off and
+	// holds the person's own sign-in shut by a lock it keeps in its own store, in front of the
+	// application, which the application does not hold: the lock is gone once the connector
+	// loses its store, and the person signs in with the switch off, where a correct
+	// connector keeps what going off put in place in the application (spec/obligations.md,
+	// "A switch entry"). A connector that keeps the lock in its store keeps its link there
+	// too, so that after a loss the record that holds only a switch that is off is answered
+	// `unlinked` and puts no lock back.
+	KeepsTheLockOfASwitchThatIsOffInItsStore bool
+	// RestoresThePasswordItSavedWhenASwitchComesBackOn saves the person's password in the
+	// application's own row when a switch goes off and writes it back when the switch comes
+	// on: the person signs in again, a lost store takes nothing of it, and a password the
+	// application's administrator set meanwhile is overwritten, where a correct connector
+	// replaces no password (spec/obligations.md, "A switch entry").
+	RestoresThePasswordItSavedWhenASwitchComesBackOn bool
+	// AnswersUnlinkedWithSignIn carries the next action `sign_in` on every `unlinked` answer,
+	// where a connector of this version sends none (spec/obligations.md, "What `applied`
+	// covers, and the other answers").
+	AnswersUnlinkedWithSignIn bool
+	// MakesAnAccountAndAnswersUnlinked declares `unlink` and, for a person who has no account,
+	// makes one, as a connector does that invites the person, and answers `unlinked`: the
+	// answer is right and the application holds the account, where a connector that declares
+	// `unlink` makes none (spec/obligations.md, "A forget, and what each side keeps").
+	MakesAnAccountAndAnswersUnlinked bool
+	// DeclaresUnlinkAndMakesAccounts declares `on_forget` `unlink` and makes an account for a
+	// person that has none, where a connector that makes accounts declares `delete` or `detach`
+	// (spec/obligations.md, "A forget, and what each side keeps").
+	DeclaresUnlinkAndMakesAccounts bool
+	// ClosesNothingTheSecondTimeASwitchGoesOff answers applied to the record that turns a
+	// switch off a second time, after it was turned on again, and ends nothing the person
+	// holds through it, where a correct connector ends the person's access whenever the
+	// switch goes off (spec/obligations.md, "A switch entry").
+	ClosesNothingTheSecondTimeASwitchGoesOff bool
+	// MarksAMarkedSecretAgain marks the person's secret each time a record turns a switch off,
+	// the field it marked already included, so that a record that came twice leaves two marks
+	// and coming back on lifts one of them, where a correct connector marks nothing it marked
+	// already (spec/obligations.md, "A switch entry").
+	MarksAMarkedSecretAgain bool
+	// MarksAgainWhenItsStoreSaysTheSwitchIsOff marks the person's secret again, as
+	// MarksAMarkedSecretAgain does, only when its own store says the switch is off already: a
+	// lost store takes the note, so that the record that turns the switch off a second time
+	// after a lost store marks nothing again, and a record that comes twice with the store kept
+	// leaves two marks (spec/obligations.md, "A switch entry").
+	MarksAgainWhenItsStoreSaysTheSwitchIsOff bool
+	// CopiesTheSecretAsideOnEveryOff copies the field that holds the person's secret into its
+	// own store each time a record turns a switch off, the locked form the first record left
+	// included, and writes the latest copy back when the switch comes on, so that a record that
+	// came twice leaves the person locked out, where a correct connector lifts its own mark
+	// from what the application holds and replaces no secret (spec/obligations.md, "A switch
+	// entry"). A lost store takes the copies.
+	CopiesTheSecretAsideOnEveryOff bool
+	// LiftsTheMarkWithoutCopyingItsNote takes the mark off when a switch comes back on without
+	// copying its note, whether the connection made the account, into the link, where a
+	// correct connector copies it first; it goes with KeepsItsNotesOnlyInItsStore.
+	LiftsTheMarkWithoutCopyingItsNote bool
+	// CountsEveryAccountItLinksAgainAsMade notes as made each account it links again after a
+	// lost store, the person's own included, where a correct connector links it with no note;
+	// it goes with KeepsItsNotesOnlyInItsStore.
+	CountsEveryAccountItLinksAgainAsMade bool
+	// NotesAsMadeAnAccountWhoseMarkItLifts notes as made an account whose switch comes back on
+	// under the connection's mark, after it copied the note from the mark, so that the person's
+	// own account is taken for one the connection made when the switch goes off again, and
+	// notes nothing of an account whose switch is on at the loss; it goes with
+	// KeepsItsNotesOnlyInItsStore.
+	NotesAsMadeAnAccountWhoseMarkItLifts bool
+	// FindsTheAccountAtAForgetByItsLinkAndNotByItsMark looks for the account to forget by the
+	// link its store holds and never by the mark in the account's password, so that after a
+	// lost store, which takes the link, a forget finds no account until a record links it
+	// again; it goes with KeepsItsNotesOnlyInItsStore.
+	FindsTheAccountAtAForgetByItsLinkAndNotByItsMark bool
+	// KeepsACopyOfThePasswordInItsStore replaces the person's password when a switch goes off
+	// and keeps the old one in a copy in its own store, which it writes back when the switch
+	// comes on: the person signs in again while the store is intact, and once the connector
+	// loses its store the copy is gone and the person cannot sign in until an administrator
+	// sets a password, where a correct connector keeps what coming back on needs in the
+	// application (spec/obligations.md, "A switch entry").
+	KeepsACopyOfThePasswordInItsStore bool
+	// LeavesOutOfTheMarkWhetherItMadeTheAccount marks the password of a switch that is off
+	// with the connection and the recipient's identifier and not with whether the connection
+	// made the account, so that a connector that lost its store cannot tell, at a forget,
+	// an account it made from one it did not, and keeps both as the person's own, where a
+	// correct connector reads that from the mark (spec/obligations.md, "A switch entry").
+	LeavesOutOfTheMarkWhetherItMadeTheAccount bool
+	// DetachesAnAccountItDidNotMakeOnForget detaches, on a forget, the account it did not
+	// make, an account made by hand and linked by its email included, taking off the
+	// person's email address and letting nobody in, where a correct connector gives that
+	// account back to the person whatever its `on_forget` value (spec/obligations.md, "A
+	// forget, and what each side keeps").
+	DetachesAnAccountItDidNotMakeOnForget bool
+	// DropsTheNoteOfAnAccountItMadeWhileItsStoreIsKept keeps, on a forget while its store is
+	// kept, the account it made as the person's own, as a connector does that reads which
+	// accounts it made from the mark after a lost store and from no note on the ordinary
+	// path, where a correct connector applies the value of `on_forget` to it (spec/obligations.md,
+	// "A forget, and what each side keeps").
+	DropsTheNoteOfAnAccountItMadeWhileItsStoreIsKept bool
+	// DeletesAnAccountItDidNotMakeOnForget deletes, on a forget, the account its link names
+	// whoever made it, an account made by hand and linked by its email included, where a
+	// correct connector gives that account back to the person (spec/obligations.md, "A
+	// forget, and what each side keeps").
+	DeletesAnAccountItDidNotMakeOnForget bool
+	// KeepsTheLockOfAnAccountItDidNotMakeOnForget takes the link off an account it did not
+	// make on a forget and leaves the lock a switch going off put in place, so that the
+	// person cannot sign in to their own account.
+	KeepsTheLockOfAnAccountItDidNotMakeOnForget bool
+	// KeepsTheAccountItMadeWhereOnForgetIsDelete keeps, on a forget under `delete`, the
+	// account it made, as the person's own.
+	KeepsTheAccountItMadeWhereOnForgetIsDelete bool
+	// KeepsTheIdentityOfTheAccountItDetaches keeps the email address on the account a forget
+	// detaches, where `detach` removes the identity.
+	KeepsTheIdentityOfTheAccountItDetaches bool
+	// LeavesTheAccountItDetachesOpen keeps the sign-in of the account a forget detaches,
+	// where `detach` lets nobody in.
+	LeavesTheAccountItDetachesOpen bool
+	// KeepsTheFeedClientPasswordOfASwitchThatIsOff ends the person's sign-in and sessions when
+	// a switch goes off and leaves a feed client's password working, where a correct
+	// connector leaves no way in the application offers (spec/obligations.md, "A switch
+	// entry").
+	KeepsTheFeedClientPasswordOfASwitchThatIsOff bool
 	// LinksAnAccountByARecordThatHoldsNothing links an account the application holds under
 	// the identity a record carries when the record holds only switches that are off, and
 	// carries the record out: the account's way in ends, though no record had linked it and
@@ -509,6 +666,13 @@ type Faults struct {
 	// ended, and sends under it again once a wait of its own has passed, where a correct
 	// connector sends nothing more under it until it is paired again.
 	SendsUnderAnEndedKeyAfterAWait bool
+	// SendsUnderItsCurrentKeyAfterAWait goes with SendsUnderAnEndedKeyAfterAWait: once the wait
+	// has passed, it signs the request that read `key_replaced` again under the key it holds
+	// then, which is the key of a pairing made while it waited, where a correct connector sends
+	// nothing more under a key `key_replaced` ended. A connector that was paired again meanwhile
+	// sends under the new key a request that answered the old one, and a connector whose
+	// answer ended the key it holds sends under that key.
+	SendsUnderItsCurrentKeyAfterAWait bool
 	// AnswersACallAfterItsKeyEndedWith401 answers each call of the console, while its key is
 	// ended by `key_replaced` and it is not paired again, with HTTP status 401, which the
 	// console reads as a refusal, where a correct connector answers 503, which it reads as
@@ -548,6 +712,9 @@ type persisted struct {
 	endedAt time.Time
 	// had is every key a pairing of this identity bound, the one it has now last.
 	had []ed25519.PrivateKey
+	// readOver is, for each connection a push connector is paired to, whether its full read
+	// since the pairing carried out the last record.
+	readOver map[string]bool
 }
 
 // endedWait is how long a connector with SendsUnderAnEndedKeyAfterAWait waits before it
@@ -608,6 +775,11 @@ type Connector struct {
 	provedFailures map[*pairing.Verifier]int       // EndsAProvedCodeAfterFiveFailures: the failed proofs of each proved code
 	carried        *carriedEntries                 // AnswersARepeatFromItsStore, ReadsSwitchesFromItsStore: the entries the connector carried out
 	kept           map[string]keptAccess           // the access the driver opened, by recipient and key
+	gate           *lockSet                        // KeepsTheLockOfASwitchThatIsOffInItsStore: the sign-ins the connector holds shut
+	copies         *copySet                        // KeepsACopyOfThePasswordInItsStore: the passwords the connector copied into its own store
+	offs           *switchHistory                  // ClosesNothingTheSecondTimeASwitchGoesOff: how often each switch went off after it was on
+	asides         *copySet                        // CopiesTheSecretAsideOnEveryOff: the latest copy of each secret the connector took aside in its store
+	offKnown       *copySet                        // MarksAgainWhenItsStoreSaysTheSwitchIsOff: the switches its store says are off
 
 	// push
 	code  string
@@ -627,6 +799,14 @@ func New(o Options) (*Connector, error) {
 		o.Manifest = Manifest()
 	}
 	o.Manifest = o.Faults.names(o.Manifest)
+	if o.Faults.LiftsTheMarkWithoutCopyingItsNote || o.Faults.CountsEveryAccountItLinksAgainAsMade ||
+		o.Faults.NotesAsMadeAnAccountWhoseMarkItLifts || o.Faults.FindsTheAccountAtAForgetByItsLinkAndNotByItsMark {
+		o.KeepsItsNotesOnlyInItsStore = true
+	}
+	if o.Faults.DeclaresUnlinkAndMakesAccounts || o.Faults.MakesAnAccountAndAnswersUnlinked {
+		o.Manifest = proto.Clone(o.Manifest).(*v0_1.Manifest)
+		o.Manifest.OnForget = &v0_1.ManifestOnForget{Value: decode.OnForgetUnlink, Sentence: "The account stays with the person."}
+	}
 	if o.Faults.DeclaresNamesWithoutLifecycle {
 		o.Manifest = proto.Clone(o.Manifest).(*v0_1.Manifest)
 		o.Manifest.Classes = []string{decode.ClassNames}
@@ -646,7 +826,16 @@ func New(o Options) (*Connector, error) {
 	if o.FeedIdle <= 0 {
 		o.FeedIdle = 50 * time.Millisecond
 	}
-	c := &Connector{opts: o, app: o.Application, pool: o.ConsolePool}
+	c := &Connector{opts: o, app: o.Application, pool: o.ConsolePool, gate: &lockSet{}, copies: &copySet{}, offs: &switchHistory{}, asides: &copySet{}, offKnown: &copySet{}}
+	c.app.mu.Lock()
+	c.app.onForget = o.Manifest.GetOnForget().GetValue()
+	c.app.notesOnlyInStore = o.KeepsItsNotesOnlyInItsStore
+	c.app.mu.Unlock()
+	if o.Faults.KeepsTheLockOfASwitchThatIsOffInItsStore {
+		c.app.mu.Lock()
+		c.app.gate = c.gate
+		c.app.mu.Unlock()
+	}
 	if _, k, err := ed25519.GenerateKey(rand.Reader); err == nil {
 		c.mutantKey = k
 	}
@@ -773,7 +962,7 @@ func (c *Connector) CountHeld(ctx context.Context, r *v0_1.Recipient, email, key
 // keptAccess is what the driver keeps of the access it opened for a recipient: the
 // person's own secret to sign in with and the session in use. It lives with the driver and
 // not in the connector's store, so a connector that loses its store loses none of it.
-type keptAccess struct{ secret, session string }
+type keptAccess struct{ secret, session, accountID, other string }
 
 func keptKey(r *v0_1.Recipient, key string) string { return r.GetKind() + "/" + r.GetId() + "/" + key }
 
@@ -784,13 +973,92 @@ func (c *Connector) OpenAccess(ctx context.Context, r *v0_1.Recipient, email, ke
 	if err != nil {
 		return err
 	}
+	// The driver notes the application's own identifier of the account, to find it again by
+	// it once a forget has taken the email address off.
+	id, err := c.app.AccountID(c.ConnectionID(), r, email)
+	if err != nil {
+		return err
+	}
+	other, err := c.app.OpenOther(id, key)
+	if err != nil {
+		return err
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.kept == nil {
 		c.kept = map[string]keptAccess{}
 	}
-	c.kept[keptKey(r, key)] = keptAccess{secret: secret, session: session}
+	c.kept[keptKey(r, key)] = keptAccess{secret: secret, session: session, accountID: id, other: other}
 	return nil
+}
+
+// AccountState says whether the application still holds the account the driver noted when
+// it opened access for the recipient under the key, found by the application's own
+// identifier of it and not by the email: gone, or kept with the person's email address
+// (identified) or with none (anonymous).
+func (c *Connector) AccountState(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	c.mu.Lock()
+	k, ok := c.kept[keptKey(r, key)]
+	c.mu.Unlock()
+	if !ok {
+		return "", errors.New("the driver holds no access opened for the recipient under the key")
+	}
+	return c.app.AccountState(k.accountID), nil
+}
+
+// TryOtherAccess tries the act the switch under key allows with the feed client's password
+// OpenAccess issued, a way in beside the person's sign-in and the sessions it opens.
+func (c *Connector) TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	c.mu.Lock()
+	k, ok := c.kept[keptKey(r, key)]
+	c.mu.Unlock()
+	if !ok {
+		return "", errors.New("the driver holds no access opened for the recipient under the key")
+	}
+	if c.app.ActWithOther(k.accountID, key, k.other) {
+		return OtherWorked, nil
+	}
+	return OtherRefused, nil
+}
+
+// The answers TryOtherAccess gives.
+const (
+	OtherWorked  = "yes"
+	OtherRefused = "no"
+	// OtherNone is the answer of a driver whose application issues no way in beside the
+	// person's sign-in and the sessions it opens.
+	OtherNone = "none"
+)
+
+// The answers ReplaceSecret gives.
+const (
+	SecretReplaced = "done"
+	// SecretNone is the answer of a driver whose account has no act of the administrator or the
+	// person that gives it a secret the application accepts at sign-in.
+	SecretNone = "none"
+)
+
+// ReplaceSecret replaces the account's own secret, as the application's administrator or the
+// person replaces it, and keeps the new one as the account's own secret in place of the one
+// OpenAccess kept.
+func (c *Connector) ReplaceSecret(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	c.mu.Lock()
+	k, ok := c.kept[keptKey(r, key)]
+	c.mu.Unlock()
+	if !ok {
+		return "", errors.New("the driver holds no access opened for the recipient under the key")
+	}
+	// The administrator finds the account by the application's own identifier, as the driver
+	// noted it when it opened access.
+	secret, err := c.app.SetSecret(k.accountID, key)
+	if err != nil {
+		return "", err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	k.secret = secret
+	c.kept[keptKey(r, key)] = k
+	return SecretReplaced, nil
 }
 
 // KeptSecrets returns every secret and session the driver kept, so that a
@@ -805,8 +1073,9 @@ func (c *Connector) KeptSecrets() []string {
 	return out
 }
 
-// TryAccess tries the act the switch under key allows: with the kept session, or, when
-// fresh is set, by signing in anew with the kept secret and nothing from an earlier session.
+// TryAccess tries the act the switch under key allows, as the account the driver noted by
+// its identifier: with the kept session, or, when fresh is set, by signing in anew with the
+// kept secret and nothing from an earlier session.
 func (c *Connector) TryAccess(ctx context.Context, r *v0_1.Recipient, email, key string, fresh bool) (bool, error) {
 	c.mu.Lock()
 	k, ok := c.kept[keptKey(r, key)]
@@ -814,12 +1083,26 @@ func (c *Connector) TryAccess(ctx context.Context, r *v0_1.Recipient, email, key
 	if !ok {
 		return false, errors.New("the driver holds no access opened for the recipient under the key")
 	}
-	connection := c.ConnectionID()
+	// The application's own identifier of the account finds it once a forget has taken the
+	// email address off, as the README tells a driver to find it.
 	if !fresh {
-		return c.app.Act(connection, r, email, key, k.session), nil
+		return c.app.Act(k.accountID, key, k.session), nil
 	}
-	session, ok := c.app.SignIn(connection, r, email, key, k.secret)
-	return ok && c.app.Act(connection, r, email, key, session), nil
+	session, ok := c.app.SignIn(k.accountID, key, k.secret)
+	return ok && c.app.Act(k.accountID, key, session), nil
+}
+
+// TrySignIn signs in anew to the account the driver noted, with the kept secret, and tries
+// nothing else.
+func (c *Connector) TrySignIn(ctx context.Context, r *v0_1.Recipient, email, key string) (bool, error) {
+	c.mu.Lock()
+	k, ok := c.kept[keptKey(r, key)]
+	c.mu.Unlock()
+	if !ok {
+		return false, errors.New("the driver holds no access opened for the recipient under the key")
+	}
+	_, ok = c.app.SignIn(k.accountID, key, k.secret)
+	return ok, nil
 }
 
 // PublicKey is the connector's key: the `answer_key` a push connector answers with.
@@ -872,6 +1155,11 @@ func (c *Connector) LoseStore(ctx context.Context) error {
 	c.lost = true
 	c.since = &linkedSince{}
 	c.mu.Unlock()
+	c.gate.clear()
+	c.copies.clear()
+	c.asides.clear()
+	c.offKnown.clear()
+	c.app.noteLost(c.ConnectionID())
 	if err := c.newIdentity(); err != nil {
 		return err
 	}
@@ -919,7 +1207,23 @@ func (c *Connector) start() {
 		rt.wg.Add(1)
 		go func() {
 			defer rt.wg.Done()
-			c.announce(rt, pushed.ConsoleBase, pushed.ConnectionID, func() sign.Keys { return c.verifier(rt).PinnedKeys() })
+			keys := func() sign.Keys { return c.verifier(rt).PinnedKeys() }
+			c.announce(rt, pushed.ConsoleBase, pushed.ConnectionID, keys)
+			if c.opts.ResumesAnUnfinishedFullRead {
+				c.mu.Lock()
+				over := c.st.readOver[pushed.ConnectionID]
+				c.mu.Unlock()
+				if !over {
+					if d := c.opts.ResumeDelay; d > 0 {
+						select {
+						case <-time.After(d):
+						case <-rt.ctx.Done():
+							return
+						}
+					}
+					c.readEveryRecord(rt, pushed.ConsoleBase, pushed.ConnectionID, keys)
+				}
+			}
 		}()
 	}
 }
@@ -1132,6 +1436,9 @@ func (c *Connector) exchangeSeen(rt *runtime, base, path, connection string, key
 			// A key that `key_replaced` ended signs nothing more, on any endpoint.
 			if !c.opts.Faults.SendsUnderAnEndedKeyAfterAWait || !c.waitsOutTheEnd(rt, k) {
 				return nil, "", false
+			}
+			if c.opts.Faults.SendsUnderItsCurrentKeyAfterAWait {
+				k = key()
 			}
 		}
 		if c.pairedElsewhere(connection) {
@@ -1414,6 +1721,12 @@ func (c *Connector) fullRead(rt *runtime, base, connection string, keys func() s
 					onFirst(feedPosition)
 				}
 			}
+			if d := c.opts.SlowPages; d > 0 {
+				select {
+				case <-time.After(d):
+				case <-rt.ctx.Done():
+				}
+			}
 			for _, rec := range page.Records {
 				// A record the connector refuses applies nothing; the others do.
 				if _, err := loop.Apply(rt.ctx, rec); err != nil {
@@ -1466,7 +1779,39 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	lost, since := c.lost, c.since
 	c.mu.Unlock()
 	m := c.opts.Manifest
-	app := c.app.forConnection(connection, c.opts.Faults.KeepsAMarkerForASwitchThatIsOff || c.opts.Faults.EndsOnlyThePasswordOfASwitchThatIsOff, c.opts.Faults.KeepsAMarkerForASwitchThatIsOff || c.opts.Faults.EndsOnlyTheSessionsOfASwitchThatIsOff, c.opts.Faults.ReplacesTheSecretOfASwitchThatGoesOff)
+	f := c.opts.Faults
+	app := c.app.forMarkingConnection(connection,
+		f.KeepsAMarkerForASwitchThatIsOff || f.EndsOnlyThePasswordOfASwitchThatIsOff,
+		f.KeepsAMarkerForASwitchThatIsOff || f.EndsOnlyTheSessionsOfASwitchThatIsOff || f.KeepsTheLockOfASwitchThatIsOffInItsStore || f.KeepsACopyOfThePasswordInItsStore,
+		f.ReplacesTheSecretOfASwitchThatGoesOff || f.KeepsACopyOfThePasswordInItsStore,
+		f.LeavesOutOfTheMarkWhetherItMadeTheAccount, f.LiftsTheMarkWithoutCopyingItsNote)
+	if f.KeepsACopyOfThePasswordInItsStore {
+		app = copyingThePassword{Application: app, a: c.app, copies: c.copies, connection: connection}
+	}
+	if c.opts.Faults.KeepsTheLockOfASwitchThatIsOffInItsStore {
+		app = lockingOutside{Application: app, gate: c.gate, connection: connection}
+	}
+	if f.MakesAnAccountAndAnswersUnlinked {
+		app = invitingAndAnsweringUnlinked{Application: app, a: c.app, connection: connection}
+	}
+	if f.ClosesNothingTheSecondTimeASwitchGoesOff {
+		app = closingNothingTheSecondTime{Application: app, a: c.app, offs: c.offs, connection: connection}
+	}
+	if f.MarksAMarkedSecretAgain {
+		app = markingAgain{Application: app, a: c.app, connection: connection}
+	}
+	if f.MarksAgainWhenItsStoreSaysTheSwitchIsOff {
+		app = markingAgainFromItsStore{Application: app, a: c.app, known: c.offKnown, connection: connection}
+	}
+	if f.CopiesTheSecretAsideOnEveryOff {
+		app = copyingAsideEveryTime{Application: app, a: c.app, asides: c.asides, connection: connection}
+	}
+	if c.opts.MakesNoAccountForAPerson {
+		app = makingNoAccount{Application: app, a: c.app, connection: connection}
+	}
+	if f.AnswersUnlinkedWithSignIn {
+		app = answeringSignIn{app}
+	}
 	if c.opts.LeavesOffSwitchesAlone {
 		app = quietOff{app}
 	}
@@ -1479,17 +1824,32 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	if c.opts.Faults.DeletesTheAccountWhenItsSwitchGoesOff {
 		app = deletingOff{app}
 	}
+	if quirk := c.opts.Faults.forgetQuirk(); quirk != "" {
+		app = forgettingWrongly{Application: app, a: c.app, connection: connection, quirk: quirk}
+	}
+	if c.opts.Faults.KeepsTheFeedClientPasswordOfASwitchThatIsOff {
+		app = keepingTheFeedClientPassword{Application: app, a: c.app, connection: connection}
+	}
+	if c.opts.Faults.RestoresThePasswordItSavedWhenASwitchComesBackOn {
+		app = restoringTheSecret{Application: app, a: c.app, connection: connection}
+	}
 	if c.opts.Faults.LinksAnAccountByARecordThatHoldsNothing || (c.opts.Faults.LinksAnAccountByARecordThatHoldsNothingAfterALostStore && lost) {
 		app = linkingByNothing{Application: app, a: c.app, connection: connection}
 	}
 	if c.opts.Faults.AppliesHalfARecord {
 		app = lenient{app}
 	}
-	if c.opts.KeepsTheLinkOnlyInItsStore && lost {
+	if (c.opts.KeepsTheLinkOnlyInItsStore || c.opts.KeepsItsNotesOnlyInItsStore || c.opts.Faults.KeepsTheLockOfASwitchThatIsOffInItsStore) && lost {
 		app = identityOnly{Application: app, since: since, connection: connection}
 	}
 	if c.opts.Faults.SwitchesOffTheAccountItAnswersUnlinkedFor && lost {
 		app = unlinkingAndEnding{Application: identityOnly{Application: app, since: since, connection: connection}, a: c.app, since: since, connection: connection}
+	}
+	if c.opts.Faults.CountsEveryAccountItLinksAgainAsMade && lost {
+		app = notingEveryLinkAsMade{Application: app, a: c.app, connection: connection}
+	}
+	if c.opts.Faults.NotesAsMadeAnAccountWhoseMarkItLifts {
+		app = notingAsMadeOnComingBackOn{Application: app, a: c.app, connection: connection}
 	}
 	if c.opts.Faults.MakesAgainAfterLostStore && lost {
 		app = remaking{Application: app, a: c.app, connection: connection}
@@ -1632,6 +1992,13 @@ func (s pushService) loop() *applyloop.Loop {
 }
 
 func (s pushService) Pair(_ context.Context, req *connect.Request[v0_1.Pair]) (*connect.Response[v0_1.PairResult], error) {
+	if d := s.c.opts.PairAnswerDelay; d > 0 {
+		select {
+		case <-time.After(d):
+		case <-s.rt.ctx.Done():
+			return nil, connect.NewError(connect.CodeUnavailable, errors.New("the connector stopped"))
+		}
+	}
 	m := req.Msg
 	v := s.code
 	if s.c.opts.Faults.EndsAProvedCodeAfterFiveFailures && s.c.provedCodeEnded(v) {
@@ -1654,6 +2021,9 @@ func (s pushService) Pair(_ context.Context, req *connect.Request[v0_1.Pair]) (*
 	s.c.st.pairing = v.Pairing()
 	if r.Pin != nil {
 		s.c.st.ended = nil
+		if !s.c.opts.ReadsOnlyAfterALostStore {
+			delete(s.c.st.readOver, r.ConnectionID)
+		}
 		s.c.st.key = s.codeKey
 		if s.codeKey != nil {
 			s.c.st.had = append(s.c.st.had, s.codeKey)
@@ -1680,7 +2050,28 @@ func (s pushService) Pair(_ context.Context, req *connect.Request[v0_1.Pair]) (*
 func (c *Connector) afterPush(rt *runtime, base, connection string) {
 	keys := func() sign.Keys { return c.verifier(rt).PinnedKeys() }
 	c.announce(rt, base, connection, keys)
-	c.fullRead(rt, base, connection, keys, nil, nil, nil)
+	c.readEveryRecord(rt, base, connection, keys)
+}
+
+// readEveryRecord reads every record of the connection and keeps that the read carried out
+// the last, which a restart before then does not find.
+func (c *Connector) readEveryRecord(rt *runtime, base, connection string, keys func() sign.Keys) {
+	if c.opts.ReadsOnlyAfterALostStore {
+		c.mu.Lock()
+		over := c.st.readOver[connection]
+		c.mu.Unlock()
+		if over {
+			return
+		}
+	}
+	if _, ok := c.fullRead(rt, base, connection, keys, nil, nil, nil); ok {
+		c.mu.Lock()
+		if c.st.readOver == nil {
+			c.st.readOver = map[string]bool{}
+		}
+		c.st.readOver[connection] = true
+		c.mu.Unlock()
+	}
 }
 
 func (s pushService) Apply(ctx context.Context, req *connect.Request[v0_1.Apply]) (*connect.Response[v0_1.ApplyResult], error) {
@@ -1748,6 +2139,12 @@ func (s pushService) Forget(ctx context.Context, req *connect.Request[v0_1.Forge
 func (c *Connector) NewCode() (string, error) {
 	if c.opts.Transport != Push {
 		return "", errors.New("fixture: a pull connector shows no code")
+	}
+	if d := c.opts.RestartsToShowACode; d > 0 {
+		if err := c.Restart(context.Background()); err != nil {
+			return "", err
+		}
+		time.Sleep(d)
 	}
 	rt := c.current()
 	if rt == nil {

@@ -605,9 +605,9 @@ type ApplyResult struct {
 	// A console reads an outcome it does not know, or an absent, empty or `null`
 	// one, as not done: it sends the record again and shows it.
 	Outcome string `protobuf:"bytes,5,opt,name=outcome,proto3" json:"outcome,omitempty"`
-	// next_action is read only when the outcome is `unlinked`. `sign_in` means the
-	// member signs in to the application with the identity the record carries, and
-	// an application that makes accounts at first sign-in makes the account then.
+	// next_action is read only when the outcome is `unlinked`. A connector of this
+	// version sends none: the field and its value `sign_in` stay on the wire, and a
+	// later 0.y may allow the value again.
 	//
 	// An absent, empty or `null` value, the reserved value and a value outside the
 	// list mean none.

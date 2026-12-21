@@ -82,9 +82,12 @@ type Console struct {
 	pairMark     int      // the index of the first event of the pairing the connector holds
 	announceLog  []string // the outcome of each announcement the console answered itself
 	fullPages    int
+	fullReading  bool // a full read began and its last page was not yet served
+	fullReadsEnd int  // how many full reads served their last page
 	seq          int
 	noManifest   string               // why the connector holds no manifest, when a case left it unpaired
 	identities   map[string][2]string // a person's identifier to the email address and subject made for it
+	accountNotes map[string]bool      // an email address to whether the driver made, or was to make no, account for it
 	secrets      []string             // every secret a code of this run carried, in the forms shown or entered
 	retired      []ed25519.PrivateKey // keys of connections the console played before
 	pairings     int                  // pull: how many calls were answered `paired`
@@ -99,6 +102,11 @@ type Console struct {
 	// keysHad is every key the connector held for this connection, in the order the console
 	// pinned them: the connection's own history, which a new connection starts again.
 	keysHad []ed25519.PublicKey
+	// keysPinned is when the console pinned each key of keysHad.
+	keysPinned []time.Time
+	// pins counts the keys the console pinned, a key it pinned again for the same connection
+	// included.
+	pins int
 }
 
 // ConsoleOptions are what NewConsole needs.
@@ -315,6 +323,24 @@ func (c *Console) IdentityOf(id string) (email, sub string) {
 	return got[0], got[1]
 }
 
+// NoteAccount notes that the person with the email address has an account the driver made
+// by hand, or is to have none, and AccountNoted says whether it was noted.
+func (c *Console) NoteAccount(email string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.accountNotes == nil {
+		c.accountNotes = map[string]bool{}
+	}
+	c.accountNotes[email] = true
+}
+
+// AccountNoted says whether NoteAccount noted the email address.
+func (c *Console) AccountNoted(email string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.accountNotes[email]
+}
+
 // NextSeq returns a number one above the last.
 func (c *Console) NextSeq() int {
 	c.mu.Lock()
@@ -446,12 +472,39 @@ func (c *Console) KeysHad() []ed25519.PublicKey {
 	return append([]ed25519.PublicKey(nil), c.keysHad...)
 }
 
+// KeyPin is a key the console pinned for the connection and when it pinned it.
+type KeyPin struct {
+	Key ed25519.PublicKey
+	At  time.Time
+}
+
+// KeyPins returns every key the connector has held for the connection the console plays,
+// with the time the console pinned each, in the order it pinned them.
+func (c *Console) KeyPins() []KeyPin {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make([]KeyPin, len(c.keysHad))
+	for i, k := range c.keysHad {
+		out[i] = KeyPin{Key: k, At: c.keysPinned[i]}
+	}
+	return out
+}
+
+// Pins counts the keys the console pinned for the connection, a key pinned again included.
+func (c *Console) Pins() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.pins
+}
+
 // noteKeyLocked adds a key the console pinned to the connection's history, once in a row.
 func (c *Console) noteKeyLocked(key ed25519.PublicKey) {
+	c.pins++
 	if n := len(c.keysHad); n > 0 && c.keysHad[n-1].Equal(key) {
 		return
 	}
 	c.keysHad = append(c.keysHad, key)
+	c.keysPinned = append(c.keysPinned, time.Now())
 }
 
 func (c *Console) connectorKeys() sign.Keys {
@@ -506,6 +559,7 @@ func (c *Console) pin(key ed25519.PublicKey, m *v0_1.Manifest, raw []byte) {
 	c.mu.Lock()
 	if c.transport == Push {
 		c.pairMark = len(c.events)
+		c.fullReading = false
 	}
 	c.connectorKey = key
 	c.noteKeyLocked(key)

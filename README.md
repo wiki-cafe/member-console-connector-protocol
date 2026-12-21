@@ -175,16 +175,54 @@ git.coopcloud.tech takes none. `Notices.md` holds the form of an entry.
 
 The core is every case the suite registers (`Groups` and `Default` in
 `conformance/suite/registry.go`), grouped by capability. A run reports each case as
-passed, failed or skipped, and the core passes when the program exits 0: pairing succeeded
-and no case failed. A case is reported skipped when it needs an optional class the
-manifest does not declare (`spec/obligations.md`, "The minimum connector"), in which case
-its `class` names the class, or when it does not apply to the run, as a case of the other
-transport does, in which case its `message` says why. `--report FILE` also writes the JSON
-report, which the program prints on standard output. A run takes tens of minutes, because
-cases wait out the delays the specification sets, up to five minutes each. The program
-prints the report and writes `--report FILE` only when the last case ends, and what it
-writes on standard error while it runs is what it asks of the author, so a run that prints
-nothing is not stuck.
+passed, failed, skipped or not run. A case is reported skipped when it needs an optional
+class the manifest does not declare (`spec/obligations.md`, "The minimum connector"), in
+which case its `class` names the class, or when it does not apply to the run, as a case of
+the other transport does, in which case its `message` says why. A case is reported not run
+(`not_run`) when a signal stopped the run before the case began or while it ran; it says
+nothing of the connector. `--report FILE` also writes the JSON report, which the program
+prints on standard output.
+
+The report's `core` member says whether the core passed, so that a report read months
+later needs no exit status beside it:
+
+| `core` | Meaning | Exit status |
+| --- | --- | --- |
+| `passed` | every case ran, a case that skipped itself counting as run, none failed, and pairing succeeded | 0 |
+| `failed` | a case failed or pairing failed, even in a run that stopped early | 1 |
+| `incomplete` | the run stopped before every case ran and no case had failed, or no case ran at all | 3 |
+
+The exit status 2 means the run could not begin, or its report could not be written. A
+connector passes the core on a transport when a run on that transport exits 0 and its
+report says `passed`.
+
+The first Ctrl-C (SIGINT) or SIGTERM starts no further case: the program reports the case
+in flight and every later case `not_run`, writes the report with `core` `incomplete` and
+exits 3, unless a case had failed, in which case `core` is `failed` and the status is 1. A
+second signal ends the program at once, without writing the report.
+
+With `--report FILE`, the program writes the file when the run begins and again after
+every case, replacing it whole each time, and `core` is `incomplete` until the last case
+ends. A run that is killed, or ended by a second signal, leaves a file that lists the
+cases that ended and claims no pass. A case that passed may carry a `note`, in the suite's
+own fixed words and never in the driver's, that names a round or a try it left out and
+why: the second round's replacement of the secret after the driver answered `none` to
+`replace-secret`, and the try of the other way in after it answered `none` to
+`try-other-access`. The note changes neither the case's outcome nor `core`. The report
+also names when the run ended (`ended_at`, RFC 3339 in UTC) and, for a suite built without
+a release (`development`), the revision it was built from (`revision`) and whether the
+tree held changes (`revision_modified`), when the build recorded them. `go build` in a
+checkout records both. Installing from a commit with
+`go install membcons.dev/connector/conformance/cmd/membcons-conformance@COMMIT` records
+the commit, as the first twelve digits of its hash, in the program's version. `go run` and
+`go test` record neither, and the report then names neither. `connector_version` is the
+protocol version the connector's manifest announced; the protocol carries no version of
+the connector's own software, so the report names none.
+
+A run takes 18 to 33 minutes on each transport in the runs measured so far, because cases
+wait out the delays the specification sets, up to five minutes each. Without `--report`,
+the program prints the report only when the run ends. What it writes on standard error
+while it runs is what it asks of the author, so a run that prints nothing is not stuck.
 
 Under pull, the connector calls the console:
 
@@ -224,7 +262,9 @@ program answer in place of a person. The requests are:
   application answers again. The application still answers what it holds, as one that
   refuses to hold something still shows what it does hold. For any application this can
   be done by a setting, a permission or a quota of the application; by a trigger or a
-  constraint in the application's database on what the key writes; by a proxy; or by
+  constraint in the application's database on what the key writes, on a table of the
+  application and never on one the connector made, since a refusal on the connector's own
+  table checks only that the connector writes it first; by a proxy; or by
   stopping the application, which blocks reads too and so serves only when the manifest
   declares no other key (switch or limit) for the same kind of recipient. In PostgreSQL a
   trigger's function runs with the privileges of the role that writes the row, normally the
@@ -256,7 +296,13 @@ program answer in place of a person. The requests are:
   its identity does not name email. The case of nothing taken out for lack of a record
   also asks for such an account, before it deletes the connector's store, where the
   manifest declares a switch for a person. Make no link or claim for an account made by
-  hand in the connector's store or tables;
+  hand in the connector's store or tables. Where the manifest declares `on_forget`
+  `unlink`, which a connector that makes no account keeps, the suite asks for the account
+  of every person before the person's first record in each other case that makes a person,
+  so that a record that turns a switch on has an account to link; the application holds no
+  account under a suite email that `make-account` did not make, and a harness that gives
+  every email an account fails the case that gives a person none, whatever the connector
+  does;
 - count the things the application holds for a recipient under a key, and type the
   number. They are the accounts, instances or objects the key made, whether the switch is
   on or off; the number never shows whether the switch is on, and a recipient whose switch
@@ -267,6 +313,12 @@ program answer in place of a person. The requests are:
   - while a switch is on and after the record that turns it off was answered `applied`
     (the access case below), and fails a lower second count, since a switch going off
     destroys nothing the key made;
+  - under `on_forget` `unlink`, for a person that no `make-account` made an account for,
+    before and after a record that turns a switch on, which must be answered `unlinked`
+    with no next action, and fails any count above 0, since a connector that makes
+    accounts declares `delete` or `detach` and one that declares `unlink` makes none; the
+    case is skipped when the manifest's identity names no `email`, because the suite then
+    makes no account by hand to tell from one a connector made;
   - after a restart with the store deleted, while the connector's first request for its
     records waits;
   - for an account made by hand, before and after the record that holds only a switch that
@@ -277,23 +329,59 @@ program answer in place of a person. The requests are:
     below the first; and, for an account made by hand before the loss, after each answer
     to such a record, and fails any difference;
 - while a switch is on for a recipient, open in the application the longest-lived way to
-  act through it that the application issues: the account's own secret to sign in with, the
-  password the person signs in with, and not an application password, which going off may
-  end; and a credential in use (a session or a token). Keep both in a file only your
-  driver reads, never in the connector, in the application's records or the connector's
-  store, and never on standard output, standard error or in the report. Keep a credential
-  the application can end, such as a refresh or offline token, not a self-contained token
-  the application cannot revoke. Later, after a record has turned the switch off, try the
-  act the switch allows (reading for a sign-in switch, publishing for a publishing switch)
-  twice: once with the credential you kept, and once by signing in anew with the secret you
-  kept and nothing from an earlier session. Make the recipient's own request with the
-  credential, print what the application answered, and never read the switch's state or
-  anything the connector made. Say for each whether it worked; a server error, a timeout or
-  a throttled sign-in is not an answer, and the driver exits 3 for it, not "no". Both must
-  fail once the switch is off, and both must work while it is on, or a failure afterwards
-  proves nothing. After the record that turns the switch on again is answered `applied`,
-  sign in anew once more with the same secret: it must work without an administrator
-  setting a password, though the credential in use need not;
+  act through it that the application issues: the account's own secret to sign in with,
+  the password the person signs in with, and not an application password, which going off
+  may end; and a credential in use (a session or a token). Open the account's own sign-in
+  the way the connector's documentation says the person gets it: where that is the
+  application's invitation, its reset by email or the person's provider, use it; where the
+  person gets it only when the application's administrator sets the first password, set it
+  as the administrator does and write no copy of it anywhere but your driver's own file.
+  Open too every other way in that the application issues through the key and keep it,
+  when it issues one: a feed client's password, an application password or a key. Keep
+  what you opened in a file only your driver reads, never in the connector, in the
+  application's records or the connector's store, and never on standard output, standard
+  error or in the report. Keep a credential the application can end, such as a refresh or
+  offline token, not a self-contained token the application cannot revoke. Later, after a
+  record has turned the switch off, try the act the switch allows (reading for a sign-in
+  switch, publishing for a publishing switch) twice: once with the credential you kept,
+  and once by signing in anew with the secret you kept and nothing from an earlier
+  session. Make the recipient's own request with the credential, print what the
+  application answered, and never read the switch's state or anything the connector made.
+  Say for each whether it worked; a server error, a timeout or a throttled sign-in is not
+  an answer, and the driver exits 3 for it, not "no". Both must fail once the switch is
+  off, and both must work while it is on, or a failure afterwards proves nothing. Try, as
+  well, the other way in you opened, a feed client's password for example, with the
+  credential and the sign-in: it must work while the switch is on, and fail once the
+  switch is off, since a connector names the ways in that it closes and a switch going off
+  closes every one the application offers. Say `none` while the switch is on when the
+  application issues no such way in, and the try is left out. Then the connector loses its
+  store and is paired again, as in the request to restart it with its store deleted, and
+  the suite waits until the connector has read every record of the connection. Try the
+  other way in, and sign in anew with the same secret, once more: both must still fail,
+  since what going off put in place must not depend on what the connector lost. After the
+  record that turns the switch on again is answered `applied`, sign in anew once more with
+  the same secret: it must work without an administrator setting a password, though the
+  credential in use need not. The same recipient then goes through a second round, with no
+  lost store: a record turns the switch off again, the count must not fall, and signing in
+  anew with the secret you kept must fail. You then replace the account's own secret that
+  you opened, as the application's administrator or the person replaces it: a new
+  password, set in the administrator's screen or through the person's reset by email, or
+  the account bound to another identity at your provider. A record turns the switch on
+  again. Keep the new secret as the account's own in place of the old one, and sign in
+  anew with it: it must work, since coming back on takes off what going off put in place
+  and replaces no secret, and a connector that writes back the secret it saved when the
+  switch went off overwrites the new one. The sign-in before the replacement fails a
+  connector that answers `applied` to the second record that turns the switch off and
+  closes nothing. Say `none` to the request to replace the secret when no act of the
+  administrator or the person gives the account a secret the application then accepts at
+  sign-in, as for an application whose people sign in only through the provider and which
+  has no second identity at your provider to bind the account to: the sign-in after the
+  switch comes back on is then tried with the old secret, and the report says the secret
+  was not replaced;
+
+  What coming back on needs is kept in the application, wherever the connector would
+  otherwise keep it: a connector that keeps it only in its own store, or in a table it made,
+  fails the case at the sign-in after the switch comes back on.
 
   The case tests the first switch of each kind in manifest order, one kind at a time. The
   other switches the manifest declares for that kind are on in every record, so that a
@@ -307,18 +395,63 @@ program answer in place of a person. The requests are:
   to what is not otherwise public, where the application can turn them off and restore them.
   It also leaves no other way in that the instance offers, one the person can use alone
   included, such as a reset by email, a sign-in through another provider, a passkey or a
-  feed client's password, and it deletes or replaces nothing of the account but the
-  credentials it ends. When the switch comes back on, the recipient's own sign-in works
-  again without an administrator; the credentials ended need not come back. A connector
-  names, in its own documentation, the ways in that it closes, and refuses to start where
-  it can tell that a way in it cannot close is turned on. It takes or destroys nothing that
-  is held. The connector answers `applied` only once the
-  application has ended these, so a connector that ends sessions after a delay waits before
-  it answers. A marker the connector keeps and the application does not act on ends nothing,
-  and the case fails it. Where the application's own interface cannot end a person's access,
+  feed client's password, and it deletes or replaces nothing of the account but what it
+  ends, and marks only as `spec/obligations.md` allows. A mark inside the secret's own
+  field locks it, because the application's comparison of what the person presents with
+  the marked field then fails; a flag the connector keeps beside the account, which the
+  application does not act on, ends nothing, and the case fails it. When the switch comes
+  back on, the recipient's own sign-in works again without an administrator; the
+  credentials ended need not come back. A connector names, in its own documentation, the
+  ways in that it closes, and refuses to start where it can tell that a way in it cannot
+  close is turned on. It takes or destroys nothing that is held. The connector answers
+  `applied` only once the application has ended these, so a connector that ends sessions
+  after a delay waits before it answers. Where the application's own interface cannot end a person's access,
   the connector ends it in the application's database or through a sign-in gate in front of
   it. Where sign-in goes only through the console's OIDC, mint the credential as the
   application's administrator or write a session;
+- for the case of a record that turns a switch off and comes twice before the one that turns
+  it on, once for each kind of recipient, the person and the workspace, for which the
+  manifest declares a switch, with the first switch of the kind in manifest order and the
+  others on: open access while the switch is on, as above,
+  and sign in anew with the secret you kept, which must work. The suite then sends the
+  record that turns the switch off, the same record again, and the record that turns the
+  switch on, and you sign in anew with the same secret, which must work without an
+  administrator. A repeated record is carried out again, so a connector that marks a secret it
+  marked already, or copies the secret aside each time the switch goes off, leaves the
+  recipient locked out. The sign-in is tried alone, with `try-sign-in`, for a workspace's
+  account as well, and with `try-access` and a fresh sign-in where the driver leaves
+  `try-sign-in` out;
+- after a forget, say what the application holds of an account: `gone` when it holds none,
+  `identified` when it holds the account with the person's email address or provider
+  identity, `anonymous` when it holds it with none of them. Find the account by the
+  application's own identifier of it (a row, user or site identifier) that you noted when
+  you opened access on it, never by the email address, which a forget under `detach`
+  removes. Two cases ask for it. In the first, the person's account is one the connector
+  made; the switch goes off, the connector loses its store, is paired again and reads
+  every record, and the person is forgotten. The case does the same for a second person
+  whose switch goes off and who is forgotten while the connector keeps its store, so that
+  a connector that knows which accounts it made only after a loss fails it, and for a
+  third whose switch comes back on after the loss, goes off again as the erasure's cut-off
+  and who is then forgotten, so that a connector that keeps its note of the accounts it
+  made only in its store and loses it fails it. Under `on_forget` `delete` the account
+  must be `gone`; under `detach` it must be `anonymous`, and both tries, with the
+  credential and by a fresh sign-in, must fail. The case is skipped under `unlink`, which
+  a connector that makes no account keeps and a connector that makes accounts, itself or
+  through an invitation or a reset it sends, does not declare: the manifest's value is the
+  one thing the suite knows a connector's accounts by. In the second, the account was made
+  by hand before any record, under the email address the person's record carries, with
+  `make-account`, and a record that turns the switch on linked it; the same steps follow,
+  for that person, for a second whose switch comes back on after the loss and goes off
+  again as the cut-off, and for a third whose switch is on at the loss, a connector that
+  keeps its note of the accounts it made only in its store linking such an account again
+  with no note, and whatever the value, the account must stay `identified`, neither `gone`
+  nor `anonymous`, and signing in anew with the secret you kept must work, since a forget
+  gives an account the connection did not make back to the person with the lock lifted and
+  no value detaches it. The suite tries the sign-in alone, with `try-sign-in`, since a
+  switch that gives something inside the account, such as a seat in a group, ends with the
+  forget and the person's own sign-in does not; a driver that leaves `try-sign-in` out,
+  because access through its key is the sign-in itself, is tried with `try-access` and a
+  fresh sign-in;
 - restart the connector, keeping its key and its store, or restart it with its key, its
   pairing and its store deleted and the application left as it is;
 - under pull, give the connector a pull code.
@@ -327,11 +460,19 @@ A request that names a recipient also names the email address the recipient's re
 carried, when it carried one. Find the account in the application by that address, and not
 through a table the connector keeps.
 
-Carry out each request in the application the connector is for, and read the count from
-that application. A request answered from a test double, a script's memory or the
-connector's own store checks that, and not the connector. Restarting the connector
-means restarting every process that belongs to it: its own code as well as a program it
-runs behind, such as the sidecar.
+Carry out each request in the application the connector is for, as the application's
+administrator or the person would carry out the same act, and read the count from that
+application. A request changes in the application what that act changes and nothing else.
+It never writes a file or a table that the connector's code made, such as a copy of a
+password hash, a link, a marker or a table of the connector's own in the application's
+database, and never a column or a row the application has no use for; the deletions of the
+request to restart the connector with its store deleted are the only exception. The suite
+cannot see what a request wrote, so a request that keeps for the connector what the
+connector needs makes a case pass that the connector would fail, and the author and a
+reviewer answer for it. A request answered from a test double, a script's memory or the
+connector's own store checks that, and not the connector. Restarting the connector means
+restarting every process that belongs to it: its own code as well as a program it runs
+behind, such as the sidecar.
 
 ### Running unattended with --driver
 
@@ -351,23 +492,43 @@ verbs and their values are:
 | Verb | Values | What the program does |
 | --- | --- | --- |
 | `restart` | | restart the connector, keeping its key and its store |
-| `lose-store` | | restart it with its key, its pairing and its store deleted |
+| `lose-store` | | restart it with its key, its pairing and its store deleted: the files and the tables the connector's code made to keep its own state, never a field of the application's own rows, and nothing else |
 | `give-code` | | give the connector the code on standard input |
 | `show-code` | | push: print the code the connector shows now, on one line |
-| `refuse-entry` | `KEY` | make the connector's calls that change `KEY` fail, by something outside the connector |
+| `refuse-entry` | `KEY` | make the connector's calls that change `KEY` fail, by something outside the connector: a setting, a permission or a trigger on a table of the application, never on one the connector made |
 | `allow-entries` | | end every refusal, and return once the application answers again |
 | `switch-off` | `KIND ID EMAIL KEY` | turn the switch `KEY` off in the application, for the recipient |
 | `make-account` | `KIND ID EMAIL KEY` | make, in the application, by hand as its administrator would and never through the connector, the account that the switch `KEY` gates, for the person whose email address is `EMAIL`; no record has linked it |
 | `count-held` | `KIND ID EMAIL KEY` | print how many things the application holds for the recipient under `KEY`, the accounts, instances or objects the key made, on or off |
-| `open-access` | `KIND ID EMAIL KEY` | while the switch `KEY` is on for the recipient, open and keep the account's own secret to sign in with and a credential in use |
+| `open-access` | `KIND ID EMAIL KEY` | while the switch `KEY` is on for the recipient, open the account's own sign-in the way the connector's documentation says the person gets it (where that is the administrator setting the first password, set it as the administrator does), and keep the secret and a credential in use |
+| `try-other-access` | `KIND ID EMAIL KEY` | try the act `KEY` allows with the other way in `open-access` kept, a feed client's password, an application password or a key, which is neither the account's own sign-in nor a session; print `yes`, `no`, or `none` when the application issues no such way in |
+| `replace-secret` | `KIND ID EMAIL KEY` | while the switch `KEY` is off for the recipient, replace the account's own secret that `open-access` opened, as the application's administrator or the person replaces it (a new password, or the account bound to another identity at your provider), write what that act writes and nothing else, and keep the new secret as the account's own in place of the old one; print `done`, or `none` when no act of the administrator or the person gives the account a secret the application then accepts at sign-in |
+| `account-state` | `KIND ID EMAIL KEY` | print `gone`, `identified` or `anonymous` for the account `open-access` noted, found by the application's own identifier of it and not by `EMAIL` |
 | `try-access` | `KIND ID EMAIL KEY MODE` | try the act `KEY` allows, with the kept credential (`MODE` `kept`) or by signing in anew with the kept secret (`fresh`); print `yes` or `no` |
+| `try-sign-in` | `KIND ID EMAIL KEY` | optional: sign in anew to the account `open-access` noted, for a person or for a workspace, with the kept secret, and try nothing else; print `yes` if the application let the person in or `no` if it refused |
 
-`make-account` is asked by the case of an account made by hand and by the case of nothing
-taken out for lack of a record, which makes a second person by hand; a driver that does not
-answer it fails both. `count-held`, `open-access` and `try-access` are asked by the access
-case, by those two cases (the second opens access on the account it links and on the
-account made by hand before it loses its store) and, for `count-held`, by the lost-store
-case; a driver that does not answer them fails those cases.
+`make-account` is asked by three cases, and a driver that does not answer it fails all
+three: the case of a record that holds only a switch that is off, which asks for an
+account made by hand that no record has linked; the case of nothing taken out for lack of
+a record, which asks for a second person made by hand; and the second case of a forget,
+which asks for an account made by hand before any record, that a record turning the switch
+on then links. Where the manifest declares `on_forget` `unlink`, it is asked as well
+before each other person's first record, and a driver that does not answer it fails those
+cases. `try-other-access` and `replace-secret` are asked by the access case alone,
+`replace-secret` for its second round; a driver that does not answer them fails the case,
+naming the request, and one that answers `none` to `replace-secret` has the second round's
+last sign-in tried with the old secret. `account-state` is asked by the two cases of a
+forget; a driver that does not answer it fails them. `open-access` is asked by the access
+case, by the three cases that ask `make-account`, by the first case of a forget and by the
+case of a record that turns a switch off and comes twice before the one that turns it on;
+`try-access` by the same, except that the second case of a forget and the case of the
+record that comes twice ask `try-sign-in` and ask `try-access` only when the driver leaves
+`try-sign-in` out, the case of the record that comes twice for a workspace's account as
+well as a person's; `count-held` by the access case, by the first two cases that ask
+`make-account`, by the lost-store case and, under `unlink`, by the case of a person with
+no account. The case of nothing taken out for lack of a record opens access on the account
+it links and on the account made by hand before it loses its store. A driver that does not
+answer a verb fails the cases that ask it.
 
 `give-code` is sent for the first pull code too, at the start of the run, when the suite
 prints no code. The code is on the program's standard input, on one line, and never in its
@@ -376,13 +537,20 @@ record for the recipient carried, empty for a workspace: find the account in the
 application by it, and not through anything the connector keeps. `count-held` prints one
 line that holds a whole number, 0 or more, and nothing else. `open-access` keeps the
 account's own secret and the credential in a file only the program reads, found again by
-`KIND ID KEY`, and prints neither; it exits 3 when the application issues no way to act
-through the key, which fails the case. `try-access` makes the recipient's own request,
-with the credential (`kept`) or after a fresh sign-in with the account's own secret
-(`fresh`), and prints one line, `yes` when the application did the act and `no` when it
-refused, and nothing else; it never reads the switch's state or anything the connector
-made. It exits 3 when it cannot try, which fails the case, and for a server error, a
-timeout or a throttled sign-in, which are no answer and not a `no`.
+`KIND ID KEY`, and prints neither. It also keeps there the other way in it opened and the
+application's own identifier of the account, which `account-state` finds the account by
+and `try-access` finds it by once a forget has taken the email address off. It exits 3
+when the application issues no way to act through the key, which fails the case.
+`replace-secret` replaces the secret in that file and prints `done`, or prints `none` and
+changes nothing when no act of the administrator or the person gives the account a secret
+the application accepts at sign-in. `try-other-access`
+makes the same request with the other way in, and prints `yes`, `no` or `none`.
+`try-access` makes the recipient's own request, with the credential (`kept`) or after a
+fresh sign-in with the account's own secret (`fresh`), and prints one line, `yes` when the
+application did the act and `no` when it refused, and nothing else; it never reads the
+switch's state or anything the connector made. It exits 3 when it cannot try, which fails
+the case, and for a server error, a timeout or a throttled sign-in, which are no answer
+and not a `no`.
 
 The program's exit status says what happened:
 
@@ -391,25 +559,28 @@ The program's exit status says what happened:
 | 0 | done |
 | 3 | the program cannot do what was asked: the case fails and says so |
 | 4 | `give-code` only: the connector refused the code before it made any call |
-| 64 | the program does not know the verb: the case fails and names it |
+| 64 | the program does not know the verb: the case fails and names it, except for `try-sign-in`, which it leaves out, and the suite then asks `try-access` with a fresh sign-in |
 
 Any other status, output that is not what the verb needs, and a request that takes longer
 than `--driver-timeout` (five minutes by default) fail the case. A request that times out
 kills the program and not what the program started, so a command it ran may still finish
-after the case has failed. Only `show-code`, `count-held` and `try-access` need standard
-output, and it is read for those three alone. What
-the program wrote on standard error, the last two kilobytes of it, is part of the failure,
-with every code the suite gave it left out. A program that starts the connector must leave
-it detached, with its output in a file: a connector still holding the program's output is cut
-off from it two seconds after the program exits.
+after the case has failed. Only `show-code`, `count-held`, `try-access`, `try-sign-in`,
+`try-other-access`, `replace-secret` and `account-state` need standard output, and it is
+read for those seven alone. What the program wrote on standard error, the last two
+kilobytes of it, is part of the failure, with every code the suite gave it left out. A
+program that starts the connector must leave it detached, with its output in a file: a
+connector still holding the program's output is cut off from it two seconds after the
+program exits.
 
-`conformance/driver/driver.sh` is a template in POSIX sh, with one branch for each verb, each
-saying in its comments what the verb does in the application. Every branch of the template
-says it is not written and exits 3, so a template left unfinished fails every case that needs
-it. Copy it and write the branches for your application; the test doubles in this
-repository's tests (the sidecar's gate, and the reference connector's driver in the suite's
-tests) answer from their own memory and are not a template. As above, every request is carried out in the real application: a
-branch that answers from a variable, a stub or the connector's own store checks nothing.
+`conformance/driver/driver.sh` is a template in POSIX sh, with one branch for each verb,
+each saying in its comments what the verb does in the application. Every branch of the
+template but `try-sign-in` says it is not written and exits 3, so a template left
+unfinished fails every case that needs it; the `try-sign-in` branch exits 64, which leaves
+the verb out. Copy it and write the branches for your application; the test doubles in
+this repository's tests (the sidecar's gate, and the reference connector's driver in the
+suite's tests) answer from their own memory and are not a template. As above, every
+request is carried out in the real application: a branch that answers from a variable, a
+stub or the connector's own store checks nothing.
 
 ### Trusting the suite's certificates
 

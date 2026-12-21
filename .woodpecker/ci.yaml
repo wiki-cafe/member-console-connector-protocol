@@ -73,23 +73,12 @@ steps:
   test-conformance:
     image: golang:1.27.1
     environment:
-      # The suite's tests take about 45 minutes on a contributor's machine and more than
-      # an hour on the runner, far past the ten a test binary has by default, so the step
-      # passes the timeout CONTRIBUTING.md names.
-      GOFLAGS: "-timeout=90m"
+      # The suite's tests take about an hour and a half on a contributor's machine and
+      # at least as long on the runner, far past the ten minutes a test binary has by
+      # default, so the step passes the timeout CONTRIBUTING.md names. The sidecar's
+      # tests run in a workflow of their own (.woodpecker/sidecar.yaml), so that this
+      # workflow stays inside the repository's time limit on the forge.
+      GOFLAGS: "-timeout=150m"
     commands:
       - cd conformance
-      - go test ./...
-
-  test-sidecar:
-    image: golang:1.27.1
-    environment:
-      # The sidecar's tests run the conformance suite's core against it under each
-      # transport, and the suite waits out a Retry-After of five minutes in two cases.
-      # Under pull it also waits five and a half minutes in each of two cases for a call
-      # the sidecar rightly never makes, so the run under pull takes about half an hour
-      # on a contributor's machine and longer on the runner.
-      GOFLAGS: "-timeout=75m"
-    commands:
-      - cd sidecar
       - go test ./...

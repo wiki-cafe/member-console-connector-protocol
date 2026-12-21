@@ -232,22 +232,39 @@ entries, each with `kind` and `required`.
 
 ## The forget
 
-`on_forget` carries `value` and `sentence`, and each value is read by what the
-application keeps for the cooperative (`obligations.md`):
+`on_forget` carries `value` and `sentence`. The value governs the accounts the connection
+made and those an operator gave it (`obligations.md`, "Linking an account to a
+recipient"), and each value reads:
 
-- `delete`: the connector deletes the account the application keeps for the cooperative
-  and what the application holds in the person's name, whichever limit counts it;
-- `detach`: that account and those holdings stay, with the person's identity and
-  personal data removed;
+- `delete`: the connector deletes each such account and what the application holds in
+  the person's name, whichever limit counts it;
+- `detach`: each such account and those holdings stay, with the person's identity and
+  personal data removed, and the connector closes every way into the account;
 - `unlink`: the account is the person's own, and the connector ends every membership,
   seat and role the connection gave, deletes what the application holds for the
-  cooperative in the person's name, and changes nothing else.
+  cooperative in the person's name, and changes nothing else but lifting the
+  connection's locks.
 
-Under every value, an account the application does not keep for the cooperative is
-handled as under `unlink`, and what the application holds for the cooperative in a
-space only that person reaches, such as files, a mailbox, repositories or a licence, is
-deleted. Under every value, what the person wrote into a space other people share
-stays without the person, unless the sentence says otherwise.
+Under every value, any other account, one whose note of who made it was lost with the
+store included, is the person's own, and no value deletes it: it is handled as under
+`unlink`. Under every value, the connector lifts the connection's locks on an account that
+stays with the person and ends every membership, seat and role the connection gave, and
+what the application holds for the cooperative in a space only that person reaches, such
+as files, a mailbox, repositories or a licence, is deleted. Under every value, what the
+person wrote into a space other people share stays without the person, unless the
+sentence says otherwise. An administrator's account the connection made or an operator
+gave it, and one that is the person's own, are the exceptions in the next paragraph.
+
+An account the connection made or an operator gave it that is an administrator's
+(`obligations.md`, "An administrator's account, and the connector's own") is changed by
+no value until a person has taken the role off it or deleted it, and the forget is
+answered then. An administrator's account that is the person's own keeps anything the
+connection gave it whose end would close a way into it until a person has taken the role
+off it, ended that thing or deleted the account, and the forget is answered then.
+
+A connector that makes accounts, itself or through an invitation or a reset it sends,
+declares `delete` or `detach`, not `unlink`. A connector that makes no account, such as
+one whose switch ends a group's membership, keeps `unlink`.
 
 `sentence` is one sentence saying what the application keeps and what it deletes, and
 naming any time during which the application can still restore what was deleted. A
@@ -270,8 +287,14 @@ Connect Core 1.0 defines the types:
 
 > "A Subject Identifier is a locally unique and never reassigned identifier within the Issuer for the End-User, which is intended to be consumed by the Client." (OpenID Connect Core 1.0, section 8)
 
-A record for a person carries the items the approved manifest declares and no other
-(`personal-data.md`).
+A connector finds an account by either item only in a field `obligations.md` allows ("The
+field an identity is found in"). A console sends as `email` only an address the person
+proved to it, such as one its issuer gives with `email_verified` `true`, other than the
+reserved person's address (`reservations.md`), and a record for a person whose address it
+has not proved carries no `email`.
+
+A record for a person carries the items the approved manifest declares, `email` only as
+the paragraph above allows, and no other (`personal-data.md`).
 
 ## What a console refuses
 

@@ -254,6 +254,7 @@ func (c *Console) observe(next http.Handler) http.Handler {
 		c.poke()
 		if c.transport == Pull && strings.Contains(r.URL.Path, v0_1.PathPair) {
 			c.pairMark = len(c.events) - 1
+			c.fullReading = false
 		}
 		c.mu.Unlock()
 		if member, _ := rawManifest(body); member != nil {
@@ -371,6 +372,62 @@ func (c *Console) AwaitQuiet(ctx context.Context, within, quiet time.Duration, e
 			return false
 		case <-ctx.Done():
 			tick.Stop()
+			return false
+		}
+	}
+}
+
+// AwaitFullReadEnd waits until the last page of the full read that began last has been
+// served, or no read began since the console started, or ctx ends or within passes, and
+// reports whether it was so. A connector carries a page's records out between its page
+// requests, and for as long as it takes, so that a stretch with nothing in flight is no sign
+// that the read is over: only its last page is.
+func (c *Console) AwaitFullReadEnd(ctx context.Context, within time.Duration) bool {
+	deadline := time.NewTimer(within)
+	defer deadline.Stop()
+	for {
+		c.mu.Lock()
+		reading, wake := c.fullReading, c.wake
+		c.mu.Unlock()
+		if !reading {
+			return true
+		}
+		select {
+		case <-wake:
+		case <-deadline.C:
+			return false
+		case <-ctx.Done():
+			return false
+		}
+	}
+}
+
+// FullReadsEnded counts the full reads whose last page the console has served.
+func (c *Console) FullReadsEnded() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.fullReadsEnd
+}
+
+// AwaitFullReadsEnded waits until the console has served the last page of at least n full
+// reads, or ctx ends or within passes, and reports whether it was so. A case that makes the
+// connector begin a read waits for the read it began, which a count before the connector
+// began it tells apart from one that ended earlier.
+func (c *Console) AwaitFullReadsEnded(ctx context.Context, within time.Duration, n int) bool {
+	deadline := time.NewTimer(within)
+	defer deadline.Stop()
+	for {
+		c.mu.Lock()
+		done, wake := c.fullReadsEnd >= n, c.wake
+		c.mu.Unlock()
+		if done {
+			return true
+		}
+		select {
+		case <-wake:
+		case <-deadline.C:
+			return false
+		case <-ctx.Done():
 			return false
 		}
 	}
@@ -827,6 +884,8 @@ func (s consoleService) FullRead(ctx context.Context, req *connect.Request[v0_1.
 	c.fullPages++
 	if cursor == "" {
 		c.fullPages = 1
+		c.fullReading = true
+		c.poke()
 	}
 	page := c.fullPages
 	c.mu.Unlock()
@@ -857,6 +916,10 @@ func (s consoleService) FullRead(ctx context.Context, req *connect.Request[v0_1.
 	}
 	if !out.Last {
 		out.NextCursor = base64.RawURLEncoding.EncodeToString([]byte(keys[end-1]))
+	} else {
+		c.fullReading = false
+		c.fullReadsEnd++
+		c.poke()
 	}
 	if cursor == "" && c.transport == Pull {
 		out.FeedPosition = strconv.Itoa(c.feed.positionBeforeTheRead())
@@ -984,7 +1047,7 @@ func (c *Console) Reconnect() error {
 	c.ID, c.key = newUUID(), priv
 	c.connectorKey, c.manifest, c.manifestRaw = nil, nil, nil
 	c.noManifest = ""
-	c.keysHad = nil
+	c.keysHad, c.keysPinned = nil, nil
 	c.announces = 0
 	c.book = map[string]*v0_1.Record{}
 	c.feed.init()

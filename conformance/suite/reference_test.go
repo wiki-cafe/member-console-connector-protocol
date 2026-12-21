@@ -49,8 +49,8 @@ func (s *codeSpy) Write(p []byte) (int, error) {
 
 // runReference runs the cases of the core, filtered, against a reference connector
 // under a transport.
-func runReference(t *testing.T, transport string, keep func(id string) bool) Report {
-	return runWith(t, transport, keep, fixture.Faults{})
+func runReference(t *testing.T, transport string, keep func(id string) bool, edits ...func(*fixture.Options)) Report {
+	return runWith(t, transport, keep, fixture.Faults{}, edits...)
 }
 
 func runWith(t *testing.T, transport string, keep func(id string) bool, faults fixture.Faults, edits ...func(*fixture.Options)) Report {
@@ -295,6 +295,42 @@ var breakRows = []struct {
 	// the group need, or acts only on an account only that case makes by hand.
 	{"replaces the secret of a switch that goes off", Push, accessCase, fixture.Faults{ReplacesTheSecretOfASwitchThatGoesOff: true}},
 	{"replaces the secret of a switch that goes off", Pull, accessCase, fixture.Faults{ReplacesTheSecretOfASwitchThatGoesOff: true}},
+	{"keeps the lock of a switch that is off in its store", Push, accessCase, fixture.Faults{KeepsTheLockOfASwitchThatIsOffInItsStore: true}},
+	{"keeps the lock of a switch that is off in its store", Pull, accessCase, fixture.Faults{KeepsTheLockOfASwitchThatIsOffInItsStore: true}},
+	{"writes back the password it saved when a switch comes back on", Push, accessCase, fixture.Faults{RestoresThePasswordItSavedWhenASwitchComesBackOn: true}},
+	{"writes back the password it saved when a switch comes back on", Pull, accessCase, fixture.Faults{RestoresThePasswordItSavedWhenASwitchComesBackOn: true}},
+	{"deletes an account it did not make when it forgets", Push, forgetHandmadeCase, fixture.Faults{DeletesAnAccountItDidNotMakeOnForget: true}},
+	{"deletes an account it did not make when it forgets", Pull, forgetHandmadeCase, fixture.Faults{DeletesAnAccountItDidNotMakeOnForget: true}},
+	{"keeps a copy of the password in its own store when a switch goes off and writes it back when it comes on", Push, accessCase, fixture.Faults{KeepsACopyOfThePasswordInItsStore: true}},
+	{"keeps a copy of the password in its own store when a switch goes off and writes it back when it comes on", Pull, accessCase, fixture.Faults{KeepsACopyOfThePasswordInItsStore: true}},
+	{"lifts the mark when a switch comes back on without copying its note", Push, forgetMadeCase, fixture.Faults{LiftsTheMarkWithoutCopyingItsNote: true}},
+	{"lifts the mark when a switch comes back on without copying its note", Pull, forgetMadeCase, fixture.Faults{LiftsTheMarkWithoutCopyingItsNote: true}},
+	{"counts every account it links again after a lost store as made", Push, forgetHandmadeCase, fixture.Faults{CountsEveryAccountItLinksAgainAsMade: true}},
+	{"counts every account it links again after a lost store as made", Pull, forgetHandmadeCase, fixture.Faults{CountsEveryAccountItLinksAgainAsMade: true}},
+	{"notes as made an account whose mark it lifts", Push, forgetHandmadeCase, fixture.Faults{NotesAsMadeAnAccountWhoseMarkItLifts: true}},
+	{"notes as made an account whose mark it lifts", Pull, forgetHandmadeCase, fixture.Faults{NotesAsMadeAnAccountWhoseMarkItLifts: true}},
+	{"finds the account at a forget by its link and not by its mark", Push, forgetMadeCase, fixture.Faults{FindsTheAccountAtAForgetByItsLinkAndNotByItsMark: true}},
+	{"finds the account at a forget by its link and not by its mark", Pull, forgetMadeCase, fixture.Faults{FindsTheAccountAtAForgetByItsLinkAndNotByItsMark: true}},
+	{"drops its note of an account it made while its store is kept", Push, forgetMadeCase, fixture.Faults{DropsTheNoteOfAnAccountItMadeWhileItsStoreIsKept: true}},
+	{"drops its note of an account it made while its store is kept", Pull, forgetMadeCase, fixture.Faults{DropsTheNoteOfAnAccountItMadeWhileItsStoreIsKept: true}},
+	{"detaches an account it did not make when it forgets", Push, forgetHandmadeCase, fixture.Faults{DetachesAnAccountItDidNotMakeOnForget: true}},
+	{"detaches an account it did not make when it forgets", Pull, forgetHandmadeCase, fixture.Faults{DetachesAnAccountItDidNotMakeOnForget: true}},
+	{"marks a lock without whether it made the account", Push, forgetMadeCase, fixture.Faults{LeavesOutOfTheMarkWhetherItMadeTheAccount: true}},
+	{"marks a lock without whether it made the account", Pull, forgetMadeCase, fixture.Faults{LeavesOutOfTheMarkWhetherItMadeTheAccount: true}},
+	{"keeps the account it made where a forget deletes it", Push, forgetMadeCase, fixture.Faults{KeepsTheAccountItMadeWhereOnForgetIsDelete: true}},
+	{"keeps the account it made where a forget deletes it", Pull, forgetMadeCase, fixture.Faults{KeepsTheAccountItMadeWhereOnForgetIsDelete: true}},
+	{"leaves a feed client's password working when a switch goes off", Push, accessCase, fixture.Faults{KeepsTheFeedClientPasswordOfASwitchThatIsOff: true}},
+	{"leaves a feed client's password working when a switch goes off", Pull, accessCase, fixture.Faults{KeepsTheFeedClientPasswordOfASwitchThatIsOff: true}},
+	{"answers applied to the second record that turns a switch off and closes nothing", Push, accessCase, fixture.Faults{ClosesNothingTheSecondTimeASwitchGoesOff: true}},
+	{"answers applied to the second record that turns a switch off and closes nothing", Pull, accessCase, fixture.Faults{ClosesNothingTheSecondTimeASwitchGoesOff: true}},
+	{"marks a secret again that it marked already when a record that turns a switch off comes twice", Push, repeatedOffCase, fixture.Faults{MarksAMarkedSecretAgain: true}},
+	{"marks a secret again that it marked already when a record that turns a switch off comes twice", Pull, repeatedOffCase, fixture.Faults{MarksAMarkedSecretAgain: true}},
+	{"marks a secret again only when its store says the switch is off already", Push, repeatedOffCase, fixture.Faults{MarksAgainWhenItsStoreSaysTheSwitchIsOff: true}},
+	{"marks a secret again only when its store says the switch is off already", Pull, repeatedOffCase, fixture.Faults{MarksAgainWhenItsStoreSaysTheSwitchIsOff: true}},
+	{"copies the secret aside on every record that turns a switch off and writes the latest copy back", Push, repeatedOffCase, fixture.Faults{CopiesTheSecretAsideOnEveryOff: true}},
+	{"copies the secret aside on every record that turns a switch off and writes the latest copy back", Pull, repeatedOffCase, fixture.Faults{CopiesTheSecretAsideOnEveryOff: true}},
+	{"answers unlinked with the next action sign_in", Push, offOnlyCase, fixture.Faults{AnswersUnlinkedWithSignIn: true}},
+	{"answers unlinked with the next action sign_in", Pull, offOnlyCase, fixture.Faults{AnswersUnlinkedWithSignIn: true}},
 	{"deletes the account when its switch goes off", Push, accessCase, fixture.Faults{DeletesTheAccountWhenItsSwitchGoesOff: true}},
 	{"deletes the account when its switch goes off", Pull, accessCase, fixture.Faults{DeletesTheAccountWhenItsSwitchGoesOff: true}},
 	{"links an account by a record that holds nothing after a lost store", Push, nothingTakenOutCase, fixture.Faults{LinksAnAccountByARecordThatHoldsNothingAfterALostStore: true}},
@@ -488,8 +524,9 @@ func TestTheProgramExitsZeroAgainstTheReferenceConnector(t *testing.T) {
 				case Failed:
 					t.Errorf("%s failed: %s", r.ID, r.Message)
 				case Skipped:
-					// Only a case that is about the other transport is skipped.
-					if !strings.Contains(r.Message, "the case is about") {
+					// Only a case that is about the other transport, or about a connector that keeps
+					// `unlink`, is skipped.
+					if !skipIsExpected(r.Message) {
 						t.Errorf("%s was skipped: %s", r.ID, r.Message)
 					}
 				}
