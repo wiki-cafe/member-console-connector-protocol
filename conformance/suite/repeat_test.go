@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package suite
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"membcons.dev/connector/conformance/fixture"
+	"membcons.dev/connector/protocol/v0_1"
+)
+
+const repeatCase = "connector-obligations/repeat-carried-out-again-restores-the-record"
+
+// A connector that locks by its own marks, and reads its switch back from them, fails no case of
+// its obligations: no act by hand reads as its switch being off, so the case about a repeat runs
+// in the off direction, and the report says so.
+func TestAConnectorThatLocksByItsMarksPassesTheObligations(t *testing.T) {
+	for _, tr := range []string{Push, Pull} {
+		t.Run(tr, func(t *testing.T) {
+			t.Parallel()
+			group := func(id string) bool { return strings.HasPrefix(id, "connector-obligations/") && !longCases[id] }
+			for _, r := range runWith(t, tr, group, fixture.Faults{}, locksByItsMarks).Results {
+				if r.Outcome == Failed {
+					t.Errorf("%s: %s", r.ID, r.Message)
+				}
+				if r.ID == repeatCase && (r.Outcome != Passed || !strings.Contains(r.Note, "ran in the off direction")) {
+					t.Errorf("%s: %s %q %s", r.ID, r.Outcome, r.Note, r.Message)
+				}
+			}
+			res := runCaseWith(t, tr, repeatCase, fixture.Faults{}, nil)
+			if res.Outcome != Passed || !strings.Contains(res.Note, "ran in the on direction") {
+				t.Errorf("the reference connector: %s %q %s", res.Outcome, res.Note, res.Message)
+			}
+		})
+	}
+}
+
+// afterReplacing is a driver whose sign-in answers no a number of times after replace-secret,
+// and which may answer none to it.
+type afterReplacing struct {
+	*fixture.Connector
+	none     bool
+	refusals int
+	replaced bool
+}
+
+func (d *afterReplacing) ReplaceSecret(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	if d.none {
+		return SecretNone, nil
+	}
+	d.replaced = true
+	return d.Connector.ReplaceSecret(ctx, r, email, key)
+}
+
+func (d *afterReplacing) TryAccess(ctx context.Context, r *v0_1.Recipient, email, key string, fresh bool) (bool, error) {
+	if d.replaced && d.refusals > 0 {
+		d.refusals--
+		return false, nil
+	}
+	return d.Connector.TryAccess(ctx, r, email, key, fresh)
+}
+
+// In the off direction a new secret that is refused is not held against the connector without
+// more. Where the read-back says on, the case goes on to the repeat. Where it says off and the
+// secret works once the switch is on, something other than the secret refused it and the case is
+// left out; where it still does not work, the driver fails it. A driver that answers none to
+// replace-secret leaves the case out.
+func TestTheOffDirectionOfARepeatTellsAGateFromADriversMistake(t *testing.T) {
+	readsOff := fixture.Faults{ReadsOffWhileOneOfTwoWaysIsClosed: true}
+	for _, tc := range []struct {
+		name    string
+		faults  fixture.Faults
+		driver  afterReplacing
+		outcome Outcome
+		want    string
+	}{
+		{"something else refuses it", readsOff, afterReplacing{refusals: 1}, Skipped, "something other than the secret refused it"},
+		{"a secret that never works", readsOff, afterReplacing{refusals: 100}, Failed, "a mistake of the driver's"},
+		{"a secret refused and a switch read on", fixture.Faults{}, afterReplacing{refusals: 100}, Passed, ""},
+		{"no secret to replace", fixture.Faults{}, afterReplacing{none: true}, Skipped, "to replace-secret"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			res := runCaseWith(t, Push, repeatCase, tc.faults, func(c *fixture.Connector) Driver {
+				d := tc.driver
+				d.Connector = c
+				return &d
+			}, locksByItsMarks)
+			if res.Outcome != tc.outcome || !strings.Contains(res.Message, tc.want) {
+				t.Errorf("%s: %s", res.Outcome, res.Message)
+			}
+		})
+	}
+}
+
+// A connector that locks by its mark in an application that also gates the act by a field of its
+// own: an administrator's new password takes the mark, so that the switch reads on, and the other
+// gate still refuses the sign-in. The case passes it, and fails it where it answers the repeat
+// from what it stored.
+func TestAMarkBesideASecondGateIsHeldToTheRepeat(t *testing.T) {
+	both := func(o *fixture.Options) { o.LocksByItsMarks, o.SwitchGatesTheAct = true, true }
+	for _, tr := range []string{Push, Pull} {
+		t.Run(tr, func(t *testing.T) {
+			t.Parallel()
+			if res := runCaseWith(t, tr, repeatCase, fixture.Faults{}, nil, both); res.Outcome != Passed || !strings.Contains(res.Note, "ran in the off direction") {
+				t.Errorf("%s: %q: %s", res.Outcome, res.Note, res.Message)
+			}
+			if res := runCaseWith(t, tr, repeatCase, fixture.Faults{AnswersARepeatFromItsStore: true}, nil, both); res.Outcome != Failed {
+				t.Errorf("a repeat answered from the store: %s: %s", res.Outcome, res.Message)
+			}
+		})
+	}
+}

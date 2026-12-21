@@ -206,7 +206,7 @@ every case, replacing it whole each time, and `core` is `incomplete` until the l
 ends. A run that is killed, or ended by a second signal, leaves a file that lists the
 cases that ended and claims no pass. A case that passed may carry a `note`, in the suite's
 own fixed words and never in the driver's, that names a round or a try it left out and
-why: the second round's replacement of the secret after the driver answered `none` to
+why, and which direction the case about a repeat ran: the second round's replacement of the secret after the driver answered `none` to
 `replace-secret`, the try of the other way in after it answered `none` to
 `try-other-access`, and the case of an administrator's account for a kind after `make-admin`
 answered `none` for it. The note changes neither the case's outcome nor `core`. The report
@@ -286,7 +286,19 @@ program answer in place of a person. The requests are:
   pass. A proxy cannot fail a call the connector never makes, and cannot split one key
   out of a request that carries several; there, use a permission, a scoped credential or
   a setting of the application;
-- turn a switch off in the application, without a record, for a recipient;
+- turn a switch off in the application, without a record, for a recipient, or say `none`
+  when no act an administrator could do by hand reads as this connection's switch being
+  off, as for a connector that locks by its own mark in the password's field and reads the
+  switch off only while the mark is there. The case about a repeat then runs in the off
+  direction, on a new recipient with the kind's other switches on: it opens access, sends a
+  record that turns the switch off, after which a fresh sign-in must fail, asks you to
+  replace the account's own secret, after which a new secret that signs in must go with a
+  read-back that says the switch is on, and sends the same record again under the same message
+  identifier, after which the sign-in must fail and the read-back say off. Where the new
+  secret does not sign in and the read-back says off, the case turns the switch on: a
+  secret that works then was refused by something other than the secret, and the case is
+  skipped; one that does not fails it, naming the driver. It is skipped too when you say
+  `none` to the replacement;
 - make an account in the application by hand, as its administrator would and never through
   the connector, for a person under the email address the person's record will carry: the
   account that the first switch of the person kind gates, with no record having linked it.
@@ -582,7 +594,7 @@ verbs and their values are:
 | `show-code` | | push: print the code the connector shows now, on one line |
 | `refuse-entry` | `KEY` | make the connector's calls that change `KEY` fail, by something outside the connector: a setting, a permission or a trigger on a table of the application, never on one the connector made |
 | `allow-entries` | | end every refusal, and return once the application answers again |
-| `switch-off` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | turn the switch `KEY` off in the application, for the recipient |
+| `switch-off` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | turn the switch `KEY` off in the application, for the recipient; print the line `none`, and change nothing, when no act an administrator could do by hand reads as this connection's switch being off, and anything else, or nothing, when it is off |
 | `make-account` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | make, in the application, by hand as its administrator would and never through the connector, the account that the switch `KEY` gates, for the person whose email address is `EMAIL`, with the identity in the field the connector's documentation names as the one it finds it in (confirmed, or marked confirmed by hand), and the provider identity `ISSUER SUBJECT` bound where the manifest declares `oidc_subject`; no record has linked it; print nothing or `made`, or the line `none` where the connector names no such field |
 | `give-account` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | give to the recipient `ID` the account that the switch `KEY` gates for the person whose email address is `EMAIL` (empty where the manifest does not declare `email`) and whose provider identity is `ISSUER SUBJECT` (given only where the manifest declares `oidc_subject`; where it declares no identity item, `EMAIL` is empty and there is no `ISSUER SUBJECT`, and the recipient `KIND ID` is given an account): the account the application already holds for the identity, or one you make as the administrator makes any account, given the way the connector's documentation says an operator gives an account (its configuration, then a restart where it says so); print `given`, or `refused` where the application holds no account to give and refuses a new one under the address of one it deleted |
 | `claim-identity` | `KIND ID EMAIL KEY` | make, as the administrator makes any account, an account for the stranger `ID`, to whom the suite sends no record, with the switch `KEY` off, open access on it as `open-access` does, and then, signed in as that account and never as the administrator, set to `EMAIL`, a member's address, every field the holder can set without answering a message (a username, a display name, an address added without confirming it, a provider identity); print `claimed`, or `none` where the application has no such field |
@@ -630,10 +642,11 @@ does not answer `give-account` fails the cases that ask, naming the request, and
 answer that leaves them out.
 `claim-identity` is asked by the case of an identity that is not proved alone; a driver that
 does not answer it fails the case, naming the request, and one that prints `none` has the
-case skipped. `try-other-access` and `replace-secret` are asked by the access case alone,
-`replace-secret` for its second round; a driver that does not answer them fails the case,
-naming the request, and one that answers `none` to `replace-secret` has the second round's
-last sign-in tried with the old secret. `make-admin` is asked by the case of an
+case skipped. `try-other-access` is asked by the access case, and `replace-secret` by its
+second round and by the case about a repeat when `switch-off` answered `none`, which asks
+`open-access` and `try-access` too; a driver that does not answer them fails the case,
+naming the request. One that answers `none` to `replace-secret` has the second round's
+last sign-in tried with the old secret, and the case about a repeat skipped. `make-admin` is asked by the case of an
 administrator's account alone, once for each kind of recipient for which the manifest
 declares a switch; a driver that does not answer it fails the case, naming the request, and
 one that answers `none` has the case left out for that kind, with a note in the report, or skipped
@@ -699,10 +712,10 @@ The program's exit status says what happened:
 Any other status, output that is not what the verb needs, and a request that takes longer
 than `--driver-timeout` (five minutes by default) fail the case. A request that times out
 kills the program and not what the program started, so a command it ran may still finish
-after the case has failed. Only `show-code`, `count-held`, `try-access`, `try-sign-in`,
+after the case has failed. Only `show-code`, `switch-off`, `count-held`, `try-access`, `try-sign-in`,
 `try-other-access`, `replace-secret`, `make-admin`, `claim-identity`, `make-account`, `give-account` and
-`account-state` need standard output, and it is read for those eleven alone, `make-account`
-possibly empty. What the program wrote on standard error, the last two
+`account-state` need standard output, and it is read for those twelve alone, `make-account`
+and `switch-off` possibly empty. What the program wrote on standard error, the last two
 kilobytes of it, is part of the failure, with every code the suite gave it left out. A
 program that starts the connector must leave it detached, with its output in a file: a
 connector still holding the program's output is cut off from it two seconds after the

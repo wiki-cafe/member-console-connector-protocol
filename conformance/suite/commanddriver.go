@@ -213,12 +213,12 @@ func (w *noneScanner) end() {
 // call runs the program for one request and returns what it printed on standard output.
 // stdin is the program's standard input, which is empty for every verb but give-code.
 func (d *commandDriver) call(ctx context.Context, stdin, verb string, values ...string) (string, error) {
-	// Only show-code, count-held, try-access, try-sign-in, try-other-access, replace-secret,
-	// make-admin, claim-identity, make-account, give-account and account-state, eleven verbs,
-	// print anything the suite reads; for every other verb
+	// Only show-code, switch-off, count-held, try-access, try-sign-in, try-other-access,
+	// replace-secret, make-admin, claim-identity, make-account, give-account and account-state,
+	// twelve verbs, print anything the suite reads; for every other verb
 	// standard output goes to the null device, so that a program that prints, and a connector
 	// it started that still holds the output, cost nothing.
-	reads := verb == "show-code" || verb == "count-held" || verb == "try-access" || verb == "try-other-access" || verb == "try-sign-in" || verb == "replace-secret" || verb == "make-admin" || verb == "claim-identity" || verb == "make-account" || verb == "give-account" || verb == "account-state"
+	reads := verb == "show-code" || verb == "count-held" || verb == "try-access" || verb == "try-other-access" || verb == "try-sign-in" || verb == "replace-secret" || verb == "make-admin" || verb == "claim-identity" || verb == "make-account" || verb == "give-account" || verb == "account-state" || verb == "switch-off"
 	argv := []string{verb}
 	if len(values) > 0 {
 		argv = append(argv, "--")
@@ -233,7 +233,9 @@ func (d *commandDriver) call(ctx context.Context, stdin, verb string, values ...
 	}
 	stdout, stderr := &headWriter{max: driverStdoutMax}, &tailWriter{max: driverStderrKept, scrub: d.secrets.cut}
 	scan := &noneScanner{}
-	if reads && verb == "make-account" {
+	// make-account and switch-off are read only for a last line of none, however much they print.
+	noneOnly := verb == "make-account" || verb == "switch-off"
+	if noneOnly {
 		cmd.Stdout = scan
 	} else if reads {
 		cmd.Stdout = stdout
@@ -290,7 +292,7 @@ func (d *commandDriver) call(ctx context.Context, stdin, verb string, values ...
 	default:
 		return "", say("could not be run: %v", err)
 	}
-	if verb == "make-account" {
+	if noneOnly {
 		if len(scan.line) > 0 {
 			scan.end()
 		}
@@ -382,8 +384,25 @@ func (d *commandDriver) AllowEntries(ctx context.Context) error {
 }
 
 func (d *commandDriver) SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, email, key string) error {
-	_, err := d.callAbout(ctx, "switch-off", r, email, key)
-	return cannotRun(err)
+	said, err := d.SwitchOffDirectlyOrNone(ctx, r, email, key)
+	if err == nil && said == SwitchOffNone {
+		return errors.New("no act an administrator could do by hand turns the switch off")
+	}
+	return err
+}
+
+// SwitchOffDirectlyOrNone asks the program to turn the switch off in the application and reads
+// what it printed: a last non-empty line that is exactly none says no act an administrator could
+// do by hand reads as the switch being off; anything else, nothing included, says it is off.
+func (d *commandDriver) SwitchOffDirectlyOrNone(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	out, err := d.callAbout(ctx, "switch-off", r, email, key)
+	if err != nil {
+		return "", cannotRun(err)
+	}
+	if out == SwitchOffNone {
+		return SwitchOffNone, nil
+	}
+	return SwitchedOff, nil
 }
 
 func (d *commandDriver) MakeAccount(ctx context.Context, r *v0_1.Recipient, email, key string) error {

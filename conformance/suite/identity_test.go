@@ -458,6 +458,9 @@ func (findsByIdentityOnly) named(ctx context.Context, r *v0_1.Recipient, email s
 	return &v0_1.Recipient{Kind: r.Kind, Id: "by-nothing"}, ""
 }
 
+func (w findsByIdentityOnly) SwitchOffDirectlyOrNone(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	return SwitchedOff, w.SwitchOffDirectly(ctx, r, email, key)
+}
 func (w findsByIdentityOnly) SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, email, key string) error {
 	n, e := w.named(ctx, r, email)
 	return w.Connector.SwitchOffDirectly(ctx, n, e, key)

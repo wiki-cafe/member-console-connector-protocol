@@ -45,7 +45,7 @@
 # by default), fails the case. A request that times out kills this program and not what it
 # started, so a command it ran may still finish after the case has failed. Whatever the
 # program writes on standard error is part of the failure, so say there what went wrong;
-# never write a code, a secret or a credential there. Only show-code, count-held,
+# never write a code, a secret or a credential there. Only show-code, switch-off, count-held,
 # try-access, try-sign-in, try-other-access, replace-secret, make-admin, claim-identity,
 # make-account, give-account and account-state write on standard output; make-account may
 # print nothing, and prints none only as a line that is exactly none.
@@ -189,7 +189,13 @@ switch-off)
 	# made): the connector's read-back must then show the switch off because the
 	# application holds it off, and a read-back that reports the connector's own marker
 	# would pass the case without testing it. Find the account in the application by the
-	# email address, and not through a table the connector keeps.
+	# email address, and not through a table the connector keeps. Print nothing, or anything but
+	# none, when the switch is off. Print one line, none, and change nothing, when no act an
+	# administrator could do by hand reads as this connection's switch being off, as for a
+	# connector that locks by its own mark in the password's field and reads the switch off only
+	# while the mark is there, which no administrator writes and you never write either. The case
+	# then runs in the off direction: a record turns the switch off, replace-secret, below, opens
+	# the way in again as an administrator does, and the same record is sent again.
 	not_written switch-off
 	;;
 
@@ -376,11 +382,19 @@ replace-secret)
 	# its report says the secret was not replaced. After done, the suite turns the switch
 	# on again, and the sign-in with the new secret must work: coming back on takes off
 	# what going off put in place and replaces no secret. The suite tried the old secret
-	# just before this request, with the switch off, and it failed. Where the application
-	# lets the person in with a secret replaced while the switch is off, as one that locks
-	# a password by marking it does, the suite makes no try between this request and the
-	# switch coming on. Exit 3 when you cannot replace the secret, which fails the case;
-	# none is for an account that has no such act, not for one you cannot reach.
+	# just before this request, with the switch off, and it failed. In the access case, where
+	# the application may let the person in with a secret replaced while the switch is off, as
+	# one that locks a password by marking it does, the suite makes no try between this request
+	# and the switch coming on. The case about a repeat asks this request too, after you
+	# answered none to switch-off: it signs in with the new secret at once, with the switch off,
+	# and reads the switch back, which must say on where the sign-in works, since a way in the
+	# connector closed is open again; it then sends the record that turns the switch off once
+	# more, after which the sign-in must fail and the read-back say off. Where the sign-in fails
+	# and the read-back says off, it turns the switch on: a new secret that works then was
+	# refused by something other than the secret, and the case is left out; one that still does
+	# not fails the case.
+	# There none leaves the case out. Exit 3 when you cannot replace the secret, which fails the
+	# case; none is for an account that has no such act, not for one you cannot reach.
 	not_written replace-secret
 	;;
 

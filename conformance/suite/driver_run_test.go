@@ -137,7 +137,10 @@ func (c *controlled) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "allow-entries":
 		err = c.conn.AllowEntries(ctx)
 	case "switch-off":
-		err = c.conn.SwitchOffDirectly(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3])
+		var said string
+		if said, err = c.conn.SwitchOffDirectlyOrNone(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3]); err == nil && said == SwitchOffNone {
+			ans.Out = said + "\n"
+		}
 	case "make-account":
 		var got string
 		if got, err = c.conn.MakeAccountOrNone(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3], oidcOf(v)); err == nil && got == AccountNone {

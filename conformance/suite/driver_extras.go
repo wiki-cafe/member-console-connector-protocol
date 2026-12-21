@@ -49,6 +49,22 @@ type DirectChanger interface {
 	SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, email, key string) error
 }
 
+// DirectChangerOrNone is what a Driver offers beside DirectChanger when no act an administrator
+// could do by hand may read as this connection's switch being off, as where the connector locks by
+// its own mark in the password's field and reads the switch back from the mark: the suite prefers
+// it where a Driver has it. SwitchOffDirectlyOrNone does what SwitchOffDirectly does and answers
+// SwitchedOff, or SwitchOffNone where there is no such act and the driver changed nothing; the
+// case about a repeat then runs in the off direction.
+type DirectChangerOrNone interface {
+	SwitchOffDirectlyOrNone(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error)
+}
+
+// The answers SwitchOffDirectlyOrNone gives.
+const (
+	SwitchedOff   = "done"
+	SwitchOffNone = "none"
+)
+
 // HeldCounter is what a Driver offers when it can say how many things the connector's
 // application holds for a recipient under a key: the wire cannot show a second account
 // made behind a switch that reads as on, so the case about a connector that lost its
@@ -331,7 +347,25 @@ func (d stdinDriver) AllowEntries(ctx context.Context) error {
 }
 
 func (d stdinDriver) SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, email, key string) error {
-	return d.askOrSkip(ctx, fmt.Sprintf("turn the switch %s off in the application, without a record, for the %s %s%s", key, r.Kind, r.Id, withIdentity(email, ctxOIDC(ctx))))
+	said, err := d.SwitchOffDirectlyOrNone(ctx, r, email, key)
+	if err == nil && said == SwitchOffNone {
+		return errors.New("no act an administrator could do by hand turns the switch off")
+	}
+	return err
+}
+
+func (d stdinDriver) SwitchOffDirectlyOrNone(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	line, err := d.askLine(ctx, fmt.Sprintf("membcons-conformance: the case %s needs you to turn the switch %s off in the application, without a record, for the %s %s%s\n"+
+		"(type a line that starts with skip if the application cannot be made to; the case then fails)\n"+
+		"and type none if no act an administrator could do by hand reads as this connection's switch being off, or nothing when you have turned it off, then press Enter:\n",
+		d.caseID, key, r.Kind, r.Id, withIdentity(email, ctxOIDC(ctx))))
+	if err != nil {
+		return "", couldNotRun(err)
+	}
+	if line == SwitchOffNone {
+		return SwitchOffNone, nil
+	}
+	return SwitchedOff, nil
 }
 
 // withEmail words the email address a record carried, as part of naming its recipient.

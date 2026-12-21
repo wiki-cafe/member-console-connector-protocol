@@ -812,16 +812,21 @@ func (acc *account) liftMark(key, connection string, r *v0_1.Recipient) {
 	if ac == nil {
 		return
 	}
-	rest, ok := strings.CutPrefix(ac.secret, markPrefix(connection, r))
+	ac.secret = unmarked(ac.secret, connection, r)
+	ac.other = unmarked(ac.other, connection, r)
+}
+
+// unmarked is the field without the connection's own mark for the recipient.
+func unmarked(field, connection string, r *v0_1.Recipient) string {
+	rest, ok := strings.CutPrefix(field, markPrefix(connection, r))
 	if !ok {
-		return
+		return field
 	}
 	if after, ok := strings.CutPrefix(rest, markMade); ok {
-		rest = after
-	} else if after, ok := strings.CutPrefix(rest, markOwn); ok {
-		rest = after
+		return after
 	}
-	ac.secret = rest
+	after, _ := strings.CutPrefix(rest, markOwn)
+	return after
 }
 
 // markedAs reads, from the application alone, the mark the connection put on the account for

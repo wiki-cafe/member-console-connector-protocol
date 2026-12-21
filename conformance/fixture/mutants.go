@@ -1324,6 +1324,65 @@ func (h heldAlone) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry)
 	return h.Application.Carry(ctx, r, e)
 }
 
+// byMarks is an application whose connector locks the feed client's password by its own mark in
+// the field, as it locks the person's password, and reads a switch off only while its mark is on
+// the person's password and every way in is closed: an administrator who sets a new password
+// opens a way in, the switch reads on, and a record with the switch off puts the mark back. With
+// oneIsEnough it reads off while either password is marked.
+type byMarks struct {
+	applyloop.Application
+	a           *Application
+	connection  string
+	oneIsEnough bool
+}
+
+func (m byMarks) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
+	n, err := m.Application.Carry(ctx, r, e)
+	if err != nil || e.Kind != decode.KindSwitch || e.Granted {
+		return n, err
+	}
+	m.a.mu.Lock()
+	defer m.a.mu.Unlock()
+	if acc := m.a.accounts[accountKey(m.connection, r)]; acc != nil {
+		prefix := markPrefix(m.connection, r)
+		if ac := acc.access[e.Key]; ac != nil && ac.other != "" {
+			// The mark closes the feed client's password, so nothing else does.
+			ac.otherWorks = true
+			if !strings.HasPrefix(ac.other, prefix) {
+				ac.other = prefix + markOwn + ac.other
+			}
+		}
+	}
+	return n, nil
+}
+
+func (m byMarks) Read(ctx context.Context, r *v0_1.Recipient, keys []applyloop.KeyRef) ([]applyloop.EntryCounts, error) {
+	counts, err := m.Application.Read(ctx, r, keys)
+	if err != nil {
+		return counts, err
+	}
+	m.a.mu.Lock()
+	defer m.a.mu.Unlock()
+	acc := m.a.accounts[accountKey(m.connection, r)]
+	if acc == nil {
+		return counts, nil
+	}
+	prefix := markPrefix(m.connection, r)
+	for i := range counts {
+		ac := acc.access[counts[i].Key]
+		if counts[i].Kind != decode.KindSwitch || counts[i].Granted || ac == nil {
+			continue
+		}
+		password, feed := strings.HasPrefix(ac.secret, prefix), strings.HasPrefix(ac.other, prefix)
+		closed := password && (feed || ac.other == "" || !ac.otherWorks)
+		if m.oneIsEnough {
+			closed = password || feed
+		}
+		counts[i].Granted = !closed
+	}
+	return counts, nil
+}
+
 // stopping is an application that, once it refuses an entry of a record, carries out
 // none of the record's later entries.
 type stopping struct {

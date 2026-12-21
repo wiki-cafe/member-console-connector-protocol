@@ -115,6 +115,11 @@ type Options struct {
 	// LeavesWhatIsHeldAlone makes no call to the application for an entry the application holds
 	// already as the record gives it, so that a refusal of its key is not met.
 	LeavesWhatIsHeldAlone bool
+	// LocksByItsMarks makes the connector lock the person's password and the feed client's
+	// password each by its own mark in the field itself, and read a switch off only while its
+	// mark is there and every way in is closed, so that no act an administrator does by hand
+	// reads as the switch being off: the driver answers none to switch-off.
+	LocksByItsMarks bool
 	// SwitchEndsNoWayIn makes a switch that goes off end no way into the account, as one does
 	// that ends a membership of a group: the sign-in, the sessions and the feed client's
 	// password stay as they were, and the switch is held off. Such a switch goes off for an
@@ -548,6 +553,10 @@ type Faults struct {
 	// StopsAtTheFirstRefusal leaves undone every entry of a record after the first one
 	// the application refuses, where a correct connector carries out every entry it can.
 	StopsAtTheFirstRefusal bool
+	// ReadsOffWhileOneOfTwoWaysIsClosed, with LocksByItsMarks, reads a switch off while the
+	// person's password or the feed client's password is marked, where a correct connector reads
+	// it on as soon as either is open.
+	ReadsOffWhileOneOfTwoWaysIsClosed bool
 	// AnswersARepeatFromItsStore carries out no entry it carried out before with the same
 	// content, so that a repeated record leaves the application as it is, where a correct
 	// connector carries a repeat out again.
@@ -1047,6 +1056,15 @@ func (c *Connector) AllowEntries(ctx context.Context) error {
 // the record carried, as a person with access would.
 func (c *Connector) SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, email, key string) error {
 	return c.app.SwitchOff(c.ConnectionID(), r, email, key)
+}
+
+// SwitchOffDirectlyOrNone does what SwitchOffDirectly does, and answers none for a connector
+// that locks by its marks, whose switch reads off from what the application holds of them.
+func (c *Connector) SwitchOffDirectlyOrNone(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	if c.opts.LocksByItsMarks {
+		return "none", nil
+	}
+	return "done", c.SwitchOffDirectly(ctx, r, email, key)
 }
 
 // MakeAccount makes, in the application, an account for a person by hand, as its
@@ -1991,6 +2009,9 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 		f.KeepsAMarkerForASwitchThatIsOff || f.EndsOnlyTheSessionsOfASwitchThatIsOff || f.KeepsTheLockOfASwitchThatIsOffInItsStore || f.KeepsACopyOfThePasswordInItsStore || (c.opts.SwitchEndsNoWayIn && !f.EndsOnlyThePasswordOfASwitchThatIsOff),
 		f.ReplacesTheSecretOfASwitchThatGoesOff || f.KeepsACopyOfThePasswordInItsStore,
 		f.LeavesOutOfTheMarkWhetherItMadeTheAccount, f.LiftsTheMarkWithoutCopyingItsNote, f.LocksAnAdministratorsAccount, c.opts.SwitchEndsNoWayIn)
+	if c.opts.LocksByItsMarks {
+		app = byMarks{Application: app, a: c.app, connection: connection, oneIsEnough: f.ReadsOffWhileOneOfTwoWaysIsClosed}
+	}
 	if f.EndsTheFeedClientPasswordOfAnAdministratorsAccountAndAnswersFailed {
 		app = endingTheFeedClientPasswordOfAnAdministrator{Application: app, a: c.app, connection: connection}
 	}

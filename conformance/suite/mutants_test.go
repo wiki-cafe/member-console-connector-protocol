@@ -37,7 +37,13 @@ type mutantRow struct {
 	// lists: the row asserts what the fault fails among them, and a run of the whole suite
 	// for each such fault would be long.
 	groups bool
+	// edit, when it is given, makes the connector the fault is put into another than the
+	// reference connector's default.
+	edit func(*fixture.Options)
 }
+
+// locksByItsMarks makes the reference connector the one that locks by its marks.
+func locksByItsMarks(o *fixture.Options) { o.LocksByItsMarks = true }
 
 // failedBy returns the cases the row lists under a transport.
 func (r mutantRow) failedBy(transport string) []string {
@@ -243,6 +249,21 @@ var mutantRows = []mutantRow{
 	{
 		// The read-back after the direct change shows the switch on.
 		name: "answers a repeat and reads back from what it stored", faults: fixture.Faults{AnswersARepeatFromItsStore: true, ReadsSwitchesFromItsStore: true},
+		push: []string{"connector-obligations/repeat-carried-out-again-restores-the-record"},
+	},
+	{
+		// The driver answers none to switch-off, so that the case runs in the off direction: the
+		// secret an administrator set signs in again, and the repeat closes nothing.
+		name: "answers a repeat from what it stored and locks by its marks", faults: fixture.Faults{AnswersARepeatFromItsStore: true}, groups: true, edit: locksByItsMarks,
+		push: []string{"connector-obligations/repeat-carried-out-again-restores-the-record"},
+	},
+	{
+		// The read-back after the secret was replaced says the switch is off.
+		name: "answers a repeat and reads back from what it stored and locks by its marks", faults: fixture.Faults{AnswersARepeatFromItsStore: true, ReadsSwitchesFromItsStore: true}, groups: true, edit: locksByItsMarks,
+		push: []string{"connector-obligations/repeat-carried-out-again-restores-the-record"},
+	},
+	{
+		name: "reads off while one of its two marked ways is closed", faults: fixture.Faults{ReadsOffWhileOneOfTwoWaysIsClosed: true}, groups: true, edit: locksByItsMarks,
 		push: []string{"connector-obligations/repeat-carried-out-again-restores-the-record"},
 	},
 	{
@@ -702,7 +723,11 @@ func TestEachMutantFailsExactlyTheCasesItBreaks(t *testing.T) {
 			want := tc.failedBy(tr)
 			t.Run(tc.name+" under "+tr, func(t *testing.T) {
 				t.Parallel()
-				rep := runWith(t, tr, tc.keep(tr), tc.faults)
+				var edits []func(*fixture.Options)
+				if tc.edit != nil {
+					edits = append(edits, tc.edit)
+				}
+				rep := runWith(t, tr, tc.keep(tr), tc.faults, edits...)
 				var got []string
 				said := map[string]string{}
 				for _, r := range rep.Results {
