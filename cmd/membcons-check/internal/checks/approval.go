@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -42,6 +43,7 @@ type Issue struct {
 	Title   string
 	Open    bool
 	Created time.Time
+	URL     string // the issue's page on the forge
 }
 
 // NeedsNotice reports whether pushing tag on commit approves text: when no earlier
@@ -75,32 +77,58 @@ func NeedsNotice(root, tag, commit string) (bool, string, error) {
 	return strings.TrimSpace(string(diff)) != "", prev, nil
 }
 
+// OpenNotices returns the open issues among issues that name tag in their title,
+// the oldest first.
+func OpenNotices(tag string, issues []Issue) []Issue {
+	// The tag as a word: v0.1.0 names v0.1.0, also before a full stop, and not
+	// v0.1.01, v0.1.0.1 or v0.1.0-rc.1.
+	names := regexp.MustCompile(`(^|[^0-9A-Za-z.\-])` + regexp.QuoteMeta(tag) + `($|[^0-9A-Za-z.\-]|\.($|[^0-9]))`)
+	var open []Issue
+	for _, is := range issues {
+		if is.Open && names.MatchString(is.Title) {
+			open = append(open, is)
+		}
+	}
+	sort.SliceStable(open, func(i, j int) bool {
+		if !open[i].Created.Equal(open[j].Created) {
+			return open[i].Created.Before(open[j].Created)
+		}
+		return open[i].Number < open[j].Number
+	})
+	return open
+}
+
 // CheckApprovalNotice returns a finding unless an open issue among issues names tag
 // in its title and was opened NoticePeriod or more before now. Of several such
 // issues the oldest counts. It also returns the issue that counts, or nil.
 func CheckApprovalNotice(tag string, issues []Issue, now time.Time) (*Issue, []Finding) {
-	// The tag as a word: v0.1.0 names v0.1.0, also before a full stop, and not
-	// v0.1.01, v0.1.0.1 or v0.1.0-rc.1.
-	names := regexp.MustCompile(`(^|[^0-9A-Za-z.\-])` + regexp.QuoteMeta(tag) + `($|[^0-9A-Za-z.\-]|\.($|[^0-9]))`)
-	var oldest *Issue
-	for i := range issues {
-		is := &issues[i]
-		if !is.Open || !names.MatchString(is.Title) {
-			continue
-		}
-		if oldest == nil || is.Created.Before(oldest.Created) {
-			oldest = is
-		}
-	}
-	if oldest == nil {
+	open := OpenNotices(tag, issues)
+	if len(open) == 0 {
 		return nil, []Finding{finding(ApprovalNotice, tag, "no open issue labelled %s names %s in its title; open one, and push %s %d days or more after it",
 			NoticeLabel, tag, tag, int(NoticePeriod/(24*time.Hour)))}
 	}
+	oldest := &open[0]
 	if from := oldest.Created.Add(NoticePeriod); now.Before(from) {
 		return oldest, []Finding{finding(ApprovalNotice, tag, "issue #%d announcing it was opened %s; %s can be pushed from %s",
 			oldest.Number, stamp(oldest.Created), tag, stamp(from))}
 	}
 	return oldest, nil
+}
+
+// CheckOneNotice returns a finding when more than one open issue names tag: the
+// oldest counts, and a notice that a later one replaced is closed before the tag, so
+// that no notice left open by mistake counts for it.
+func CheckOneNotice(tag string, issues []Issue) []Finding {
+	open := OpenNotices(tag, issues)
+	if len(open) < 2 {
+		return nil
+	}
+	var list []string
+	for _, is := range open {
+		list = append(list, fmt.Sprintf("#%d (opened %s)", is.Number, stamp(is.Created)))
+	}
+	return []Finding{finding(ApprovalNotice, tag, "%d open issues name %s: %s; the oldest, #%d, counts; close each that a later one replaced",
+		len(open), tag, strings.Join(list, ", "), open[0].Number)}
 }
 
 // ListNoticeIssues reads every issue labelled NoticeLabel, open or closed, from a
@@ -128,6 +156,7 @@ func ListNoticeIssues(ctx context.Context, client *http.Client, repoAPI string) 
 			Title   string    `json:"title"`
 			State   string    `json:"state"`
 			Created time.Time `json:"created_at"`
+			URL     string    `json:"html_url"`
 		}
 		err = func() error {
 			defer resp.Body.Close()
@@ -143,7 +172,7 @@ func ListNoticeIssues(ctx context.Context, client *http.Client, repoAPI string) 
 			return all, nil
 		}
 		for _, g := range got {
-			all = append(all, Issue{Number: g.Number, Title: g.Title, Open: g.State == "open", Created: g.Created})
+			all = append(all, Issue{Number: g.Number, Title: g.Title, Open: g.State == "open", Created: g.Created, URL: g.URL})
 		}
 	}
 }
