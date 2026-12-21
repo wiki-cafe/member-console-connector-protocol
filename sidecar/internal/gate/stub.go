@@ -193,6 +193,11 @@ func (s *Stub) records(rec recordJSON) resultJSON {
 	key := keyOf(rec.Recipient)
 	acc := s.accounts[key]
 	if acc == nil {
+		// A record for a person that carries no email, the only identity item the manifest
+		// declares, links no account and makes none.
+		if rec.Recipient.Kind == "person" && rec.Email == "" {
+			return resultJSON{Outcome: "unlinked"}
+		}
 		if other, ok := s.emails[rec.Email]; ok && rec.Email != "" && other != key {
 			return resultJSON{Outcome: "linked_elsewhere"}
 		}

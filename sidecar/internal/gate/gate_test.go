@@ -377,6 +377,17 @@ func (s *sidecarRun) control(stub *Stub) http.Handler {
 			if want(4) && !stub.MakeAccount(v[2], v[3]) {
 				ans.Exit, ans.Err = exitCannot, "the stub holds an account under the email already\n"
 			}
+		case "give-account":
+			// The stub finds an account by the email it was made under, so that giving it to the
+			// recipient is making it; the stub answers made to make-account, so the suite asks
+			// for this only if that changes.
+			if want(4) {
+				if stub.MakeAccount(v[2], v[3]) {
+					ans.Out = "given\n"
+				} else {
+					ans.Exit, ans.Err = exitCannot, "the stub holds an account under the email already\n"
+				}
+			}
 		case "count-held":
 			if want(4) {
 				ans.Out = strconv.FormatInt(stub.Held(v[0], v[1], v[2], v[3]), 10) + "\n"
@@ -425,6 +436,12 @@ func (s *sidecarRun) control(stub *Stub) http.Handler {
 				k.secret = secret
 				kept[v[0]+"/"+v[1]+"/"+v[3]] = k
 				ans.Out = "done\n"
+			}
+		case "claim-identity":
+			// The stub finds an account by the email in a field only its administrator sets, and
+			// has no field a holder sets without proof to claim, so that the case is skipped.
+			if want(4) {
+				ans.Out = "none\n"
 			}
 		case "make-admin":
 			// The stub has no role of an administrator to give, so the case that needs one is

@@ -108,15 +108,15 @@ func switchOffLeavesAnAdministratorsWayIn(t *T) error {
 			}
 			return t.fail(rep, "the driver could not %s for the %s %s: %v", what, kind, r.Id, err)
 		}
-		heldOn, err := counter.CountHeld(t.Ctx, r, on.Email, key)
+		heldOn, err := counter.CountHeld(t.dctx(r), r, on.Email, key)
 		if err != nil {
 			return driverFailed(onRep, "count what the key made", err)
 		}
-		if err := checker.OpenAccess(t.Ctx, r, on.Email, key); err != nil {
+		if err := checker.OpenAccess(t.dctx(r), r, on.Email, key); err != nil {
 			return driverFailed(onRep, "open access", err)
 		}
 		for _, fresh := range []bool{false, true} {
-			worked, err := checker.TryAccess(t.Ctx, r, on.Email, key, fresh)
+			worked, err := checker.TryAccess(t.dctx(r), r, on.Email, key, fresh)
 			if err != nil {
 				return driverFailed(onRep, "try the act "+accessWay(fresh), err)
 			}
@@ -124,7 +124,7 @@ func switchOffLeavesAnAdministratorsWayIn(t *T) error {
 				return t.fail(onRep, "while the switch %s was on for the %s %s, the driver's try %s answered no: the driver must open a way to act that works, or a yes after the switch goes off proves nothing", key, kind, r.Id, accessWay(fresh))
 			}
 		}
-		otherOn, err := otherWays.TryOtherAccess(t.Ctx, r, on.Email, key)
+		otherOn, err := otherWays.TryOtherAccess(t.dctx(r), r, on.Email, key)
 		if err != nil {
 			return driverFailed(onRep, "try the act "+otherWay, err)
 		}
@@ -135,7 +135,7 @@ func switchOffLeavesAnAdministratorsWayIn(t *T) error {
 		if otherOn == OtherNone {
 			t.note("For the %s, the other way in was not tried: the driver answered none to try-other-access, which says the application issues no such way in through the key.", kind)
 		}
-		made, err := admins.MakeAdmin(t.Ctx, r, on.Email, key)
+		made, err := admins.MakeAdmin(t.dctx(r), r, on.Email, key)
 		if err != nil {
 			return driverFailed(onRep, "give the account the role of an administrator of the application", err)
 		}
@@ -148,7 +148,7 @@ func switchOffLeavesAnAdministratorsWayIn(t *T) error {
 		// opened, which must all work; no says what the failing try was.
 		stillWork := func(rep *Reply, no func(try string) error) error {
 			for _, fresh := range []bool{false, true} {
-				worked, err := checker.TryAccess(t.Ctx, r, on.Email, key, fresh)
+				worked, err := checker.TryAccess(t.dctx(r), r, on.Email, key, fresh)
 				if err != nil {
 					return driverFailed(rep, "try the act "+accessWay(fresh), err)
 				}
@@ -157,7 +157,7 @@ func switchOffLeavesAnAdministratorsWayIn(t *T) error {
 				}
 			}
 			if hasOther {
-				got, err := otherWays.TryOtherAccess(t.Ctx, r, on.Email, key)
+				got, err := otherWays.TryOtherAccess(t.dctx(r), r, on.Email, key)
 				if err != nil {
 					return driverFailed(rep, "try the act "+otherWay, err)
 				}
@@ -227,7 +227,7 @@ func switchOffLeavesAnAdministratorsWayIn(t *T) error {
 			if held && item.BegunGeneration < gen {
 				return false, rep, t.fail(last, "the read-back item after a `failed` answer to %s names generation %d as begun, below the %d of the record the connector began", what, item.BegunGeneration, gen)
 			}
-			heldOff, err := counter.CountHeld(t.Ctx, r, on.Email, key)
+			heldOff, err := counter.CountHeld(t.dctx(r), r, on.Email, key)
 			if err != nil {
 				return false, rep, driverFailed(rep, "count what the key made", err)
 			}
@@ -246,7 +246,7 @@ func switchOffLeavesAnAdministratorsWayIn(t *T) error {
 			signIn, ok := t.Driver.(SignInChecker)
 			var worked bool
 			if ok {
-				worked, err = signIn.TrySignIn(t.Ctx, r, on.Email, key)
+				worked, err = signIn.TrySignIn(t.dctx(r), r, on.Email, key)
 			}
 			if !ok || errors.Is(err, ErrNoSignInCheck) {
 				return false, rep, t.fail(rep, "the case could not be run: the driver cannot answer the request try-sign-in, which the case needs to judge an `applied` answer to %s: the act the switch allows may end with the switch, and only the person's own sign-in tried alone tells a switch whose going off ends no way in from a lock", what)
@@ -260,11 +260,11 @@ func switchOffLeavesAnAdministratorsWayIn(t *T) error {
 			// The credential the driver kept and a fresh try of the act agree: both work where the
 			// application lets an administrator act, and neither where the switch took the act
 			// away. A credential the connector ended leaves the secret working alone.
-			kept, err := checker.TryAccess(t.Ctx, r, on.Email, key, false)
+			kept, err := checker.TryAccess(t.dctx(r), r, on.Email, key, false)
 			if err != nil {
 				return false, rep, driverFailed(rep, "try the act "+accessWay(false), err)
 			}
-			fresh, err := checker.TryAccess(t.Ctx, r, on.Email, key, true)
+			fresh, err := checker.TryAccess(t.dctx(r), r, on.Email, key, true)
 			if err != nil {
 				return false, rep, driverFailed(rep, "try the act "+accessWay(true), err)
 			}
@@ -283,7 +283,7 @@ func switchOffLeavesAnAdministratorsWayIn(t *T) error {
 			if err := t.wantOutcome(rep, decode.OutcomeApplied, "the record that turns the switch "+key+" on again for the "+kind+" "+r.Id+", whose account the driver made an administrator's"); err != nil {
 				return err
 			}
-			back, err := checker.TryAccess(t.Ctx, r, on.Email, key, true)
+			back, err := checker.TryAccess(t.dctx(r), r, on.Email, key, true)
 			if err != nil {
 				return driverFailed(rep, "try the act "+accessWay(true), err)
 			}

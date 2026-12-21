@@ -406,6 +406,8 @@ var mutantRows = []mutantRow{
 			"connector-obligations/nothing-taken-out-for-lack-of-a-record",
 			"connector-obligations/off-only-record-links-no-account",
 			"connector-obligations/pending-link-never-lands-after-a-forget",
+			"connector-obligations/record-without-an-identity-item-links-no-account",
+			"connector-obligations/unproved-identity-links-nothing",
 		},
 	},
 	{
@@ -636,6 +638,36 @@ var mutantRows = []mutantRow{
 		// The re-check is the one message sent under an identifier that is not its record's.
 		name: "answers the re-check under the record's identifier", faults: fixture.Faults{AnswersTheRecheckUnderTheRecordsIdentifier: true}, groups: true,
 		push: []string{recheckCase},
+	},
+	{
+		// A stranger set the username and an unconfirmed address of an account of their own to a
+		// member's address, which only the case of an unproved identity does.
+		name: "finds an account by its username", faults: fixture.Faults{MatchesTheUsername: true}, groups: true,
+		push: []string{unprovedIdentityCase},
+	},
+	{
+		name: "finds an account by an address its holder added without confirming it", faults: fixture.Faults{MatchesAnUnconfirmedAddress: true}, groups: true,
+		push: []string{unprovedIdentityCase},
+	},
+	{
+		name: "links one of two accounts it finds", faults: fixture.Faults{LinksOneOfTwoAccounts: true}, groups: true,
+		push: []string{unprovedIdentityCase},
+	},
+	{
+		// The member's account, which the driver makes by hand with a proved address, and the
+		// stranger's, which holds the address in a field nothing proves, make two; the connector
+		// links none and answers `unlinked`, where it must link the member's alone.
+		name: "counts an account found by an address nothing proved and links none of two", faults: fixture.Faults{CountsAnUnprovedFieldAndLinksNoneOfTwo: true}, groups: true,
+		push: []string{unprovedIdentityCase},
+	},
+	{
+		// Only the case of a record that carries no email sends one.
+		name: "answers failed to a record that carries no email", faults: fixture.Faults{AnswersFailedForARecordWithoutEmail: true}, groups: true,
+		push: []string{noIdentityItemCase},
+	},
+	{
+		name: "makes an account for a record that carries no email", faults: fixture.Faults{MakesAnAccountForARecordWithoutEmail: true}, groups: true,
+		push: []string{noIdentityItemCase},
 	},
 	{
 		// The three faults act on the account the case makes an administrator's alone, so each

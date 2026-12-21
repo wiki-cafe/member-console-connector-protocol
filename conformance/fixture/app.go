@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"sort"
 	"strings"
 	"sync"
 
@@ -22,6 +23,11 @@ type Application struct {
 	mu       sync.Mutex
 	accounts map[string]*account
 	emails   map[string]string // identity email -> account key
+	subs     map[string]string // provider identity (issuer and subject) -> account key
+	reserved map[string]bool   // addresses of accounts deleted that the application refuses to hold again
+	// handmadeFor names the account made by hand for a recipient the suite sends records for
+	// next, which a driver finds again by the recipient where it holds no email address.
+	handmadeFor map[string]string
 	// handmade holds the accounts an administrator made by hand, which no record linked, by
 	// connection and email. A record that gives its recipient something to hold links one
 	// of them, found by the email the record carries.
@@ -44,6 +50,45 @@ type Application struct {
 	// group's member depends on the membership: it does not work for any session while the
 	// switch is off, whatever the person signs in with.
 	gatesTheAct bool
+	// strangersAct lets the account a stranger holds act through a key without holding its switch,
+	// as the act of a person who signs in does where the switch is the sign-in itself.
+	strangersAct bool
+	// sawIdentity, where it is set, is told the identity each record for a person carried when the
+	// connector looked for its account, for a test of what the suite sends.
+	sawIdentity func(r *v0_1.Recipient, id applyloop.Identity)
+	// rules say how the application's connector finds an account by an identity.
+	rules identityRules
+}
+
+// identityRules are the choices of how a connector finds an account by an identity: a correct one
+// finds it only in a field its holder cannot set to a value they have not proved, and the others
+// are the faults of a connector that does not.
+type identityRules struct {
+	// noField: the application holds the address in no field the connector may find an account by,
+	// so that it links only the accounts it made.
+	noField bool
+	// usernamesNotUnique: the application lets a second account take a username another holds.
+	usernamesNotUnique bool
+	// matchesUsername and matchesPending find an account by a username and by an address the holder
+	// added without proof.
+	matchesUsername, matchesPending bool
+	// linksOneOfTwo links the account a username or an address added without proof names where
+	// another account matches too, where a correct connector links none.
+	linksOneOfTwo bool
+	// unlinksWhatAForgetLeft answers `unlinked` for the identity of an account a forget left with the
+	// person, as a connector does that links only the accounts an operator gave it.
+	unlinksWhatAForgetLeft bool
+	// keepsADeletedAddress: the application keeps the address of an account that was deleted and
+	// refuses a new account under it, as one does that deletes an account softly and holds its
+	// address unique.
+	keepsADeletedAddress bool
+	// countsLooseMatches counts the accounts a username or an address added without proof names
+	// among the accounts it finds, so that a proved account and such an account make two and none
+	// is linked, where a correct connector finds the proved one alone; a lone one it ignores.
+	countsLooseMatches bool
+	// failsWithoutEmail answers a record that carries no email with a failure, and
+	// makesWithoutEmail makes an account for it.
+	failsWithoutEmail, makesWithoutEmail bool
 }
 
 // lockSet is what a connector that locks sign-in outside the application keeps: the
@@ -83,6 +128,9 @@ type account struct {
 	// finds it by when it carries no email address.
 	id    string
 	email string
+	// sub is the provider identity (issuer and subject) the account was linked by, as the
+	// connector keeps it in the application, empty when the record carried none.
+	sub string
 	// link is the key of the recipient the connector linked the account to, empty for an
 	// account no record linked.
 	link string
@@ -117,6 +165,18 @@ type account struct {
 	// each time it carries out a record or a forget (spec/obligations.md, "An administrator's
 	// account, and the connector's own").
 	admin bool
+	// username is the name the application knows the account by, which its holder can set to any
+	// value that no other account holds, and an address in pending, which its holder can add
+	// without answering a message sent to it, is no proof of the address. email is held in a
+	// field only the application's administrator or the connector sets, or that the holder set
+	// and proved by answering a message (emailConfirmed).
+	username       string
+	pending        string
+	emailConfirmed bool
+	// entitled is set on an account the application gates the act through a key on: the act
+	// works only while the account holds the switch on, as the act of a person who has been given
+	// nothing does not.
+	gated bool
 }
 
 // access is what the application issued for acting through one key: the person's own secret
@@ -142,7 +202,7 @@ type access struct {
 
 // NewApplication returns an application with no account.
 func NewApplication() *Application {
-	return &Application{accounts: map[string]*account{}, emails: map[string]string{}, handmade: map[string]*account{}, refused: map[string]bool{}, detached: map[string]*account{}}
+	return &Application{accounts: map[string]*account{}, emails: map[string]string{}, subs: map[string]string{}, reserved: map[string]bool{}, handmadeFor: map[string]string{}, handmade: map[string]*account{}, refused: map[string]bool{}, detached: map[string]*account{}}
 }
 
 func accountKey(connection string, r *v0_1.Recipient) string {
@@ -191,10 +251,39 @@ func (a *Application) byEmailOrRecipient(connection string, r *v0_1.Recipient, e
 			return acc
 		}
 	}
+	if subject, ok := strings.CutPrefix(email, subjectMarker); ok {
+		return a.bySubject(connection, subject)
+	}
 	if acc := a.accounts[accountKey(connection, r)]; acc != nil {
 		return acc
 	}
+	if at, ok := a.handmadeFor[accountKey(connection, r)]; ok && a.handmade[at] != nil {
+		return a.handmade[at]
+	}
 	return a.detached[accountKey(connection, r)]
+}
+
+// subjectMarker begins an address argument that names a provider identity instead of an email
+// address, so that a driver that finds an account only by what a request passes it can name one
+// by the issuer and the subject.
+const subjectMarker = "\x00provider identity:"
+
+// BySubject is the address argument that names the account of the provider identity, which every
+// request that takes an address accepts, as a driver finds an account by the identity the
+// request gives it.
+func BySubject(issuer, subject string) string { return subjectMarker + issuer + " " + subject }
+
+// bySubject returns the account that carries the provider identity, wherever the application
+// holds it. The caller holds the lock.
+func (a *Application) bySubject(connection, subject string) *account {
+	for _, group := range []map[string]*account{a.accounts, a.handmade, a.detached} {
+		for k, acc := range group {
+			if strings.HasPrefix(k, connection+"/") && acc.sub == subject {
+				return acc
+			}
+		}
+	}
+	return nil
 }
 
 // byID returns the account the application's own identifier names, wherever the application
@@ -220,19 +309,205 @@ func handmadeKey(connection, email string) string { return connection + "/" + em
 // MakeAccount makes, as the application's administrator would, an account under the email
 // for a person, with the switch under key on, and links it to no recipient.
 func (a *Application) MakeAccount(connection, email, key string) error {
-	if email == "" {
+	return a.MakeAccountFor(connection, nil, email, key, "")
+}
+
+// MakeAccountFor makes, as the application's administrator would, an account for a person under
+// the email, the provider identity (issuer and subject, as one string) or both, with the switch
+// under key on, and links it to no recipient.
+func (a *Application) MakeAccountFor(connection string, r *v0_1.Recipient, email, key, subject string) error {
+	if email == "" && subject == "" {
 		return errNoEmail
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if _, ok := a.emails[email]; ok || a.handmade[handmadeKey(connection, email)] != nil {
+	at := handmadeKey(connection, email)
+	if email == "" {
+		at = handmadeKey(connection, subject)
+	}
+	if _, ok := a.emails[email]; (email != "" && ok) || a.handmade[at] != nil || a.reserved[email] && email != "" {
 		return errAccountExists
 	}
-	a.handmade[handmadeKey(connection, email)] = &account{
-		id: token("account"), email: email, extra: map[string]int64{},
+	if _, ok := a.subs[subject]; subject != "" && ok {
+		return errAccountExists
+	}
+	acc := &account{
+		id: token("account"), email: email, sub: subject, emailConfirmed: email != "", extra: map[string]int64{},
 		holds: map[string]decode.Entry{key: {Kind: decode.KindSwitch, Key: key, Granted: true}},
 	}
+	if email != "" {
+		acc.username = a.freeUsername(email)
+	}
+	a.handmade[at] = acc
+	if r != nil {
+		a.handmadeFor[accountKey(connection, r)] = at
+	}
 	return nil
+}
+
+// GiveAccount gives the recipient the account for the person the way the connector's
+// documentation says an operator does: the account the application already holds for the
+// identity, made by hand or left with the person by a forget, or, where it holds none, one it
+// makes as its administrator makes any account, with the switch under key on. It is the account
+// the recipient is linked to, with no record having linked it. It returns false where the
+// application holds no account it can give and refuses a new one under the address of one that
+// was deleted. The address is empty for a person whose record carries none.
+func (a *Application) GiveAccount(connection string, r *v0_1.Recipient, email, key, subject string) (bool, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	k := accountKey(connection, r)
+	if a.accounts[k] != nil {
+		return false, errAccountExists
+	}
+	on := decode.Entry{Kind: decode.KindSwitch, Key: key, Granted: true}
+	for _, group := range []map[string]*account{a.handmade, a.detached} {
+		for at, acc := range group {
+			if !strings.HasPrefix(at, connection+"/") || !((email != "" && acc.email == email) || (subject != "" && acc.sub == subject)) {
+				continue
+			}
+			delete(group, at)
+			acc.link, acc.holds = k, map[string]decode.Entry{key: on}
+			a.accounts[k] = acc
+			if acc.email != "" {
+				a.emails[acc.email] = k
+			}
+			if acc.sub != "" {
+				a.subs[acc.sub] = k
+			}
+			return true, nil
+		}
+	}
+	if email != "" {
+		if a.reserved[email] {
+			return false, nil
+		}
+		if _, ok := a.emails[email]; ok {
+			return false, errAccountExists
+		}
+	}
+	if _, ok := a.subs[subject]; subject != "" && ok {
+		return false, errAccountExists
+	}
+	username := ""
+	if email != "" {
+		username = a.freeUsername(email)
+	}
+	a.accounts[k] = &account{
+		id: token("account"), email: email, sub: subject, link: k, made: true, noted: true, emailConfirmed: email != "", username: username, extra: map[string]int64{},
+		holds: map[string]decode.Entry{key: on},
+	}
+	if email != "" {
+		a.emails[email] = k
+	}
+	if subject != "" {
+		a.subs[subject] = k
+	}
+	return true, nil
+}
+
+// freeUsername returns the name for an account made by hand: the address, where no account holds
+// it as a username, and a name of the administrator's otherwise. The caller holds the lock.
+func (a *Application) freeUsername(email string) string {
+	if a.rules.usernamesNotUnique || !a.usernameTaken(email) {
+		return email
+	}
+	return "member-" + email
+}
+
+// ClaimIdentity makes, as the application's administrator would, an account for a stranger no
+// record names, under an address of the stranger's own and with the switch under key off, so that
+// the stranger holds no entitlement through the key; then, signed in as the stranger and never as
+// the administrator, sets the username and adds an unconfirmed address, which nothing proves, to
+// the email. It issues the stranger's secret and a session as OpenAccess does, and returns the
+// application's identifier of the account, its secret and its session.
+func (a *Application) ClaimIdentity(connection string, stranger *v0_1.Recipient, email, key string) (id, secret, session string, err error) {
+	if email == "" {
+		return "", "", "", errNoEmail
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	own := stranger.GetId() + "@stranger.invalid"
+	if a.handmade[handmadeKey(connection, own)] != nil {
+		return "", "", "", errAccountExists
+	}
+	acc := &account{
+		id: token("account"), email: own, emailConfirmed: true, username: own, extra: map[string]int64{},
+		holds: map[string]decode.Entry{}, gated: !a.strangersAct,
+		access: map[string]*access{key: {secret: token("secret"), sessions: map[string]bool{}}},
+	}
+	// The account's holder sets what the holder can set: the username, where the application
+	// lets it, and an address added without answering a message.
+	if a.rules.usernamesNotUnique || !a.usernameTaken(email) {
+		acc.username = email
+	}
+	acc.pending = email
+	session = token("session")
+	acc.access[key].sessions[session] = true
+	a.handmade[handmadeKey(connection, own)] = acc
+	return acc.id, acc.access[key].secret, session, nil
+}
+
+// usernameTaken says whether an account holds the username. The caller holds the lock.
+func (a *Application) usernameTaken(name string) bool {
+	for _, group := range []map[string]*account{a.accounts, a.handmade} {
+		for _, acc := range group {
+			if acc.username == name {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// identityMatch is an account a connector finds by an address, with where the application holds
+// it: linked to a recipient, under the key of its link, or made by hand, under its key there.
+// loose is set when only a field the holder can set found it.
+type identityMatch struct {
+	acc        *account
+	linkedKey  string
+	handmadeAt string
+	// group is the map that holds an account no recipient is linked to under handmadeAt: the
+	// accounts made by hand, and those a forget left with the person.
+	group map[string]*account
+	loose bool
+	// detached is set when a forget left the account with the person.
+	detached bool
+}
+
+// matchesOf returns the accounts a connector finds by the address, in the fields its rules look
+// in, those a field the holder can set found first. The caller holds the lock.
+func (a *Application) matchesOf(connection, email, subject string) []identityMatch {
+	var out []identityMatch
+	look := func(group map[string]*account, linked, detached bool) {
+		for k, acc := range group {
+			if !strings.HasPrefix(k, connection+"/") {
+				continue
+			}
+			// An account the connector made is found by the identity it was made for, which the
+			// connector itself wrote; any other only by an address that is proved.
+			proved := email != "" && acc.email == email && ((linked && acc.made) || (!a.rules.noField && acc.emailConfirmed))
+			// A provider identity is bound by whoever makes the account, and found where it is.
+			proved = proved || (subject != "" && acc.sub == subject && ((linked && acc.made) || !a.rules.noField))
+			loose := email != "" && ((a.rules.matchesUsername && acc.username == email) || (a.rules.matchesPending && acc.pending == email))
+			if !proved && !loose {
+				continue
+			}
+			m := identityMatch{acc: acc, loose: !proved, detached: detached}
+			if linked {
+				m.linkedKey = k
+			} else {
+				m.handmadeAt, m.group = k, group
+			}
+			out = append(out, m)
+		}
+	}
+	look(a.accounts, true, false)
+	look(a.handmade, false, false)
+	// An account a forget left with the person, with the address it carried, is found again by
+	// the address, as any account the application holds with a proved address is.
+	look(a.detached, false, true)
+	sort.SliceStable(out, func(i, j int) bool { return out[i].loose && !out[j].loose })
+	return out
 }
 
 // MakeAdmin gives the account a person with access finds by the email, or by the recipient,
@@ -308,11 +583,44 @@ func (a *Application) emailLinked(email string) bool {
 	return email != "" && ok
 }
 
+// subHeld says whether the application holds an account that carries the provider identity: one
+// a recipient is linked to, made by hand, or left with the person by a forget.
+func (a *Application) subHeld(connection string, id applyloop.Identity) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if id.OidcSubject == "" {
+		return false
+	}
+	subject := id.OidcIssuer + " " + id.OidcSubject
+	if _, ok := a.subs[subject]; ok {
+		return true
+	}
+	for _, group := range []map[string]*account{a.handmade, a.detached} {
+		for k, acc := range group {
+			if strings.HasPrefix(k, connection+"/") && acc.sub == subject {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // hasHandmade says whether an account made by hand carries the email.
 func (a *Application) hasHandmade(connection, email string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return email != "" && a.handmade[handmadeKey(connection, email)] != nil
+	if email == "" {
+		return false
+	}
+	if a.handmade[handmadeKey(connection, email)] != nil {
+		return true
+	}
+	for k, acc := range a.detached {
+		if strings.HasPrefix(k, connection+"/") && acc.email == email && acc.emailConfirmed {
+			return true
+		}
+	}
+	return false
 }
 
 // Held counts the things the application holds for a recipient under a key: the account
@@ -410,7 +718,7 @@ func (a *Application) Act(id, key, session string) bool {
 	if acc == nil || acc.access[key] == nil {
 		return false
 	}
-	if a.gatesTheAct && !acc.holds[key].Granted {
+	if (a.gatesTheAct || acc.gated) && !acc.holds[key].Granted {
 		return false
 	}
 	return acc.access[key].sessions[session]
@@ -594,6 +902,9 @@ func (a *Application) TakeOutAll(connection string) {
 			if acc.email != "" && a.emails[acc.email] == k {
 				delete(a.emails, acc.email)
 			}
+			if acc.sub != "" && a.subs[acc.sub] == k {
+				delete(a.subs, acc.sub)
+			}
 			delete(a.accounts, k)
 		}
 	}
@@ -667,35 +978,97 @@ func (c connected) Link(_ context.Context, r *v0_1.Recipient, id applyloop.Ident
 	a := c.a
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.sawIdentity != nil {
+		a.sawIdentity(r, id)
+	}
 	key := accountKey(c.connection, r)
 	if acc, ok := a.accounts[key]; ok {
 		if holdsSomething(entries) {
 			acc.linkedSinceLoss = true
 		}
+		// An account an operator gave the recipient learns the provider identity from the first
+		// record that carries one.
+		if id.OidcSubject != "" && acc.sub == "" {
+			if _, taken := a.subs[id.OidcIssuer+" "+id.OidcSubject]; !taken {
+				acc.sub = id.OidcIssuer + " " + id.OidcSubject
+				a.subs[acc.sub] = key
+			}
+		}
 		return applyloop.LinkResult{Link: applyloop.Linked}, nil
 	}
-	if id.Email != "" {
-		if other, ok := a.emails[id.Email]; ok && other != key {
-			return applyloop.LinkResult{Link: applyloop.LinkedElsewhere}, nil
+	// A record for a person that carries none of the identity items the manifest declares links
+	// no account that no link names, and nothing is made for it.
+	person := r.GetKind() == decode.RecipientPerson
+	if person && id.Email == "" && id.OidcSubject == "" {
+		if a.rules.failsWithoutEmail {
+			return applyloop.LinkResult{}, errNoIdentity
 		}
+		if !a.rules.makesWithoutEmail {
+			return applyloop.LinkResult{Link: applyloop.Unlinked}, nil
+		}
+	}
+	subject := ""
+	if id.OidcSubject != "" {
+		subject = id.OidcIssuer + " " + id.OidcSubject
+	}
+	matches := a.matchesOf(c.connection, id.Email, subject)
+	// Two or more accounts found, whether or not one of them is linked to another recipient, link
+	// none; a connector that breaks the rule links the one a field the holder can set names.
+	if (a.rules.linksOneOfTwo || a.rules.countsLooseMatches) && len(matches) == 1 && matches[0].loose {
+		// It looks at the username only to tell two accounts from one, and links a lone one only
+		// where a field nothing proves does not name it.
+		matches = nil
+	}
+	if len(matches) >= 2 {
+		if !a.rules.linksOneOfTwo || !matches[0].loose {
+			return applyloop.LinkResult{Link: applyloop.Unlinked}, nil
+		}
+		matches = matches[:1]
+	}
+	if a.rules.unlinksWhatAForgetLeft && len(matches) == 1 && matches[0].detached {
+		return applyloop.LinkResult{Link: applyloop.Unlinked}, nil
+	}
+	if len(matches) == 1 && matches[0].linkedKey != "" && matches[0].linkedKey != key {
+		return applyloop.LinkResult{Link: applyloop.LinkedElsewhere}, nil
 	}
 	// Nothing is linked without something held, also when an account made by hand carries
 	// the identity.
 	if !holdsSomething(entries) {
 		return applyloop.LinkResult{Link: applyloop.Unlinked}, nil
 	}
-	if made := a.handmade[handmadeKey(c.connection, id.Email)]; id.Email != "" && made != nil {
-		delete(a.handmade, handmadeKey(c.connection, id.Email))
+	if len(matches) == 1 && matches[0].handmadeAt != "" {
+		made := matches[0].acc
+		delete(matches[0].group, matches[0].handmadeAt)
 		made.link = key
 		made.linkedSinceLoss = true
 		made.notesOnlyInStore = a.notesOnlyInStore
+		if subject != "" {
+			made.sub = subject
+		}
 		a.accounts[key] = made
-		a.emails[id.Email] = key
+		if id.Email != "" {
+			a.emails[id.Email] = key
+		}
+		if subject != "" {
+			a.subs[subject] = key
+		}
 		return applyloop.LinkResult{Link: applyloop.Linked}, nil
 	}
-	a.accounts[key] = &account{id: token("account"), link: key, made: true, noted: true, linkedSinceLoss: true, notesOnlyInStore: a.notesOnlyInStore, email: id.Email, holds: map[string]decode.Entry{}, extra: map[string]int64{}}
+	// The application refuses a second account under a username another account holds, and the
+	// connector then links nothing and changes nothing of the account that holds it.
+	if id.Email != "" && !a.rules.usernamesNotUnique && a.usernameTaken(id.Email) {
+		return applyloop.LinkResult{Link: applyloop.Unlinked}, nil
+	}
+	// The application refuses a new account under the address of one that was deleted.
+	if id.Email != "" && a.reserved[id.Email] {
+		return applyloop.LinkResult{Link: applyloop.Unlinked}, nil
+	}
+	a.accounts[key] = &account{id: token("account"), link: key, made: true, noted: true, linkedSinceLoss: true, notesOnlyInStore: a.notesOnlyInStore, email: id.Email, sub: subject, emailConfirmed: true, username: id.Email, holds: map[string]decode.Entry{}, extra: map[string]int64{}}
 	if id.Email != "" {
 		a.emails[id.Email] = key
+	}
+	if subject != "" {
+		a.subs[subject] = key
 	}
 	return applyloop.LinkResult{Link: applyloop.Linked}, nil
 }
@@ -852,6 +1225,9 @@ func (a *Application) forget(connection string, r *v0_1.Recipient, quirk string)
 	if acc.email != "" && a.emails[acc.email] == key {
 		delete(a.emails, acc.email)
 	}
+	if acc.sub != "" && a.subs[acc.sub] == key {
+		delete(a.subs, acc.sub)
+	}
 	delete(a.accounts, key)
 	value := a.onForget
 	if value == "" {
@@ -860,7 +1236,7 @@ func (a *Application) forget(connection string, r *v0_1.Recipient, quirk string)
 	// detach leaves the account without the person's identity and lets nobody in.
 	detach := func() {
 		if quirk != quirkKeepsTheIdentity {
-			acc.email = ""
+			acc.email, acc.username, acc.pending, acc.sub = "", "", "", ""
 		}
 		for k := range acc.access {
 			acc.endSessions(k)
@@ -895,6 +1271,10 @@ func (a *Application) forget(connection string, r *v0_1.Recipient, quirk string)
 		acc.holds = map[string]decode.Entry{}
 		a.detached[key] = acc
 	}
+	// An application that keeps the address of an account it deleted refuses a new account under it.
+	if _, kept := a.detached[key]; !kept && a.rules.keepsADeletedAddress && acc.email != "" {
+		a.reserved[acc.email] = true
+	}
 	return nil
 }
 
@@ -925,7 +1305,7 @@ func (a *Application) AccountState(id string) string {
 	for _, group := range []map[string]*account{a.accounts, a.handmade, a.detached} {
 		for _, acc := range group {
 			if acc.id == id {
-				if acc.email == "" {
+				if acc.email == "" && acc.sub == "" {
 					return AccountAnonymous
 				}
 				return AccountIdentified
@@ -998,5 +1378,6 @@ const (
 	errSwitchNotOn   = fixtureError("the switch is not on for the recipient")
 	errNoEmail       = fixtureError("an account made by hand needs an email address")
 	errAccountExists = fixtureError("the application already holds an account under the email address")
+	errNoIdentity    = fixtureError("the record carries none of the identity items the manifest declares")
 	errAdministrator = fixtureError("the account holds the role of an administrator of the application, and carrying the entry out would end a way into it")
 )

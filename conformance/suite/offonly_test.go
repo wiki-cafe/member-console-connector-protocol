@@ -105,10 +105,14 @@ func (cannotMake) MakeAccount(context.Context, *v0_1.Recipient, string, string) 
 	return errors.New("the case could not be run: the driver program cannot make an account")
 }
 
+func (cannotMake) MakeAccountOrNone(context.Context, *v0_1.Recipient, string, string, *v0_1.OidcSubject) (string, error) {
+	return "", errors.New("the case could not be run: the driver program cannot make an account")
+}
+
 // A driver that cannot make an account by hand fails the case, never skips it, and a
-// manifest with no switch for a person, or whose identity does not name email, gives a case
-// that does not apply, whatever the driver offers.
-func TestTheCaseOfAnAccountMadeByHandAppliesOnlyWhereARecordCarriesItsEmail(t *testing.T) {
+// manifest with no switch for a person, or whose identity names no item, gives a case that does
+// not apply, whatever the driver offers.
+func TestTheCaseOfAnAccountMadeByHandAppliesOnlyWhereARecordCarriesAnIdentityItem(t *testing.T) {
 	c, ok := Default.Lookup(offOnlyCase)
 	if !ok {
 		t.Fatalf("%s is not registered", offOnlyCase)
@@ -130,8 +134,9 @@ func TestTheCaseOfAnAccountMadeByHandAppliesOnlyWhereARecordCarriesItsEmail(t *t
 		skipped bool
 	}{
 		{"no switch for a person", manifest(`["email"]`, workspace), true},
-		{"no email in the identity", manifest(`["oidc_subject"]`, person), true},
+		{"no identity item", manifest(`[]`, person), true},
 		{"a person's switch and an email", manifest(`["email"]`, person), false},
+		{"a person's switch and a provider identity", manifest(`["oidc_subject"]`, person), false},
 	} {
 		err := c.Run(&T{Driver: plainDriver{}, Console: tc.console})
 		if errors.Is(err, ErrNotApplicable) != tc.skipped || err == nil {
@@ -153,14 +158,18 @@ func TestTheAuthorMakesTheAccountByHand(t *testing.T) {
 	r := &v0_1.Recipient{Kind: "person", Id: "p"}
 	var out strings.Builder
 	d := stdinDriver{in: bufio.NewReader(strings.NewReader("\n")), out: &out, caseID: "x/y"}
-	if err := d.MakeAccount(context.Background(), r, "p@x.invalid", "k"); err != nil {
-		t.Errorf("MakeAccount after the author did it: %v", err)
+	if got, err := d.MakeAccountOrNone(context.Background(), r, "p@x.invalid", "k", nil); err != nil || got != AccountMade {
+		t.Errorf("MakeAccount after the author did it: %q, %v", got, err)
 	}
 	if got := out.String(); !strings.Contains(got, "the account that the switch k gates, for the person p (email p@x.invalid)") || !strings.Contains(got, "never through the connector") {
 		t.Errorf("the prompt: %q", got)
 	}
 	d = stdinDriver{in: bufio.NewReader(strings.NewReader("skip\n")), caseID: "x/y"}
-	if err := d.MakeAccount(context.Background(), r, "p@x.invalid", "k"); err == nil || errors.Is(err, ErrNotApplicable) {
+	if _, err := d.MakeAccountOrNone(context.Background(), r, "p@x.invalid", "k", nil); err == nil || errors.Is(err, ErrNotApplicable) {
 		t.Errorf("MakeAccount after a skip: %v", err)
+	}
+	d = stdinDriver{in: bufio.NewReader(strings.NewReader("none\n")), caseID: "x/y"}
+	if got, err := d.MakeAccountOrNone(context.Background(), r, "p@x.invalid", "k", nil); err != nil || got != AccountNone {
+		t.Errorf("MakeAccount after none: %q, %v", got, err)
 	}
 }

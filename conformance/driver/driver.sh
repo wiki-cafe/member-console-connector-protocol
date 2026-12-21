@@ -22,6 +22,12 @@
 # connector needs makes a case pass that the connector would fail; the author and a
 # reviewer answer for it.
 #
+# A request about a person names the person's account by EMAIL, the address the record carried,
+# and, where the manifest declares oidc_subject, by two values after the others, ISSUER and
+# SUBJECT, the provider identity the record carried (after MODE for try-access). EMAIL is empty
+# where the manifest does not declare email. Find the account by EMAIL, or by ISSUER SUBJECT
+# where they are given. A program written for the email alone sees the values it always saw.
+#
 # EVERY REQUEST IS CARRIED OUT IN THE REAL APPLICATION. The cases check the connector
 # through what the application holds and refuses, so a branch that answers from a
 # variable, a file of its own, a stub or the connector's own store checks nothing. If a
@@ -40,8 +46,9 @@
 # started, so a command it ran may still finish after the case has failed. Whatever the
 # program writes on standard error is part of the failure, so say there what went wrong;
 # never write a code, a secret or a credential there. Only show-code, count-held,
-# try-access, try-sign-in, try-other-access, replace-secret, make-admin and account-state
-# write on standard output.
+# try-access, try-sign-in, try-other-access, replace-secret, make-admin, claim-identity,
+# make-account, give-account and account-state write on standard output; make-account may
+# print nothing, and prints none only as a line that is exactly none.
 #
 # MEMBCONS_CASE is the identifier of the case that asks; for the first pull code, which
 # the suite gives before any case runs, it is "pairing".
@@ -183,11 +190,15 @@ switch-off)
 	;;
 
 make-account)
-	# $1, $2, $3 and $4 are as for switch-off, and $3 is never empty. Make in the
+	# $1, $2, $3 and $4 are as for switch-off. $3 is empty where the manifest does not
+	# declare email, and then $5 and $6 are the issuer and the subject of the person's
+	# provider identity, which the manifest declares as oidc_subject; they are given
+	# whenever it declares it, with $3 too where it declares both, and never otherwise, so
+	# that a program written for the email alone sees four values. Make in the
 	# application, by hand, as its administrator would (in its administration, through its
 	# own interface, or in its database) and never through the connector, the account that
-	# the switch $4 gates, for the person whose email address is $3: the account a person
-	# has who signs in, with the switch's use allowed. No record has linked it, and the
+	# the switch $4 gates, for the person whose email address is $3 and whose provider identity is $5 $6:
+	# the account a person has who signs in, with the switch's use allowed. No record has linked it, and the
 	# connector has no link or claim for it, so make none in the connector's store or in a
 	# table the connector made. $1 and $2 name the recipient the suite sends records for
 	# next, so that open-access can keep what it opens by $1 $2 $4; the account itself
@@ -211,9 +222,72 @@ make-account)
 	# so that a record that turns a switch on has an account to link. The application
 	# holds no account under a suite email that this verb did not make: a connector that
 	# declares unlink and makes one for a person who has none fails the case that gives
-	# a person none, which counts with count-held before and after the record.
+	# a person none, which counts with count-held before and after the record. The suite
+	# asks this verb first for every person, whatever the manifest declares, and asks
+	# give-account only after none.
+	# Put the identity in the field the connector's own documentation names as the one it
+	# finds the email, or the provider identity, in, the way the application's administrator does, so that the
+	# connector finds the account by it and by nothing a person who holds an account of
+	# their own could set: confirm the address, or mark it confirmed by hand, one account
+	# at a time or in bulk (spec/obligations.md, "The field an identity is found in").
+	# Print one line, made, or print nothing: the account is made, and so is it for any
+	# output whose last line that is not empty is not exactly none. Print none, and make nothing, when the
+	# connector's documentation names no such field, as for an application that holds the
+	# address only where its holder can set it: the connector then finds no account made by
+	# hand, so that the suite leaves out what needs one, with a note in its report, or skips
+	# the case where nothing is left, and asks give-account, below, for each person whose
+	# first record turns a switch on under on_forget unlink.
 	# Exit 3 when you cannot make the account by hand.
 	not_written make-account
+	;;
+
+give-account)
+	# $1 to $6 are as for make-account: $3 is empty for a person whose record carries no
+	# email address, and $5 and $6 are the provider identity where the manifest declares
+	# oidc_subject. Where the manifest declares no identity item, $3 is empty and $5 and
+	# $6 are absent: the suite asks for the account of each person's first record under
+	# on_forget unlink without asking make-account, and $1 $2 name the recipient to give it to. Give to the recipient $1 $2 the account that the switch $4 gates for
+	# that person, the way the connector's own documentation says an operator gives an
+	# account to a recipient: in its configuration, and then a restart of the connector
+	# where the documentation says so. Give the account the application already holds for
+	# the identity; where it holds none, make one, as the application's administrator makes
+	# any account, and give that. Make no record's link by hand and write nothing in the
+	# connector's store. The suite asks for it after make-account printed none, so that a
+	# record that turns a switch on has an account to carry out: a connector that declares
+	# unlink makes no account and finds none by the identity, and links only one it was
+	# given. Print one line, given. Print refused, and give nothing, only where the
+	# application holds no account it can give for the identity and refuses a new one
+	# under it, as one does that keeps the address of an account it deleted; the suite
+	# accepts it for the recipient of a record that follows a forget of another recipient
+	# with the same identity, and fails any other case that gets it. Exit 3 when the
+	# connector's documentation has no way to give an account to a recipient, which fails
+	# the case.
+	not_written give-account
+	;;
+
+claim-identity)
+	# $1 is a kind of recipient (person), $2 the identifier of a stranger: someone the suite
+	# sends no record, who holds an account of their own, $3 the email address of a member,
+	# and $4 a key of the manifest that names a switch. Make, in the application, as its
+	# administrator makes any account, an account for the stranger, with their own address,
+	# and with the switch $4 off or not given, so that the stranger holds no entitlement
+	# through the key: the stranger's try-access must be refused, and their sign-in must
+	# work. Open access on it as open-access does: the account's own secret to sign in with
+	# and a credential in use, kept in a file only this program reads, found again by
+	# $1 $2 $4, never in the connector and never on standard output or error, with the
+	# application's own identifier of the account. Then, signed in as that account and never
+	# as the administrator, set to $3 every field the holder can set without answering a
+	# message sent to it: a username, a display name, an address added without confirming it,
+	# a provider identity the holder binds without proof. The connector must find an account
+	# by an identity only in a field its holder cannot set to a value they have not proved
+	# (spec/obligations.md, "The field an identity is found in"), so that nothing the
+	# stranger set may link the stranger's account to the member. Print one line and nothing
+	# else: claimed when you set them, none when the application has no field the holder can
+	# set without answering a message. The suite then skips the case. After claimed, the suite
+	# sends the member a record that turns the switch on, and tries try-access and try-sign-in
+	# on the stranger, with EMAIL empty. Exit 3 when you cannot make the account or sign in as
+	# it, which fails the case.
+	not_written claim-identity
 	;;
 
 count-held)

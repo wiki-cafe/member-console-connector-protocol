@@ -1243,7 +1243,7 @@ type makingNoAccount struct {
 }
 
 func (m makingNoAccount) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
-	if r.GetKind() == decode.RecipientPerson && !m.a.linked(m.connection, r) && !m.a.hasHandmade(m.connection, id.Email) && !m.a.emailLinked(id.Email) {
+	if r.GetKind() == decode.RecipientPerson && !m.a.linked(m.connection, r) && !m.a.hasHandmade(m.connection, id.Email) && !m.a.emailLinked(id.Email) && !m.a.subHeld(m.connection, id) {
 		return applyloop.LinkResult{Link: applyloop.Unlinked}, nil
 	}
 	return m.Application.Link(ctx, r, id, entries)
@@ -1571,8 +1571,14 @@ func (m remaking) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) 
 // carries, so that no identity is ever linked elsewhere.
 type anonymous struct{ applyloop.Application }
 
-func (a anonymous) Link(ctx context.Context, r *v0_1.Recipient, _ applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
-	return a.Application.Link(ctx, r, applyloop.Identity{}, entries)
+func (a anonymous) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
+	if id.Email != "" {
+		id.Email = "anonymous-" + r.GetId() + "@anonymous.invalid"
+	}
+	if id.OidcSubject != "" {
+		id.OidcSubject = "anonymous-" + r.GetId()
+	}
+	return a.Application.Link(ctx, r, id, entries)
 }
 
 // forget carries out a forget as a connector with the forget faults does.

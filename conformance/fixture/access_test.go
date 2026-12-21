@@ -94,7 +94,7 @@ func TestAConnectorThatEndsHalfTheAccessLeavesTheOtherHalfWorking(t *testing.T) 
 			r := &v0_1.Recipient{Kind: decode.RecipientPerson, Id: "p1"}
 			on := decode.Entry{Kind: decode.KindSwitch, Key: PersonSwitch, Granted: true}
 			app := a.forConnection("c", tc.keepsSessions, tc.keepsPassword, false)
-			if _, err := app.Link(ctx, r, applyloop.Identity{}, []decode.Entry{on}); err != nil {
+			if _, err := app.Link(ctx, r, applyloop.Identity{Email: "p1@x.invalid"}, []decode.Entry{on}); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := app.Carry(ctx, r, on); err != nil {
@@ -122,16 +122,17 @@ func TestAConnectorThatEndsHalfTheAccessLeavesTheOtherHalfWorking(t *testing.T) 
 	}
 }
 
-// A person with access finds the account by the email the record carried, and, where the
-// connector linked the account without the identity, so that no account carries the email,
-// by the recipient.
+// A person with access finds the account by the email the record carried, and, for a workspace,
+// whose record carries no identity, by the recipient. A record for a person that carries no
+// identity item links no account and makes none.
 func TestAnAccountLinkedWithoutItsIdentityIsFoundByTheRecipient(t *testing.T) {
 	ctx := context.Background()
 	a := NewApplication()
 	app := a.forConnection("c", false, false, false)
-	on := decode.Entry{Kind: decode.KindSwitch, Key: PersonSwitch, Granted: true}
+	on := decode.Entry{Kind: decode.KindSwitch, Key: WorkspaceSwitch, Granted: true}
 	r1 := &v0_1.Recipient{Kind: decode.RecipientPerson, Id: "p1"}
-	r2 := &v0_1.Recipient{Kind: decode.RecipientPerson, Id: "p2"}
+	r2 := &v0_1.Recipient{Kind: decode.RecipientWorkspace, Id: "w2"}
+	r3 := &v0_1.Recipient{Kind: decode.RecipientPerson, Id: "p3"}
 	if _, err := app.Link(ctx, r1, applyloop.Identity{Email: "p1@x.invalid"}, []decode.Entry{on}); err != nil {
 		t.Fatal(err)
 	}
@@ -141,8 +142,12 @@ func TestAnAccountLinkedWithoutItsIdentityIsFoundByTheRecipient(t *testing.T) {
 	if _, err := app.Carry(ctx, r2, on); err != nil {
 		t.Fatal(err)
 	}
-	if n := a.Held("c", r2, "p2@x.invalid", PersonSwitch); n != 1 {
-		t.Errorf("the account linked without its identity counts %d for its recipient", n)
+	if n := a.Held("c", r2, "", WorkspaceSwitch); n != 1 {
+		t.Errorf("the workspace's account counts %d for its recipient", n)
+	}
+	res, err := app.Link(ctx, r3, applyloop.Identity{}, []decode.Entry{on})
+	if err != nil || res.Link != applyloop.Unlinked || a.Accounts("c") != 2 {
+		t.Errorf("a record for a person with no identity item: %v, %v, %d accounts", res, err, a.Accounts("c"))
 	}
 }
 
