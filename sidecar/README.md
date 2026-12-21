@@ -48,9 +48,10 @@ optional class the manifest does not declare.
 
 `spec/obligations.md`, "What `applied` covers, and the other answers", says when the
 code may answer `applied` and when it gives each other answer. A record that turns a
-switch off must end what the recipient holds through it and leave no other way in, and one
-that turns it on again must give the recipient's own sign-in back without an administrator
-("A switch entry"); the conformance suite tries both. The code's own documentation names
+switch off must end what the recipient holds through it and leave no other way in, an
+administrator's account excepted (`spec/obligations.md`, "An administrator's account, and
+the connector's own"), and one that turns it on again must give the recipient's own
+sign-in back without an administrator ("A switch entry"); the conformance suite tries both. The code's own documentation names
 the ways in it closes, and the code refuses to start where it can tell that one it cannot
 close is turned on.
 
@@ -286,9 +287,9 @@ specification rules about that link:
   code changes nothing of that account (`spec/obligations.md`, "Linking an account to a
   recipient"); a record that holds something links the account again.
 - The code takes no account out because no record covers it, except one an operator named
-  in a confirmed request, and never the application's administrators or its own
-  credentials (`spec/obligations.md`, "Linking an account to a recipient"). That holds
-  before and after a lost store alike.
+  in a confirmed request, and never an administrator's account or an account its
+  credentials belong to (`spec/obligations.md`, "An administrator's account, and the
+  connector's own"). That holds before and after a lost store alike.
 - A link ends with a forget, when the application no longer has the account, when an
   operator ends or moves it, or when a lost store takes a link the code kept nowhere else.
 

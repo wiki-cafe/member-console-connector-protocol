@@ -252,7 +252,15 @@ stays with the person and ends every membership, seat and role the connection ga
 what the application holds for the cooperative in a space only that person reaches, such
 as files, a mailbox, repositories or a licence, is deleted. Under every value, what the
 person wrote into a space other people share stays without the person, unless the
-sentence says otherwise.
+sentence says otherwise. An administrator's account the connection made or an operator
+gave it, and one that is the person's own, are the exceptions in the next paragraph.
+
+An account the connection made or an operator gave it that is an administrator's
+(`obligations.md`, "An administrator's account, and the connector's own") is changed by
+no value until a person has taken the role off it or deleted it, and the forget is
+answered then. An administrator's account that is the person's own keeps anything the
+connection gave it whose end would close a way into it until a person has taken the role
+off it, ended that thing or deleted the account, and the forget is answered then.
 
 A connector that makes accounts, itself or through an invitation or a reset it sends,
 declares `delete` or `detach`, not `unlink`. A connector that makes no account, such as
