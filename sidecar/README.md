@@ -187,10 +187,12 @@ The body is a `ReadBackItem` (`operations.proto`) with the `recipient` and, in
 The sidecar sends no `applied_generation` or `begun_generation` in it.
 The answer is a `ReadBackItem` too, and the code writes only `entitlements`, in the form of
 the answer above without `moved`, which the sidecar drops from a read-back. The code
-reports what the application holds for each key at that moment, read from the application
-and never from a marker, a flag or a copy it keeps itself: an answer that comes from the
-code's own state still says a switch is on after an administrator turned it off in the
-application.
+reports what the application holds for each key at that moment, read from the application,
+the code's own mark or note there included, and never from the code's own store: an answer
+that comes from the code's own state still says a switch is off after an administrator has
+let the person in again. A switch that closes ways in reads off only as
+`spec/obligations.md`, "A switch entry", says: while what the code closes them with is in
+place and every way in its documentation names for the switch is closed.
 
 <!-- example: counts-request -->
 ```json
@@ -315,15 +317,24 @@ specification rules about that link:
   each item, why the holder cannot set it and any setting this depends on, and the code
   refuses to start where it can tell that setting is off (`spec/obligations.md`, "The field
   an identity is found in").
+- It keeps a link by a value that only the application, its administrator, its directory
+  or the code can set, change or remove, such as the application's own identifier of the
+  account, never by a name the holder can change. A file of accounts an operator gave
+  holds such a value, and a command that takes another, such as a username, shows the
+  account it found and gives it only once the operator confirms (`spec/obligations.md`,
+  "Linking an account to a recipient" and "The field an identity is found in"). Where the
+  code cannot read its links, it answers `/records` with `failed`, never `unlinked`, and
+  `/counts` and `/forget` with an HTTP 503.
 - It notes which accounts it made and which an operator gave it, where it keeps the link,
   and a forget deletes or detaches only those, never an account with no note
   (`spec/obligations.md`, "Linking an account to a recipient", and `spec/manifest.md`,
   "The forget").
 - It finds each thing it made, and that thing's holder, by the identifiers the console
   sent, kept in the application where the application allows, so that the recipient's
-  identifier written into a field, a note or a label the application keeps beside the account
-  is the link that survives a lost store (`spec/obligations.md`, "The store, and a loss of
-  it"; `spec/pairing.md`, "The identifiers a connector keeps for good").
+  identifier written into a field, a note or a label the application keeps beside the
+  account, one that only the application's administrator or the code can write, is the
+  link that survives a lost store (`spec/obligations.md`, "The store, and a loss of it";
+  `spec/pairing.md`, "The identifiers a connector keeps for good").
 - Whatever the application has no place for, the code keeps in a store of its own, which a
   lost store takes with it. The sidecar then reads every record of the connection again and
   posts each to `/records`, where the code resolves the account by the identity again and
