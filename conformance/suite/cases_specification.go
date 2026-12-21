@@ -478,6 +478,12 @@ func switchExtraFields(t *T) error {
 		if err := identityRecord(m, &identity, email, "https://issuer.conformance.invalid", sub); err != nil && !errors.Is(err, ErrNotApplicable) {
 			return err
 		}
+		// The record is sent as written, apart from the suite's other records, so that the
+		// account a connector that keeps `unlink` is given is asked for here.
+		identity.Recipient, identity.Entitlements = r, []*v0_1.Entry{onSwitch(key)}
+		if err := t.accountBeforeFirstRecord(&identity); err != nil {
+			return err
+		}
 	}
 	for _, step := range []struct {
 		gen     int64

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -49,6 +50,13 @@ type stdinDriver struct {
 	in     *bufio.Reader
 	out    io.Writer
 	caseID string
+}
+
+// NewStdinDriver returns the Driver that asks the author on out, as the program does when it is
+// given no driver program, and reads the author's answers from in, for a test that checks the
+// requests the author is shown.
+func NewStdinDriver(in io.Reader, out io.Writer, caseID string) Driver {
+	return stdinDriver{in: bufio.NewReader(in), out: out, caseID: caseID}
 }
 
 func (d stdinDriver) ask(ctx context.Context, what string) error {
@@ -309,12 +317,37 @@ func (t *T) offerPull(id, op string, raw json.RawMessage, version string, wait t
 
 // ApplyBody is an `apply` message carrying rec, as the console writes it.
 func (t *T) ApplyBody(rec *v0_1.Record) ([]byte, error) {
+	if err := t.undeclaredIdentity(rec); err != nil {
+		return nil, err
+	}
+	if rec.GetRecipient().GetKind() == decode.RecipientPerson {
+		t.Console.NoteRecordIdentity(rec.GetRecipient().GetId(), rec.GetEmail(), rec.GetOidcSubject())
+	}
 	if err := t.accountBeforeFirstRecord(rec); err != nil {
 		return nil, err
 	}
 	return decode.Marshal(&v0_1.Apply{
 		ProtocolVersion: v0_1.Version, ConnectionId: t.Console.ConnectionID(), Op: decode.OpApply, Record: rec,
 	})
+}
+
+// undeclaredIdentity refuses a record for a person that carries an identity item the manifest does
+// not declare: a console sends the items the connector declared and no other, so that a case that
+// sends another is a defect of the suite, not of the connector.
+func (t *T) undeclaredIdentity(rec *v0_1.Record) error {
+	m := t.Console.Manifest()
+	if t.probe != nil || m == nil || rec.GetRecipient().GetKind() != decode.RecipientPerson {
+		return nil
+	}
+	for _, item := range []struct {
+		name    string
+		carried bool
+	}{{decode.IdentityEmail, rec.GetEmail() != ""}, {decode.IdentityOidcSubject, rec.GetOidcSubject() != nil}} {
+		if item.carried && !slices.Contains(m.GetIdentity(), item.name) {
+			return fmt.Errorf("the suite's record for the person %s carries the identity item %s, which the manifest does not declare: this is a defect of the suite, which sends the items the manifest declares and no other", rec.GetRecipient().GetId(), item.name)
+		}
+	}
+	return nil
 }
 
 // Apply delivers a record. A record the connector applied whole is kept in what the

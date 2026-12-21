@@ -93,7 +93,9 @@ func TestEachRequestIsOneRunOfTheProgramWithItsVerbAndValues(t *testing.T) {
 		{"allow-entries", func(d *commandDriver) error { return d.AllowEntries(ctx) }, "arg=allow-entries\n", ""},
 		{"switch-off", func(d *commandDriver) error { return d.SwitchOffDirectly(ctx, r, "", "app_editing") },
 			"arg=switch-off\narg=--\narg=person\narg=a person\narg=\narg=app_editing\n", ""},
-		{"make-account", func(d *commandDriver) error { return d.MakeAccount(ctx, r, "p@x.invalid", "app_editing") },
+		{"make-account", func(d *commandDriver) error {
+			return d.MakeAccount(ctx, r, "p@x.invalid", "app_editing")
+		},
 			"arg=make-account\narg=--\narg=person\narg=a person\narg=p@x.invalid\narg=app_editing\n", ""},
 		{"open-access", func(d *commandDriver) error { return d.OpenAccess(ctx, r, "p@x.invalid", "app_editing") },
 			"arg=open-access\narg=--\narg=person\narg=a person\narg=p@x.invalid\narg=app_editing\n", ""},
@@ -108,6 +110,37 @@ func TestEachRequestIsOneRunOfTheProgramWithItsVerbAndValues(t *testing.T) {
 			}
 			if got := read(t, dir, "stdin-"+tc.verb); got != tc.in {
 				t.Errorf("standard input was %q, want %q", got, tc.in)
+			}
+		})
+	}
+	t.Run("give-account", func(t *testing.T) {
+		d, dir := recorded(t)
+		put(t, dir, "out", "given\n")
+		if got, err := d.GiveAccount(ctx, r, "p@x.invalid", "app_editing", nil); err != nil || got != AccountGiven {
+			t.Fatal(got, err)
+		}
+		if got, want := read(t, dir, "argv-give-account"), "case=some-group/some-case\narg=give-account\narg=--\narg=person\narg=a person\narg=p@x.invalid\narg=app_editing\n"; got != want {
+			t.Errorf("the program was run with\n%s\nwant\n%s", got, want)
+		}
+	})
+	// A manifest that declares oidc_subject adds the issuer and the subject to make-account and
+	// give-account after the key, and one that does not leaves the four values as they were.
+	for _, verb := range []string{"make-account", "give-account"} {
+		t.Run(verb+" with a provider identity", func(t *testing.T) {
+			d, dir := recorded(t)
+			put(t, dir, "out", "given\n")
+			oidc := &v0_1.OidcSubject{Iss: "https://idp.example", Sub: "s-1"}
+			var err error
+			if verb == "make-account" {
+				_, err = d.MakeAccountOrNone(ctx, r, "", "app_editing", oidc)
+			} else {
+				_, err = d.GiveAccount(ctx, r, "", "app_editing", oidc)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, want := read(t, dir, "argv-"+verb), "case=some-group/some-case\narg="+verb+"\narg=--\narg=person\narg=a person\narg=\narg=app_editing\narg=https://idp.example\narg=s-1\n"; got != want {
+				t.Errorf("the program was run with\n%s\nwant\n%s", got, want)
 			}
 		})
 	}
@@ -191,6 +224,7 @@ func TestTheProgramsExitStatusSaysWhatHappened(t *testing.T) {
 		"allow-entries": func(d *commandDriver) error { return d.AllowEntries(ctx) },
 		"switch-off":    func(d *commandDriver) error { return d.SwitchOffDirectly(ctx, r, "e", "k") },
 		"make-account":  func(d *commandDriver) error { return d.MakeAccount(ctx, r, "e", "k") },
+		"give-account":  func(d *commandDriver) error { _, err := d.GiveAccount(ctx, r, "e", "k", nil); return err },
 		"count-held":    func(d *commandDriver) error { _, err := d.CountHeld(ctx, r, "e", "k"); return err },
 		"open-access":   func(d *commandDriver) error { return d.OpenAccess(ctx, r, "e", "k") },
 		"try-access":    func(d *commandDriver) error { _, err := d.TryAccess(ctx, r, "e", "k", true); return err },
@@ -201,6 +235,9 @@ func TestTheProgramsExitStatusSaysWhatHappened(t *testing.T) {
 		t.Run(verb, func(t *testing.T) {
 			d, dir := recorded(t)
 			put(t, dir, "out", map[bool]string{true: "yes\n", false: "1\n"}[verb == "try-access" || verb == "try-sign-in"])
+			if verb == "give-account" {
+				put(t, dir, "out", "given\n")
+			}
 			if err := run(d); err != nil {
 				t.Fatalf("exit 0: %v", err)
 			}
@@ -290,6 +327,111 @@ func TestAReplaceSecretThatPrintsNeitherDoneNorNoneFailsTheCase(t *testing.T) {
 		}
 		if err != nil && (errors.Is(err, ErrNotApplicable) || !strings.HasPrefix(err.Error(), "the case could not be run") || strings.Contains(err.Error(), "hunter2")) {
 			t.Errorf("%q: %v", tc.out, err)
+		}
+	}
+}
+
+// make-admin answers made or none, on one line; anything else is left out of the failure, and a
+// program that does not know the verb fails the case, naming it, and never leaves it out.
+func TestAMakeAdminThatPrintsNeitherMadeNorNoneFailsTheCase(t *testing.T) {
+	r := &v0_1.Recipient{Kind: "person", Id: "p"}
+	for _, tc := range []struct {
+		out  string
+		want string
+		ok   bool
+	}{
+		{"made\n", AdminMade, true}, {"none\n", AdminNone, true}, {"made", AdminMade, true}, {"none\r\n", AdminNone, true},
+		{"", "", false}, {"\n", "", false}, {"yes\n", "", false}, {"hunter2\n", "", false}, {"made\nnone\n", "", false},
+	} {
+		d, dir := recorded(t)
+		put(t, dir, "out", tc.out)
+		got, err := d.MakeAdmin(context.Background(), r, "e", "k")
+		if (err == nil) != tc.ok || got != tc.want {
+			t.Errorf("%q: %q, %v", tc.out, got, err)
+		}
+		if err != nil && (errors.Is(err, ErrNotApplicable) || !strings.HasPrefix(err.Error(), "the case could not be run")) {
+			t.Errorf("%q: %v", tc.out, err)
+		}
+	}
+	d, dir := recorded(t)
+	put(t, dir, "out", "made\n")
+	if _, err := d.MakeAdmin(context.Background(), &v0_1.Recipient{Kind: "person", Id: "a person"}, "p@x.invalid", "app_editing"); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := read(t, dir, "argv-make-admin"), "case=some-group/some-case\narg=make-admin\narg=--\narg=person\narg=a person\narg=p@x.invalid\narg=app_editing\n"; got != want {
+		t.Errorf("the program was run with\n%s\nwant\n%s", got, want)
+	}
+	d, dir = recorded(t)
+	put(t, dir, "exit", "64")
+	if _, err := d.MakeAdmin(context.Background(), r, "e", "k"); err == nil || errors.Is(err, ErrNotApplicable) || !strings.Contains(err.Error(), "make-admin") {
+		t.Errorf("a program that does not know make-admin: %v", err)
+	}
+}
+
+// claim-identity answers claimed or none on one line, and make-account reads none only from a
+// line that is exactly none: nothing, made or anything else says the account is made. Anything
+// else claim-identity prints may be a secret and is left out of the failure.
+func TestClaimIdentityFailsOnAnyOutputButClaimedOrNoneAndMakeAccountReadsNoneFromALineAlone(t *testing.T) {
+	r := &v0_1.Recipient{Kind: "person", Id: "p"}
+	for _, tc := range []struct {
+		out  string
+		want string
+		ok   bool
+	}{
+		{"claimed\n", IdentityClaimed, true}, {"none\n", IdentityClaimNone, true}, {"none", IdentityClaimNone, true},
+		{"", "", false}, {"yes\n", "", false}, {"hunter2\n", "", false}, {"claimed\nnone\n", "", false},
+	} {
+		d, dir := recorded(t)
+		put(t, dir, "out", tc.out)
+		got, err := d.ClaimIdentity(context.Background(), r, "e", "k")
+		if (err == nil) != tc.ok || got != tc.want {
+			t.Errorf("claim-identity %q: %q, %v", tc.out, got, err)
+		}
+		if err != nil && (errors.Is(err, ErrNotApplicable) || strings.Contains(err.Error(), "hunter2")) {
+			t.Errorf("claim-identity %q: %v", tc.out, err)
+		}
+	}
+	for _, tc := range []struct {
+		out  string
+		want string
+		ok   bool
+	}{
+		{"", AccountMade, true}, {"made\n", AccountMade, true}, {"none\n", AccountNone, true}, {"none", AccountNone, true}, {"\n", AccountMade, true},
+		{"done\n", AccountMade, true}, {"hunter2\n", AccountMade, true}, {"log\nnone\n", AccountNone, true}, {"none\nlog\n", AccountMade, true}, {"none\n\n\n", AccountNone, true},
+		{"nonesuch\n", AccountMade, true}, {"none\r\n", AccountNone, true},
+		// An old program that prints more than any limit is not failed for it.
+		{strings.Repeat("a log line of the program\n", 1000), AccountMade, true},
+		{strings.Repeat("a log line of the program\n", 1000) + "none\n", AccountNone, true},
+	} {
+		d, dir := recorded(t)
+		put(t, dir, "out", tc.out)
+		got, err := d.MakeAccountOrNone(context.Background(), r, "e", "k", nil)
+		if (err == nil) != tc.ok || got != tc.want {
+			t.Errorf("make-account %q: %q, %v", tc.out, got, err)
+		}
+		if err != nil && (errors.Is(err, ErrNotApplicable) || strings.Contains(err.Error(), "hunter2")) {
+			t.Errorf("make-account %q: %v", tc.out, err)
+		}
+	}
+}
+
+// give-account answers given or refused on one line; anything else may be a secret and is left out
+// of the failure.
+func TestAGiveAccountThatPrintsNothingButGivenOrRefusedFailsTheCase(t *testing.T) {
+	r := &v0_1.Recipient{Kind: "person", Id: "p"}
+	for _, tc := range []struct {
+		out  string
+		want string
+		ok   bool
+	}{{"given\n", AccountGiven, true}, {"given", AccountGiven, true}, {"refused\n", AccountRefused, true}, {"", "", false}, {"none\n", "", false}, {"hunter2\n", "", false}, {"given\ngiven\n", "", false}} {
+		d, dir := recorded(t)
+		put(t, dir, "out", tc.out)
+		got, err := d.GiveAccount(context.Background(), r, "e", "k", nil)
+		if (err == nil) != tc.ok || got != tc.want {
+			t.Errorf("give-account %q: %q, %v", tc.out, got, err)
+		}
+		if err != nil && (errors.Is(err, ErrNotApplicable) || strings.Contains(err.Error(), "hunter2")) {
+			t.Errorf("give-account %q: %v", tc.out, err)
 		}
 	}
 }
@@ -492,8 +634,11 @@ func TestTheTemplateDriverExitsThreeForEveryVerbAndSixtyFourForOthers(t *testing
 		{"refuse-entry", "--", "app_sites"},
 		{"switch-off", "--", "person", "p1", "p1@example.invalid", "app_editing"},
 		{"make-account", "--", "person", "p1", "p1@example.invalid", "app_editing"},
+		{"give-account", "--", "person", "p1", "p1@example.invalid", "app_editing"},
 		{"count-held", "--", "person", "p1", "p1@example.invalid", "app_editing"},
 		{"open-access", "--", "person", "p1", "p1@example.invalid", "app_editing"},
+		{"make-admin", "--", "person", "p1", "p1@example.invalid", "app_editing"},
+		{"claim-identity", "--", "person", "p1", "p1@example.invalid", "app_editing"},
 		{"try-access", "--", "person", "p1", "p1@example.invalid", "app_editing", "kept"},
 		{"try-access", "--", "workspace", "w1", "", "app_hosting", "fresh"},
 		{"switch-off", "--", "workspace", "w1", "", "app_hosting"},
@@ -522,7 +667,7 @@ func TestTheTemplateNamesEveryVerbTheSuiteSends(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, verb := range []string{"restart", "lose-store", "give-code", "show-code", "refuse-entry", "allow-entries", "switch-off", "make-account", "count-held", "open-access", "try-access", "try-sign-in", "try-other-access", "replace-secret", "account-state"} {
+	for _, verb := range []string{"restart", "lose-store", "give-code", "show-code", "refuse-entry", "allow-entries", "switch-off", "make-account", "give-account", "count-held", "open-access", "try-access", "try-sign-in", "try-other-access", "replace-secret", "make-admin", "claim-identity", "account-state"} {
 		if !strings.Contains(string(raw), "\n"+verb+")\n") {
 			t.Errorf("the template has no branch for %s", verb)
 		}
@@ -613,5 +758,78 @@ func TestACodeShownByTheProgramIsLeftOutOfALaterFailure(t *testing.T) {
 	err := d.Restart(context.Background())
 	if err == nil || strings.Contains(strings.ToLower(err.Error()), "1ghjk") || !strings.Contains(err.Error(), "[redacted]") {
 		t.Errorf("Restart = %v", err)
+	}
+}
+
+// A request about a person whose record carries a provider identity gets the issuer and the subject
+// after its values, the mode of try-access included, so that a program finds the account by them
+// where the email is empty; one about a person whose record carries none, or about a workspace, gets
+// no more than it did.
+func TestEveryRequestAboutAPersonCarriesTheProviderIdentityAfterItsValues(t *testing.T) {
+	person := &v0_1.Recipient{Kind: "person", Id: "p"}
+	workspace := &v0_1.Recipient{Kind: "workspace", Id: "w"}
+	oidc := &v0_1.OidcSubject{Iss: "https://idp.example", Sub: "s-1"}
+	withOIDC := WithIdentity(context.Background(), "", oidc)
+	for verb, run := range map[string]func(ctx context.Context, d *commandDriver, r *v0_1.Recipient) error{
+		"switch-off": func(ctx context.Context, d *commandDriver, r *v0_1.Recipient) error {
+			return d.SwitchOffDirectly(ctx, r, "", "k")
+		},
+		"count-held": func(ctx context.Context, d *commandDriver, r *v0_1.Recipient) error {
+			_, err := d.CountHeld(ctx, r, "", "k")
+			return err
+		},
+		"open-access": func(ctx context.Context, d *commandDriver, r *v0_1.Recipient) error {
+			return d.OpenAccess(ctx, r, "", "k")
+		},
+		"make-admin": func(ctx context.Context, d *commandDriver, r *v0_1.Recipient) error {
+			_, err := d.MakeAdmin(ctx, r, "", "k")
+			return err
+		},
+		"replace-secret": func(ctx context.Context, d *commandDriver, r *v0_1.Recipient) error {
+			_, err := d.ReplaceSecret(ctx, r, "", "k")
+			return err
+		},
+		"account-state": func(ctx context.Context, d *commandDriver, r *v0_1.Recipient) error {
+			_, err := d.AccountState(ctx, r, "", "k")
+			return err
+		},
+		"try-sign-in": func(ctx context.Context, d *commandDriver, r *v0_1.Recipient) error {
+			_, err := d.TrySignIn(ctx, r, "", "k")
+			return err
+		},
+		"try-other-access": func(ctx context.Context, d *commandDriver, r *v0_1.Recipient) error {
+			_, err := d.TryOtherAccess(ctx, r, "", "k")
+			return err
+		},
+		"try-access": func(ctx context.Context, d *commandDriver, r *v0_1.Recipient) error {
+			_, err := d.TryAccess(ctx, r, "", "k", true)
+			return err
+		},
+	} {
+		t.Run(verb, func(t *testing.T) {
+			outputs := map[string]string{"count-held": "1\n", "try-sign-in": "yes\n", "try-access": "yes\n", "try-other-access": "none\n", "replace-secret": "none\n", "make-admin": "none\n", "account-state": "gone\n"}
+			tail := map[string]string{"try-access": "arg=fresh\n"}[verb]
+			base := "arg=" + verb + "\narg=--\narg=person\narg=p\narg=\narg=k\n" + tail
+			d, dir := recorded(t)
+			put(t, dir, "out", outputs[verb])
+			if err := run(withOIDC, d, person); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := read(t, dir, "argv-"+verb), "case=some-group/some-case\n"+base+"arg=https://idp.example\narg=s-1\n"; got != want {
+				t.Errorf("a person with a provider identity: the program was run with\n%s\nwant\n%s", got, want)
+			}
+			if err := run(context.Background(), d, person); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := read(t, dir, "argv-"+verb), "case=some-group/some-case\n"+base; got != want {
+				t.Errorf("a person with none: the program was run with\n%s\nwant\n%s", got, want)
+			}
+			if err := run(withOIDC, d, workspace); err != nil {
+				t.Fatal(err)
+			}
+			if got := read(t, dir, "argv-"+verb); strings.Contains(got, "idp.example") {
+				t.Errorf("a workspace was given a provider identity: %s", got)
+			}
+		})
 	}
 }

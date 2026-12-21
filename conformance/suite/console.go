@@ -77,24 +77,28 @@ type Console struct {
 	verifier     *pairing.Verifier // pull: checks the proofs of the code, as pairing.md says
 	connectorKey ed25519.PublicKey
 	manifest     *v0_1.Manifest
-	manifestRaw  []byte
-	announces    int
-	pairMark     int      // the index of the first event of the pairing the connector holds
-	announceLog  []string // the outcome of each announcement the console answered itself
-	fullPages    int
-	fullReading  bool // a full read began and its last page was not yet served
-	fullReadsEnd int  // how many full reads served their last page
-	seq          int
-	noManifest   string               // why the connector holds no manifest, when a case left it unpaired
-	identities   map[string][2]string // a person's identifier to the email address and subject made for it
-	accountNotes map[string]bool      // an email address to whether the driver made, or was to make no, account for it
-	secrets      []string             // every secret a code of this run carried, in the forms shown or entered
-	retired      []ed25519.PrivateKey // keys of connections the console played before
-	pairings     int                  // pull: how many calls were answered `paired`
-	pairAnswer   *PairAnswer
-	proved       string // push: the secret of the code the last pairing proved
-	paired       chan struct{}
-	pairedOnce   sync.Once
+	// recordIdentities holds the identity the last record for each person carried.
+	recordIdentities map[string]ctxIdentity
+	manifestRaw      []byte
+	announces        int
+	pairMark         int      // the index of the first event of the pairing the connector holds
+	announceLog      []string // the outcome of each announcement the console answered itself
+	fullPages        int
+	fullReading      bool // a full read began and its last page was not yet served
+	fullReadsEnd     int  // how many full reads served their last page
+	seq              int
+	noManifest       string               // why the connector holds no manifest, when a case left it unpaired
+	identities       map[string][2]string // a person's identifier to the email address and subject made for it
+	accountNotes     map[string]bool      // an email address to whether the driver made, or was to make no, account for it
+	// noIdentityField is set once the driver answered none to make-account.
+	noIdentityField bool
+	secrets         []string             // every secret a code of this run carried, in the forms shown or entered
+	retired         []ed25519.PrivateKey // keys of connections the console played before
+	pairings        int                  // pull: how many calls were answered `paired`
+	pairAnswer      *PairAnswer
+	proved          string // push: the secret of the code the last pairing proved
+	paired          chan struct{}
+	pairedOnce      sync.Once
 	// reading is open while the console reads a push connector's answer to its pairing
 	// call, and nil otherwise.
 	reading chan struct{}
@@ -323,6 +327,25 @@ func (c *Console) IdentityOf(id string) (email, sub string) {
 	return got[0], got[1]
 }
 
+// NoteRecordIdentity notes the identity a record for the person with the identifier carries: the
+// address and the provider identity a request to the driver about the person passes with it.
+func (c *Console) NoteRecordIdentity(id, email string, oidc *v0_1.OidcSubject) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.recordIdentities == nil {
+		c.recordIdentities = map[string]ctxIdentity{}
+	}
+	c.recordIdentities[id] = ctxIdentity{email: email, oidc: oidc}
+}
+
+// RecordIdentity returns the identity NoteRecordIdentity noted for the person.
+func (c *Console) RecordIdentity(id string) (email string, oidc *v0_1.OidcSubject, ok bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	got, ok := c.recordIdentities[id]
+	return got.email, got.oidc, ok
+}
+
 // NoteAccount notes that the person with the email address has an account the driver made
 // by hand, or is to have none, and AccountNoted says whether it was noted.
 func (c *Console) NoteAccount(email string) {
@@ -332,6 +355,21 @@ func (c *Console) NoteAccount(email string) {
 		c.accountNotes = map[string]bool{}
 	}
 	c.accountNotes[email] = true
+}
+
+// NoteNoIdentityField notes that the driver answered none to make-account, so that the connector
+// would find no account made by hand, and NoIdentityField says whether it did.
+func (c *Console) NoteNoIdentityField() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.noIdentityField = true
+}
+
+// NoIdentityField says whether NoteNoIdentityField noted it.
+func (c *Console) NoIdentityField() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.noIdentityField
 }
 
 // AccountNoted says whether NoteAccount noted the email address.

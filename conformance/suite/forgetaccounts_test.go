@@ -219,6 +219,10 @@ func (cannotMakeAccounts) MakeAccount(context.Context, *v0_1.Recipient, string, 
 	return errors.New("the driver program cannot make an account")
 }
 
+func (cannotMakeAccounts) MakeAccountOrNone(context.Context, *v0_1.Recipient, string, string, *v0_1.OidcSubject) (string, error) {
+	return "", errors.New("the driver program cannot make an account")
+}
+
 // A connector that declares `unlink` and makes no account passes every case, under each
 // transport, but the two that wait five minutes, which the tests that name them run.
 func TestAConnectorThatDeclaresUnlinkAndMakesNoAccountPassesEveryCase(t *testing.T) {

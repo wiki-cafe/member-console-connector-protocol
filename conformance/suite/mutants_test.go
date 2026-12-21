@@ -69,7 +69,12 @@ func (r mutantRow) keep(transport string) func(id string) bool {
 var mutantRows = []mutantRow{
 	{
 		name: "keeps a missing key", faults: fixture.Faults{KeepsMissingKey: true},
-		push: []string{"connector-obligations/absent-key-reads-as-not-held"},
+		// The case of an administrator's account sends a record that omits the switch, which the
+		// connector keeps on, and answers applied with the switch reported held.
+		push: []string{
+			"connector-obligations/absent-key-reads-as-not-held",
+			"connector-obligations/switch-off-leaves-an-administrators-way-in",
+		},
 	},
 	{
 		name: "ignores generation order", faults: fixture.Faults{IgnoresGenerationOrder: true},
@@ -217,10 +222,13 @@ var mutantRows = []mutantRow{
 	},
 	{
 		name: "answers applied for half a record", faults: fixture.Faults{AppliesHalfARecord: true},
-		// The zero case sends a record whose only entry cannot be carried out.
+		// The zero case sends a record whose only entry cannot be carried out. The case of an
+		// administrator's account sends one whose entry the connector leaves as the application
+		// holds it, and answers applied for it with the switch still reported held.
 		push: []string{
 			"connector-obligations/answer-before-any-applied-generation-carries-zero",
 			"connector-obligations/failed-entry-leaves-the-others-carried-out",
+			"connector-obligations/switch-off-leaves-an-administrators-way-in",
 			"protocol-personal-data/failed-carries-no-reason-or-text",
 		},
 	},
@@ -266,10 +274,12 @@ var mutantRows = []mutantRow{
 	{
 		name: "reads the generation it began as the one it carried out", faults: fixture.Faults{ReadsAppliedAsBegun: true}, groups: true,
 		// The read-back while the refusal holds names the generation of a record that carried
-		// out nothing, or not the whole of it, as carried out.
+		// out nothing, or not the whole of it, as carried out. The case of an administrator's
+		// account reads the item of a record whose answer was failed.
 		push: []string{
 			"connector-obligations/answer-before-any-applied-generation-carries-zero",
 			"connector-obligations/failed-entry-leaves-the-others-carried-out",
+			"connector-obligations/switch-off-leaves-an-administrators-way-in",
 		},
 	},
 	{
@@ -396,6 +406,8 @@ var mutantRows = []mutantRow{
 			"connector-obligations/nothing-taken-out-for-lack-of-a-record",
 			"connector-obligations/off-only-record-links-no-account",
 			"connector-obligations/pending-link-never-lands-after-a-forget",
+			"connector-obligations/record-without-an-identity-item-links-no-account",
+			"connector-obligations/unproved-identity-links-nothing",
 		},
 	},
 	{
@@ -626,6 +638,54 @@ var mutantRows = []mutantRow{
 		// The re-check is the one message sent under an identifier that is not its record's.
 		name: "answers the re-check under the record's identifier", faults: fixture.Faults{AnswersTheRecheckUnderTheRecordsIdentifier: true}, groups: true,
 		push: []string{recheckCase},
+	},
+	{
+		// A stranger set the username and an unconfirmed address of an account of their own to a
+		// member's address, which only the case of an unproved identity does.
+		name: "finds an account by its username", faults: fixture.Faults{MatchesTheUsername: true}, groups: true,
+		push: []string{unprovedIdentityCase},
+	},
+	{
+		name: "finds an account by an address its holder added without confirming it", faults: fixture.Faults{MatchesAnUnconfirmedAddress: true}, groups: true,
+		push: []string{unprovedIdentityCase},
+	},
+	{
+		name: "links one of two accounts it finds", faults: fixture.Faults{LinksOneOfTwoAccounts: true}, groups: true,
+		push: []string{unprovedIdentityCase},
+	},
+	{
+		// The member's account, which the driver makes by hand with a proved address, and the
+		// stranger's, which holds the address in a field nothing proves, make two; the connector
+		// links none and answers `unlinked`, where it must link the member's alone.
+		name: "counts an account found by an address nothing proved and links none of two", faults: fixture.Faults{CountsAnUnprovedFieldAndLinksNoneOfTwo: true}, groups: true,
+		push: []string{unprovedIdentityCase},
+	},
+	{
+		// Only the case of a record that carries no email sends one.
+		name: "answers failed to a record that carries no email", faults: fixture.Faults{AnswersFailedForARecordWithoutEmail: true}, groups: true,
+		push: []string{noIdentityItemCase},
+	},
+	{
+		name: "makes an account for a record that carries no email", faults: fixture.Faults{MakesAnAccountForARecordWithoutEmail: true}, groups: true,
+		push: []string{noIdentityItemCase},
+	},
+	{
+		// The three faults act on the account the case makes an administrator's alone, so each
+		// fails that case and no other.
+		name: "ends the way into an administrator's account when a switch goes off", faults: fixture.Faults{LocksAnAdministratorsAccount: true}, groups: true,
+		push: []string{administratorCase},
+	},
+	{
+		name: "answers unlinked for an administrator's account", faults: fixture.Faults{AnswersUnlinkedForAnAdministratorsAccount: true}, groups: true,
+		push: []string{administratorCase},
+	},
+	{
+		name: "ends the feed client's password of an administrator's account and answers failed", faults: fixture.Faults{EndsTheFeedClientPasswordOfAnAdministratorsAccountAndAnswersFailed: true}, groups: true,
+		push: []string{administratorCase},
+	},
+	{
+		name: "leaves an administrator's account alone and answers applied for a switch it holds", faults: fixture.Faults{SkipsTheLockOfAnAdministratorsAccountAndAnswersApplied: true}, groups: true,
+		push: []string{administratorCase},
 	},
 	{
 		name: "explains a failure", faults: fixture.Faults{ExplainsFailure: true}, groups: true,

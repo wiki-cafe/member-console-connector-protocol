@@ -50,7 +50,7 @@ func (f Faults) touchesApply() bool {
 	return f.AnswersTheRecheckUnderTheRecordsIdentifier || f.KeepsMissingKey || f.IgnoresGenerationOrder || f.EchoesMarker ||
 		f.AnswersReservedBeforeReading || f.ActsOnReservedField || f.UnderstatesBegun || f.ExplainsFailure ||
 		f.AppliesWithoutGeneration || f.ReadsEveryLimitAsZero || f.ReadsAMissingLimitAsNoLimit ||
-		f.LeavesOutZeroCounts || f.LeavesOutTheCountsOfAFailedAnswer
+		f.LeavesOutZeroCounts || f.LeavesOutTheCountsOfAFailedAnswer || f.NamesTheGenerationOfAFailedAnswerApplied
 }
 
 // attemptsBeforeGivingUp is how many attempts of a request of an operation that got no
@@ -576,6 +576,9 @@ func (c *Connector) applyRecord(ctx context.Context, connection string, loop *ap
 		if f.LeavesOutTheCountsOfAFailedAnswer && a.Outcome == decode.OutcomeFailed {
 			a.Entries = nil
 		}
+		if f.NamesTheGenerationOfAFailedAnswerApplied && a.Outcome == decode.OutcomeFailed {
+			a.AppliedGeneration = rec.GetGeneration()
+		}
 		if f.ExplainsFailure && a.Outcome == decode.OutcomeFailed {
 			a.AppliedContentHash = "the disk is full"
 		}
@@ -765,8 +768,7 @@ type forgettingWrongly struct {
 }
 
 func (f forgettingWrongly) Forget(_ context.Context, r *v0_1.Recipient) error {
-	f.a.forget(f.connection, r, f.quirk)
-	return nil
+	return f.a.forget(f.connection, r, f.quirk)
 }
 
 // switchHistory is what a connector remembers of each switch it carried out: how many times it
@@ -1241,10 +1243,63 @@ type makingNoAccount struct {
 }
 
 func (m makingNoAccount) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
-	if r.GetKind() == decode.RecipientPerson && !m.a.linked(m.connection, r) && !m.a.hasHandmade(m.connection, id.Email) && !m.a.emailLinked(id.Email) {
+	if r.GetKind() == decode.RecipientPerson && !m.a.linked(m.connection, r) && !m.a.hasHandmade(m.connection, id.Email) && !m.a.emailLinked(id.Email) && !m.a.subHeld(m.connection, id) {
 		return applyloop.LinkResult{Link: applyloop.Unlinked}, nil
 	}
 	return m.Application.Link(ctx, r, id, entries)
+}
+
+// unlinkingAnAdministrator is an application whose connector answers `unlinked` for a record
+// whose account holds the role of an administrator of the application, as a connector does that
+// takes the account for the one its own credentials belong to.
+type unlinkingAnAdministrator struct {
+	applyloop.Application
+	a          *Application
+	connection string
+}
+
+func (u unlinkingAnAdministrator) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
+	if u.a.administrator(u.connection, r) {
+		return applyloop.LinkResult{Link: applyloop.Unlinked}, nil
+	}
+	return u.Application.Link(ctx, r, id, entries)
+}
+
+// endingTheFeedClientPasswordOfAnAdministrator is an application whose connector leaves the
+// sign-in and the sessions of an administrator's account as the application holds them and
+// answers `failed`, and ends the feed client's password the account holds through the switch.
+type endingTheFeedClientPasswordOfAnAdministrator struct {
+	applyloop.Application
+	a          *Application
+	connection string
+}
+
+func (x endingTheFeedClientPasswordOfAnAdministrator) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
+	n, err := x.Application.Carry(ctx, r, e)
+	if err != nil && e.Kind == decode.KindSwitch && !e.Granted {
+		x.a.mu.Lock()
+		if acc := x.a.accounts[accountKey(x.connection, r)]; acc != nil && acc.admin {
+			acc.keepOtherWay(e.Key, false)
+		}
+		x.a.mu.Unlock()
+	}
+	return n, err
+}
+
+// skippingTheLockOfAnAdministrator is an application whose connector carries out no entry that
+// would end a way into an administrator's account, as a correct one does not, and answers
+// `applied` all the same, with the counts of what the application holds: the switch is still on.
+type skippingTheLockOfAnAdministrator struct {
+	applyloop.Application
+	a          *Application
+	connection string
+}
+
+func (s skippingTheLockOfAnAdministrator) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
+	if e.Kind == decode.KindSwitch && !e.Granted && s.a.administrator(s.connection, r) {
+		return 0, nil
+	}
+	return s.Application.Carry(ctx, r, e)
 }
 
 // quietOff is an application the connector makes no call to for a switch that is off.
@@ -1516,8 +1571,14 @@ func (m remaking) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) 
 // carries, so that no identity is ever linked elsewhere.
 type anonymous struct{ applyloop.Application }
 
-func (a anonymous) Link(ctx context.Context, r *v0_1.Recipient, _ applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
-	return a.Application.Link(ctx, r, applyloop.Identity{}, entries)
+func (a anonymous) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
+	if id.Email != "" {
+		id.Email = "anonymous-" + r.GetId() + "@anonymous.invalid"
+	}
+	if id.OidcSubject != "" {
+		id.OidcSubject = "anonymous-" + r.GetId()
+	}
+	return a.Application.Link(ctx, r, id, entries)
 }
 
 // forget carries out a forget as a connector with the forget faults does.

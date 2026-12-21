@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"membcons.dev/connector/conformance/fixture"
+	"membcons.dev/connector/conformance/suite"
 	"membcons.dev/connector/protocol/v0_1"
 )
 
@@ -523,19 +524,31 @@ func TestAnErrorNamesNoToken(t *testing.T) {
 // promptEnd closes a request the program makes of its author on standard error.
 var (
 	needsYou      = regexp.MustCompile(`(?s)the case (\S+) needs you to (.*?), then press Enter:\n`)
+	providerOf    = regexp.MustCompile(`\(provider identity (\S+) (\S+)\)`)
 	needsCode     = regexp.MustCompile(`the case (\S+) needs a live code; enter the code the connector shows:\n`)
 	keyRefuse     = regexp.MustCompile(`calls that change the key (\S+) fail,`)
-	switchOff     = regexp.MustCompile(`turn the switch (\S+) off in the application, without a record, for the (\S+) (\S+)(?: \(email (\S+)\))? \(`)
+	switchOff     = regexp.MustCompile(`turn the switch (\S+) off in the application, without a record, for the (\S+) (\S+)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))? \(`)
 	pullCode      = regexp.MustCompile(`https://\S+#k=\S+`)
-	countHeld     = regexp.MustCompile(`count the things the application holds for the (\S+) (\S+)(?: \(email (\S+)\))? under the key (\S+)\n`)
-	makeAcc       = regexp.MustCompile(`^make, in the application, by hand .* the switch (\S+) gates, for the (\S+) (\S+?)(?: \(email (\S+)\))?; no record`)
-	openAcc       = regexp.MustCompile(`^open, in the application, for the (\S+) (\S+?)(?: \(email (\S+)\))?, whose switch (\S+) is on`)
-	replaceSecret = regexp.MustCompile(`^replace, in the application, for the (\S+) (\S+?)(?: \(email (\S+)\))?, whose switch (\S+) is off`)
-	trySignIn     = regexp.MustCompile(`^sign in anew to the account you opened access on for the (\S+) (\S+?)(?: \(email (\S+)\))? under the key (\S+),`)
-	acctState     = regexp.MustCompile(`^say what the application holds of the account you opened access on for the (\S+) (\S+?)(?: \(email (\S+)\))? under the key (\S+),`)
-	tryOther      = regexp.MustCompile(`^try the act the switch (\S+) allows \([^)]*\) for the (\S+) (\S+?)(?: \(email (\S+)\))?, with the other way in`)
-	tryAcc        = regexp.MustCompile(`^try the act the switch (\S+) allows \([^)]*\) for the (\S+) (\S+?)(?: \(email (\S+)\))?, (with the credential|by signing in anew)`)
+	countHeld     = regexp.MustCompile(`count the things the application holds for the (\S+) (\S+)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))? under the key (\S+)\n`)
+	makeAcc       = regexp.MustCompile(`^make, in the application, by hand .* the switch (\S+) gates, for the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity (\S+) (\S+)\))?, with the identity in the field .*; no record`)
+	giveAcc       = regexp.MustCompile(`^give an account to the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity (\S+) (\S+)\))?(?: \(whose records carry no identity item\))?, as the connector's documentation .* the switch (\S+) gates, and give it to that recipient; no record`)
+	openAcc       = regexp.MustCompile(`^open, in the application, for the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))?, whose switch (\S+) is on`)
+	replaceSecret = regexp.MustCompile(`^replace, in the application, for the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))?, whose switch (\S+) is off`)
+	claimId       = regexp.MustCompile(`^make an account for the stranger (\S+) (\S+) in the application, .* with the switch (\S+) off, .* to the address (\S+) every field`)
+	makeAdmin     = regexp.MustCompile(`^give the account you opened access on for the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))? under the key (\S+),`)
+	trySignIn     = regexp.MustCompile(`^sign in anew to the account you opened access on for the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))? under the key (\S+),`)
+	acctState     = regexp.MustCompile(`^say what the application holds of the account you opened access on for the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))? under the key (\S+),`)
+	tryOther      = regexp.MustCompile(`^try the act the switch (\S+) allows \([^)]*\) for the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))?, with the other way in`)
+	tryAcc        = regexp.MustCompile(`^try the act the switch (\S+) allows \([^)]*\) for the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))?, (with the credential|by signing in anew)`)
 )
+
+// oidcOf is the provider identity a request names, nil where it names none.
+func oidcOf(iss, sub string) *v0_1.OidcSubject {
+	if iss == "" && sub == "" {
+		return nil
+	}
+	return &v0_1.OidcSubject{Iss: iss, Sub: sub}
+}
 
 // author does for the connector what the program asks of its author on standard error,
 // and answers each request on standard input.
@@ -576,7 +589,21 @@ func author(t *testing.T, conn *fixture.Connector, stderr io.Reader, stdin io.Wr
 				derr = conn.SwitchOffDirectly(ctx, &v0_1.Recipient{Kind: m[2], Id: m[3]}, m[4], m[1])
 			case strings.HasPrefix(what, "make, in the application"):
 				m := makeAcc.FindStringSubmatch(what)
-				derr = conn.MakeAccount(ctx, &v0_1.Recipient{Kind: m[2], Id: m[3]}, m[4], m[1])
+				var got string
+				got, derr = conn.MakeAccountOrNone(ctx, &v0_1.Recipient{Kind: m[2], Id: m[3]}, m[4], m[1], oidcOf(m[5], m[6]))
+				if got == "none" {
+					answer = got
+				}
+			case strings.HasPrefix(what, "give an account to the"):
+				m := giveAcc.FindStringSubmatch(what)
+				var got string
+				got, derr = conn.GiveAccount(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3], m[6], oidcOf(m[4], m[5]))
+				if got == "refused" {
+					answer = got
+				}
+			case strings.HasPrefix(what, "make an account for the stranger"):
+				m := claimId.FindStringSubmatch(what)
+				answer, derr = conn.ClaimIdentity(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[4], m[3])
 			case strings.HasPrefix(what, "count the things"):
 				m := countHeld.FindStringSubmatch(what + "\n")
 				var n int64
@@ -588,6 +615,9 @@ func author(t *testing.T, conn *fixture.Connector, stderr io.Reader, stdin io.Wr
 			case strings.HasPrefix(what, "replace, in the application"):
 				m := replaceSecret.FindStringSubmatch(what)
 				answer, derr = conn.ReplaceSecret(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3], m[4])
+			case strings.HasPrefix(what, "give the account you opened access on"):
+				m := makeAdmin.FindStringSubmatch(what)
+				answer, derr = conn.MakeAdmin(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3], m[4])
 			case strings.HasPrefix(what, "say what the application holds of the account"):
 				m := acctState.FindStringSubmatch(what)
 				answer, derr = conn.AccountState(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3], m[4])
@@ -777,4 +807,146 @@ func tail(s string, n int) string {
 		return s[len(s)-n:]
 	}
 	return s
+}
+
+// Every request the suite shows the author on standard error is one the test above answers: the
+// prompt of each verb a driver may be asked is the one its pattern reads, with the recipient, the
+// address and the key it names. A prompt reworded without its pattern would leave the program
+// asking for something the test cannot do, which the container test finds only where docker runs.
+func TestEveryPromptTheAuthorIsShownMatchesWhatTheTestAnswers(t *testing.T) {
+	ctx := context.Background()
+	person := &v0_1.Recipient{Kind: "person", Id: "p-1"}
+	const email, key = "p-1@x.invalid", "app_editing"
+	type got struct{ kind, id, email, key string }
+	want := got{"person", "p-1", email, key}
+	empties := strings.Repeat("\n", 20)
+	prompt := func(ask func(d suite.Driver)) string {
+		var out strings.Builder
+		ask(suite.NewStdinDriver(strings.NewReader(empties), &out, "group/case"))
+		m := needsYou.FindStringSubmatch(out.String())
+		if m == nil {
+			t.Fatalf("no request the test can read in %q", out.String())
+		}
+		return m[2]
+	}
+	for _, tc := range []struct {
+		name   string
+		prefix string
+		re     *regexp.Regexp
+		read   func(m []string) got
+		ask    func(d suite.Driver)
+	}{
+		{"switch-off", "turn the switch", switchOff, func(m []string) got { return got{m[2], m[3], m[4], m[1]} },
+			func(d suite.Driver) { _ = d.(suite.DirectChanger).SwitchOffDirectly(ctx, person, email, key) }},
+		{"make-account", "make, in the application", makeAcc, func(m []string) got { return got{m[2], m[3], m[4], m[1]} },
+			func(d suite.Driver) {
+				_, _ = d.(suite.AccountMakerOrNone).MakeAccountOrNone(ctx, person, email, key, nil)
+			}},
+		{"give-account", "give an account to the", giveAcc, func(m []string) got { return got{m[1], m[2], m[3], m[6]} },
+			func(d suite.Driver) { _, _ = d.(suite.AccountGiver).GiveAccount(ctx, person, email, key, nil) }},
+		{"count-held", "count the things", countHeld, func(m []string) got { return got{m[1], m[2], m[3], m[4]} },
+			func(d suite.Driver) { _, _ = d.(suite.HeldCounter).CountHeld(ctx, person, email, key) }},
+		{"open-access", "open, in the application", openAcc, func(m []string) got { return got{m[1], m[2], m[3], m[4]} },
+			func(d suite.Driver) { _ = d.(suite.AccessChecker).OpenAccess(ctx, person, email, key) }},
+		{"replace-secret", "replace, in the application", replaceSecret, func(m []string) got { return got{m[1], m[2], m[3], m[4]} },
+			func(d suite.Driver) { _, _ = d.(suite.SecretReplacer).ReplaceSecret(ctx, person, email, key) }},
+		{"make-admin", "give the account you opened access on", makeAdmin, func(m []string) got { return got{m[1], m[2], m[3], m[4]} },
+			func(d suite.Driver) { _, _ = d.(suite.AdminMaker).MakeAdmin(ctx, person, email, key) }},
+		{"account-state", "say what the application holds of the account", acctState, func(m []string) got { return got{m[1], m[2], m[3], m[4]} },
+			func(d suite.Driver) { _, _ = d.(suite.AccountInspector).AccountState(ctx, person, email, key) }},
+		{"try-sign-in", "sign in anew to the account", trySignIn, func(m []string) got { return got{m[1], m[2], m[3], m[4]} },
+			func(d suite.Driver) { _, _ = d.(suite.SignInChecker).TrySignIn(ctx, person, email, key) }},
+		{"try-other-access", "try the act", tryOther, func(m []string) got { return got{m[2], m[3], m[4], m[1]} },
+			func(d suite.Driver) { _, _ = d.(suite.OtherAccessChecker).TryOtherAccess(ctx, person, email, key) }},
+		{"try-access kept", "try the act", tryAcc, func(m []string) got { return got{m[2], m[3], m[4], m[1]} },
+			func(d suite.Driver) { _, _ = d.(suite.AccessChecker).TryAccess(ctx, person, email, key, false) }},
+		{"try-access fresh", "try the act", tryAcc, func(m []string) got { return got{m[2], m[3], m[4], m[1]} },
+			func(d suite.Driver) { _, _ = d.(suite.AccessChecker).TryAccess(ctx, person, email, key, true) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			what := prompt(tc.ask)
+			if !strings.HasPrefix(what, tc.prefix) {
+				t.Fatalf("the request does not start %q: %q", tc.prefix, what)
+			}
+			m := tc.re.FindStringSubmatch(what)
+			if m == nil {
+				t.Fatalf("the pattern does not read the request: %q", what)
+			}
+			if g := tc.read(m); g != want {
+				t.Errorf("the pattern read %+v from %q, want %+v", g, what, want)
+			}
+		})
+	}
+	// A manifest that declares oidc_subject adds the provider identity to the two requests that
+	// make an account, which the patterns read.
+	t.Run("provider identity", func(t *testing.T) {
+		oidc := &v0_1.OidcSubject{Iss: "https://idp.example", Sub: "s-1"}
+		for name, tc := range map[string]struct {
+			re         *regexp.Regexp
+			email, iss int
+			ask        func(d suite.Driver)
+		}{
+			"make-account": {makeAcc, 4, 5, func(d suite.Driver) {
+				_, _ = d.(suite.AccountMakerOrNone).MakeAccountOrNone(ctx, person, "", key, oidc)
+			}},
+			"give-account": {giveAcc, 3, 4, func(d suite.Driver) { _, _ = d.(suite.AccountGiver).GiveAccount(ctx, person, "", key, oidc) }},
+		} {
+			what := prompt(tc.ask)
+			m := tc.re.FindStringSubmatch(what)
+			if m == nil {
+				t.Errorf("%s: the pattern does not read %q", name, what)
+				continue
+			}
+			if got := oidcOf(m[tc.iss], m[tc.iss+1]); got == nil || got.Iss != oidc.Iss || got.Sub != oidc.Sub {
+				t.Errorf("%s: the pattern read the provider identity %v from %q", name, got, what)
+			}
+			if m[tc.email] != "" {
+				t.Errorf("%s: the pattern read the email %q from a request with none", name, m[tc.email])
+			}
+		}
+	})
+	// Every request about a person names the provider identity the record carried, after the address.
+	t.Run("provider identity in every request", func(t *testing.T) {
+		oidc := &v0_1.OidcSubject{Iss: "https://idp.example", Sub: "s-1"}
+		withOIDC := suite.WithIdentity(ctx, "", oidc)
+		for name, tc := range map[string]struct {
+			re  *regexp.Regexp
+			ask func(d suite.Driver)
+		}{
+			"switch-off":       {switchOff, func(d suite.Driver) { _ = d.(suite.DirectChanger).SwitchOffDirectly(withOIDC, person, "", key) }},
+			"count-held":       {countHeld, func(d suite.Driver) { _, _ = d.(suite.HeldCounter).CountHeld(withOIDC, person, "", key) }},
+			"open-access":      {openAcc, func(d suite.Driver) { _ = d.(suite.AccessChecker).OpenAccess(withOIDC, person, "", key) }},
+			"replace-secret":   {replaceSecret, func(d suite.Driver) { _, _ = d.(suite.SecretReplacer).ReplaceSecret(withOIDC, person, "", key) }},
+			"make-admin":       {makeAdmin, func(d suite.Driver) { _, _ = d.(suite.AdminMaker).MakeAdmin(withOIDC, person, "", key) }},
+			"account-state":    {acctState, func(d suite.Driver) { _, _ = d.(suite.AccountInspector).AccountState(withOIDC, person, "", key) }},
+			"try-sign-in":      {trySignIn, func(d suite.Driver) { _, _ = d.(suite.SignInChecker).TrySignIn(withOIDC, person, "", key) }},
+			"try-other-access": {tryOther, func(d suite.Driver) { _, _ = d.(suite.OtherAccessChecker).TryOtherAccess(withOIDC, person, "", key) }},
+			"try-access":       {tryAcc, func(d suite.Driver) { _, _ = d.(suite.AccessChecker).TryAccess(withOIDC, person, "", key, true) }},
+		} {
+			what := prompt(tc.ask)
+			if !tc.re.MatchString(what) {
+				t.Errorf("%s: the pattern does not read %q", name, what)
+			}
+			if m := providerOf.FindStringSubmatch(what); m == nil || m[1] != oidc.Iss || m[2] != oidc.Sub {
+				t.Errorf("%s: the request does not name the provider identity: %q", name, what)
+			}
+		}
+	})
+	// A manifest that declares no identity item names the recipient by its kind and identifier alone.
+	t.Run("no identity item", func(t *testing.T) {
+		what := prompt(func(d suite.Driver) { _, _ = d.(suite.AccountGiver).GiveAccount(ctx, person, "", key, nil) })
+		m := giveAcc.FindStringSubmatch(what)
+		if m == nil || m[1] != "person" || m[2] != "p-1" || m[3] != "" || m[4] != "" || m[6] != key {
+			t.Errorf("the pattern reads %q from %q", m, what)
+		}
+	})
+	t.Run("claim-identity", func(t *testing.T) {
+		what := prompt(func(d suite.Driver) {
+			_, _ = d.(suite.IdentityClaimer).ClaimIdentity(ctx, &v0_1.Recipient{Kind: "person", Id: "s-1"}, email, key)
+		})
+		m := claimId.FindStringSubmatch(what)
+		if !strings.HasPrefix(what, "make an account for the stranger") || m == nil || m[1] != "person" || m[2] != "s-1" || m[3] != key || m[4] != email {
+			t.Errorf("the pattern reads %q from %q", m, what)
+		}
+	})
 }

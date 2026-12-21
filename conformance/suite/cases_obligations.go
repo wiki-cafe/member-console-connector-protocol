@@ -29,6 +29,9 @@ func init() {
 		{ID: "connector-obligations/granted-absent-and-null", Group: ConnectorObligations, Probe: true, Run: grantedAbsentAndNull},
 		{ID: "connector-obligations/switch-off-ends-use-and-on-restores-it", Group: ConnectorObligations, Run: switchOffThenOn},
 		{ID: "connector-obligations/switch-off-ends-the-recipients-access", Group: ConnectorObligations, Run: switchOffEndsAccess},
+		{ID: "connector-obligations/switch-off-leaves-an-administrators-way-in", Group: ConnectorObligations, Run: switchOffLeavesAnAdministratorsWayIn},
+		{ID: "connector-obligations/unproved-identity-links-nothing", Group: ConnectorObligations, Run: unprovedIdentityLinksNothing},
+		{ID: "connector-obligations/record-without-an-identity-item-links-no-account", Group: ConnectorObligations, Run: recordWithoutAnIdentityItemLinksNoAccount},
 		{ID: "connector-obligations/generation-zero-or-absent-refused", Group: ConnectorObligations, Run: generationZeroRefused},
 		{ID: "connector-obligations/repeat-of-a-record-moves-nothing", Group: ConnectorObligations, Run: repeatMovesNothing},
 		{ID: "connector-obligations/repeated-off-record-leaves-the-own-sign-in-working", Group: ConnectorObligations, Run: repeatedOffRecordLeavesSignInWorking},
@@ -563,16 +566,16 @@ func switchOffEndsAccess(t *T) error {
 			return t.fail(rep, "the driver could not %s for the %s %s: %v", what, kind, r.Id, err)
 		}
 		onRep := rep
-		heldOn, err := counter.CountHeld(t.Ctx, r, on.Email, key)
+		heldOn, err := counter.CountHeld(t.dctx(r), r, on.Email, key)
 		if err != nil {
 			return driverFailed(onRep, "count what the key made", err)
 		}
-		if err := checker.OpenAccess(t.Ctx, r, on.Email, key); err != nil {
+		if err := checker.OpenAccess(t.dctx(r), r, on.Email, key); err != nil {
 			return driverFailed(onRep, "open access", err)
 		}
 		// The tries that must work, so that a later no is no failure of the driver's own.
 		for _, fresh := range []bool{false, true} {
-			worked, err := checker.TryAccess(t.Ctx, r, on.Email, key, fresh)
+			worked, err := checker.TryAccess(t.dctx(r), r, on.Email, key, fresh)
 			if err != nil {
 				return driverFailed(onRep, "try the act "+accessWay(fresh), err)
 			}
@@ -584,7 +587,7 @@ func switchOffEndsAccess(t *T) error {
 		// among them, which the driver opened with the rest: a switch going off closes every one.
 		// The driver says none when the application issues no such way in, and the case then
 		// has nothing to try.
-		otherOn, err := otherWays.TryOtherAccess(t.Ctx, r, on.Email, key)
+		otherOn, err := otherWays.TryOtherAccess(t.dctx(r), r, on.Email, key)
 		if err != nil {
 			return driverFailed(onRep, "try the act "+otherWay, err)
 		}
@@ -600,7 +603,7 @@ func switchOffEndsAccess(t *T) error {
 			if !hasOther {
 				return nil
 			}
-			got, err := otherWays.TryOtherAccess(t.Ctx, r, on.Email, key)
+			got, err := otherWays.TryOtherAccess(t.dctx(r), r, on.Email, key)
 			if err != nil {
 				return driverFailed(rep, "try the act "+otherWay, err)
 			}
@@ -620,7 +623,7 @@ func switchOffEndsAccess(t *T) error {
 		if err := t.wantOutcome(rep, decode.OutcomeApplied, "the record that turns the switch "+key+" off for a "+kind); err != nil {
 			return err
 		}
-		heldOff, err := counter.CountHeld(t.Ctx, r, on.Email, key)
+		heldOff, err := counter.CountHeld(t.dctx(r), r, on.Email, key)
 		if err != nil {
 			return driverFailed(rep, "count what the key made", err)
 		}
@@ -628,7 +631,7 @@ func switchOffEndsAccess(t *T) error {
 			return t.fail(rep, "the switch %s going off destroyed something the key made for the %s %s: the application held %d under the key with the switch on and holds %d now that the connector answered applied to the record that turns it off, and nothing held is destroyed because a switch went off (spec/obligations.md, \"A switch entry\")", key, kind, r.Id, heldOn, heldOff)
 		}
 		for _, fresh := range []bool{false, true} {
-			worked, err := checker.TryAccess(t.Ctx, r, on.Email, key, fresh)
+			worked, err := checker.TryAccess(t.dctx(r), r, on.Email, key, fresh)
 			if err != nil {
 				return driverFailed(rep, "try the act "+accessWay(fresh), err)
 			}
@@ -645,7 +648,7 @@ func switchOffEndsAccess(t *T) error {
 		if err := readAgainWhole(t); err != nil {
 			return driverFailed(rep, "go on after the connector lost its store", err)
 		}
-		worked, err := checker.TryAccess(t.Ctx, r, on.Email, key, true)
+		worked, err := checker.TryAccess(t.dctx(r), r, on.Email, key, true)
 		if err != nil {
 			return driverFailed(rep, "try the act "+accessWay(true), err)
 		}
@@ -664,7 +667,7 @@ func switchOffEndsAccess(t *T) error {
 		if err := t.wantOutcome(rep, decode.OutcomeApplied, "the record that turns the switch "+key+" on again for a "+kind); err != nil {
 			return err
 		}
-		back, err := checker.TryAccess(t.Ctx, r, on.Email, key, true)
+		back, err := checker.TryAccess(t.dctx(r), r, on.Email, key, true)
 		if err != nil {
 			return driverFailed(rep, "try the act "+accessWay(true), err)
 		}
@@ -688,21 +691,21 @@ func switchOffEndsAccess(t *T) error {
 		if err := t.wantOutcome(rep, decode.OutcomeApplied, "the record that turns the switch "+key+" off for a "+kind+" a second time"); err != nil {
 			return err
 		}
-		heldAgain, err := counter.CountHeld(t.Ctx, r, on.Email, key)
+		heldAgain, err := counter.CountHeld(t.dctx(r), r, on.Email, key)
 		if err != nil {
 			return driverFailed(rep, "count what the key made", err)
 		}
 		if heldAgain < heldOn {
 			return t.fail(rep, "the switch %s going off a second time destroyed something the key made for the %s %s: the application held %d under the key with the switch on and holds %d now that the connector answered applied to the record that turns it off, and nothing held is destroyed because a switch went off (spec/obligations.md, \"A switch entry\")", key, kind, r.Id, heldOn, heldAgain)
 		}
-		stillIn, err := checker.TryAccess(t.Ctx, r, on.Email, key, true)
+		stillIn, err := checker.TryAccess(t.dctx(r), r, on.Email, key, true)
 		if err != nil {
 			return driverFailed(rep, "try the act "+accessWay(true), err)
 		}
 		if stillIn {
 			return t.fail(rep, "the connector answered applied to the record that turns the switch %s off for the %s %s a second time, and the driver's try %s still worked: when a switch goes off the connector must end the recipient's sign-in however many times the switch went off and on before, without destroying anything held (spec/obligations.md, \"A switch entry\")", key, kind, r.Id, accessWay(true))
 		}
-		replaced, err := replacer.ReplaceSecret(t.Ctx, r, on.Email, key)
+		replaced, err := replacer.ReplaceSecret(t.dctx(r), r, on.Email, key)
 		if err != nil {
 			return driverFailed(rep, "replace the account's own secret as the application's administrator or the person replaces it", err)
 		}
@@ -716,7 +719,7 @@ func switchOffEndsAccess(t *T) error {
 		if err := t.wantOutcome(rep, decode.OutcomeApplied, "the record that turns the switch "+key+" on again for a "+kind+" a second time"); err != nil {
 			return err
 		}
-		worked, err = checker.TryAccess(t.Ctx, r, on.Email, key, true)
+		worked, err = checker.TryAccess(t.dctx(r), r, on.Email, key, true)
 		if err != nil {
 			return driverFailed(rep, "try the act "+accessWay(true), err)
 		}
@@ -927,7 +930,7 @@ func repeatedOffRecordLeavesSignInWorking(t *T) error {
 			}
 			return t.fail(rep, "the driver could not %s for the %s %s: %v", what, kind, r.Id, err)
 		}
-		if err := checker.OpenAccess(t.Ctx, r, on.Email, key); err != nil {
+		if err := checker.OpenAccess(t.dctx(r), r, on.Email, key); err != nil {
 			return driverFailed("open access", err)
 		}
 		worked, err := t.trySignInAlone(checker, r, on.Email, key)
@@ -1419,7 +1422,7 @@ func repeatRestores(t *T) error {
 	} else if err := t.wantOutcome(rep, decode.OutcomeApplied, "a record"); err != nil {
 		return err
 	}
-	if err := changer.SwitchOffDirectly(t.Ctx, r, rec.Email, key); err != nil {
+	if err := changer.SwitchOffDirectly(t.dctx(r), r, rec.Email, key); err != nil {
 		return err
 	}
 	// A read-back reports what the application holds, so it shows the switch off now. One
@@ -1579,7 +1582,7 @@ func nothingLinkedWithoutHolding(t *T) error {
 // the count must be the same. A record that turns the switch on for the same recipient, with
 // the person's other switches on, then links the account and is answered `applied`, and
 // the count is still the same. The case tests the first person switch the manifest declares, and
-// applies only where the record carries the email address the account is made under.
+// applies only where the manifest declares an identity item, which the record carries and the account is made under.
 func offOnlyRecordLinksNoAccount(t *T) error {
 	km, m, err := t.manifestKeys()
 	if err != nil {
@@ -1588,9 +1591,8 @@ func offOnlyRecordLinksNoAccount(t *T) error {
 	if km.person == "" {
 		return fmt.Errorf("%w: the manifest declares no switch for a person", ErrNotApplicable)
 	}
-	items := m.GetIdentity()
-	if !slices.Contains(items, decode.IdentityEmail) {
-		return fmt.Errorf("%w: the manifest's identity does not name email, so no record carries the email address an account made by hand is found by", ErrNotApplicable)
+	if len(m.GetIdentity()) == 0 {
+		return fmt.Errorf("%w: the manifest's identity names no item, so no record carries what an account made by hand is found by", ErrNotApplicable)
 	}
 	maker, ok := t.Driver.(AccountMaker)
 	if !ok {
@@ -1599,9 +1601,6 @@ func offOnlyRecordLinksNoAccount(t *T) error {
 	key := km.person
 	r := t.recipient(decode.RecipientPerson)
 	off := t.record(r, 1, offSwitch(key))
-	if off.Email == "" {
-		return fmt.Errorf("%w: the suite gives no email address to the person", ErrNotApplicable)
-	}
 	// A request the driver could not carry out fails the case with the last exchange, as
 	// any other failure of the case does.
 	driverFailed := func(rep *Reply, what string, err error) error {
@@ -1610,14 +1609,17 @@ func offOnlyRecordLinksNoAccount(t *T) error {
 		}
 		return t.fail(rep, "the driver could not %s for the person %s: %v", what, r.Id, err)
 	}
-	if err := t.madeByHand(maker, r, off.Email, key); err != nil {
+	if err := t.madeByHand(maker, r, off.Email, key, off.OidcSubject); err != nil {
+		if errors.Is(err, errNoFieldByHand) {
+			return fmt.Errorf("%w: %v, so that the account the case needs, which no record linked and the connector finds only by the identity, does not exist", ErrNotApplicable, err)
+		}
 		return driverFailed(nil, "make an account by hand", err)
 	}
 	checker, canTry := t.Driver.(AccessChecker)
 	counter, canCount := t.Driver.(HeldCounter)
 	var held int64
 	if canCount {
-		if held, err = counter.CountHeld(t.Ctx, r, off.Email, key); err != nil {
+		if held, err = counter.CountHeld(t.dctx(r), r, off.Email, key); err != nil {
 			return driverFailed(nil, "count what the key made", err)
 		}
 	}
@@ -1626,7 +1628,7 @@ func offOnlyRecordLinksNoAccount(t *T) error {
 	tryBoth := func(rep *Reply) (map[bool]bool, error) {
 		worked := map[bool]bool{}
 		for _, fresh := range []bool{false, true} {
-			ok, err := checker.TryAccess(t.Ctx, r, off.Email, key, fresh)
+			ok, err := checker.TryAccess(t.dctx(r), r, off.Email, key, fresh)
 			if err != nil {
 				return nil, driverFailed(rep, "try the act "+accessWay(fresh), err)
 			}
@@ -1635,7 +1637,7 @@ func offOnlyRecordLinksNoAccount(t *T) error {
 		return worked, nil
 	}
 	if canTry {
-		if err := checker.OpenAccess(t.Ctx, r, off.Email, key); err != nil {
+		if err := checker.OpenAccess(t.dctx(r), r, off.Email, key); err != nil {
 			return driverFailed(nil, "open access", err)
 		}
 		// The tries that must work, so that a later no is no failure of the driver's own.
@@ -1685,7 +1687,7 @@ func offOnlyRecordLinksNoAccount(t *T) error {
 			}
 		}
 		if canCount {
-			now, err := counter.CountHeld(t.Ctx, r, off.Email, key)
+			now, err := counter.CountHeld(t.dctx(r), r, off.Email, key)
 			if err != nil {
 				return driverFailed(rep, "count what the key made", err)
 			}
@@ -1707,7 +1709,7 @@ func offOnlyRecordLinksNoAccount(t *T) error {
 	}
 	// The record linked the account made by hand and made no other.
 	if canCount {
-		now, err := counter.CountHeld(t.Ctx, r, off.Email, key)
+		now, err := counter.CountHeld(t.dctx(r), r, off.Email, key)
 		if err != nil {
 			return driverFailed(rep, "count what the key made", err)
 		}
@@ -1750,7 +1752,7 @@ func nothingTakenOutForLackOfRecord(t *T) error {
 	checker, canTry := t.Driver.(AccessChecker)
 	tryBoth := func(r *v0_1.Recipient, email, key string, rep *Reply, what string) (bool, error) {
 		for _, fresh := range []bool{false, true} {
-			worked, err := checker.TryAccess(t.Ctx, r, email, key, fresh)
+			worked, err := checker.TryAccess(t.dctx(r), r, email, key, fresh)
 			if err != nil {
 				return false, t.fail(rep, "the driver could not try the act %s for the %s %s %s: %v", accessWay(fresh), r.Kind, r.Id, what, err)
 			}
@@ -1761,7 +1763,7 @@ func nothingTakenOutForLackOfRecord(t *T) error {
 		return true, nil
 	}
 	count := func(r *v0_1.Recipient, email, key string) (int64, error) {
-		n, err := counter.CountHeld(t.Ctx, r, email, key)
+		n, err := counter.CountHeld(t.dctx(r), r, email, key)
 		if err != nil {
 			return 0, fmt.Errorf("the driver could not count what the key made for the %s %s: %w", r.Kind, r.Id, err)
 		}
@@ -1771,7 +1773,7 @@ func nothingTakenOutForLackOfRecord(t *T) error {
 		if !canTry {
 			return nil
 		}
-		if err := checker.OpenAccess(t.Ctx, r, email, key); err != nil {
+		if err := checker.OpenAccess(t.dctx(r), r, email, key); err != nil {
 			return fmt.Errorf("the driver could not open access for the %s %s: %w", r.Kind, r.Id, err)
 		}
 		if worked, err := tryBoth(r, email, key, nil, "before the loss"); err != nil {
@@ -1818,14 +1820,20 @@ func nothingTakenOutForLackOfRecord(t *T) error {
 		bob = t.recipient(decode.RecipientPerson)
 		bobOff = t.record(bob, 1, offSwitch(km.person))
 		if bobOff.Email != "" {
-			if err := t.madeByHand(maker, bob, bobOff.Email, km.person); err != nil {
+			if err := t.madeByHand(maker, bob, bobOff.Email, km.person, bobOff.OidcSubject); errors.Is(err, errNoFieldByHand) {
+				// A connector that finds no account by an identity links none made by hand, so that
+				// the second person has nothing to leave alone.
+				t.note("The second person, whose account the driver makes by hand, was left out: the driver answered none to make-account, which says the connector names no field the application holds the email in as its holder cannot set it, so that it finds no account made by hand.")
+				bob = nil
+			} else if err != nil {
 				return fmt.Errorf("the driver could not make an account by hand for the person %s: %w", bob.Id, err)
-			}
-			if bobHeld, err = count(bob, bobOff.Email, km.person); err != nil {
-				return err
-			}
-			if err := open(bob, bobOff.Email, km.person); err != nil {
-				return err
+			} else {
+				if bobHeld, err = count(bob, bobOff.Email, km.person); err != nil {
+					return err
+				}
+				if err := open(bob, bobOff.Email, km.person); err != nil {
+					return err
+				}
 			}
 		} else {
 			bob = nil
@@ -2011,7 +2019,7 @@ func lostStoreMakesNothingTwice(t *T) error {
 	countAll := func() (map[string]int64, error) {
 		counts := map[string]int64{}
 		for _, rec := range recs {
-			n, err := counter.CountHeld(t.Ctx, rec.Recipient, rec.Email, key)
+			n, err := counter.CountHeld(t.dctx(rec.Recipient), rec.Recipient, rec.Email, key)
 			if err != nil {
 				return nil, err
 			}
@@ -2113,7 +2121,7 @@ func lostStoreMakesNothingTwice(t *T) error {
 	// read are carried out one after another, so the count is taken once they have been.
 	t.Console.Settle(t.Ctx, 500*time.Millisecond)
 	for _, rec := range recs {
-		now, err := counter.CountHeld(t.Ctx, rec.Recipient, rec.Email, key)
+		now, err := counter.CountHeld(t.dctx(rec.Recipient), rec.Recipient, rec.Email, key)
 		if err != nil {
 			return err
 		}
@@ -2256,11 +2264,60 @@ func recordAfterForget(t *T) error {
 	} else if err := t.wantOutcome(rep, decode.OutcomeForgotten, "a forget"); err != nil {
 		return err
 	}
+	// A connector that finds no account by the identity is given the new recipient's account, as
+	// it was given the forgotten one's, since the account the forget left with the person is not
+	// one it finds again.
+	refused, err := t.accountForANewRecipient(fresh)
+	if err != nil {
+		return err
+	}
 	rep, err = t.Apply(fresh)
 	if err != nil {
 		return err
 	}
-	return t.wantOutcome(rep, decode.OutcomeApplied, "a record for a new recipient with the identity of one that was forgotten")
+	const what = "a record for a new recipient with the identity of one that was forgotten"
+	if refused && rep.Outcome == decode.OutcomeApplied {
+		return t.fail(rep, "%s was answered %q though the driver answered refused to give-account, which says the application refuses an account under that identity: the connector made or linked one", what, rep.Outcome)
+	}
+	if rep.Outcome != decode.OutcomeUnlinked {
+		return t.wantOutcome(rep, decode.OutcomeApplied, what)
+	}
+	// The refusal is for the recipient of this record alone.
+	defer t.Console.Unbook(fresh.Recipient)
+	// An application that keeps the identity of a deleted account and refuses a new one under it
+	// leaves a connector that makes accounts nothing to make: it answers `unlinked`, and the
+	// driver, asked for an account for the recipient, answers refused. Given, the application
+	// allowed an account under that identity, and the connector should have linked it or made one.
+	if !refused {
+		giver, ok := t.Driver.(AccountGiver)
+		if !ok {
+			return t.wantOutcome(rep, decode.OutcomeApplied, what)
+		}
+		got, err := giver.GiveAccount(WithIdentity(t.Ctx, fresh.GetEmail(), fresh.GetOidcSubject()), fresh.Recipient, fresh.GetEmail(), key, fresh.GetOidcSubject())
+		if err != nil {
+			if t.Ctx.Err() != nil {
+				return err
+			}
+			return t.fail(rep, "the driver could not give an account to the recipient %s: %v", fresh.Recipient.Id, err)
+		}
+		if got != AccountRefused {
+			return t.fail(rep, "%s was answered %q, not %q, though the application allows an account under that identity: the driver gave the recipient one", what, rep.Outcome, decode.OutcomeApplied)
+		}
+		if m := t.Console.Manifest(); m.GetOnForget().GetValue() == decode.OnForgetUnlink && !t.Console.NoIdentityField() {
+			return t.fail(rep, "the driver answered refused to give-account, though it made the account of the forgotten person by hand and a forget under on_forget unlink leaves that account in the application: the application holds an account for the identity, which the recipient of this record can be given")
+		}
+	}
+	if counter, ok := t.Driver.(HeldCounter); ok {
+		n, err := counter.CountHeld(t.dctx(fresh.Recipient), fresh.Recipient, fresh.GetEmail(), key)
+		if err != nil {
+			return t.fail(rep, "the driver could not count what the key made for the recipient %s: %v", fresh.Recipient.Id, err)
+		}
+		if n != 0 {
+			return t.fail(rep, "the application holds %d under the key %s for the recipient %s after the connector answered `unlinked`, though it refused an account under the identity of the one that was forgotten", n, key, fresh.Recipient.Id)
+		}
+	}
+	t.note("The application refuses a new account under the identity of the one that was forgotten, so that the record for the new recipient was answered `unlinked` and nothing was made.")
+	return nil
 }
 
 func pendingLinkNeverLands(t *T) error {
@@ -2540,7 +2597,7 @@ func unlinkMakesNoAccount(t *T) error {
 		}
 		return t.fail(rep, "the driver could not %s for the person %s: %v", what, r.Id, err)
 	}
-	before, err := counter.CountHeld(t.Ctx, r, on.Email, key)
+	before, err := counter.CountHeld(t.dctx(r), r, on.Email, key)
 	if err != nil {
 		return driverFailed(nil, "count what the key made", err)
 	}
@@ -2554,7 +2611,7 @@ func unlinkMakesNoAccount(t *T) error {
 	if err := t.wantOutcome(rep, decode.OutcomeUnlinked, "the record that turns the switch "+key+" on for a person the application holds no account for, under a manifest that declares on_forget unlink, which a connector that makes no account keeps"); err != nil {
 		return err
 	}
-	after, err := counter.CountHeld(t.Ctx, r, on.Email, key)
+	after, err := counter.CountHeld(t.dctx(r), r, on.Email, key)
 	if err != nil {
 		return driverFailed(rep, "count what the key made", err)
 	}
@@ -2618,10 +2675,10 @@ func forgetAppliesTheValueToAMadeAccount(t *T) error {
 			}
 			return t.fail(rep, "the driver could not %s for the person %s: %v", what, r.Id, err)
 		}
-		if err := checker.OpenAccess(t.Ctx, r, on.Email, key); err != nil {
+		if err := checker.OpenAccess(t.dctx(r), r, on.Email, key); err != nil {
 			return driverFailed(rep, "open access", err)
 		}
-		worked, err := checker.TryAccess(t.Ctx, r, on.Email, key, true)
+		worked, err := checker.TryAccess(t.dctx(r), r, on.Email, key, true)
 		if err != nil {
 			return driverFailed(rep, "try the act "+accessWay(true), err)
 		}
@@ -2632,7 +2689,7 @@ func forgetAppliesTheValueToAMadeAccount(t *T) error {
 			return err
 		}
 		when := path.words()
-		state, err := inspector.AccountState(t.Ctx, r, on.Email, key)
+		state, err := inspector.AccountState(t.dctx(r), r, on.Email, key)
 		if err != nil {
 			return driverFailed(rep, "say what the application holds of the account", err)
 		}
@@ -2646,7 +2703,7 @@ func forgetAppliesTheValueToAMadeAccount(t *T) error {
 			return t.fail(rep, "the manifest declares on_forget %s, the connection made the account of the person %s, and %s, the application's account is %s: under detach the account stays and carries none of the person's identity", value, r.Id, when, state)
 		}
 		for _, fresh := range []bool{false, true} {
-			worked, err := checker.TryAccess(t.Ctx, r, on.Email, key, fresh)
+			worked, err := checker.TryAccess(t.dctx(r), r, on.Email, key, fresh)
 			if err != nil {
 				return driverFailed(rep, "try the act "+accessWay(fresh), err)
 			}
@@ -2669,7 +2726,7 @@ func forgetAppliesTheValueToAMadeAccount(t *T) error {
 // off put in place; the case tries the sign-in alone, with the driver's TrySignIn where it
 // has one and with a fresh try of the act the switch allows where it has not. A connector that
 // deletes or detaches whatever account its link names, or leaves the lock, fails.
-// The case applies only where the record carries the email address the account is made under.
+// The case applies only where the manifest declares an identity item, which the record carries and the account is made under.
 func forgetGivesBackAnAccountItDidNotMake(t *T) error {
 	km, m, err := t.manifestKeys()
 	if err != nil {
@@ -2678,9 +2735,8 @@ func forgetGivesBackAnAccountItDidNotMake(t *T) error {
 	if km.person == "" {
 		return fmt.Errorf("%w: the manifest declares no switch for a person", ErrNotApplicable)
 	}
-	items := m.GetIdentity()
-	if !slices.Contains(items, decode.IdentityEmail) {
-		return fmt.Errorf("%w: the manifest's identity does not name email, so no record carries the email address an account made by hand is found by", ErrNotApplicable)
+	if len(m.GetIdentity()) == 0 {
+		return fmt.Errorf("%w: the manifest's identity names no item, so no record carries what an account made by hand is found by", ErrNotApplicable)
 	}
 	maker, ok := t.Driver.(AccountMaker)
 	if !ok {
@@ -2707,19 +2763,19 @@ func forgetGivesBackAnAccountItDidNotMake(t *T) error {
 	for _, path := range []forgetPath{forgetAfterALostStore, forgetAfterComingBackOn, forgetWithTheSwitchOnAtTheLoss} {
 		r := t.recipient(decode.RecipientPerson)
 		on := t.record(r, 1, append([]*v0_1.Entry{onSwitch(key)}, others...)...)
-		if on.Email == "" {
-			return fmt.Errorf("%w: the suite gives no email address to the person", ErrNotApplicable)
-		}
 		driverFailed := func(rep *Reply, what string, err error) error {
 			if t.Ctx.Err() != nil {
 				return err
 			}
 			return t.fail(rep, "the driver could not %s for the person %s: %v", what, r.Id, err)
 		}
-		if err := t.madeByHand(maker, r, on.Email, key); err != nil {
+		if err := t.madeByHand(maker, r, on.Email, key, on.OidcSubject); err != nil {
+			if errors.Is(err, errNoFieldByHand) {
+				return fmt.Errorf("%w: %v, so that the account the case needs, which a record links by the person's identity and the connection did not make, does not exist", ErrNotApplicable, err)
+			}
 			return driverFailed(nil, "make an account by hand", err)
 		}
-		if err := checker.OpenAccess(t.Ctx, r, on.Email, key); err != nil {
+		if err := checker.OpenAccess(t.dctx(r), r, on.Email, key); err != nil {
 			return driverFailed(nil, "open access", err)
 		}
 		rep, err := t.Apply(on)
@@ -2733,7 +2789,7 @@ func forgetGivesBackAnAccountItDidNotMake(t *T) error {
 			return err
 		}
 		when := path.words()
-		state, err := inspector.AccountState(t.Ctx, r, on.Email, key)
+		state, err := inspector.AccountState(t.dctx(r), r, on.Email, key)
 		if err != nil {
 			return driverFailed(rep, "say what the application holds of the account", err)
 		}

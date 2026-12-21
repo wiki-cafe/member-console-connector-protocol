@@ -4,6 +4,7 @@ package suite
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -248,36 +249,132 @@ func (t *T) recipient(kind string) *v0_1.Recipient {
 }
 
 // accountBeforeFirstRecord asks the driver, where the manifest declares `on_forget` `unlink`,
-// to make by hand the account of a person under the email address the person's first record
-// carries. A connector that keeps `unlink` makes no account, and the application holds no
-// account under a suite email that `make-account` did not make, so a record that turns a
-// switch on has an account to link only where the driver made one (spec/obligations.md, "A
-// forget, and what each side keeps"). A case that asks for the account itself, or that tests a
-// person who has none, says so with madeByHand and withoutAccount, and an email address the
+// to make by hand the account of a person under the identity the person's first record carries,
+// the email address, the provider identity, or both as the manifest declares them. A connector
+// that keeps `unlink` makes no account, and the application holds no account under a suite
+// identity that `make-account` did not make or `give-account` gave, so a record that turns a
+// switch on has an account to link only where the driver made or gave one (spec/obligations.md,
+// "A forget, and what each side keeps"). The driver is asked to make it first, and to give the
+// recipient an account where it answers none, since a connector that finds no account by the
+// identity links only one an operator gave it. A case that asks for the account itself, or that
+// tests a person who has none, says so with madeByHand and withoutAccount, and an identity the
 // suite gave an account to once is not asked for again.
 func (t *T) accountBeforeFirstRecord(rec *v0_1.Record) error {
-	if t.probe != nil || rec.GetRecipient().GetKind() != decode.RecipientPerson || rec.GetEmail() == "" {
+	if t.probe != nil || rec.GetRecipient().GetKind() != decode.RecipientPerson {
 		return nil
 	}
+	who := identityKey(rec)
 	m := t.Console.Manifest()
-	if m == nil || m.GetOnForget().GetValue() != decode.OnForgetUnlink || !slices.Contains(m.Identity, decode.IdentityEmail) {
+	if m == nil || m.GetOnForget().GetValue() != decode.OnForgetUnlink {
+		return nil
+	}
+	// A manifest that declares no identity item gives the connector nothing to find an account by:
+	// it links only the account an operator gave the recipient, named by the kind and the identifier.
+	declared := len(m.GetIdentity()) > 0
+	switch {
+	case !declared:
+		who = "recipient " + rec.GetRecipient().GetId()
+	case who == "":
 		return nil
 	}
 	key := keyMapOf(m).person
-	if key == "" || t.Console.AccountNoted(rec.Email) {
+	if key == "" || t.Console.AccountNoted(who) {
 		return nil
 	}
-	maker, ok := t.Driver.(AccountMaker)
-	if !ok {
-		return errNoAccountMaker
-	}
-	if err := t.madeByHand(maker, rec.Recipient, rec.Email, key); err != nil {
+	email, oidc := rec.GetEmail(), rec.GetOidcSubject()
+	fail := func(what string, err error) error {
 		if t.Ctx.Err() != nil {
 			return err
 		}
-		return fmt.Errorf("the driver could not make an account by hand for the person %s, which the manifest's on_forget unlink asks for before the person's first record: %w", rec.Recipient.GetId(), err)
+		return fmt.Errorf("the driver could not %s for the person %s, which the manifest's on_forget unlink asks for before the person's first record: %w", what, rec.Recipient.GetId(), err)
+	}
+	if declared && !t.Console.NoIdentityField() {
+		_, canMake := t.Driver.(AccountMaker)
+		_, canMakeOrNone := t.Driver.(AccountMakerOrNone)
+		if !canMake && !canMakeOrNone {
+			return errNoAccountMaker
+		}
+		maker, _ := t.Driver.(AccountMaker)
+		err := t.madeByHand(maker, rec.Recipient, email, key, oidc)
+		if err == nil {
+			t.Console.NoteAccount(who)
+			return nil
+		}
+		if !errors.Is(err, errNoFieldByHand) {
+			return fail("make an account by hand", err)
+		}
+	}
+	// A connector that finds no account by the identity and makes none links an account only where
+	// an operator gave it one, the way its documentation says. A record that holds nothing needs
+	// none: an account given to the recipient is linked at once, and the cases that send such a
+	// record to a person with no account ask for the answer a person with none gets.
+	if !recordHoldsSomething(rec) {
+		return nil
+	}
+	t.Console.NoteAccount(who)
+	got, err := t.giveAccount(rec)
+	if err != nil {
+		return fail("give an account to the recipient", err)
+	}
+	if got == AccountRefused {
+		return fmt.Errorf("the driver answered refused to give-account for the person %s before the person's first record: a connector that keeps on_forget unlink and finds no account by the identity links only an account an operator gave it, so that the application must have one to give; refused is accepted only for the recipient of a record that follows a forget of another recipient with the same identity", rec.Recipient.GetId())
 	}
 	return nil
+}
+
+// giveAccount asks the driver to give the person of a record an account, and returns its answer.
+func (t *T) giveAccount(rec *v0_1.Record) (string, error) {
+	m := t.Console.Manifest()
+	giver, ok := t.Driver.(AccountGiver)
+	if !ok || m == nil {
+		return "", errNoGiver
+	}
+	return giver.GiveAccount(WithIdentity(t.Ctx, rec.GetEmail(), rec.GetOidcSubject()), rec.Recipient, rec.GetEmail(), keyMapOf(m).person, rec.GetOidcSubject())
+}
+
+// accountForANewRecipient gives, where the manifest declares `on_forget` `unlink` and the driver
+// answered none to make-account, an account to the person of a record for a recipient the suite
+// has not given one, though the person's identity was given an account for another recipient that
+// a forget has since taken: a connector that finds no account by the identity links only the
+// account an operator gave the recipient. It says whether the driver answered refused, which the
+// case accepts here as an application that keeps the identity of a deleted account and refuses a
+// new one under it.
+func (t *T) accountForANewRecipient(rec *v0_1.Record) (bool, error) {
+	m := t.Console.Manifest()
+	if t.probe != nil || m == nil || m.GetOnForget().GetValue() != decode.OnForgetUnlink || !t.Console.NoIdentityField() || !recordHoldsSomething(rec) {
+		return false, nil
+	}
+	got, err := t.giveAccount(rec)
+	if err != nil {
+		if t.Ctx.Err() != nil || errors.Is(err, errNoGiver) {
+			return false, err
+		}
+		return false, fmt.Errorf("the driver could not give an account to the recipient %s: %w", rec.Recipient.GetId(), err)
+	}
+	return got == AccountRefused, nil
+}
+
+// recordHoldsSomething says whether a record gives the recipient anything to hold: a switch that
+// is on, or a limit above 0.
+func recordHoldsSomething(rec *v0_1.Record) bool {
+	for _, e := range rec.GetEntitlements() {
+		if (e.GetKind() == decode.KindSwitch && e.GetGranted()) || (e.GetKind() == decode.KindLimit && e.GetLimit() > 0) {
+			return true
+		}
+	}
+	return false
+}
+
+// identityKey names the identity a person's record carries, for the suite's notes of whom it
+// gave an account: the email address, or the OIDC subject where it carries none.
+func identityKey(rec *v0_1.Record) string {
+	if e := rec.GetEmail(); e != "" {
+		return e
+	}
+	if s := rec.GetOidcSubject(); s != nil {
+		return s.GetIss() + " " + s.GetSub()
+	}
+	return ""
 }
 
 // trySignInAlone tries the person's own sign-in without the act a switch allows, with the
@@ -285,20 +382,43 @@ func (t *T) accountBeforeFirstRecord(rec *v0_1.Record) error {
 // for a driver whose access through the key is the sign-in itself.
 func (t *T) trySignInAlone(checker AccessChecker, r *v0_1.Recipient, email, key string) (bool, error) {
 	if s, ok := t.Driver.(SignInChecker); ok {
-		worked, err := s.TrySignIn(t.Ctx, r, email, key)
+		worked, err := s.TrySignIn(t.dctx(r), r, email, key)
 		if !errors.Is(err, ErrNoSignInCheck) {
 			return worked, err
 		}
 	}
-	return checker.TryAccess(t.Ctx, r, email, key, true)
+	return checker.TryAccess(t.dctx(r), r, email, key, true)
 }
 
 // madeByHand asks the driver for the account of a person and notes that the email address
-// has one, so that the suite asks no second time.
-func (t *T) madeByHand(maker AccountMaker, r *v0_1.Recipient, email, key string) error {
-	t.Console.NoteAccount(email)
-	return maker.MakeAccount(t.Ctx, r, email, key)
+// has one, so that the suite asks no second time. It returns errNoFieldByHand where the driver
+// answered none, which says the connector names no field the application holds the identity in as
+// its holder cannot set it, so that it would find no account made by hand; the caller leaves out
+// what needs one. oidc is the provider identity the record carries, nil where it carries none, and
+// a driver that offers only AccountMaker is asked with the email alone.
+func (t *T) madeByHand(maker AccountMaker, r *v0_1.Recipient, email, key string, oidc *v0_1.OidcSubject) error {
+	if m, ok := t.Driver.(AccountMakerOrNone); ok {
+		got, err := m.MakeAccountOrNone(t.dctx(r), r, email, key, oidc)
+		if err != nil {
+			return err
+		}
+		if got == AccountNone {
+			t.Console.NoteNoIdentityField()
+			return errNoFieldByHand
+		}
+	} else if err := maker.MakeAccount(t.dctx(r), r, email, key); err != nil {
+		return err
+	}
+	// What the suite notes is the identity a record for the person carries, as accountBeforeFirstRecord
+	// reads it.
+	if who := identityKey(&v0_1.Record{Email: email, OidcSubject: oidc}); who != "" {
+		t.Console.NoteAccount(who)
+	}
+	return nil
 }
+
+// errNoFieldByHand is what madeByHand returns for an answer of none to make-account.
+var errNoFieldByHand = errors.New("the driver answered none to make-account, which says the connector names no field the application holds the identity in as its holder cannot set it, so that it finds no account made by hand")
 
 // withoutAccount notes that a person with the email address is to have no account, so that the
 // suite asks the driver for none before the person's first record.
@@ -325,9 +445,43 @@ func (t *T) record(r *v0_1.Recipient, generation int64, entries ...*v0_1.Entry) 
 		return t.probe.shape(t.Console.Manifest(), rec)
 	}
 	if r.Kind == decode.RecipientPerson {
-		rec.Email, _ = t.Console.IdentityOf(r.Id)
+		email, sub := t.Console.IdentityOf(r.Id)
+		rec.Email = email
+		// A console sends the identity items the manifest declares and no other: the address
+		// where it names email, the provider identity where it names oidc_subject, and none where
+		// it names none. Before the manifest is known, the address.
+		if m := t.Console.Manifest(); m != nil {
+			rec.Email = ""
+			for _, item := range m.GetIdentity() {
+				switch item {
+				case decode.IdentityEmail:
+					rec.Email = email
+				case decode.IdentityOidcSubject:
+					rec.OidcSubject = &v0_1.OidcSubject{Iss: "https://idp-" + t.Console.Tag() + ".conformance.invalid", Sub: sub}
+				}
+			}
+		}
+	}
+	if r.Kind == decode.RecipientPerson {
+		id := r.Id
+		t.Console.NoteRecordIdentity(id, rec.Email, rec.OidcSubject)
 	}
 	return rec
+}
+
+// dctx is the context of a request to the driver about a recipient: the suite's own, and for a
+// person the identity the person's record carries, which the driver reads with IdentityOf and the
+// command driver passes after the values of the request.
+func (t *T) dctx(r *v0_1.Recipient) context.Context {
+	if t.probe != nil || r.GetKind() != decode.RecipientPerson {
+		return t.Ctx
+	}
+	id := r.GetId()
+	email, oidc, ok := t.Console.RecordIdentity(id)
+	if !ok {
+		return t.Ctx
+	}
+	return WithIdentity(t.Ctx, email, oidc)
 }
 
 // noManifest is the error of a case that needs the manifest the connector announced when it

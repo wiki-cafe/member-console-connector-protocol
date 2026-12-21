@@ -54,7 +54,7 @@ const DefaultDriverTimeout = 5 * time.Minute
 //
 // The verbs are restart, lose-store, give-code, show-code, refuse-entry, allow-entries,
 // switch-off, make-account, count-held, open-access, try-access, try-sign-in,
-// try-other-access, replace-secret and account-state. A code goes to the program on its
+// try-other-access, replace-secret, make-admin, claim-identity, give-account and account-state. A code goes to the program on its
 // standard input, one line,
 // and never in its arguments, which other processes can read. The program exits 0 when
 // it did what was asked, 3 when it cannot, 4 when the connector refused the code (give-code
@@ -176,14 +176,49 @@ func (w *headWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// noneScanner reads the lines of what make-account printed, however much, and keeps only whether
+// the last one that is not empty is exactly none: the output may hold a secret, and an old program may print more
+// than any limit.
+type noneScanner struct {
+	line     []byte
+	overlong bool
+	none     bool
+}
+
+func (w *noneScanner) Write(p []byte) (int, error) {
+	for _, b := range p {
+		if b == '\n' {
+			w.end()
+			continue
+		}
+		if len(w.line) < 5 {
+			w.line = append(w.line, b)
+		} else {
+			w.overlong = true
+		}
+	}
+	return len(p), nil
+}
+
+// end closes the line being read: the last line that is not empty says whether the program printed
+// none.
+func (w *noneScanner) end() {
+	text := strings.TrimSuffix(string(w.line), "\r")
+	if w.overlong || text != "" {
+		w.none = !w.overlong && text == AccountNone
+	}
+	w.line, w.overlong = w.line[:0], false
+}
+
 // call runs the program for one request and returns what it printed on standard output.
 // stdin is the program's standard input, which is empty for every verb but give-code.
 func (d *commandDriver) call(ctx context.Context, stdin, verb string, values ...string) (string, error) {
-	// Only show-code, count-held, try-access, try-sign-in, try-other-access, replace-secret
-	// and account-state, seven verbs, print anything the suite reads; for every other verb
+	// Only show-code, count-held, try-access, try-sign-in, try-other-access, replace-secret,
+	// make-admin, claim-identity, make-account, give-account and account-state, eleven verbs,
+	// print anything the suite reads; for every other verb
 	// standard output goes to the null device, so that a program that prints, and a connector
 	// it started that still holds the output, cost nothing.
-	reads := verb == "show-code" || verb == "count-held" || verb == "try-access" || verb == "try-other-access" || verb == "try-sign-in" || verb == "replace-secret" || verb == "account-state"
+	reads := verb == "show-code" || verb == "count-held" || verb == "try-access" || verb == "try-other-access" || verb == "try-sign-in" || verb == "replace-secret" || verb == "make-admin" || verb == "claim-identity" || verb == "make-account" || verb == "give-account" || verb == "account-state"
 	argv := []string{verb}
 	if len(values) > 0 {
 		argv = append(argv, "--")
@@ -197,7 +232,10 @@ func (d *commandDriver) call(ctx context.Context, stdin, verb string, values ...
 		cmd.Stdin = strings.NewReader(stdin)
 	}
 	stdout, stderr := &headWriter{max: driverStdoutMax}, &tailWriter{max: driverStderrKept, scrub: d.secrets.cut}
-	if reads {
+	scan := &noneScanner{}
+	if reads && verb == "make-account" {
+		cmd.Stdout = scan
+	} else if reads {
 		cmd.Stdout = stdout
 	}
 	cmd.Stderr = stderr
@@ -251,6 +289,15 @@ func (d *commandDriver) call(ctx context.Context, stdin, verb string, values ...
 		}
 	default:
 		return "", say("could not be run: %v", err)
+	}
+	if verb == "make-account" {
+		if len(scan.line) > 0 {
+			scan.end()
+		}
+		if scan.none {
+			return AccountNone, nil
+		}
+		return "", nil
 	}
 	if reads && stdout.over {
 		return "", say("wrote more than %d bytes on standard output for %q", driverStdoutMax, verb)
@@ -335,17 +382,96 @@ func (d *commandDriver) AllowEntries(ctx context.Context) error {
 }
 
 func (d *commandDriver) SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, email, key string) error {
-	_, err := d.call(ctx, "", "switch-off", r.GetKind(), r.GetId(), email, key)
+	_, err := d.callAbout(ctx, "switch-off", r, email, key)
 	return cannotRun(err)
 }
 
 func (d *commandDriver) MakeAccount(ctx context.Context, r *v0_1.Recipient, email, key string) error {
-	_, err := d.call(ctx, "", "make-account", r.GetKind(), r.GetId(), email, key)
-	return cannotRun(err)
+	_, err := d.MakeAccountOrNone(ctx, r, email, key, nil)
+	return err
+}
+
+// callAbout runs the program for a request about a recipient: the kind, the identifier, the email
+// address, the key and what follows them, and then, for a person whose record carries a provider
+// identity, the issuer and the subject, so that a program finds the account by them where the
+// manifest declares oidc_subject and the email is empty.
+func (d *commandDriver) callAbout(ctx context.Context, verb string, r *v0_1.Recipient, email, key string, tail ...string) (string, error) {
+	values := append([]string{r.GetKind(), r.GetId(), email, key}, tail...)
+	if o := ctxOIDC(ctx); o != nil && r.GetKind() == "person" {
+		values = append(values, o.GetIss(), o.GetSub())
+	}
+	return d.call(ctx, "", verb, values...)
+}
+
+// identityValues are the values of make-account and give-account after the recipient: the email,
+// the key, and where the manifest declares `oidc_subject` the issuer and the subject, so that a
+// driver written for the email alone sees four.
+func identityValues(r *v0_1.Recipient, email, key string, oidc *v0_1.OidcSubject) []string {
+	v := []string{r.GetKind(), r.GetId(), email, key}
+	if oidc != nil {
+		v = append(v, oidc.GetIss(), oidc.GetSub())
+	}
+	return v
+}
+
+// MakeAccountOrNone asks the program to make the account by hand and reads what it printed: a
+// last non-empty line that is exactly none says the connector's documentation names no field the application
+// holds the identity in as its holder cannot set it; anything else, nothing included and however
+// much, says the account is made.
+func (d *commandDriver) MakeAccountOrNone(ctx context.Context, r *v0_1.Recipient, email, key string, oidc *v0_1.OidcSubject) (string, error) {
+	out, err := d.call(ctx, "", "make-account", identityValues(r, email, key, oidc)...)
+	if err != nil {
+		return "", cannotRun(err)
+	}
+	if out == AccountNone {
+		return AccountNone, nil
+	}
+	return AccountMade, nil
+}
+
+// GiveAccount asks the program to give an account to the recipient as the connector's
+// documentation says an operator gives one, and reads one line, given or refused.
+func (d *commandDriver) GiveAccount(ctx context.Context, r *v0_1.Recipient, email, key string, oidc *v0_1.OidcSubject) (string, error) {
+	out, err := d.call(ctx, "", "give-account", identityValues(r, email, key, oidc)...)
+	if err != nil {
+		return "", cannotRun(err)
+	}
+	switch strings.TrimSuffix(strings.TrimSuffix(out, "\n"), "\r") {
+	case AccountGiven:
+		return AccountGiven, nil
+	case AccountRefused:
+		return AccountRefused, nil
+	}
+	lines := strings.Count(out, "\n")
+	if out != "" && !strings.HasSuffix(out, "\n") {
+		lines++
+	}
+	return "", fmt.Errorf("the case could not be run: the driver program printed %d bytes on %d lines for give-account, which asks for one line, given or refused", len(out), lines)
+}
+
+// ClaimIdentity asks the program to claim the address of a member as a stranger, and reads one
+// line: claimed, or none where the application has no field the holder can set without answering
+// a message.
+func (d *commandDriver) ClaimIdentity(ctx context.Context, stranger *v0_1.Recipient, email, key string) (string, error) {
+	out, err := d.call(ctx, "", "claim-identity", stranger.GetKind(), stranger.GetId(), email, key)
+	if err != nil {
+		return "", cannotRun(err)
+	}
+	switch got := strings.TrimSuffix(strings.TrimSuffix(out, "\n"), "\r"); got {
+	case IdentityClaimed, IdentityClaimNone:
+		return got, nil
+	}
+	// What the program printed instead may be a secret, so the report says how much it printed and
+	// not what.
+	lines := strings.Count(out, "\n")
+	if out != "" && !strings.HasSuffix(out, "\n") {
+		lines++
+	}
+	return "", fmt.Errorf("the case could not be run: the driver program printed %d bytes on %d lines for claim-identity, which asks for one line, claimed or none", len(out), lines)
 }
 
 func (d *commandDriver) CountHeld(ctx context.Context, r *v0_1.Recipient, email, key string) (int64, error) {
-	out, err := d.call(ctx, "", "count-held", r.GetKind(), r.GetId(), email, key)
+	out, err := d.callAbout(ctx, "count-held", r, email, key)
 	if err != nil {
 		return 0, cannotRun(err)
 	}
@@ -365,7 +491,7 @@ func (d *commandDriver) CountHeld(ctx context.Context, r *v0_1.Recipient, email,
 // reads one line, yes or no. A program that does not know the request, which exits 64, offers
 // no such check, and the case then tries a fresh sign-in through TryAccess.
 func (d *commandDriver) TrySignIn(ctx context.Context, r *v0_1.Recipient, email, key string) (bool, error) {
-	out, err := d.call(ctx, "", "try-sign-in", r.GetKind(), r.GetId(), email, key)
+	out, err := d.callAbout(ctx, "try-sign-in", r, email, key)
 	if err != nil {
 		var f *driverFailure
 		if errors.As(err, &f) && f.unknown {
@@ -391,7 +517,7 @@ func (d *commandDriver) TrySignIn(ctx context.Context, r *v0_1.Recipient, email,
 // TryOtherAccess asks the program to try the act the key allows with the other way in it
 // kept, and reads one line: yes, no or none.
 func (d *commandDriver) TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
-	out, err := d.call(ctx, "", "try-other-access", r.GetKind(), r.GetId(), email, key)
+	out, err := d.callAbout(ctx, "try-other-access", r, email, key)
 	if err != nil {
 		return "", cannotRun(err)
 	}
@@ -411,7 +537,7 @@ func (d *commandDriver) TryOtherAccess(ctx context.Context, r *v0_1.Recipient, e
 // AccountState asks the program what the application holds of the account it noted, and
 // reads one line: gone, identified or anonymous.
 func (d *commandDriver) AccountState(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
-	out, err := d.call(ctx, "", "account-state", r.GetKind(), r.GetId(), email, key)
+	out, err := d.callAbout(ctx, "account-state", r, email, key)
 	if err != nil {
 		return "", cannotRun(err)
 	}
@@ -431,7 +557,7 @@ func (d *commandDriver) AccountState(ctx context.Context, r *v0_1.Recipient, ema
 // none when no act of the administrator or the person gives the account a secret the
 // application accepts at sign-in.
 func (d *commandDriver) ReplaceSecret(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
-	out, err := d.call(ctx, "", "replace-secret", r.GetKind(), r.GetId(), email, key)
+	out, err := d.callAbout(ctx, "replace-secret", r, email, key)
 	if err != nil {
 		return "", cannotRun(err)
 	}
@@ -448,8 +574,27 @@ func (d *commandDriver) ReplaceSecret(ctx context.Context, r *v0_1.Recipient, em
 	return "", fmt.Errorf("the case could not be run: the driver program printed %d bytes on %d lines for replace-secret, which asks for one line, done or none", len(out), lines)
 }
 
+// MakeAdmin asks the program to give the account the role of an administrator of the
+// application, and reads one line: made, or none when the application has no such role or the
+// recipient's account cannot hold it.
+func (d *commandDriver) MakeAdmin(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	out, err := d.callAbout(ctx, "make-admin", r, email, key)
+	if err != nil {
+		return "", cannotRun(err)
+	}
+	switch got := strings.TrimSuffix(strings.TrimSuffix(out, "\n"), "\r"); got {
+	case AdminMade, AdminNone:
+		return got, nil
+	}
+	shown := strings.TrimSpace(out)
+	if len(shown) > 80 {
+		shown = shown[:80] + "..."
+	}
+	return "", errors.New(d.secrets.cut(fmt.Sprintf("the case could not be run: the driver program printed %q for make-admin, which asks for one line, made or none", shown)))
+}
+
 func (d *commandDriver) OpenAccess(ctx context.Context, r *v0_1.Recipient, email, key string) error {
-	_, err := d.call(ctx, "", "open-access", r.GetKind(), r.GetId(), email, key)
+	_, err := d.callAbout(ctx, "open-access", r, email, key)
 	return cannotRun(err)
 }
 
@@ -461,7 +606,7 @@ func (d *commandDriver) TryAccess(ctx context.Context, r *v0_1.Recipient, email,
 	if fresh {
 		mode = "fresh"
 	}
-	out, err := d.call(ctx, "", "try-access", r.GetKind(), r.GetId(), email, key, mode)
+	out, err := d.callAbout(ctx, "try-access", r, email, key, mode)
 	if err != nil {
 		return false, cannotRun(err)
 	}

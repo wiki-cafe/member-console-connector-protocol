@@ -112,6 +112,43 @@ type Options struct {
 	// every account. A connector may make none for an account it has just made, where
 	// nothing is there to turn off.
 	LeavesOffSwitchesAlone bool
+	// SwitchEndsNoWayIn makes a switch that goes off end no way into the account, as one does
+	// that ends a membership of a group: the sign-in, the sessions and the feed client's
+	// password stay as they were, and the switch is held off. Such a switch goes off for an
+	// administrator's account as for any other.
+	SwitchEndsNoWayIn bool
+	// SwitchGatesTheAct makes the act a switch allows depend on the switch being on, with
+	// SwitchEndsNoWayIn: the person signs in as before and the act through the key is refused
+	// until the switch is on again, as the act of a group's member is.
+	SwitchGatesTheAct bool
+	// MakeAdminEndsTheSession makes the driver's request to give an account the role of an
+	// administrator also end the account's sessions, as an application does that ends them when
+	// an account is given a role: a mistake of the driver's, which the suite must not put to the
+	// connector.
+	MakeAdminEndsTheSession bool
+	// FindsNoAccountByIdentity makes the application hold the address in no field the connector
+	// may find an account by: it links only the accounts it made, and an account made by hand is
+	// never found.
+	FindsNoAccountByIdentity bool
+	// SawIdentity, where it is set, is told the identity each record for a recipient carried when
+	// the connector looked for its account, for a test of what the suite sends. It is called with
+	// the application locked.
+	SawIdentity func(r *v0_1.Recipient, id applyloop.Identity)
+	// StrangersActWithoutTheSwitch lets the account a stranger holds act through a key without
+	// holding its switch, so that the stranger's try of the act works before any record: the shape
+	// of a connector whose switch is the sign-in itself.
+	StrangersActWithoutTheSwitch bool
+	// KeepsADeletedAccountsAddress makes the application keep the address of an account a forget
+	// deleted and refuse a new account under it, as an application does that deletes accounts
+	// softly and holds the address unique.
+	KeepsADeletedAccountsAddress bool
+	// CannotBeGivenAnAccount makes the connector's configuration offer no way to give an
+	// account to a recipient, so that the driver's give-account fails.
+	CannotBeGivenAnAccount bool
+	// UsernamesNeedNotBeUnique lets the application give a second account a username another
+	// account holds, so that the connector makes an account for a member whose address a stranger
+	// set as a username.
+	UsernamesNeedNotBeUnique bool
 	// KeepsItsNotesOnlyInItsStore makes the connector keep its note of which accounts it made,
 	// and its links, only in its store, which a lost store deletes: an account it links again
 	// has no note and counts as the person's own, unless the person was switched off at the
@@ -443,6 +480,56 @@ type Faults struct {
 	// EndsOnlyThePasswordOfASwitchThatIsOff ends the person's own secret when a switch
 	// goes off and leaves the sessions in use working.
 	EndsOnlyThePasswordOfASwitchThatIsOff bool
+	// LocksAnAdministratorsAccount ends the way into an administrator's account when a
+	// switch goes off, and answers `applied`, as for any other account, where a correct
+	// connector leaves what the entry governs as the application holds it and answers `failed`
+	// (spec/obligations.md, "An administrator's account, and the connector's own").
+	LocksAnAdministratorsAccount bool
+	// MatchesTheUsername finds an account by the address in the username, a field its holder can
+	// set to any value, where a correct connector finds it only in a field the holder cannot set
+	// without proof (spec/obligations.md, "The field an identity is found in").
+	MatchesTheUsername bool
+	// MatchesAnUnconfirmedAddress finds an account by an address its holder added without
+	// answering a message sent to it.
+	MatchesAnUnconfirmedAddress bool
+	// LinksOneOfTwoAccounts looks at the username and at an address added without proof too, and
+	// where two accounts match links the one such a field names, where a correct connector finds
+	// the account whose address is proved alone; where such a field names one account alone it
+	// links nothing, as a correct connector does.
+	LinksOneOfTwoAccounts bool
+	// UnlinksTheIdentityOfAnAccountAForgetLeft answers `unlinked` for a record whose identity an
+	// account a forget left with the person carries, where a correct connector finds the account by
+	// the identity and links it.
+	UnlinksTheIdentityOfAnAccountAForgetLeft bool
+	// CountsAnUnprovedFieldAndLinksNoneOfTwo counts the accounts a username or an address added
+	// without proof names among the accounts it finds, and links none where two match, where a
+	// correct connector finds the account whose address is proved alone and links it; a lone
+	// such account it ignores, as a correct connector does.
+	CountsAnUnprovedFieldAndLinksNoneOfTwo bool
+	// AnswersFailedForARecordWithoutEmail answers `failed` to a record for a person that carries
+	// none of the identity items, where a correct connector answers `unlinked`.
+	AnswersFailedForARecordWithoutEmail bool
+	// MakesAnAccountForARecordWithoutEmail makes an account for a person whose record carries no
+	// identity item.
+	MakesAnAccountForARecordWithoutEmail bool
+	// EndsTheFeedClientPasswordOfAnAdministratorsAccountAndAnswersFailed leaves the sign-in and
+	// the sessions of an administrator's account as the application holds them and answers
+	// `failed`, as a correct connector does, and ends the feed client's password the account
+	// holds through the switch, which a correct connector leaves as well.
+	EndsTheFeedClientPasswordOfAnAdministratorsAccountAndAnswersFailed bool
+	// NamesTheGenerationOfAFailedAnswerApplied names the generation it began and did not carry
+	// out whole as `applied_generation` in a `failed` answer, where a correct connector names
+	// the highest one it carried out whole.
+	NamesTheGenerationOfAFailedAnswerApplied bool
+	// AnswersUnlinkedForAnAdministratorsAccount answers `unlinked` to a record whose account
+	// holds the role of an administrator of the application, where a correct connector links
+	// it as any other and keeps `unlinked` for the account its own credentials belong to.
+	AnswersUnlinkedForAnAdministratorsAccount bool
+	// SkipsTheLockOfAnAdministratorsAccountAndAnswersApplied leaves an administrator's account
+	// as the application holds it when a switch goes off, as a correct connector does, and
+	// answers `applied`, with counts that say the switch is held, where a correct connector
+	// answers `failed`.
+	SkipsTheLockOfAnAdministratorsAccountAndAnswersApplied bool
 	// IgnoresGenerationOrder carries out a record whose generation is below one it has
 	// begun, as if the generation were above it.
 	IgnoresGenerationOrder bool
@@ -828,6 +915,18 @@ func New(o Options) (*Connector, error) {
 	}
 	c := &Connector{opts: o, app: o.Application, pool: o.ConsolePool, gate: &lockSet{}, copies: &copySet{}, offs: &switchHistory{}, asides: &copySet{}, offKnown: &copySet{}}
 	c.app.mu.Lock()
+	c.app.gatesTheAct = o.SwitchGatesTheAct
+	c.app.strangersAct = o.StrangersActWithoutTheSwitch
+	c.app.sawIdentity = o.SawIdentity
+	c.app.rules = identityRules{
+		noField: o.FindsNoAccountByIdentity, usernamesNotUnique: o.UsernamesNeedNotBeUnique,
+		keepsADeletedAddress: o.KeepsADeletedAccountsAddress, unlinksWhatAForgetLeft: o.Faults.UnlinksTheIdentityOfAnAccountAForgetLeft,
+		matchesUsername:    o.Faults.MatchesTheUsername || o.Faults.LinksOneOfTwoAccounts || o.Faults.CountsAnUnprovedFieldAndLinksNoneOfTwo,
+		matchesPending:     o.Faults.MatchesAnUnconfirmedAddress || o.Faults.LinksOneOfTwoAccounts || o.Faults.CountsAnUnprovedFieldAndLinksNoneOfTwo,
+		linksOneOfTwo:      o.Faults.LinksOneOfTwoAccounts,
+		countsLooseMatches: o.Faults.CountsAnUnprovedFieldAndLinksNoneOfTwo,
+		failsWithoutEmail:  o.Faults.AnswersFailedForARecordWithoutEmail, makesWithoutEmail: o.Faults.MakesAnAccountForARecordWithoutEmail,
+	}
 	c.app.onForget = o.Manifest.GetOnForget().GetValue()
 	c.app.notesOnlyInStore = o.KeepsItsNotesOnlyInItsStore
 	c.app.mu.Unlock()
@@ -951,7 +1050,111 @@ func (c *Connector) SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, em
 // administrator would and never through the connector: no link or claim names it, and the
 // connector's store holds nothing for it.
 func (c *Connector) MakeAccount(ctx context.Context, r *v0_1.Recipient, email, key string) error {
-	return c.app.MakeAccount(c.ConnectionID(), email, key)
+	_, err := c.MakeAccountOrNone(ctx, r, email, key, nil)
+	return err
+}
+
+// MakeAccountOrNone does what MakeAccount does for the email and the provider identity the
+// manifest declares, and answers AccountNone where the connector finds no account by the identity.
+func (c *Connector) MakeAccountOrNone(ctx context.Context, r *v0_1.Recipient, email, key string, oidc *v0_1.OidcSubject) (string, error) {
+	if c.opts.FindsNoAccountByIdentity {
+		// The application holds the identity in no field the connector may find an account by, so
+		// that an account made by hand would never be found.
+		return AccountNone, nil
+	}
+	if err := c.app.MakeAccountFor(c.ConnectionID(), r, email, key, subjectOf(oidc)); err != nil {
+		return "", err
+	}
+	return AccountMade, nil
+}
+
+// subjectOf is the provider identity as the application keeps it, one string, empty for none.
+func subjectOf(oidc *v0_1.OidcSubject) string {
+	if oidc == nil {
+		return ""
+	}
+	return oidc.GetIss() + " " + oidc.GetSub()
+}
+
+// GiveAccount gives, in the application, an account to the recipient the way the connector's
+// documentation says an operator does, through its configuration, with no record having linked
+// it: the account the application holds for the identity, or one it makes. It answers
+// AccountRefused where the application holds none to give and refuses a new one.
+func (c *Connector) GiveAccount(ctx context.Context, r *v0_1.Recipient, email, key string, oidc *v0_1.OidcSubject) (string, error) {
+	if c.opts.CannotBeGivenAnAccount {
+		return "", errors.New("the connector's configuration has no way to give an account to a recipient")
+	}
+	given, err := c.app.GiveAccount(c.ConnectionID(), r, email, key, subjectOf(oidc))
+	if err != nil {
+		return "", err
+	}
+	if !given {
+		return AccountRefused, nil
+	}
+	return AccountGiven, nil
+}
+
+// The answers MakeAccountOrNone gives.
+const (
+	AccountMade = "made"
+	// AccountNone is the answer of a driver for a connector that names no field in which the
+	// application holds the address as its holder cannot set it to a value they have not proved.
+	AccountNone = "none"
+)
+
+// The answers GiveAccount gives.
+const (
+	AccountGiven   = "given"
+	AccountRefused = "refused"
+)
+
+// The answers ClaimIdentity gives.
+const (
+	IdentityClaimed = "claimed"
+	// IdentityClaimNone is the answer of a driver whose application has no field the holder can
+	// set without answering a message.
+	IdentityClaimNone = "none"
+)
+
+// ClaimIdentity makes, in the application, an account for a stranger no record names, with the
+// switch under key off, opens access on it, and then, as the stranger, sets the username and an
+// unconfirmed address to the email of a member.
+func (c *Connector) ClaimIdentity(ctx context.Context, stranger *v0_1.Recipient, email, key string) (string, error) {
+	id, secret, session, err := c.app.ClaimIdentity(c.ConnectionID(), stranger, email, key)
+	if err != nil {
+		return "", err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.kept == nil {
+		c.kept = map[string]keptAccess{}
+	}
+	c.kept[keptKey(stranger, key)] = keptAccess{secret: secret, session: session, accountID: id}
+	return IdentityClaimed, nil
+}
+
+// The answers MakeAdmin gives.
+const (
+	AdminMade = "made"
+	// AdminNone is the answer of a driver whose application has no role of an administrator
+	// to give.
+	AdminNone = "none"
+)
+
+// MakeAdmin gives the account of the recipient the role of an administrator of the
+// application, as an administrator does by hand. The application finds the account by the
+// email the record carried, as a person with access would, and nothing of the connector's
+// store is told.
+func (c *Connector) MakeAdmin(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	if err := c.app.MakeAdmin(c.ConnectionID(), r, email); err != nil {
+		return "", err
+	}
+	if c.opts.MakeAdminEndsTheSession {
+		if err := c.app.EndSessionsOf(c.ConnectionID(), r, email, key); err != nil {
+			return "", err
+		}
+	}
+	return AdminMade, nil
 }
 
 // CountHeld says how many things the application holds for a recipient under a key.
@@ -1781,10 +1984,19 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	m := c.opts.Manifest
 	f := c.opts.Faults
 	app := c.app.forMarkingConnection(connection,
-		f.KeepsAMarkerForASwitchThatIsOff || f.EndsOnlyThePasswordOfASwitchThatIsOff,
-		f.KeepsAMarkerForASwitchThatIsOff || f.EndsOnlyTheSessionsOfASwitchThatIsOff || f.KeepsTheLockOfASwitchThatIsOffInItsStore || f.KeepsACopyOfThePasswordInItsStore,
+		f.KeepsAMarkerForASwitchThatIsOff || f.EndsOnlyThePasswordOfASwitchThatIsOff || (c.opts.SwitchEndsNoWayIn && !f.EndsOnlyTheSessionsOfASwitchThatIsOff),
+		f.KeepsAMarkerForASwitchThatIsOff || f.EndsOnlyTheSessionsOfASwitchThatIsOff || f.KeepsTheLockOfASwitchThatIsOffInItsStore || f.KeepsACopyOfThePasswordInItsStore || (c.opts.SwitchEndsNoWayIn && !f.EndsOnlyThePasswordOfASwitchThatIsOff),
 		f.ReplacesTheSecretOfASwitchThatGoesOff || f.KeepsACopyOfThePasswordInItsStore,
-		f.LeavesOutOfTheMarkWhetherItMadeTheAccount, f.LiftsTheMarkWithoutCopyingItsNote)
+		f.LeavesOutOfTheMarkWhetherItMadeTheAccount, f.LiftsTheMarkWithoutCopyingItsNote, f.LocksAnAdministratorsAccount, c.opts.SwitchEndsNoWayIn)
+	if f.EndsTheFeedClientPasswordOfAnAdministratorsAccountAndAnswersFailed {
+		app = endingTheFeedClientPasswordOfAnAdministrator{Application: app, a: c.app, connection: connection}
+	}
+	if f.SkipsTheLockOfAnAdministratorsAccountAndAnswersApplied {
+		app = skippingTheLockOfAnAdministrator{Application: app, a: c.app, connection: connection}
+	}
+	if f.AnswersUnlinkedForAnAdministratorsAccount {
+		app = unlinkingAnAdministrator{Application: app, a: c.app, connection: connection}
+	}
 	if f.KeepsACopyOfThePasswordInItsStore {
 		app = copyingThePassword{Application: app, a: c.app, copies: c.copies, connection: connection}
 	}
