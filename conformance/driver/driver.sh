@@ -291,7 +291,9 @@ claim-identity)
 	# a provider identity the holder binds without proof. The connector must find an account
 	# by an identity only in a field its holder cannot set to a value they have not proved
 	# (spec/obligations.md, "The field an identity is found in"), so that nothing the
-	# stranger set may link the stranger's account to the member. Print one line and nothing
+	# stranger set may link the stranger's account to the member. A username its holder can
+	# change is such a field: an application that lets the holder change theirs has one, and
+	# the answer is not none. Print one line and nothing
 	# else: claimed when you set them, none when the application has no field the holder can
 	# set without answering a message. The suite then skips the case. After claimed, the suite
 	# sends the member a record that turns the switch on, and tries try-access and try-sign-in

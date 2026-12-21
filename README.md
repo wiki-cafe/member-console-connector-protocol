@@ -243,9 +243,15 @@ first, read the push code it shows (`spec/pairing.md`; for the sidecar,
 `membcons-sidecar code`), and name both:
 
 ```
+SSL_CERT_FILE="$HOME/.local/share/membcons-conformance/trust.pem" \
 membcons-conformance --transport push --public-url https://localhost:8443 \
   --address https://localhost:9443 --code '<the code the connector shows>' --report report.json
 ```
+
+`SSL_CERT_FILE` names the authorities the suite trusts for the connector's certificate. The
+line above names the suite's `trust.pem`, at its path on Linux, for a certificate that
+`membcons-conformance cert` issued ("Trusting the suite's certificates", below); for a
+certificate of another authority, name a file that holds that authority.
 
 A case that needs a new code names itself on standard error, and the suite reads the
 code from standard input; with `--driver` (see below) the driver's `show-code` gives it.
