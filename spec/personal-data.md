@@ -26,9 +26,10 @@ a person:
 | `OidcSubject` | `iss`, `sub` |
 
 `email` and `oidc_subject` are the two identity items a manifest may declare
-(`manifest.md`). A record for a person carries exactly the items its connection's
-approved manifest declares, and no other personal data. A person's record carries no
-display name, no address and no other item in this version.
+(`manifest.md`). A record for a person carries the items its connection's approved
+manifest declares, `email` only as `manifest.md` allows ("The identity items"), and no
+other personal data. A person's record carries no display name, no address and no other
+item in this version.
 
 A check of this repository fails a definition that adds a field of either kind without
 the mark. The helpers carry a mask generated from the definition that lists the marked

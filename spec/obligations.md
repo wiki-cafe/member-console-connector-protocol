@@ -320,8 +320,8 @@ The other answers are:
 
 | Answer | When |
 | --- | --- |
-| `unlinked` | no account in the application is linked to the recipient yet, also when one exists under its identity and the record holds nothing that links it, or when that account is one the connector's credentials belong to; carries the generation the connector keeps |
-| `linked_elsewhere` | the identity the console sent for the recipient resolves to an account linked to another recipient |
+| `unlinked` | no account in the application is linked to the recipient yet, also when one exists under its identity and the record holds nothing that links it, when the connector may link no account it finds and cannot make one, or the record carries none of the identity items its manifest declares, where it declares any ("The field an identity is found in"), or when that account is one the connector's credentials belong to; carries the generation the connector keeps |
+| `linked_elsewhere` | the identity the console sent for the recipient resolves, in a field "The field an identity is found in" allows, to an account linked to another recipient |
 | `conflict` | the application holds the pushed generation with other content |
 | `forgotten` | the recipient was forgotten (below) |
 
@@ -340,15 +340,17 @@ A connector changes what recipients hold and its own things at its connection, t
 things it made there and those an operator gave it, and no other account or thing. It
 changes the application's permission settings only when an operator asks.
 
-- It links an account to a recipient only by an identity the console sent for that
-  recipient, and only when the recipient's record holds a switch that is on or a limit
-  above 0 that names no `through` key. A record that holds only switches that are off
-  links no account.
+- It links an account to a recipient only when the recipient's record holds a switch that
+  is on or a limit above 0 that names no `through` key. It links an account it did not
+  make and no operator gave it only by an identity the console sent for that recipient,
+  found in a field that "The field an identity is found in" allows. A record that holds
+  only switches that are off links no account.
 - It notes which accounts it made and which an operator gave it, wherever it keeps the
   link ("The store, and a loss of it", below). An account with no note, one whose note was
   lost with the store included, is the person's own.
 - An account stays with the recipient it is linked to. Another recipient whose identity
-  resolves to it gets nothing through it, and its apply result is `linked_elsewhere`.
+  resolves to it, in a field "The field an identity is found in" allows, gets nothing
+  through it, and its apply result is `linked_elsewhere`.
 - A link ends with a forget, when the connector finds that the application no longer
   has the account, when an operator ends or moves it, when the credentials of the
   connector belong to the account ("An administrator's account, and the connector's
@@ -362,6 +364,46 @@ changes the application's permission settings only when an operator asks.
   account its credentials belong to ("An administrator's account, and the connector's
   own"). Until it has read the last page of a full read after losing its
   store, it takes out no account because no record covers it.
+
+### The field an identity is found in
+
+A connector finds an account by a recipient's identity only in a field of the application
+that the account's holder cannot set to a value they have not proved:
+
+- for `email`, an address the application took only once the holder answered a message
+  sent to it or a sign-in provider proved it, or one that only the application's
+  administrator or the connector can set; and
+- for `oidc_subject`, the subject the application holds from the console's issuer,
+  received when the person signed in through it or set by the application's administrator
+  or the connector.
+
+The proof holds for the value the field holds now: a value the holder changed after it was
+proved is not proved until it is proved again. A username, a display name, and an address
+the holder can set or add without answering a message sent to it are not such fields.
+Neither is an address the application marks as confirmed without having sent it a message,
+as some applications do while their setting for confirmation is off.
+
+Where the application holds an identity item in no such field, the connector finds no
+account by that item, does not look for it in another field, and links only the accounts it
+made and those an operator gave it. An operator gives an account to a recipient in the way
+the connector's documentation names, such as its own configuration; this version of the
+protocol carries no message for it. Where it finds two or more accounts by an identity, even
+where one of them is linked to another recipient, it links none of them and answers the
+record `unlinked`. Where another account holds the recipient's identity in a field this
+section does not allow, such as a username, and the application refuses the connector a
+second account under the same value, the connector links no account, changes nothing of the
+account the application names, and answers the record `unlinked`. It makes no account
+through a call that would take over or merge into an existing account it may not find, such
+as a call that turns a staged user into the new account. Where the manifest declares one or
+more identity items, a record for a person that carries none of them is answered `unlinked`,
+unless the connector already holds a link for the recipient, which it keeps and carries out.
+
+A connector names, in its own documentation, the field it finds each identity item in, why
+the account's holder cannot set it, and any setting of the application that this depends on,
+and refuses to start where it can tell that such a setting is off. An address the
+administrator confirmed by hand, one at a time or in bulk, counts as one the administrator
+set; an address the application marked confirmed by itself does not. Where one flag records
+both and the application sets it by itself under some setting, the field does not count.
 
 ### An account a connector makes
 
@@ -426,24 +468,29 @@ forget is carried out on it as "A forget, and what each side keeps" says.
 
 ## The store, and a loss of it
 
-A connector keeps its store under the connection identifier it was paired to and uses
-it for no other connection. After losing its store, or restoring it from a backup, it
-reads every record of its connection (`transports.md`). As it reads, it applies, by
-generation, what each record it has read or been sent gives or takes away, finding the
-account by the resolution it uses; a record that holds only switches that are off changes
+A connector keeps its store under the connection identifier it was paired to and uses it for
+no other connection. After losing its store, or restoring it from a backup, it reads every
+record of its connection (`transports.md`). As it reads, it applies, by generation, what
+each record it has read or been sent gives or takes away, finding the account as "The field
+an identity is found in" allows; a record that holds only switches that are off changes
 nothing of an account found only by the recipient's identity ("Linking an account to a
 recipient"). It finds each thing it made, and that thing's holder, by identifiers the
-console sent, kept in the application where the application allows, and makes nothing
-twice. It keeps the link from a recipient to its account in the application wherever the
+console sent, kept in the application where the application allows, and makes nothing twice.
+It keeps the link from a recipient to its account in the application wherever the
 application has a place for it, so that a lost store does not end the link. A connector
 paired to a second connection identifier applies nothing from the first.
 
 A connector that keeps its note of which accounts it made only in its store, and loses the
 store, restores an older one, or loses its own table of links while a switch is on, links
-such an account again with no note, so that the account counts as the person's own. A later
-forget then gives the account back to the person, and after that forget nothing names the
-account. A person who is switched off at the loss and comes back on keeps the note, because
-coming back on copies it from the mark into the link.
+such an account again with no note, where it can find the account as "The field an identity
+is found in" allows, so that the account counts as the person's own, and a later forget then
+gives the account back to the person, and after that forget nothing names the account. Where
+it cannot, it answers `unlinked`, the account keeps what it held until an operator gives it
+to the recipient again, and a later forget finds nothing of it and is answered `forgotten`
+with the account untouched; the console tells the operator of such an answer, an `unlinked`
+for a recipient the connection answered `applied` before, and the connector names this
+consequence in its own documentation. A person who is switched off at the loss and comes
+back on keeps the note, because coming back on copies it from the mark into the link.
 
 A connector that restarts keeps its key and its store and announces its manifest again
 before it sends any other request; under pull it also keeps its feed position
@@ -499,9 +546,10 @@ because it lost its store.
   an administrator's account, below). It lists the identifier in no read-back and names it
   in no later message.
 - It finds the recipient's accounts by the identifier the connection's mark names ("A
-  switch entry") before it looks by the email address, and by the link it keeps, and
-  carries the forget out on each, never counting among them an account its credentials
-  belong to ("An administrator's account, and the connector's own").
+  switch entry") before it looks by the email address in the field it finds that item in
+  ("The field an identity is found in"), and by the link it keeps, and carries the forget
+  out on each, never counting among them an account linked to another recipient or one its
+  credentials belong to ("An administrator's account, and the connector's own").
 - It carries out its `on_forget` value as `manifest.md` reads it, on the accounts the
   connection made and those an operator gave it, other than an administrator's account
   while it holds the role (the bullet on an administrator's account, below):
@@ -536,10 +584,12 @@ because it lost its store.
   application holds in a workspace's name.
 - It answers any later record, and any later request other than a lifecycle request,
   that names the identifier `forgotten`, with nothing applied. A new recipient with the
-  same identity gets an account once the forget is answered. Until then an account the
-  forget still waits on stays linked to the forgotten identifier, and a record whose
-  recipient's identity resolves to that account is answered `linked_elsewhere` ("Linking
-  an account to a recipient").
+  same identity gets an account once the forget is answered, where the application allows
+  one under the same value. Until then an account the forget still waits on stays linked
+  to the forgotten identifier, and a record whose recipient's identity resolves to that
+  account, where the connector finds it as "The field an identity is found in" allows, is
+  answered `linked_elsewhere`, and otherwise `unlinked` ("Linking an account to a
+  recipient").
 - In a version that defines lifecycle requests, a lifecycle request that names the
   identifier as the person who acted, when the connector does not already hold that
   request by instance and generation, is answered `declined` with the reason

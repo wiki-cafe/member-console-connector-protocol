@@ -287,8 +287,14 @@ Connect Core 1.0 defines the types:
 
 > "A Subject Identifier is a locally unique and never reassigned identifier within the Issuer for the End-User, which is intended to be consumed by the Client." (OpenID Connect Core 1.0, section 8)
 
-A record for a person carries the items the approved manifest declares and no other
-(`personal-data.md`).
+A connector finds an account by either item only in a field `obligations.md` allows ("The
+field an identity is found in"). A console sends as `email` only an address the person
+proved to it, such as one its issuer gives with `email_verified` `true`, other than the
+reserved person's address (`reservations.md`), and a record for a person whose address it
+has not proved carries no `email`.
+
+A record for a person carries the items the approved manifest declares, `email` only as
+the paragraph above allows, and no other (`personal-data.md`).
 
 ## What a console refuses
 

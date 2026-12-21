@@ -30,7 +30,7 @@ never `0`.
 
 | Call | Path | Body | Answer |
 | --- | --- | --- | --- |
-| the sidecar posts a record | `POST <connector>/records` | `recipient` (`kind`, `id` and, for a workspace, `organization_id`), `generation`, `entitlements` with an entry for each key the record lists and an off entry for each key an earlier record for that kind of holder listed and this one omits, and for a person the identity items the manifest declares (`email`; `oidc_subject` as `iss` and `sub`) | `outcome` (`applied`, `failed`, `unlinked` or `linked_elsewhere`) and, per entry, the counts the code knows |
+| the sidecar posts a record | `POST <connector>/records` | `recipient` (`kind`, `id` and, for a workspace, `organization_id`), `generation`, `entitlements` with an entry for each key the record lists and an off entry for each key an earlier record for that kind of holder listed and this one omits, and for a person the identity items the manifest declares (`email`, absent when the console has not proved the address; `oidc_subject` as `iss` and `sub`) | `outcome` (`applied`, `failed`, `unlinked` or `linked_elsewhere`) and, per entry, the counts the code knows |
 | the sidecar asks what is held | `POST <connector>/counts` | `recipient` and `entitlements` naming the keys | the same shape with the counts the code knows |
 | the sidecar forgets a recipient | `POST <connector>/forget` | `recipient` | `{"outcome": "forgotten"}` once the code has finished |
 | the code asks for a push code | `POST /pairing` on `--listen` | none | the code, see below |
@@ -80,12 +80,12 @@ The definitions are in `proto/membcons/connector/v0_1/`.
 
 ### `POST /records`
 
-The body is a `Record` (`shared.proto`): `recipient`, `generation`, `entitlements` and,
-for a person, the identity items the approved manifest declares, `email` and `oidc_subject`
-(as `iss` and `sub`). It carries no `content_hash`. In the examples that follow, the
-manifest is `spec/sample-manifest.json` with the key `wikifarm_sites` of `spec/manifest.md`
-added; that key is declared for a workspace, so a person's record never lists it. An entry of `entitlements` is an
-`Entry`:
+The body is a `Record` (`shared.proto`): `recipient`, `generation`, `entitlements` and, for
+a person, the identity items the approved manifest declares, `email`, absent when the
+console has not proved the address, and `oidc_subject` (as `iss` and `sub`). It carries no
+`content_hash`. In the examples that follow, the manifest is `spec/sample-manifest.json`
+with the key `wikifarm_sites` of `spec/manifest.md` added; that key is declared for a
+workspace, so a person's record never lists it. An entry of `entitlements` is an `Entry`:
 
 | Entry | Members |
 | --- | --- |
@@ -282,10 +282,39 @@ the recipient and nothing else, so the code makes the link from recipient to acc
 carries a record out, and reads it back when one of those two calls comes. What the
 specification rules about that link:
 
-- The code links an account to a recipient only by an identity the console sent for that
-  recipient, and only when the record holds a switch that is on or a limit above 0 that
-  names no `through` key. A record of switches that are all off links no account
-  (`spec/obligations.md`, "Linking an account to a recipient").
+- The code links an account to a recipient only when the record holds a switch that is on
+  or a limit above 0 that names no `through` key. A record of switches that are all off
+  links no account (`spec/obligations.md`, "Linking an account to a recipient"). It links an
+  account it did not make and no operator gave it only by an identity the console sent for
+  that recipient, found as the next bullet says.
+- The code finds an account by an identity item only in a field of the application that
+  the account's holder cannot set to a value they have not proved. For `email`, that is an
+  address the application took only once the holder answered a message sent to it or a
+  sign-in provider proved it, or one that only the administrator or the code can set; an
+  address the administrator confirmed by hand, one at a time or in bulk, counts as one the
+  administrator set, and an address the application marked confirmed by itself does not.
+  For `oidc_subject`, that is the subject the application holds from the console's issuer,
+  received when the person signed in through that issuer, or set by the administrator or
+  the code. The proof holds for the value the field holds now: a value the holder changed
+  after it was proved is not proved until it is proved again. A username, a display name,
+  an address the holder can set or add without answering a message, and an address the
+  application marks as confirmed without having sent it a message are not such fields.
+- Where the application holds an item in no such field, the code finds no account by it,
+  looks in no other field, and links only the accounts it made and those an operator gave
+  it. An operator gives an account to a recipient in the way the code's documentation names,
+  such as its own configuration; this version of the protocol carries no message for it.
+  Where it finds two or more accounts, even where one of them is linked to another
+  recipient, it links none and answers `unlinked`. Where another account holds the identity
+  in a field not allowed, such as a username, and the application refuses the code a second
+  account under the same value, the code links no account, changes nothing of the account
+  the application names, and answers `unlinked`, never `failed`; it makes no account through
+  a call that would take over or merge into an existing account it may not find. A record
+  may carry no `email`; where the manifest declares one or more identity items and the
+  record carries none of them, the code answers `unlinked`, unless it already holds a link
+  for the recipient, which it keeps and carries out. Its documentation names the field for
+  each item, why the holder cannot set it and any setting this depends on, and the code
+  refuses to start where it can tell that setting is off (`spec/obligations.md`, "The field
+  an identity is found in").
 - It notes which accounts it made and which an operator gave it, where it keeps the link,
   and a forget deletes or detaches only those, never an account with no note
   (`spec/obligations.md`, "Linking an account to a recipient", and `spec/manifest.md`,
@@ -296,13 +325,17 @@ specification rules about that link:
   is the link that survives a lost store (`spec/obligations.md`, "The store, and a loss of
   it"; `spec/pairing.md`, "The identifiers a connector keeps for good").
 - Whatever the application has no place for, the code keeps in a store of its own, which a
-  lost store takes with it. The sidecar then reads every record of the connection again
-  and posts each to `/records`, where the code resolves the account by the identity again
-  and makes nothing twice. A link the code kept only there ends with the loss, and a link
-  kept in a place the application offers survives it. For an account the code finds only by
-  the identity, a record of switches that are all off is then answered `unlinked` and the
-  code changes nothing of that account (`spec/obligations.md`, "Linking an account to a
-  recipient"); a record that holds something links the account again.
+  lost store takes with it. The sidecar then reads every record of the connection again and
+  posts each to `/records`, where the code resolves the account by the identity again and
+  makes nothing twice. A link the code kept only there ends with the loss, and a link kept
+  in a place the application offers survives it. For an account the code finds only by the
+  identity, a record of switches that are all off is then answered `unlinked` and the code
+  changes nothing of that account (`spec/obligations.md`, "Linking an account to a
+  recipient"); a record that holds something links the account again where the code finds
+  the account in an allowed field. Where it cannot, the code answers `unlinked`, the account
+  keeps what it held until an operator gives it back to the recipient, a later forget finds
+  nothing of it, and the code's documentation names this consequence (`spec/obligations.md`,
+  "The store, and a loss of it").
 - The code takes no account out because no record covers it, except one an operator named
   in a confirmed request, and never an administrator's account or an account its
   credentials belong to (`spec/obligations.md`, "Linking an account to a recipient", and
@@ -320,12 +353,14 @@ specification rules about that link:
   out a record, a full read or a forget for it, counts an account whose roles it cannot read
   as an administrator's, and names the roles and groups it counts in its own documentation
   (`spec/obligations.md`, "An administrator's account, and the connector's own").
-- Until the code has carried out the value on an administrator's account, it keeps the
-  link and the note of who made the account in its own store, and the account stays linked
-  to the forgotten identifier: a record whose recipient's identity resolves to it is
-  answered `linked_elsewhere`. The sidecar keeps only the identifier (`spec/obligations.md`,
-  "A forget, and what each side keeps", and "An administrator's account, and the
-  connector's own").
+- Until the code has carried out the value on an administrator's account, it keeps the link
+  and the note of who made the account in its own store, and the account stays linked to the
+  forgotten identifier: a record whose recipient's identity resolves to it, where the code
+  finds it in an allowed field, is answered `linked_elsewhere`, and otherwise `unlinked`. A
+  new recipient gets an account once the forget is answered, where the application allows
+  one under the same value. The sidecar keeps only the identifier (`spec/obligations.md`, "A
+  forget, and what each side keeps", and "An administrator's account, and the connector's
+  own").
 - A link ends with a forget (other than one to an administrator's account the forget still
   waits on), when the application no longer has the account, when an operator ends or moves it,
   when the code's own credentials belong to the account, or when a lost store takes a link
