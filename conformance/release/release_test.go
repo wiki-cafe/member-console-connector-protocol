@@ -527,7 +527,7 @@ var (
 	providerOf    = regexp.MustCompile(`\(provider identity (\S+) (\S+)\)`)
 	needsCode     = regexp.MustCompile(`the case (\S+) needs a live code; enter the code the connector shows:\n`)
 	keyRefuse     = regexp.MustCompile(`calls that change the key (\S+) fail,`)
-	switchOff     = regexp.MustCompile(`turn the switch (\S+) off in the application, without a record, for the (\S+) (\S+)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))? \(`)
+	switchOff     = regexp.MustCompile(`turn the switch (\S+) off in the application, without a record, for the (\S+) (\S+)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))?\s\(`)
 	pullCode      = regexp.MustCompile(`https://\S+#k=\S+`)
 	countHeld     = regexp.MustCompile(`count the things the application holds for the (\S+) (\S+)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))? under the key (\S+)\n`)
 	makeAcc       = regexp.MustCompile(`^make, in the application, by hand .* the switch (\S+) gates, for the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity (\S+) (\S+)\))?, with the identity in the field .*; no record`)

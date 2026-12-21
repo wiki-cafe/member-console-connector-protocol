@@ -195,6 +195,10 @@ type access struct {
 	// Going off ends it with the password, and coming back on does not bring it back.
 	other      string
 	otherWorks bool
+	// reader is a second such way in, a reading application's password, ended and not brought
+	// back as other is.
+	reader      string
+	readerWorks bool
 	// stashed is the secret a connector that restores it saved in the application's own row
 	// when the switch went off; empty for a correct one.
 	stashed string
@@ -700,6 +704,36 @@ func (a *Application) ActWithOther(id, key, secret string) bool {
 	return ac.otherWorks && secret != "" && secret == ac.other
 }
 
+// OpenReader issues, for the recipient's account, a reading application's password, a second
+// way to act through the key beside OpenOther's. It returns the secret.
+func (a *Application) OpenReader(id, key string) (string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	acc := a.byID(id)
+	if acc == nil || acc.access[key] == nil {
+		return "", errNoAccount
+	}
+	ac := acc.access[key]
+	if ac.reader == "" {
+		ac.reader = token("reader")
+	}
+	ac.readerWorks = true
+	return ac.reader, nil
+}
+
+// ActWithReader does the act the switch allows with the secret OpenReader issued, for the
+// account the application's own identifier names.
+func (a *Application) ActWithReader(id, key, secret string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	acc := a.byID(id)
+	if acc == nil || acc.access[key] == nil {
+		return false
+	}
+	ac := acc.access[key]
+	return ac.readerWorks && secret != "" && secret == ac.reader
+}
+
 // keepOtherWay lets a feed client's password work through the key again: what a connector
 // does that ends the sign-in and the sessions of a switch that goes off and not this way in.
 func (acc *account) keepOtherWay(key string, works bool) {
@@ -753,6 +787,7 @@ func (acc *account) endSessions(key string) {
 	if ac := acc.access[key]; ac != nil {
 		ac.sessions = map[string]bool{}
 		ac.otherWorks = false
+		ac.readerWorks = false
 	}
 }
 

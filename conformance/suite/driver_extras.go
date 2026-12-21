@@ -154,6 +154,27 @@ const (
 	OtherNone    = "none"
 )
 
+// OtherWaysChecker is what a Driver offers beside, or in place of, OtherAccessChecker when the
+// application issues more than one other way in, or to name the one it issues: the suite prefers
+// it where a Driver has it, and requires every named way to work while the switch is on and none
+// while it is off, under the same names both times.
+type OtherWaysChecker interface {
+	// TryOtherWays tries the act the switch under key allows with each other way in that
+	// OpenAccess opened and kept for the recipient, and answers one OtherWay for each, or none
+	// where the application issues no such way in through the key. A name is a few words that
+	// say which way in it is, such as "feed client password", which the report lists; it holds
+	// no secret. email is as for CountHeld.
+	TryOtherWays(ctx context.Context, r *v0_1.Recipient, email, key string) ([]OtherWay, error)
+}
+
+// OtherWay is what trying the act with one other way in showed. Name is empty for the one
+// way of a driver that names none. It is an alias of an unnamed struct, so that a driver can
+// offer the method without importing this package.
+type OtherWay = struct {
+	Name   string
+	Worked bool
+}
+
 // SecretReplacer is what a Driver offers when it can replace the account's own secret, as the
 // application's administrator or the person replaces it: a connector that writes back the
 // secret it kept when a switch comes back on overwrites a secret replaced meanwhile, which only
@@ -526,21 +547,28 @@ func (d stdinDriver) TrySignIn(ctx context.Context, r *v0_1.Recipient, email, ke
 }
 
 func (d stdinDriver) TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	ways, err := d.TryOtherWays(ctx, r, email, key)
+	if err != nil {
+		return "", err
+	}
+	return oneAnswer(ways), nil
+}
+
+func (d stdinDriver) TryOtherWays(ctx context.Context, r *v0_1.Recipient, email, key string) ([]OtherWay, error) {
 	prompt := fmt.Sprintf("membcons-conformance: the case %s needs you to try the act the switch %s allows (reading for a sign-in switch, publishing for a publishing switch) for the %s %s%s, with the other way in that you opened and kept, which is neither the account's own sign-in nor a session (a feed client's password, an application password or a key),\n"+
 		"as the recipient's own request, and never from the switch's state or anything the connector made\n"+
 		"(type a line that starts with skip if the application cannot be tried; the case then fails; a server error, a timeout or a throttled sign-in is no answer)\n"+
-		"and type yes if the act worked, no if the application refused it, or none if the application issues no such way in through the key, then press Enter:\n",
+		"and type yes if the act worked, no if the application refused it, or none if the application issues no such way in through the key; where it issues several, or to name the one, type each way's name and yes or no, the ways separated by commas, then press Enter:\n",
 		d.caseID, key, r.Kind, r.Id, withIdentity(email, ctxOIDC(ctx)))
 	for {
 		line, err := d.readLine(ctx, prompt, false)
 		if err != nil {
-			return "", fmt.Errorf("the case could not be run: %w", err)
+			return nil, fmt.Errorf("the case could not be run: %w", err)
 		}
-		switch strings.ToLower(line) {
-		case OtherWorked, OtherRefused, OtherNone:
-			return strings.ToLower(line), nil
+		if ways, ok := parseOtherWays(strings.Split(line, ",")); ok {
+			return ways, nil
 		}
-		prompt = "membcons-conformance: type yes, no or none, or a line that starts with skip:\n"
+		prompt = "membcons-conformance: type yes, no or none, or each way's name and yes or no, separated by commas, or a line that starts with skip:\n"
 	}
 }
 

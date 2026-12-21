@@ -454,6 +454,9 @@ type Faults struct {
 	// LeavesTheAccountItDetachesOpen keeps the sign-in of the account a forget detaches,
 	// where `detach` lets nobody in.
 	LeavesTheAccountItDetachesOpen bool
+	// LeavesOneNamedWayOpen ends the sign-in, the sessions and the feed client's password of
+	// a switch that goes off and leaves the reading application's password working.
+	LeavesOneNamedWayOpen bool
 	// KeepsTheFeedClientPasswordOfASwitchThatIsOff ends the person's sign-in and sessions when
 	// a switch goes off and leaves a feed client's password working, where a correct
 	// connector leaves no way in the application offers (spec/obligations.md, "A switch
@@ -1186,7 +1189,7 @@ func (c *Connector) CountHeld(ctx context.Context, r *v0_1.Recipient, email, key
 // keptAccess is what the driver keeps of the access it opened for a recipient: the
 // person's own secret to sign in with and the session in use. It lives with the driver and
 // not in the connector's store, so a connector that loses its store loses none of it.
-type keptAccess struct{ secret, session, accountID, other string }
+type keptAccess struct{ secret, session, accountID, other, reader string }
 
 func keptKey(r *v0_1.Recipient, key string) string { return r.GetKind() + "/" + r.GetId() + "/" + key }
 
@@ -1207,12 +1210,16 @@ func (c *Connector) OpenAccess(ctx context.Context, r *v0_1.Recipient, email, ke
 	if err != nil {
 		return err
 	}
+	reader, err := c.app.OpenReader(id, key)
+	if err != nil {
+		return err
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.kept == nil {
 		c.kept = map[string]keptAccess{}
 	}
-	c.kept[keptKey(r, key)] = keptAccess{secret: secret, session: session, accountID: id, other: other}
+	c.kept[keptKey(r, key)] = keptAccess{secret: secret, session: session, accountID: id, other: other, reader: reader}
 	return nil
 }
 
@@ -1243,6 +1250,34 @@ func (c *Connector) TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email
 		return OtherWorked, nil
 	}
 	return OtherRefused, nil
+}
+
+// The names of the reference connector's other ways in.
+const (
+	FeedWay   = "feed client password"
+	ReaderWay = "reader password"
+)
+
+// TryOtherWays tries the act the switch under key allows with each way in OpenAccess issued
+// beside the person's sign-in and its sessions, and says of each, by its name, whether it
+// worked.
+func (c *Connector) TryOtherWays(ctx context.Context, r *v0_1.Recipient, email, key string) ([]OtherWay, error) {
+	c.mu.Lock()
+	k, ok := c.kept[keptKey(r, key)]
+	c.mu.Unlock()
+	if !ok {
+		return nil, errors.New("the driver holds no access opened for the recipient under the key")
+	}
+	return []OtherWay{
+		{Name: FeedWay, Worked: c.app.ActWithOther(k.accountID, key, k.other)},
+		{Name: ReaderWay, Worked: c.app.ActWithReader(k.accountID, key, k.reader)},
+	}, nil
+}
+
+// OtherWay is what trying the act with one other way in showed, the same type as the suite's.
+type OtherWay = struct {
+	Name   string
+	Worked bool
 }
 
 // The answers TryOtherAccess gives.
@@ -2065,6 +2100,9 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	}
 	if quirk := c.opts.Faults.forgetQuirk(); quirk != "" {
 		app = forgettingWrongly{Application: app, a: c.app, connection: connection, quirk: quirk}
+	}
+	if c.opts.Faults.LeavesOneNamedWayOpen {
+		app = leavingOneNamedWayOpen{Application: app, a: c.app, connection: connection}
 	}
 	if c.opts.Faults.KeepsTheFeedClientPasswordOfASwitchThatIsOff {
 		app = keepingTheFeedClientPassword{Application: app, a: c.app, connection: connection}

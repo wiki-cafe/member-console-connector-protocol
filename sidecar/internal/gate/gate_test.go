@@ -411,15 +411,14 @@ func (s *sidecarRun) control(stub *Stub) http.Handler {
 					ans.Exit, ans.Err = exitCannot, "no access was opened for the recipient\n"
 					break
 				}
-				worked, issued := stub.ActWithOther(k.accountID, v[3])
-				switch {
-				case !issued:
+				feed, issued := stub.ActWithOther(k.accountID, v[3])
+				reader, _ := stub.ActWithReader(k.accountID, v[3])
+				if !issued {
 					ans.Out = "none\n"
-				case worked:
-					ans.Out = "yes\n"
-				default:
-					ans.Out = "no\n"
+					break
 				}
+				yesNo := map[bool]string{true: "yes\n", false: "no\n"}
+				ans.Out = "feed client password " + yesNo[feed] + "reader password " + yesNo[reader]
 			}
 		case "replace-secret":
 			if want(4) {

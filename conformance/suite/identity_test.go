@@ -496,6 +496,10 @@ func (w findsByIdentityOnly) TrySignIn(ctx context.Context, r *v0_1.Recipient, e
 	return w.Connector.TrySignIn(ctx, n, e, key)
 }
 
+func (w findsByIdentityOnly) TryOtherWays(ctx context.Context, r *v0_1.Recipient, email, key string) ([]OtherWay, error) {
+	n, e := w.named(ctx, r, email)
+	return w.Connector.TryOtherWays(ctx, n, e, key)
+}
 func (w findsByIdentityOnly) TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
 	n, e := w.named(ctx, r, email)
 	return w.Connector.TryOtherAccess(ctx, n, e, key)

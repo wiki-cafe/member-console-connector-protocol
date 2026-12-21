@@ -531,7 +531,7 @@ func switchOffEndsAccess(t *T) error {
 	if !ok {
 		return errNoSecretReplacer
 	}
-	otherWays, ok := t.Driver.(OtherAccessChecker)
+	tryWays, ok := t.otherWaysTry()
 	if !ok {
 		return errNoOtherAccess
 	}
@@ -587,31 +587,40 @@ func switchOffEndsAccess(t *T) error {
 		// among them, which the driver opened with the rest: a switch going off closes every one.
 		// The driver says none when the application issues no such way in, and the case then
 		// has nothing to try.
-		otherOn, err := otherWays.TryOtherAccess(t.dctx(r), r, on.Email, key)
+		waysOn, err := tryWays(t.dctx(r), r, on.Email, key)
 		if err != nil {
 			return driverFailed(onRep, "try the act "+otherWay, err)
 		}
-		if otherOn == OtherRefused {
-			return t.fail(rep, "while the switch %s was on for the %s %s, the driver's try %s answered no: the driver must open a way to act that works, or a no after the switch goes off proves nothing", key, kind, r.Id, otherWay)
+		for _, w := range waysOn {
+			if !w.Worked {
+				return t.fail(rep, "while the switch %s was on for the %s %s, the driver's try %s answered no: the driver must open a way to act that works, or a no after the switch goes off proves nothing", key, kind, r.Id, otherWayOf(w))
+			}
 		}
-		hasOther := otherOn == OtherWorked
-		if otherOn == OtherNone {
+		switch {
+		case len(waysOn) == 0:
 			t.note("For the %s, the other way in was not tried: the driver answered none to try-other-access, which says the application issues no such way in through the key.", kind)
+		case waysOn[0].Name != "":
+			t.note("For the %s, the other ways in tried: %s.", kind, listNames(waysOn))
 		}
-		// otherClosed fails the case when the other way in still works with the switch off.
+		// otherClosed fails the case when another way in still works with the switch off.
 		otherClosed := func(rep *Reply, when string) error {
-			if !hasOther {
+			if len(waysOn) == 0 {
 				return nil
 			}
-			got, err := otherWays.TryOtherAccess(t.dctx(r), r, on.Email, key)
+			got, err := tryWays(t.dctx(r), r, on.Email, key)
 			if err != nil {
 				return driverFailed(rep, "try the act "+otherWay, err)
 			}
-			if got == OtherWorked {
-				return t.fail(rep, "%s, with the switch %s off for the %s %s, the driver's try %s still worked: going off leaves no way in the application offers, a feed client's password, an application password or a key included, and the connector names the ways in that it closes (spec/obligations.md, \"A switch entry\")", when, key, kind, r.Id, otherWay)
-			}
-			if got == OtherNone {
+			if len(got) == 0 {
 				return t.fail(rep, "the driver answered none to its try %s with the switch %s off for the %s %s, after it opened one while the switch was on", otherWay, key, kind, r.Id)
+			}
+			if !slices.Equal(wayNames(got), wayNames(waysOn)) {
+				return t.fail(rep, "the driver's try of the other ways in named %s with the switch %s off for the %s %s and %s while it was on: try-other-access answers for the same ways, under the same names, both times", listNames(got), key, kind, r.Id, listNames(waysOn))
+			}
+			for _, w := range got {
+				if w.Worked {
+					return t.fail(rep, "%s, with the switch %s off for the %s %s, the driver's try %s still worked: going off leaves no way in the application offers, a feed client's password, an application password or a key included, and the connector names the ways in that it closes (spec/obligations.md, \"A switch entry\")", when, key, kind, r.Id, otherWayOf(w))
+				}
 			}
 			return nil
 		}

@@ -60,6 +60,9 @@ type access struct {
 	// which the stub accepts for the act until a switch going off ends it.
 	other      string
 	otherWorks bool
+	// reader is a second such way in, a reading application's password.
+	reader      string
+	readerWorks bool
 }
 
 type entry struct {
@@ -238,7 +241,7 @@ func (s *Stub) records(rec recordJSON) resultJSON {
 				if x.granted {
 					ac.passwordWorks = true
 				} else {
-					ac.sessions, ac.passwordWorks, ac.otherWorks = map[string]bool{}, false, false
+					ac.sessions, ac.passwordWorks, ac.otherWorks, ac.readerWorks = map[string]bool{}, false, false, false
 				}
 			}
 		}
@@ -308,7 +311,7 @@ func (s *Stub) forget(r recipientJSON) {
 		// email address, and nobody signs in to it.
 		acc.email = ""
 		for _, ac := range acc.access {
-			ac.sessions, ac.passwordWorks, ac.otherWorks = map[string]bool{}, false, false
+			ac.sessions, ac.passwordWorks, ac.otherWorks, ac.readerWorks = map[string]bool{}, false, false, false
 		}
 	} else {
 		// An account the stub did not make is the person's own again: the lock a switch going
@@ -423,6 +426,10 @@ func (s *Stub) OpenAccess(kind, id, email, key string) (secret, session string, 
 		ac.other = token("feed")
 	}
 	ac.otherWorks = true
+	if ac.reader == "" {
+		ac.reader = token("reader")
+	}
+	ac.readerWorks = true
 	session = token("session")
 	ac.sessions[session] = true
 	return ac.secret, session, true
@@ -457,6 +464,18 @@ func (s *Stub) ActWithOther(accountID, key string) (worked bool, issued bool) {
 		return false, false
 	}
 	return acc.access[key].otherWorks, true
+}
+
+// ActWithReader does the act the switch allows with the reading application's password, as
+// ActWithOther does with the feed client's.
+func (s *Stub) ActWithReader(accountID, key string) (worked bool, issued bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	acc := s.byID(accountID)
+	if acc == nil || acc.access[key] == nil || acc.access[key].reader == "" {
+		return false, false
+	}
+	return acc.access[key].readerWorks, true
 }
 
 // Act does the act the switch allows, with a session the stub issued and has not ended, for

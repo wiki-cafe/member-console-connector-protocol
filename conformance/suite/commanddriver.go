@@ -533,16 +533,25 @@ func (d *commandDriver) TrySignIn(ctx context.Context, r *v0_1.Recipient, email,
 	return false, fmt.Errorf("the case could not be run: the driver program printed %d bytes on %d lines for try-sign-in, which asks for one line, yes or no", len(out), lines)
 }
 
-// TryOtherAccess asks the program to try the act the key allows with the other way in it
-// kept, and reads one line: yes, no or none.
+// TryOtherAccess asks the program as TryOtherWays does, and answers for all the ways at once.
 func (d *commandDriver) TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	ways, err := d.TryOtherWays(ctx, r, email, key)
+	if err != nil {
+		return "", err
+	}
+	return oneAnswer(ways), nil
+}
+
+// TryOtherWays asks the program to try the act the key allows with each other way in it kept,
+// and reads yes, no or none on one line, or one line for each way with its name and yes or no.
+func (d *commandDriver) TryOtherWays(ctx context.Context, r *v0_1.Recipient, email, key string) ([]OtherWay, error) {
 	out, err := d.callAbout(ctx, "try-other-access", r, email, key)
 	if err != nil {
-		return "", cannotRun(err)
+		return nil, cannotRun(err)
 	}
-	switch got := strings.TrimSuffix(strings.TrimSuffix(out, "\n"), "\r"); got {
-	case OtherWorked, OtherRefused, OtherNone:
-		return got, nil
+	text := strings.TrimSuffix(strings.ReplaceAll(out, "\r\n", "\n"), "\n")
+	if ways, ok := parseOtherWays(strings.Split(text, "\n")); ok {
+		return ways, nil
 	}
 	// What the program printed instead may be the credential it kept, so the report says how
 	// much it printed and not what.
@@ -550,7 +559,7 @@ func (d *commandDriver) TryOtherAccess(ctx context.Context, r *v0_1.Recipient, e
 	if out != "" && !strings.HasSuffix(out, "\n") {
 		lines++
 	}
-	return "", fmt.Errorf("the case could not be run: the driver program printed %d bytes on %d lines for try-other-access, which asks for one line, yes, no or none", len(out), lines)
+	return nil, fmt.Errorf("the case could not be run: the driver program printed %d bytes on %d lines for try-other-access, which asks for yes, no or none on one line, or one line for each way in with its name and yes or no", len(out), lines)
 }
 
 // AccountState asks the program what the application holds of the account it noted, and

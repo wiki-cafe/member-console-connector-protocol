@@ -427,17 +427,24 @@ make-admin)
 
 try-other-access)
 	# $1 to $4 are as for open-access. Try the act the switch allows (its own use, as for
-	# try-access) with the other way in that open-access opened and kept: a feed client's
+	# try-access) with each other way in that open-access opened and kept: a feed client's
 	# password, an application password or a key, which is neither the account's own
-	# sign-in nor a session. Print one line and nothing else: yes when it did the act, no
-	# when the application refused, none when the application issues no such way in
-	# through the key. Print a secret nowhere. A server error, a timeout or a throttled
-	# sign-in is no answer: exit 3. The suite asks while the switch is on, where it must
-	# not say no, and after the record that turns it off and after the connector lost its
-	# store, where it must say no, since a switch going off closes every way in the
-	# application offers (spec/obligations.md, "A switch entry"), a feed client's
-	# password included, and a connector names the ways in that it closes. A driver that
-	# says none while the switch is on leaves the check out, so say none only where the
+	# sign-in nor a session. Print one line for each, its name and then yes when it did the
+	# act or no when the application refused, and nothing else:
+	#     feed client password yes
+	#     API key no
+	# A name is up to 40 letters, digits, spaces, hyphens and underscores, begins with a
+	# letter or a digit, holds no secret, and names one way: the report lists the names, and a
+	# way the connector's documentation names that you opened none of shows by its absence.
+	# Where the application issues one way, a lone yes or no is that way with no name. Print
+	# the one line none when the application issues no such way in through the key. Print a
+	# secret nowhere. A server error, a timeout or a throttled sign-in is no answer: exit 3.
+	# The suite asks while the switch is on, where no way may say no, and after the record
+	# that turns it off and after the connector lost its store, where every way must say no,
+	# since a switch going off closes every way in the application offers (spec/obligations.md,
+	# "A switch entry"), a feed client's password included, and a connector names the ways in
+	# that it closes. It answers for the same ways, under the same names, every time. A driver
+	# that says none while the switch is on leaves the check out, so say none only where the
 	# application issues no such way in.
 	not_written try-other-access
 	;;

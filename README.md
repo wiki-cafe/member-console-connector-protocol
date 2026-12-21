@@ -205,11 +205,13 @@ With `--report FILE`, the program writes the file when the run begins and again 
 every case, replacing it whole each time, and `core` is `incomplete` until the last case
 ends. A run that is killed, or ended by a second signal, leaves a file that lists the
 cases that ended and claims no pass. A case that passed may carry a `note`, in the suite's
-own fixed words and never in the driver's, that names a round or a try it left out and
-why, and which direction the case about a repeat ran: the second round's replacement of the secret after the driver answered `none` to
-`replace-secret`, the try of the other way in after it answered `none` to
+own fixed words but for the names a driver gives the other ways in. It names a round or a
+try the case left out and why: the second round's replacement of the secret after the driver
+answered `none` to `replace-secret`, the try of the other way in after it answered `none` to
 `try-other-access`, and the case of an administrator's account for a kind after `make-admin`
-answered `none` for it. The note changes neither the case's outcome nor `core`. The report
+answered `none` for it. It also says which direction the case about a repeat ran, and lists
+the other ways in the access case tried. The note changes neither the case's outcome nor
+`core`. The report
 also names when the run ended (`ended_at`, RFC 3339 in UTC) and, for a suite built without
 a release (`development`), the revision it was built from (`revision`) and whether the
 tree held changes (`revision_modified`), when the build recorded them. `go build` in a
@@ -380,11 +382,13 @@ program answer in place of a person. The requests are:
   Say for each whether it worked; a server error, a timeout or a throttled sign-in is not
   an answer, and the driver exits 3 for it, not "no". Both must fail once the switch is
   off, and both must work while it is on, or a failure afterwards proves nothing. Try, as
-  well, the other way in you opened, a feed client's password for example, with the
-  credential and the sign-in: it must work while the switch is on, and fail once the
+  well, each other way in you opened, a feed client's password for example, with the
+  credential and the sign-in: each must work while the switch is on, and fail once the
   switch is off, since a connector names the ways in that it closes and a switch going off
-  closes every one the application offers. Say `none` while the switch is on when the
-  application issues no such way in, and the try is left out. Then the connector loses its
+  closes every one the application offers. Answer for each way by name, the same names
+  both times, and the report lists them; an answer of `yes` or `no` alone is one way with no
+  name. Say `none` while the switch is on when the application issues no such way in, and
+  the try is left out. Then the connector loses its
   store and is paired again, as in the request to restart it with its store deleted, and
   the suite waits until the connector has read every record of the connection. Try the
   other way in, and sign in anew with the same secret, once more: both must still fail,
@@ -600,7 +604,7 @@ verbs and their values are:
 | `claim-identity` | `KIND ID EMAIL KEY` | make, as the administrator makes any account, an account for the stranger `ID`, to whom the suite sends no record, with the switch `KEY` off, open access on it as `open-access` does, and then, signed in as that account and never as the administrator, set to `EMAIL`, a member's address, every field the holder can set without answering a message (a username, a display name, an address added without confirming it, a provider identity); print `claimed`, or `none` where the application has no such field |
 | `count-held` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | print how many things the application holds for the recipient under `KEY`, the accounts, instances or objects the key made, on or off |
 | `open-access` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | while the switch `KEY` is on for the recipient, open the account's own sign-in the way the connector's documentation says the person gets it (where that is the administrator setting the first password, set it as the administrator does), and keep the secret and a credential in use |
-| `try-other-access` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | try the act `KEY` allows with the other way in `open-access` kept, a feed client's password, an application password or a key, which is neither the account's own sign-in nor a session; print `yes`, `no`, or `none` when the application issues no such way in |
+| `try-other-access` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | try the act `KEY` allows with each other way in `open-access` kept, a feed client's password, an application password or a key, which is neither the account's own sign-in nor a session; print one line for each with its name and `yes` or `no`, or a lone `yes` or `no` for one way with no name, or `none` when the application issues no such way in |
 | `replace-secret` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | while the switch `KEY` is off for the recipient, replace the account's own secret that `open-access` opened, as the application's administrator or the person replaces it (a new password, or the account bound to another identity at your provider), write what that act writes and nothing else, and keep the new secret as the account's own in place of the old one; print `done`, or `none` when no act of the administrator or the person gives the account a secret the application then accepts at sign-in |
 | `make-admin` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | while the switch `KEY` is on for the recipient, give the account `open-access` opened the role or group of an administrator of the application, the kind that can change the connector's own credentials or the application's permission settings beyond what the holder's own workspaces hold, the way an administrator of the application gives it by hand; end no sign-in, session, token, key or application password of the account; print `made`, or `none` when the application has no such role or the recipient's account cannot hold it |
 | `account-state` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | print `gone`, `identified` or `anonymous` for the account `open-access` noted, found by the application's own identifier of it and not by `EMAIL` |
@@ -692,7 +696,11 @@ when the application issues no way to act through the key, which fails the case.
 `replace-secret` replaces the secret in that file and prints `done`, or prints `none` and
 changes nothing when no act of the administrator or the person gives the account a secret
 the application accepts at sign-in. `try-other-access`
-makes the same request with the other way in, and prints `yes`, `no` or `none`.
+makes the same request with each other way in, and prints one line for each, such as
+`feed client password yes`: a name of up to 40 letters, digits, spaces, hyphens and
+underscores, then `yes` or `no`. A lone `yes` or `no` is one way with no name, and `none`
+says there is no such way. A driver written in Go offers `suite.OtherWaysChecker` to name
+them, or `suite.OtherAccessChecker` for one.
 `try-access` makes the recipient's own request, with the credential (`kept`) or after a
 fresh sign-in with the account's own secret (`fresh`), and prints one line, `yes` when the
 application did the act and `no` when it refused, and nothing else; it never reads the

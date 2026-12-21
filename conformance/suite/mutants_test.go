@@ -267,6 +267,11 @@ var mutantRows = []mutantRow{
 		push: []string{"connector-obligations/repeat-carried-out-again-restores-the-record"},
 	},
 	{
+		// The reference connector's driver names both of its other ways in.
+		name: "leaves one named way in open", faults: fixture.Faults{LeavesOneNamedWayOpen: true}, groups: true,
+		push: []string{"connector-obligations/switch-off-ends-the-recipients-access"},
+	},
+	{
 		name: "reads every limit as 0", faults: fixture.Faults{ReadsEveryLimitAsZero: true}, groups: true,
 		// The records of the vectors with a limit above 0 read it as 0, so the reported limit
 		// differs, and a recipient given a limit first holds nothing and is not linked. After

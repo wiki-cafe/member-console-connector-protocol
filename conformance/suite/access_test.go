@@ -450,7 +450,7 @@ func TestADriverThatReplacesNoSecretPassesTheAccessCaseWithANote(t *testing.T) {
 					t.Errorf("%+v: the note is %q", faults, res.Note)
 				}
 			}
-			if res := runCaseWith(t, tr, accessCase, fixture.Faults{}, nil); res.Outcome != Passed || res.Note != "" {
+			if res := runCaseWith(t, tr, accessCase, fixture.Faults{}, nil); res.Outcome != Passed || strings.Contains(res.Note, "secret was not") {
 				t.Errorf("a driver that replaces the secret: %s: %q: %s", res.Outcome, res.Note, res.Message)
 			}
 		})
@@ -502,21 +502,21 @@ type (
 	}
 )
 
-func (otherNone) TryOtherAccess(context.Context, *v0_1.Recipient, string, string) (string, error) {
-	return OtherNone, nil
+func (otherNone) TryOtherWays(context.Context, *v0_1.Recipient, string, string) ([]OtherWay, error) {
+	return nil, nil
 }
-func (otherNeverWorks) TryOtherAccess(context.Context, *v0_1.Recipient, string, string) (string, error) {
-	return OtherRefused, nil
+func (otherNeverWorks) TryOtherWays(context.Context, *v0_1.Recipient, string, string) ([]OtherWay, error) {
+	return []OtherWay{{}}, nil
 }
 
-// TryOtherAccess works once and then says the application issues none, which is no answer
+// TryOtherWays works once and then says the application issues none, which is no answer
 // to a way in that was opened.
-func (d *otherGoesNone) TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+func (d *otherGoesNone) TryOtherWays(ctx context.Context, r *v0_1.Recipient, email, key string) ([]OtherWay, error) {
 	d.tries++
 	if d.tries == 1 {
-		return d.Connector.TryOtherAccess(ctx, r, email, key)
+		return d.Connector.TryOtherWays(ctx, r, email, key)
 	}
-	return OtherNone, nil
+	return nil, nil
 }
 
 // A driver whose application issues no other way in leaves that try out, and passes a
@@ -553,4 +553,58 @@ type withoutOtherAccess struct {
 	AccessChecker
 	HeldCounter
 	SecretReplacer
+}
+
+// renamedWays is a driver whose ways in are named otherwise once the switch is off.
+type renamedWays struct {
+	*fixture.Connector
+	tries int
+}
+
+func (d *renamedWays) TryOtherWays(ctx context.Context, r *v0_1.Recipient, email, key string) ([]OtherWay, error) {
+	ways, err := d.Connector.TryOtherWays(ctx, r, email, key)
+	if d.tries++; d.tries > 1 && err == nil {
+		ways = ways[:1]
+	}
+	return ways, err
+}
+
+// bareOtherWay offers TryOtherAccess and not TryOtherWays, as a driver written before the
+// second did.
+type bareOtherWay struct {
+	Driver
+	AccessChecker
+	HeldCounter
+	OtherAccessChecker
+	SecretReplacer
+}
+
+// The access case requires every named way to work while the switch is on and none while it
+// is off, under the same names both times, and its note lists them. A bare answer is one way
+// with no name.
+func TestEveryNamedOtherWayInIsHeldToTheSwitch(t *testing.T) {
+	for _, tr := range []string{Push, Pull} {
+		t.Run(tr, func(t *testing.T) {
+			t.Parallel()
+			res := runCaseWith(t, tr, accessCase, fixture.Faults{}, nil)
+			if res.Outcome != Passed || !strings.Contains(res.Note, "the other ways in tried: feed client password, reader password.") {
+				t.Errorf("%s: %q: %s", res.Outcome, res.Note, res.Message)
+			}
+			res = runCaseWith(t, tr, accessCase, fixture.Faults{LeavesOneNamedWayOpen: true}, nil)
+			if res.Outcome != Failed || !strings.Contains(res.Message, `named "reader password" still worked`) {
+				t.Errorf("one way left open: %s: %s", res.Outcome, res.Message)
+			}
+			res = runCaseWith(t, tr, accessCase, fixture.Faults{}, func(c *fixture.Connector) Driver { return &renamedWays{Connector: c} })
+			if res.Outcome != Failed || !strings.Contains(res.Message, "under the same names") {
+				t.Errorf("other names: %s: %s", res.Outcome, res.Message)
+			}
+			bare := func(c *fixture.Connector) Driver {
+				return bareOtherWay{Driver: c, AccessChecker: c, HeldCounter: c, OtherAccessChecker: c, SecretReplacer: c}
+			}
+			res = runCaseWith(t, tr, accessCase, fixture.Faults{}, bare)
+			if res.Outcome != Passed || strings.Contains(res.Note, "ways in tried") {
+				t.Errorf("a bare answer: %s: %q: %s", res.Outcome, res.Note, res.Message)
+			}
+		})
+	}
 }

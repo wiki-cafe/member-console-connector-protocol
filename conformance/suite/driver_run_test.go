@@ -167,9 +167,11 @@ func (c *controlled) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			ans.Out = map[bool]string{true: "yes\n", false: "no\n"}[worked]
 		}
 	case "try-other-access":
-		var got string
-		if got, err = c.conn.TryOtherAccess(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3]); err == nil {
-			ans.Out = got + "\n"
+		var ways []OtherWay
+		if ways, err = c.conn.TryOtherWays(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3]); err == nil {
+			for _, w := range ways {
+				ans.Out += w.Name + " " + map[bool]string{true: "yes", false: "no"}[w.Worked] + "\n"
+			}
 		}
 	case "account-state":
 		var state string

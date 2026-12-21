@@ -1038,6 +1038,40 @@ func (x copyingAsideEveryTime) Carry(ctx context.Context, r *v0_1.Recipient, e d
 	return n, err
 }
 
+// leavingOneNamedWayOpen is an application whose connector closes every way in but the
+// reading application's password when a switch goes off.
+type leavingOneNamedWayOpen struct {
+	applyloop.Application
+	a          *Application
+	connection string
+}
+
+func (l leavingOneNamedWayOpen) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
+	var worked bool
+	way := func() *access {
+		if acc := l.a.accounts[accountKey(l.connection, r)]; acc != nil {
+			return acc.access[e.Key]
+		}
+		return nil
+	}
+	if e.Kind == decode.KindSwitch && !e.Granted {
+		l.a.mu.Lock()
+		if ac := way(); ac != nil {
+			worked = ac.readerWorks
+		}
+		l.a.mu.Unlock()
+	}
+	n, err := l.Application.Carry(ctx, r, e)
+	if worked {
+		l.a.mu.Lock()
+		if ac := way(); ac != nil {
+			ac.readerWorks = true
+		}
+		l.a.mu.Unlock()
+	}
+	return n, err
+}
+
 // keepingTheFeedClientPassword is an application whose connector ends the person's sign-in
 // and sessions when a switch goes off and leaves a feed client's password working, as one
 // does that thinks the password no way in.
@@ -1374,7 +1408,7 @@ func (m byMarks) Read(ctx context.Context, r *v0_1.Recipient, keys []applyloop.K
 			continue
 		}
 		password, feed := strings.HasPrefix(ac.secret, prefix), strings.HasPrefix(ac.other, prefix)
-		closed := password && (feed || ac.other == "" || !ac.otherWorks)
+		closed := password && (feed || ac.other == "" || !ac.otherWorks) && !ac.readerWorks
 		if m.oneIsEnough {
 			closed = password || feed
 		}

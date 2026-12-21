@@ -68,9 +68,10 @@ type Result struct {
 	// the run; a case skipped for a class the manifest does not declare names it in Class
 	// and carries no message, unless the console holds no manifest, when the message says so.
 	Message string `json:"message,omitempty"`
-	// Note is set on a case that passed and left a round or a try out, in the suite's own words
-	// and never in the driver's: it names what was left out and why. It changes neither the
-	// outcome nor the core's result.
+	// Note is set on a case that passed, in the suite's own words but for the names a driver gives
+	// the other ways in: it names what was left out and why, which direction the case about a
+	// repeat ran and which ways in were tried. It changes neither the outcome nor the core's
+	// result.
 	Note string `json:"note,omitempty"`
 	// MessageSent and AnswerReceived are the exchange of a failed case, as bytes sent
 	// and received.
