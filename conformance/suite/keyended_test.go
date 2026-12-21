@@ -412,3 +412,29 @@ func TestAConnectorThatReadsNothingAfterAPairingWithItsStoreKeptPassesTheFullRea
 		}
 	}
 }
+
+// A push connector that reads every record only after a lost store, and when it is paired again
+// with its store kept announces, as every pairing does, and reads nothing, as the specification
+// allows, passes the case of a refused page of the full read: the case loses the connector's
+// store before it refuses the page.
+func TestAConnectorThatReadsNothingAfterAPairingWithItsStoreKeptPassesTheRefusedPageCase(t *testing.T) {
+	res := runCaseWith(t, Push, refusedFullReadCase, fixture.Faults{}, nil, func(o *fixture.Options) { o.ReadsOnlyAfterALostStore = true })
+	if res.Outcome != Passed {
+		t.Fatalf("%s: %s", res.Outcome, res.Message)
+	}
+}
+
+// A push connector that carries the records of a page out slowly, after the last page is served and
+// with nothing sent to the console meanwhile, passes the case of a refused page of the full read: the
+// read-back lists every record once the connector has carried it out, and the case waits for that.
+func TestASlowConnectorCarriesItsRecordsOutAfterTheLastPageOfTheRefusedPageCase(t *testing.T) {
+	for _, slow := range []time.Duration{time.Second, 3 * time.Second} {
+		t.Run(slow.String(), func(t *testing.T) {
+			t.Parallel()
+			res := runCaseWith(t, Push, refusedFullReadCase, fixture.Faults{}, nil, func(o *fixture.Options) { o.SlowPages = slow })
+			if res.Outcome != Passed {
+				t.Fatalf("%s: %s", res.Outcome, res.Message)
+			}
+		})
+	}
+}

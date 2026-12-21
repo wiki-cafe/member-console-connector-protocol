@@ -1713,9 +1713,18 @@ func refusedAnnouncement(t *T) error {
 	}())
 }
 
-// refusedFullReadPage makes the connector read every record in two pages, with its store
-// kept, and refuses the second page the times of refusals: under pull the feed answers
-// position_lost, and under push the connector is paired again.
+// refusedFullReadPage makes the connector read every record in two pages and refuses the
+// second page the times of refusals. Under pull the feed answers position_lost, which asks for
+// a full read with the store kept, and the case checks the connector kept its store. Under push
+// a pairing again with the store kept asks for no read, and only a lost store does
+// (spec/transports.md, "The paged full read"), so that the connector loses its store and is
+// paired again. The store is then gone and the case checks what it is for, that the refused
+// page is sent again and that the read it belongs to then ends with the records carried out: once
+// the read has served its last page the read-back lists every recipient the console holds, within
+// the time a refused request is waited for, as a connector that carries its records out after the
+// last page, slowly or all at once, does, and a connector that gave the read up does not. The
+// case asks that each recipient is listed and not at what generation, so that the application's
+// refusal of an entry fails nothing here.
 func refusedFullReadPage(t *T) error {
 	if err := bookRecipients(t, 1); err != nil {
 		return err
@@ -1734,6 +1743,7 @@ func refusedFullReadPage(t *T) error {
 	defer restore()
 	return afterRefusals(t, func() error {
 		n := t.Console.EventCount()
+		ended := t.Console.FullReadsEnded()
 		base := Script{}
 		if t.Config.Transport == Pull {
 			base.FeedLost = 1
@@ -1741,7 +1751,7 @@ func refusedFullReadPage(t *T) error {
 		target, stop := refuseRequest(t, base, v0_1.PathRecords, 2)
 		defer stop()
 		if t.Config.Transport == Push {
-			if err := rePair(t); err != nil {
+			if _, err := readAgain(t); err != nil {
 				return err
 			}
 		}
@@ -1753,8 +1763,25 @@ func refusedFullReadPage(t *T) error {
 			return &Failure{Message: "the request of the full read the console refused is not its second page", Sent: attempts()[0].Body}
 		}
 		stop()
+		if t.Config.Transport == Push {
+			return readEndedWithTheRecords(t, ended)
+		}
 		return storeKept(t, rec)
 	}())
+}
+
+// readEndedWithTheRecords checks that the full read the refused page belonged to, the one after
+// the full reads that had ended, served its last page and that the connector then carries every
+// record out, as readEveryRecord waits for it: a connector that gave the read up after the
+// refusals carried out none of the records it had not reached.
+func readEndedWithTheRecords(t *T, ended int) error {
+	if !t.Console.AwaitFullReadsEnded(t.Ctx, 30*time.Second, ended+1) {
+		if t.Ctx.Err() != nil {
+			return t.Ctx.Err()
+		}
+		return fmt.Errorf("the connector did not read every record to the last page within 30 seconds of sending the page the console refused again")
+	}
+	return readEveryRecord(t)
 }
 
 // refusedFeedPoll refuses a pull connector's next poll of the feed the times of refusals.
