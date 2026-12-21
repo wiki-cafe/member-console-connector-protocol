@@ -46,14 +46,15 @@ the specification reserves for tests, a person and a workspace (`spec/reservatio
 carried out in the sidecar's own store and never posted. The sidecar never asks for an
 optional class the manifest does not declare.
 
-`spec/obligations.md`, "What `applied` covers, and the other answers", says when the
-code may answer `applied` and when it gives each other answer. A record that turns a
-switch off must end what the recipient holds through it and leave no other way in, an
-administrator's account excepted (`spec/obligations.md`, "An administrator's account, and
-the connector's own"), and one that turns it on again must give the recipient's own
-sign-in back without an administrator ("A switch entry"); the conformance suite tries both. The code's own documentation names
-the ways in it closes, and the code refuses to start where it can tell that one it cannot
-close is turned on.
+`spec/obligations.md`, "What `applied` covers, and the other answers", says when the code
+may answer `applied` and when it gives each other answer. A record that turns a switch off
+must end what the recipient holds through it and leave no other way in; for an
+administrator's account, the code leaves an entry whose carrying out would end a way in, and
+a switch whose going off ends no way in still goes off (`spec/obligations.md`, "An
+administrator's account, and the connector's own"). A record that turns it on again must
+give the recipient's own sign-in back without an administrator ("A switch entry"); the
+conformance suite tries both. The code's own documentation names the ways in it closes, and
+the code refuses to start where it can tell that one it cannot close is turned on.
 
 The local interface listens on `127.0.0.1` and `::1` only. `--listen` and `--connector`
 refuse any address that is not a loopback address.
@@ -169,11 +170,15 @@ included, and for no other key.
 ```
 
 A record whose entries the code did not all carry out is answered `failed`, with the counts
-the application holds in `entitlements` where the code can read them. A request that was
-sent counts as handed to the code, whatever came back: an HTTP status other than 200, a body
-that does not read, an outcome the code may not give, or no answer within the time. The
-sidecar then answers the console `failed`, and a record with an older generation that
-arrives next is answered `stale`.
+the application holds in `entitlements` where the code can read them. For an administrator's
+account, the code leaves an entry whose carrying out would end a way in, mark a secret or
+delete the account, carries out the record's other entries and answers `failed`, and the
+link and its note stay; a switch whose going off ends no way in, such as a group's
+membership, still goes off (`spec/obligations.md`, "An administrator's account, and the
+connector's own"). A request that was sent counts as handed to the code, whatever came back:
+an HTTP status other than 200, a body that does not read, an outcome the code may not give,
+or no answer within the time. The sidecar then answers the console `failed`, and a record
+with an older generation that arrives next is answered `stale`.
 
 ### `POST /counts`
 
@@ -207,15 +212,27 @@ application.
 ### `POST /forget`
 
 The body is a `Forget` (`operations.proto`) with the `recipient` alone, a person or a
-workspace. The answer is a `ForgetResult` whose `outcome` is `"forgotten"`, written once
-the code has done what the manifest's `on_forget` value requires
-(`spec/obligations.md`, "A forget, and what each side keeps"). Any other answer, and any
-error, leaves the forget unanswered and the console sends it again, so the code carries
-it out again each time. After a lost store the code finds the recipient's accounts by the
-identifier a mark names (`spec/obligations.md`, "A switch entry") and carries the forget out
-on them. It answers `forgotten` for a recipient it finds in no link and no mark, as for one it
-never held, though an account it can no longer name stays in the application until someone
-deletes it there.
+workspace. The answer is a `ForgetResult` whose `outcome` is `"forgotten"`, written once the
+code has done what the manifest's `on_forget` value requires (`spec/obligations.md`, "A
+forget, and what each side keeps"). Any other answer, and any error, leaves the forget
+unanswered and the console sends it again, so the code carries it out again each time. For
+an administrator's account the connection made or an operator gave it, the code answers each
+forget with anything but `forgotten`, an HTTP 503 for one, until the role is gone or the
+account is deleted, and never holds the request open, which runs into the limits above; it
+then carries out the value and answers `forgotten`. For an administrator's account that is
+the person's own, the code leaves anything the connection gave whose end would close a way
+in, such as a seat that sign-in requires, carries out the rest, and answers anything but
+`forgotten` until a person has taken the role off the account, ended that thing or deleted
+the account; it then ends what it left and answers `forgotten`. Until then the code keeps in
+its own store the link and the note of who made the account, and does not delete the link on
+the first `/forget`, so that the forget finds the account once the role is gone. The value
+is still carried out on the recipient's other accounts (`spec/obligations.md`, "A forget,
+and what each side keeps", and "An administrator's account, and the connector's own"). After
+a lost store the code finds the recipient's accounts by the identifier a mark names
+(`spec/obligations.md`, "A switch entry") and carries the forget out on them. It answers
+`forgotten` for a recipient it finds in no link and no mark, as for one it never held,
+though an account it can no longer name stays in the application until someone deletes it
+there.
 
 <!-- example: forget-request -->
 ```json
@@ -288,10 +305,31 @@ specification rules about that link:
   recipient"); a record that holds something links the account again.
 - The code takes no account out because no record covers it, except one an operator named
   in a confirmed request, and never an administrator's account or an account its
-  credentials belong to (`spec/obligations.md`, "An administrator's account, and the
-  connector's own"). That holds before and after a lost store alike.
-- A link ends with a forget, when the application no longer has the account, when an
-  operator ends or moves it, or when a lost store takes a link the code kept nowhere else.
+  credentials belong to (`spec/obligations.md`, "Linking an account to a recipient", and
+  "An administrator's account, and the connector's own"). That holds before and after a
+  lost store alike.
+- A record whose recipient's identity resolves to the account the code's own credentials
+  belong to is answered `unlinked`: the code links no recipient to that account and ends any
+  link it holds to it, and no record or forget changes anything of that account
+  (`spec/obligations.md`, "An administrator's account, and the connector's own").
+- An administrator's account is one that holds a role or group of the kind no key gives:
+  one that can change the code's own credentials, or the application's permission settings
+  beyond what the holder's own workspaces hold (`spec/obligations.md`, "An administrator's
+  account, and the connector's own").
+- The code reads an account's roles and groups from the application each time it carries
+  out a record, a full read or a forget for it, counts an account whose roles it cannot read
+  as an administrator's, and names the roles and groups it counts in its own documentation
+  (`spec/obligations.md`, "An administrator's account, and the connector's own").
+- Until the code has carried out the value on an administrator's account, it keeps the
+  link and the note of who made the account in its own store, and the account stays linked
+  to the forgotten identifier: a record whose recipient's identity resolves to it is
+  answered `linked_elsewhere`. The sidecar keeps only the identifier (`spec/obligations.md`,
+  "A forget, and what each side keeps", and "An administrator's account, and the
+  connector's own").
+- A link ends with a forget (other than one to an administrator's account the forget still
+  waits on), when the application no longer has the account, when an operator ends or moves it,
+  when the code's own credentials belong to the account, or when a lost store takes a link
+  the code kept nowhere else.
 
 ## Flags
 
