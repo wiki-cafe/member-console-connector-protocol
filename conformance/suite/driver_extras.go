@@ -145,18 +145,20 @@ type OtherAccessChecker interface {
 	TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email, key string) (map[string]bool, error)
 }
 
-// AccountRenamer is what a Driver offers when it can rename an account in the application, as
-// its holder or an administrator does: a link is to one account and not to a name
-// (spec/obligations.md, "Linking an account to a recipient"), and only a rename, with another
-// account taking the old name, shows a connector that looks the name up again. A Driver that
-// does not offer it fails the case, naming the request `rename-account`.
+// AccountRenamer is what a Driver offers when it can rename an account in the application as
+// its holder renames it: a link is to one account and not to a name (spec/obligations.md,
+// "Linking an account to a recipient"), and only a holder's rename, with another account taking
+// the old name, shows a connector that looks the name up again. A name that only an
+// administrator changes may keep a link, so that an administrator's rename shows nothing. A
+// Driver that does not offer it fails the case, naming the request `rename-account`.
 type AccountRenamer interface {
 	// RenameAccount gives the account OpenAccess opened access on for the recipient under key,
 	// found by the application's own identifier of it, the name given (its username or login
-	// name, of lowercase letters and digits where the suite supplies it), writing what that act
-	// writes and nothing else, and returns the name the account had before, or RenameNone,
-	// having changed nothing, where no act of the holder or an administrator gives the account
-	// that name. email is as for CountHeld.
+	// name, of lowercase letters and digits where the suite supplies it), as its holder renames
+	// it: the driver may write, as the administrator, what that act writes and nothing else. It
+	// returns the name the account had before, or RenameNone, having changed nothing, where the
+	// holder cannot give it that name, as where only an administrator renames an account and a
+	// connector may keep its link by the name. email is as for CountHeld.
 	RenameAccount(ctx context.Context, r *v0_1.Recipient, email, key, name string) (string, error)
 }
 
@@ -334,7 +336,7 @@ var (
 	errNoGiver          = errors.New("the case could not be run: the driver cannot answer the request give-account, which gives an account to a recipient the way the connector's documentation says an operator gives one")
 	errNoClaimer        = errors.New("the case could not be run: the driver cannot answer the request claim-identity, which sets, as a stranger signed in to an account of their own, every field the holder can set without answering a message to the address of a member")
 	errNoAdminMaker     = errors.New("the case could not be run: the driver cannot answer the request make-admin, which gives the account of a recipient the role of an administrator of the application")
-	errNoRenamer        = errors.New("the case could not be run: the driver cannot answer the request rename-account, which renames an account as its holder or an administrator does")
+	errNoRenamer        = errors.New("the case could not be run: the driver cannot answer the request rename-account, which renames an account as its holder renames it")
 	errNoSecretReplacer = errors.New("the case could not be run: the driver cannot answer the request replace-secret, which replaces the account's own secret as the application's administrator or the person replaces it")
 	errNoAccessChecker  = errors.New("the case could not be run: the driver cannot open and try a way to act through a switch")
 	errNoCounter        = errors.New("the case could not be run: the driver cannot say how many things the application holds")
@@ -488,9 +490,9 @@ func (d stdinDriver) ReplaceSecret(ctx context.Context, r *v0_1.Recipient, email
 }
 
 func (d stdinDriver) RenameAccount(ctx context.Context, r *v0_1.Recipient, email, key, name string) (string, error) {
-	prompt := fmt.Sprintf("membcons-conformance: the case %s needs you to rename the account you opened access on for the %s %s%s under the key %s to the name %s, as its holder or an administrator renames an account, writing what that act writes and nothing else\n"+
+	prompt := fmt.Sprintf("membcons-conformance: the case %s needs you to rename the account you opened access on for the %s %s%s under the key %s to the name %s, as its holder renames it (you may write, as the administrator, what that act writes and nothing else)\n"+
 		"(type a line that starts with skip if the application cannot be made to; the case then fails)\n"+
-		"and type the name the account had before, or none if no act of the holder or an administrator gives it that name, then press Enter:\n",
+		"and type the name the account had before, or none, changing nothing, if the holder cannot give it that name, as where only an administrator renames an account and a connector may keep its link by the name, then press Enter:\n",
 		d.caseID, r.Kind, r.Id, withIdentity(email, ctxOIDC(ctx)), key, name)
 	for {
 		line, err := d.readLine(ctx, prompt, false)

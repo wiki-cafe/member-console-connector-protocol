@@ -480,8 +480,8 @@ func (s *Stub) ActWithReader(accountID, key string) (worked bool, issued bool) {
 	return acc.access[key].readerWorks, true
 }
 
-// Rename gives the account the stub's own identifier names another username, as its holder or
-// an administrator does, and returns the one it had.
+// Rename gives the account the stub's own identifier names another username, as its holder
+// does, and returns the one it had.
 func (s *Stub) Rename(accountID, name string) (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

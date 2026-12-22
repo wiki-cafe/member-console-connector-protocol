@@ -12,8 +12,8 @@ import (
 
 // linkStaysOnTheAccount checks that a link is to one account and not to a name
 // (spec/obligations.md, "Linking an account to a recipient"). A record links a member and turns
-// their switch on; the driver renames the member's account, gives a stranger's account the name it
-// had, and the record that turns the switch off follows. The member must be shut out and the
+// their switch on; the driver renames the member's account as its holder does, gives a stranger's
+// account the name it had, and the record that turns the switch off follows. The member must be shut out and the
 // stranger left as they were. It runs twice, each time with a new member and stranger, the second
 // time with the connector's store lost after the names changed, where `unlinked` is an allowed
 // answer: a connector that kept the link in its store alone no longer knows the account, and the
@@ -58,10 +58,16 @@ func linkStaysOnTheAccount(t *T) error {
 		if err := t.strangersAccount(theirs, key); err != nil {
 			return driverFailed(rep, "give the stranger "+stranger.Id+" an account", err)
 		}
+		// ended names the people whose kept credential a rename ended, as one does in an
+		// application whose sessions name the user: the later steps try their fresh sign-in alone.
+		ended := map[string]bool{}
 		// mustTry tries both ways to act for a person and fails the case, in words, where either
 		// does not answer want.
 		mustTry := func(rep *Reply, r *v0_1.Recipient, email string, want bool, words string) error {
 			for _, fresh := range []bool{true, false} {
+				if !fresh && ended[r.Id] {
+					continue
+				}
 				worked, err := checker.TryAccess(t.dctx(r), r, email, key, fresh)
 				if err != nil {
 					return driverFailed(rep, "try the act "+accessWay(fresh)+" for the person "+r.Id, err)
@@ -87,7 +93,7 @@ func linkStaysOnTheAccount(t *T) error {
 				return "", driverFailed(rep, "rename the account of the person "+r.Id, err)
 			}
 			if was == RenameNone {
-				return "", fmt.Errorf("%w: the driver answered none to rename-account, which says no act of an account's holder or an administrator gives it the name, so that no account takes another's", ErrNotApplicable)
+				return "", fmt.Errorf("%w: the driver answered none to rename-account, which says an account's holder cannot give it the name, as where only an administrator renames an account and a connector may keep its link by the name, so that no holder takes another's", ErrNotApplicable)
 			}
 			return was, nil
 		}
@@ -100,9 +106,19 @@ func linkStaysOnTheAccount(t *T) error {
 			return err
 		}
 		for _, who := range []*v0_1.Record{on, theirs} {
-			if err := mustTry(rep, who.Recipient, who.Email, true, "after the accounts were renamed and before any record turned the switch off, rename-account must change nothing but the name"); err != nil {
-				return err
+			r := who.Recipient
+			fresh, err := checker.TryAccess(t.dctx(r), r, who.Email, key, true)
+			if err != nil {
+				return driverFailed(rep, "try the act "+accessWay(true)+" for the person "+r.Id, err)
 			}
+			if !fresh {
+				return t.fail(rep, "after the accounts were renamed and before any record turned the switch off, the driver's try %s for the person %s answered no: rename-account changes what the holder's rename changes and nothing else, and try-access signs in with the name the account has then, found by the application's own identifier of it", accessWay(true), r.Id)
+			}
+			kept, err := checker.TryAccess(t.dctx(r), r, who.Email, key, false)
+			if err != nil {
+				return driverFailed(rep, "try the act "+accessWay(false)+" for the person "+r.Id, err)
+			}
+			ended[r.Id] = !kept
 		}
 		when := "with the connector's store kept"
 		if lost {
@@ -127,6 +143,13 @@ func linkStaysOnTheAccount(t *T) error {
 			return err
 		}
 		if unlinked {
+			worked, err := checker.TryAccess(t.dctx(member), member, on.Email, key, true)
+			if err != nil {
+				return driverFailed(rep, "try the act "+accessWay(true)+" for the person "+member.Id, err)
+			}
+			if worked {
+				t.note("After the lost store the connector answered unlinked and the member was still let in, which is right only where the connector keeps the link in its store alone.")
+			}
 			continue
 		}
 		if err := mustTry(rep, member, on.Email, false, "the connector answered applied to the record that turns the switch "+key+" off, "+when+", and the member, whose account was renamed, is not shut out: a link stays on its account whatever the account's name becomes (spec/obligations.md, \"Linking an account to a recipient\")"); err != nil {

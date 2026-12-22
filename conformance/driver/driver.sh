@@ -437,16 +437,17 @@ rename-account)
 	# $1 to $4 are as for open-access, and $5 is a name the suite supplies, lowercase letters
 	# and digits; the provider identity, ISSUER and SUBJECT, comes after it. Give the account
 	# open-access noted for $1 $2 $4, found by the application's own identifier of it that
-	# open-access kept, the name $5 (its username or login name), the way its holder or an
-	# administrator renames an account: in its settings, its administration or its database.
-	# Write what that act writes and nothing else, and no field of the connector's. Print one
-	# line and nothing else: the name the account had before, exactly as the application holds
-	# it, or none, changing nothing, when no act of the holder or an administrator gives the
-	# account that name, as for an application whose accounts have no name apart from the
-	# address. The case then asks you to give a stranger's account the name the first one had,
-	# through this verb with that name as $5, so that try-access must still sign both in
-	# afterwards, by the identifier and not by the name you noted. After none the case is
-	# skipped. Exit 3 when you cannot rename the account, which fails the case.
+	# open-access kept, the name $5 (its username or login name), as its holder renames it, in
+	# the account's own settings. You may write, as the administrator, what that act writes and
+	# nothing else, and no field of the connector's. Print one line and nothing else: the name
+	# the account had before, exactly as the application holds it, or none, changing nothing,
+	# where the holder cannot give it that name, as where only an administrator renames an
+	# account, and a connector may keep its link by the name, or an account has no name apart
+	# from its address. The case then asks you to give a stranger's account the name the first
+	# one had, through this verb with that name as $5. try-access must still sign both in
+	# afterwards, finding each account by its identifier and signing in with the name it has
+	# then, not the name you noted; a session the rename ends is no failure. After none the case
+	# is skipped. Exit 3 when you cannot rename the account, which fails the case.
 	not_written rename-account
 	;;
 

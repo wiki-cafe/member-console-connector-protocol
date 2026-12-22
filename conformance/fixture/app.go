@@ -464,7 +464,7 @@ func (a *Application) usernameTaken(name string) bool {
 }
 
 // Rename gives the account the application's own identifier names another username, as its
-// holder or an administrator does, and returns the one it had. The application refuses a name
+// holder does, and returns the one it had. The application refuses a name
 // another account holds, unless its usernames need not be unique.
 func (a *Application) Rename(id, name string) (string, error) {
 	a.mu.Lock()

@@ -1206,6 +1206,26 @@ func (i identityOnly) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.
 	return res, err
 }
 
+// linksLost is an application seen by a connector that kept its links in its lost store alone
+// and finds no account it had linked.
+type linksLost struct {
+	applyloop.Application
+	a          *Application
+	since      *linkedSince
+	connection string
+}
+
+func (l linksLost) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
+	if l.a.linked(l.connection, r) && !l.since.has(l.connection, r) {
+		return applyloop.LinkResult{Link: applyloop.Unlinked}, nil
+	}
+	res, err := l.Application.Link(ctx, r, id, entries)
+	if err == nil && res.Link == applyloop.Linked {
+		l.since.note(l.connection, r)
+	}
+	return res, err
+}
+
 // unlinkingAndEnding is an application that answers `unlinked` for a record of a recipient
 // linked before the loss that holds only switches that are off and, though it carries
 // nothing out, turns off the account it finds by the recipient and ends the access it gave.

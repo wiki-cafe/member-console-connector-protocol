@@ -115,6 +115,12 @@ type Options struct {
 	// LeavesWhatIsHeldAlone makes no call to the application for an entry the application holds
 	// already as the record gives it, so that a refusal of its key is not met.
 	LeavesWhatIsHeldAlone bool
+	// LosesItsLinksWithItsStore makes the connector, once it lost its store, find no account it
+	// linked before, by any record: each is answered `unlinked` and changes nothing.
+	LosesItsLinksWithItsStore bool
+	// OnlyAnAdministratorRenames makes the application one whose holders cannot rename their
+	// accounts, so that a connector may keep its link by the name.
+	OnlyAnAdministratorRenames bool
 	// LocksByItsMarks makes the connector lock the feed client's password by its own mark in
 	// the field too, as it locks the person's password, where the reference connector ends it.
 	LocksByItsMarks bool
@@ -1259,14 +1265,17 @@ func (c *Connector) TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email
 	}, nil
 }
 
-// RenameAccount gives the account OpenAccess noted the name, as its holder or an administrator
-// does, and returns the name it had.
+// RenameAccount gives the account OpenAccess noted the name, as its holder renames it, and
+// returns the name it had, or none where only an administrator renames an account.
 func (c *Connector) RenameAccount(ctx context.Context, r *v0_1.Recipient, email, key, name string) (string, error) {
 	c.mu.Lock()
 	k, ok := c.kept[keptKey(r, key)]
 	c.mu.Unlock()
 	if !ok {
 		return "", errors.New("the driver holds no access opened for the recipient under the key")
+	}
+	if c.opts.OnlyAnAdministratorRenames {
+		return "none", nil
 	}
 	return c.app.Rename(k.accountID, name)
 }
@@ -2109,6 +2118,9 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	}
 	if (c.opts.KeepsTheLinkOnlyInItsStore || c.opts.KeepsItsNotesOnlyInItsStore || c.opts.Faults.KeepsTheLockOfASwitchThatIsOffInItsStore) && lost {
 		app = identityOnly{Application: app, since: since, connection: connection}
+	}
+	if c.opts.LosesItsLinksWithItsStore && lost {
+		app = linksLost{Application: app, a: c.app, since: since, connection: connection}
 	}
 	if c.opts.Faults.SwitchesOffTheAccountItAnswersUnlinkedFor && lost {
 		app = unlinkingAndEnding{Application: identityOnly{Application: app, since: since, connection: connection}, a: c.app, since: since, connection: connection}
