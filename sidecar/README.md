@@ -187,10 +187,12 @@ The body is a `ReadBackItem` (`operations.proto`) with the `recipient` and, in
 The sidecar sends no `applied_generation` or `begun_generation` in it.
 The answer is a `ReadBackItem` too, and the code writes only `entitlements`, in the form of
 the answer above without `moved`, which the sidecar drops from a read-back. The code
-reports what the application holds for each key at that moment, read from the application
-and never from a marker, a flag or a copy it keeps itself: an answer that comes from the
-code's own state still says a switch is on after an administrator turned it off in the
-application.
+reports what the application holds for each key at that moment, read from the application,
+the code's own mark or note there included, and never from the code's own store: an answer
+that comes from the code's own state still says a switch is off after an administrator has
+let the person in again. A switch that closes ways in reads off only as
+`spec/obligations.md`, "A switch entry", says: while what the code closes them with is in
+place and every way in its documentation names for the switch is closed.
 
 <!-- example: counts-request -->
 ```json
@@ -223,16 +225,18 @@ then carries out the value and answers `forgotten`. For an administrator's accou
 the person's own, the code leaves anything the connection gave whose end would close a way
 in, such as a seat that sign-in requires, carries out the rest, and answers anything but
 `forgotten` until a person has taken the role off the account, ended that thing or deleted
-the account; it then ends what it left and answers `forgotten`. Until then the code keeps in
-its own store the link and the note of who made the account, and does not delete the link on
-the first `/forget`, so that the forget finds the account once the role is gone. The value
+the account; it then ends what it left and answers `forgotten`. Until then the code keeps
+the link and the note of who made the account, and does not delete the link on the first
+`/forget`, so that the forget finds the account once the role is gone. The value
 is still carried out on the recipient's other accounts (`spec/obligations.md`, "A forget,
 and what each side keeps", and "An administrator's account, and the connector's own"). After
-a lost store the code finds the recipient's accounts by the identifier a mark names
-(`spec/obligations.md`, "A switch entry") and carries the forget out on them. It answers
-`forgotten` for a recipient it finds in no link and no mark, as for one it never held,
-though an account it can no longer name stays in the application until someone deletes it
-there.
+a lost store, or where it cannot tell whether its store was lost, the code finds the
+recipient's accounts by the identifier that a mark, or its note beside a flag, names
+(`spec/obligations.md`, "A switch entry"), or by the identity in the records it has read,
+which it keeps from `/records`, because `/forget` carries none. It carries the forget out on
+them. It answers `forgotten` for a recipient for which it finds no account by any of these,
+as for one it never held, though an account it can no longer name stays in the application
+until someone deletes it there.
 
 <!-- example: forget-request -->
 ```json
@@ -315,27 +319,50 @@ specification rules about that link:
   each item, why the holder cannot set it and any setting this depends on, and the code
   refuses to start where it can tell that setting is off (`spec/obligations.md`, "The field
   an identity is found in").
-- It notes which accounts it made and which an operator gave it, where it keeps the link,
-  and a forget deletes or detaches only those, never an account with no note
+- It keeps a link by a value that only the application, its administrator, its directory
+  or the code can set, change or remove, such as the application's own identifier of the
+  account, never by a name the holder can change. A file of accounts an operator gave
+  holds such a value, and a command that takes another, such as a username, shows the
+  account it found and gives it only once the operator confirms (`spec/obligations.md`,
+  "Linking an account to a recipient" and "The field an identity is found in"). Where the
+  code cannot read its links, it answers `/records` with `failed`, never `unlinked`, and
+  `/counts` and `/forget` with an HTTP 503.
+- It notes which accounts it made and which an operator gave it, where it keeps the link
+  or, where that place cannot hold the note, in its store, and a forget deletes or detaches
+  only those, never an account with no note
   (`spec/obligations.md`, "Linking an account to a recipient", and `spec/manifest.md`,
   "The forget").
 - It finds each thing it made, and that thing's holder, by the identifiers the console
   sent, kept in the application where the application allows, so that the recipient's
-  identifier written into a field, a note or a label the application keeps beside the account
-  is the link that survives a lost store (`spec/obligations.md`, "The store, and a loss of
-  it"; `spec/pairing.md`, "The identifiers a connector keeps for good").
+  identifier written into a field, a note or a label the application keeps beside the
+  account, one that only the application's administrator, its directory or the code can
+  set, change or remove, is the link that survives a lost store (`spec/obligations.md`,
+  "The store, and a loss of it"; `spec/pairing.md`, "The identifiers a connector keeps
+  for good").
+- It makes an account only where the application has such a place, for the recipient's
+  identifier or the person's provider identity. An email address does not serve, and a
+  table or a file the code made is part of its store, wherever it lies. Without such a
+  place the code makes no account and an operator gives each one: with the link in its
+  own store alone, code that lost the store would make a second account for a person who
+  had renamed the first, and a switch going off would leave the first open
+  (`spec/obligations.md`, "An account a connector makes"). Code that makes accounts
+  links another account only where it can find that one again too, by either value in such
+  a place or by an operator's file that names the account, and otherwise answers
+  `unlinked`.
 - Whatever the application has no place for, the code keeps in a store of its own, which a
   lost store takes with it. The sidecar then reads every record of the connection again and
-  posts each to `/records`, where the code resolves the account by the identity again and
-  makes nothing twice. A link the code kept only there ends with the loss, and a link kept
-  in a place the application offers survives it. For an account the code finds only by the
-  identity, a record of switches that are all off is then answered `unlinked` and the code
-  changes nothing of that account (`spec/obligations.md`, "Linking an account to a
-  recipient"); a record that holds something links the account again where the code finds
-  the account in an allowed field. Where it cannot, the code answers `unlinked`, the account
-  keeps what it held until an operator gives it back to the recipient, a later forget finds
-  nothing of it, and the code's documentation names this consequence (`spec/obligations.md`,
-  "The store, and a loss of it").
+  posts each to `/records`, where the code finds each account again and makes nothing
+  twice. A link the code kept only there ends with the loss, and a link kept in a place the
+  application offers survives it. For an account the code finds only by the identity, a
+  record of switches that are all off is then answered `unlinked` and the code changes
+  nothing of that account (`spec/obligations.md`, "Linking an account to a recipient"); a
+  record that holds something links the account again where the code finds the account in
+  an allowed field. Code that makes no account does not link again, after a loss, an
+  account it finds neither by a mark or a note of its own nor in such a field, whether an
+  operator gave it or the code had found it by the identity: it answers `unlinked`, the
+  account keeps what it held until an operator gives it back to the recipient, a later
+  forget finds nothing of it, and the code's documentation names this consequence
+  (`spec/obligations.md`, "The store, and a loss of it").
 - The code takes no account out because no record covers it, except one an operator named
   in a confirmed request, and never an administrator's account or an account its
   credentials belong to (`spec/obligations.md`, "Linking an account to a recipient", and
@@ -354,7 +381,7 @@ specification rules about that link:
   as an administrator's, and names the roles and groups it counts in its own documentation
   (`spec/obligations.md`, "An administrator's account, and the connector's own").
 - Until the code has carried out the value on an administrator's account, it keeps the link
-  and the note of who made the account in its own store, and the account stays linked to the
+  and the note of who made the account, and the account stays linked to the
   forgotten identifier: a record whose recipient's identity resolves to it, where the code
   finds it in an allowed field, is answered `linked_elsewhere`, and otherwise `unlinked`. A
   new recipient gets an account once the forget is answered, where the application allows
