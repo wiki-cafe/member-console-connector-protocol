@@ -39,17 +39,16 @@ func (d *renameEndsSessions) TryAccess(ctx context.Context, r *v0_1.Recipient, e
 	return d.Connector.TryAccess(ctx, r, email, key, fresh)
 }
 
-// A connector that keeps its link in the application, or only in its store, passes the case of a
-// renamed account, one that looks a username up again fails it, and an application that renames
+// A connector that keeps its link in the application, or, making no account, only in its store,
+// passes the case of a renamed account, one that looks a username up again fails it, and an application that renames
 // no account leaves it out.
 func TestALinkStaysOnItsAccount(t *testing.T) {
-	storeOnly := func(o *fixture.Options) { o.KeepsTheLinkOnlyInItsStore = true }
 	noField := func(o *fixture.Options) { o.FindsNoAccountByIdentity = true }
 	for _, tr := range []string{Push, Pull} {
 		t.Run(tr, func(t *testing.T) {
 			t.Parallel()
 			for name, edits := range map[string][]func(*fixture.Options){
-				"the reference connector": nil, "a link kept in the store alone": {storeOnly}, "no account found by hand": {noField},
+				"the reference connector": nil, "no account made, a link kept in the store alone": {linkOnlyInTheStore}, "no account found by hand": {noField},
 			} {
 				if res := runCaseWith(t, tr, linkStaysCase, fixture.Faults{}, nil, edits...); res.Outcome != Passed {
 					t.Errorf("%s: %s: %s", name, res.Outcome, res.Message)
@@ -78,15 +77,6 @@ func TestALinkStaysOnItsAccount(t *testing.T) {
 			}
 			if res = runCaseWith(t, tr, linkStaysCase, fixture.Faults{LooksTheUsernameUpAgain: true}, endsSessions); res.Outcome != Failed {
 				t.Errorf("a username looked up again, where a rename ends sessions: %s: %s", res.Outcome, res.Message)
-			}
-			// A member still let in after `unlinked` is noted.
-			const stillIn = "right only where the connector keeps the link in its store alone"
-			linksLost := func(o *fixture.Options) { o.LosesItsLinksWithItsStore = true }
-			if res = runCaseWith(t, tr, linkStaysCase, fixture.Faults{}, nil, linksLost); res.Outcome != Passed || !strings.Contains(res.Note, stillIn) {
-				t.Errorf("unlinked with the member let in: %s: %q: %s", res.Outcome, res.Note, res.Message)
-			}
-			if res = runCaseWith(t, tr, linkStaysCase, fixture.Faults{}, nil); strings.Contains(res.Note, stillIn) {
-				t.Errorf("the reference connector: %q", res.Note)
 			}
 		})
 	}

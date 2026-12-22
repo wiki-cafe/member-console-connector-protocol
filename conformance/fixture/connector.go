@@ -115,8 +115,10 @@ type Options struct {
 	// LeavesWhatIsHeldAlone makes no call to the application for an entry the application holds
 	// already as the record gives it, so that a refusal of its key is not met.
 	LeavesWhatIsHeldAlone bool
-	// LosesItsLinksWithItsStore makes the connector, once it lost its store, find no account it
-	// linked before, by any record: each is answered `unlinked` and changes nothing.
+	// LosesItsLinksWithItsStore makes the connector, once it lost its store, find no account an
+	// operator gave that it linked before, by any record: each is answered `unlinked` and changes
+	// nothing, as the specification allows of a connector that makes no account, for an account
+	// it cannot find by the identity.
 	LosesItsLinksWithItsStore bool
 	// OnlyAnAdministratorRenames makes the application one whose holders cannot rename their
 	// accounts, so that a connector may keep its link by the name.
@@ -172,16 +174,20 @@ type Options struct {
 	// account holds, so that the connector makes an account for a member whose address a stranger
 	// set as a username.
 	UsernamesNeedNotBeUnique bool
-	// KeepsItsNotesOnlyInItsStore makes the connector keep its note of which accounts it made,
-	// and its links, only in its store, which a lost store deletes: an account it links again
-	// has no note and counts as the person's own, unless the person was switched off at the
-	// loss and comes back on, which copies the note from the mark into the link.
+	// KeepsItsNotesOnlyInItsStore makes the connector keep its note of which accounts it made
+	// only in its store, which a lost store deletes: an account it links again has no note and
+	// counts as the person's own, unless the person was switched off at the loss and comes back
+	// on, which copies the note from the mark into the link. A connector that makes accounts may
+	// lose the note and not the link, which it keeps in the application; one that keeps
+	// `on_forget` `unlink` makes none and may keep the link in its store too, so that the loss
+	// takes it and only the identity finds the account.
 	KeepsItsNotesOnlyInItsStore bool
 	// KeepsTheLinkOnlyInItsStore makes the connector, once it lost its store, find an
-	// account only by the identity a record carries, as a connector does whose
-	// application has no place for the link: a record that holds only switches that are
-	// off is answered `unlinked` and changes nothing of the account, and a record that
-	// holds something links the account again.
+	// account only by the identity a record carries, as one may that makes no account
+	// (`on_forget` `unlink`): a record that holds only switches that are off is answered
+	// `unlinked` and changes nothing of the account, and a record that holds something links
+	// the account again. The specification forbids it to a connector that makes accounts,
+	// which the cases of a loss see only where the identity no longer finds the account.
 	KeepsTheLinkOnlyInItsStore bool
 	// SlowPages makes the connector wait this long after it received a page of the full read
 	// before it carries out the page's records, as a connector does whose application takes
@@ -215,6 +221,10 @@ type Options struct {
 
 // Faults are rules a connector under test is made to break.
 type Faults struct {
+	// LosesALinkNoOperatorGave keeps the link of an account the connection made, or found by the
+	// identity, only in the store: after a lost store it finds no such account and answers
+	// `unlinked`.
+	LosesALinkNoOperatorGave bool
 	// AnnouncesAgainOnEveryRefusal announces again after a refusal of its manifest whose
 	// problem it cannot correct by itself, which it must show and leave.
 	AnnouncesAgainOnEveryRefusal bool
@@ -2162,11 +2172,14 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	if c.opts.Faults.AppliesHalfARecord {
 		app = lenient{app}
 	}
-	if (c.opts.KeepsTheLinkOnlyInItsStore || c.opts.KeepsItsNotesOnlyInItsStore || c.opts.Faults.KeepsTheLockOfASwitchThatIsOffInItsStore) && lost {
+	if (c.opts.KeepsTheLinkOnlyInItsStore || (c.opts.KeepsItsNotesOnlyInItsStore && m.GetOnForget().GetValue() == decode.OnForgetUnlink) || c.opts.Faults.KeepsTheLockOfASwitchThatIsOffInItsStore) && lost {
 		app = identityOnly{Application: app, since: since, connection: connection}
 	}
 	if c.opts.LosesItsLinksWithItsStore && lost {
 		app = linksLost{Application: app, a: c.app, since: since, connection: connection}
+	}
+	if c.opts.Faults.LosesALinkNoOperatorGave && lost {
+		app = linksLost{Application: app, a: c.app, since: since, connection: connection, others: true}
 	}
 	if c.opts.Faults.SwitchesOffTheAccountItAnswersUnlinkedFor && lost {
 		app = unlinkingAndEnding{Application: identityOnly{Application: app, since: since, connection: connection}, a: c.app, since: since, connection: connection}

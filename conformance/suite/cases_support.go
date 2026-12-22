@@ -352,7 +352,27 @@ func (t *T) giveAccount(rec *v0_1.Record) (string, error) {
 	if !ok || m == nil {
 		return "", errNoGiver
 	}
-	return giver.GiveAccount(WithIdentity(t.Ctx, rec.GetEmail(), rec.GetOidcSubject()), rec.Recipient, rec.GetEmail(), keyMapOf(m).person, rec.GetOidcSubject())
+	got, err := giver.GiveAccount(WithIdentity(t.Ctx, rec.GetEmail(), rec.GetOidcSubject()), rec.Recipient, rec.GetEmail(), keyMapOf(m).person, rec.GetOidcSubject())
+	if err == nil && got == AccountGiven {
+		t.Console.NoteGiven(bookKey(rec.Recipient))
+	}
+	return got, err
+}
+
+// madeAccountsAreFound points, in a case's failure after a lost store, to the rule it rests on.
+const madeAccountsAreFound = "a connector that makes accounts keeps every link where a lost store does not take it, and only one that keeps `on_forget` `unlink` may leave `unlinked` by a loss an account an operator gave (spec/obligations.md, \"An account a connector makes\" and \"The store, and a loss of it\")"
+
+// mayStayUnlinked says whether a connector may answer `unlinked` for the recipient after it
+// loses its store: it keeps `on_forget` `unlink`, so that it makes no account, and an operator
+// gave the recipient's.
+func (t *T) mayStayUnlinked(recipient string) bool {
+	m := t.Console.Manifest()
+	return m != nil && m.GetOnForget().GetValue() == decode.OnForgetUnlink && t.Console.Given(recipient)
+}
+
+// noteGivenUnlinked says in the report that an operator's given account was left `unlinked`.
+func (t *T) noteGivenUnlinked() {
+	t.note("After the lost store the connector answered unlinked for a person whose account an operator gave (give-account), and left the account and what it holds as they were.")
 }
 
 // accountForANewRecipient gives, where the manifest declares `on_forget` `unlink` and the driver

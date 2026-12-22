@@ -213,7 +213,10 @@ that passes says nothing of the rest, among them:
   connector writes beside a flag;
 - the role taken off an administrator's account, a forget that waits for it, and the
   account the connector's credentials belong to;
-- what a connector's documentation says, and when it refuses to start.
+- what a connector's documentation says, and when it refuses to start;
+- a connector that would find the accounts it made by an email address: no case changes the
+  address and loses the store together;
+- a workspace's instance or organisation that its owner can rename.
 
 The first Ctrl-C (SIGINT) or SIGTERM starts no further case: the program reports the case
 in flight and every later case `not_run`, writes the report with `core` `incomplete` and
@@ -233,7 +236,8 @@ off direction, that the repeat was judged by the read-back alone where the new s
 refused though the switch read on, and that the flag was lifted where `lift-flag` did so;
 lists the other ways in the access case tried, or says
 that one was tried which the driver did not name; and says where a connector answered
-`unlinked` after a lost store while the member was still let in. The note changes neither the case's outcome nor
+`unlinked` after a lost store for an account an operator gave, and whether a renamed member
+was still let in then. The note changes neither the case's outcome nor
 `core`. The report
 also names when the run ended (`ended_at`, RFC 3339 in UTC) and, for a suite built without
 a release (`development`), the revision it was built from (`revision`) and whether the
@@ -354,8 +358,11 @@ program answer in place of a person. The requests are:
   (`spec/obligations.md`, "Linking an account to a recipient"): the case renames a member's
   account, gives a stranger's account the old name, and turns the member's switch off, which
   must shut the member out and leave the stranger as they were, with the connector's store
-  kept and again with it lost, where the connector may answer `unlinked`. It is skipped when
-  the manifest declares no switch for a person, or after `none`;
+  kept and again with it lost, where the record that turns the switch on again is sent first
+  and must be answered `applied` for the member's own account. Only a connector that keeps
+  `on_forget` `unlink` may answer `unlinked` after a loss, for an account an operator gave
+  (`spec/obligations.md`, "An account a connector makes"). The case is skipped when the
+  manifest declares no switch for a person, or after `none`;
 - make an account in the application by hand, as its administrator would and never through
   the connector, for a person under the email address the person's record will carry: the
   account that the first switch of the person kind gates, with no record having linked it.
@@ -615,7 +622,12 @@ program answer in place of a person. The requests are:
   `none`, so a driver that leaves `try-sign-in` out fails the case for such a switch: write
   the verb;
 - restart the connector, keeping its key and its store, or restart it with its key, its
-  pairing and its store deleted and the application left as it is;
+  pairing and its store deleted and the application left as it is. A connector that makes
+  accounts keeps every link where this does not delete it, and the cases of a lost store ask
+  for `applied` after it for every recipient; only under `on_forget` `unlink` may a person
+  whose account an operator gave be answered `unlinked`, with the account and its count
+  unchanged and a note in the report (`spec/obligations.md`, "An account a connector
+  makes" and "The store, and a loss of it");
 - under pull, give the connector a pull code.
 
 A request that names a recipient also names the email address the recipient's record
@@ -726,9 +738,11 @@ where it answers `none` for every kind.
 `rename-account` is asked by the case of a renamed account alone, which gives a member's
 account a new name and a stranger's account the old one, then turns the member's switch off,
 and does the same again, with a new member and stranger, with the connector's store lost
-after the names changed. The member must be shut out and the stranger left as they were;
-after the lost store the connector may answer `unlinked`, which the report notes where the
-member is still let in, and the stranger is still left as they were. A session the rename ends
+after the names changed. The member must be shut out and the stranger left as they were.
+After the lost store the record that turns the switch on again comes first and must be
+answered `applied`, so that a connector that makes accounts and kept a link only in its store
+fails; only one that keeps `on_forget` `unlink` may answer `unlinked`, for an account an
+operator gave (`give-account`), which the report notes. A session the rename ends
 is held against nobody: the fresh sign-in is what the case goes by then. A driver that does not
 answer `rename-account` fails the case, naming the request, and one that prints `none` has it
 skipped.

@@ -1207,16 +1207,18 @@ func (i identityOnly) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.
 }
 
 // linksLost is an application seen by a connector that kept its links in its lost store alone
-// and finds no account it had linked.
+// and finds no account it had linked: those an operator gave, or, for a connector at fault,
+// every other.
 type linksLost struct {
 	applyloop.Application
+	others     bool
 	a          *Application
 	since      *linkedSince
 	connection string
 }
 
 func (l linksLost) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
-	if l.a.linked(l.connection, r) && !l.since.has(l.connection, r) {
+	if linked, given := l.a.linkedAndGiven(l.connection, r); linked && given != l.others && !l.since.has(l.connection, r) {
 		return applyloop.LinkResult{Link: applyloop.Unlinked}, nil
 	}
 	res, err := l.Application.Link(ctx, r, id, entries)

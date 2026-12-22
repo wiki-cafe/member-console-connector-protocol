@@ -2266,6 +2266,10 @@ func otherSwitchesOn(m *v0_1.Manifest, kind, key string) []*v0_1.Entry {
 // the driver something meanwhile.
 const heldReadLimit = 3 * time.Minute
 
+// lostStoreMakesNothingTwice checks that a connector that lost its store finds each thing it
+// made again, makes nothing twice and answers each record `applied`, save one for a person
+// whose account an operator gave a connector that makes none, which may answer `unlinked` with
+// the account and its count unchanged.
 func lostStoreMakesNothingTwice(t *T) error {
 	counter, ok := t.Driver.(HeldCounter)
 	if !ok {
@@ -2376,17 +2380,22 @@ func lostStoreMakesNothingTwice(t *T) error {
 		complete := true
 		for _, rec := range recs {
 			k := bookKey(rec.Recipient)
+			// A person whose account an operator gave may be left `unlinked`: the record sent
+			// again below says which.
+			if t.mayStayUnlinked(k) {
+				continue
+			}
 			if after[k] == nil {
 				complete = false
 			} else if !proto.Equal(listedOnly(before[k], listed), listedOnly(after[k], listed)) {
-				return t.fail(pages[len(pages)-1], "the read-back of %s after the full read differs from what it reported before the store was lost", k)
+				return t.fail(pages[len(pages)-1], "the read-back of %s after the full read differs from what it reported before the store was lost: %s", k, madeAccountsAreFound)
 			}
 		}
 		if complete {
 			break
 		}
 		if time.Now().After(deadline) {
-			return t.fail(pages[len(pages)-1], "the connector did not apply the records of the full read after it lost its store")
+			return t.fail(pages[len(pages)-1], "the connector did not apply the records of the full read after it lost its store: %s", madeAccountsAreFound)
 		}
 		t.Console.Settle(t.Ctx, 100*time.Millisecond)
 	}
@@ -2403,7 +2412,11 @@ func lostStoreMakesNothingTwice(t *T) error {
 		if err != nil {
 			return err
 		}
-		if k := bookKey(rec.Recipient); now > counts[k] {
+		k := bookKey(rec.Recipient)
+		if t.mayStayUnlinked(k) && now < counts[k] {
+			return t.fail(read[len(read)-1], "after losing its store the application holds %d things for %s under %s, where it held %d before: the account an operator gave stays as it was", now, k, key, counts[k])
+		}
+		if now > counts[k] {
 			return t.fail(read[len(read)-1], "after losing its store and reading its records again the application holds %d things for %s under %s, where it held %d before: the connector made again what it had made", now, k, key, counts[k])
 		}
 	}
@@ -2411,6 +2424,13 @@ func lostStoreMakesNothingTwice(t *T) error {
 		rep, err := t.Apply(rec)
 		if err != nil {
 			return err
+		}
+		if t.mayStayUnlinked(bookKey(rec.Recipient)) && rep.Outcome == decode.OutcomeUnlinked {
+			t.noteGivenUnlinked()
+			continue
+		}
+		if rep.Outcome == decode.OutcomeUnlinked {
+			return t.fail(rep, "a record pushed again after the store was lost was answered `unlinked`: %s", madeAccountsAreFound)
 		}
 		if err := t.wantOutcome(rep, decode.OutcomeApplied, "a record pushed again after the store was lost"); err != nil {
 			return err

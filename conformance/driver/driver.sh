@@ -104,7 +104,10 @@ lose-store)
 	# kept only there: the connector links such an account again with no note, and a later
 	# forget gives it back to the person, unless the person was switched off at the loss and
 	# came back on, which copies the note from the mark in the password's field into the
-	# link.
+	# link. The link itself is another matter: a connector that makes accounts keeps every
+	# link where this branch does not delete it, and the cases fail one that does not; only
+	# one that keeps on_forget unlink may answer unlinked after the loss, for an account an
+	# operator gave (spec/obligations.md, "An account a connector makes").
 	not_written lose-store
 	;;
 

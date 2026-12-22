@@ -142,6 +142,8 @@ type account struct {
 	// lost store takes (noteLost): what survives is the mark in the password's field, which
 	// names whether the connection made the account.
 	made bool
+	// given is set on an account an operator gave the recipient through the configuration.
+	given bool
 	// noteLost is set when the connector lost its store after it noted the account, so that
 	// it reads which accounts it made from the mark.
 	noteLost bool
@@ -376,7 +378,7 @@ func (a *Application) GiveAccount(connection string, r *v0_1.Recipient, email, k
 				continue
 			}
 			delete(group, at)
-			acc.link, acc.holds = k, map[string]decode.Entry{key: on}
+			acc.link, acc.holds, acc.given = k, map[string]decode.Entry{key: on}, true
 			a.accounts[k] = acc
 			if acc.email != "" {
 				a.emails[acc.email] = k
@@ -403,7 +405,7 @@ func (a *Application) GiveAccount(connection string, r *v0_1.Recipient, email, k
 		username = a.freeUsername(email)
 	}
 	a.accounts[k] = &account{
-		id: token("account"), email: email, sub: subject, link: k, made: true, noted: true, emailConfirmed: email != "", username: username, extra: map[string]int64{},
+		id: token("account"), email: email, sub: subject, link: k, given: true, made: true, noted: true, emailConfirmed: email != "", username: username, extra: map[string]int64{},
 		holds: map[string]decode.Entry{key: on},
 	}
 	if email != "" {
@@ -815,6 +817,15 @@ func (a *Application) SignIn(id, key, secret string) (string, bool) {
 	session := token("session")
 	ac.sessions[session] = true
 	return session, true
+}
+
+// linkedAndGiven says whether an account is linked to the recipient, and whether an operator
+// gave it.
+func (a *Application) linkedAndGiven(connection string, r *v0_1.Recipient) (linked, given bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	acc := a.accounts[accountKey(connection, r)]
+	return acc != nil, acc != nil && acc.given
 }
 
 // flagged says whether a flag disables the account's way in under key.
@@ -1346,7 +1357,7 @@ func (a *Application) byMark(connection string, r *v0_1.Recipient, ignoresTheMar
 	}
 	key := accountKey(connection, r)
 	acc := a.accounts[key]
-	if acc != nil && acc.notesOnlyInStore && acc.noteLost && !acc.linkedSinceLoss {
+	if acc != nil && acc.notesOnlyInStore && acc.noteLost && !acc.linkedSinceLoss && (a.onForget == decode.OnForgetUnlink || ignoresTheMark) {
 		return key, nil
 	}
 	return key, acc

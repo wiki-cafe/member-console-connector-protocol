@@ -92,13 +92,15 @@ type Console struct {
 	accountNotes     map[string]bool      // an email address to whether the driver made, or was to make no, account for it
 	// noIdentityField is set once the driver answered none to make-account.
 	noIdentityField bool
-	secrets         []string             // every secret a code of this run carried, in the forms shown or entered
-	retired         []ed25519.PrivateKey // keys of connections the console played before
-	pairings        int                  // pull: how many calls were answered `paired`
-	pairAnswer      *PairAnswer
-	proved          string // push: the secret of the code the last pairing proved
-	paired          chan struct{}
-	pairedOnce      sync.Once
+	// givenAccounts is the recipients an operator gave an account, by kind and identifier.
+	givenAccounts map[string]bool
+	secrets       []string             // every secret a code of this run carried, in the forms shown or entered
+	retired       []ed25519.PrivateKey // keys of connections the console played before
+	pairings      int                  // pull: how many calls were answered `paired`
+	pairAnswer    *PairAnswer
+	proved        string // push: the secret of the code the last pairing proved
+	paired        chan struct{}
+	pairedOnce    sync.Once
 	// reading is open while the console reads a push connector's answer to its pairing
 	// call, and nil otherwise.
 	reading chan struct{}
@@ -355,6 +357,25 @@ func (c *Console) NoteAccount(email string) {
 		c.accountNotes = map[string]bool{}
 	}
 	c.accountNotes[email] = true
+}
+
+// NoteGiven notes that an operator gave the recipient an account (give-account), and Given says
+// whether one did: only such an account a connector may answer `unlinked` for after it loses its
+// store (spec/obligations.md, "The store, and a loss of it").
+func (c *Console) NoteGiven(recipient string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.givenAccounts == nil {
+		c.givenAccounts = map[string]bool{}
+	}
+	c.givenAccounts[recipient] = true
+}
+
+// Given says whether NoteGiven noted the recipient.
+func (c *Console) Given(recipient string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.givenAccounts[recipient]
 }
 
 // NoteNoIdentityField notes that the driver answered none to make-account, so that the connector

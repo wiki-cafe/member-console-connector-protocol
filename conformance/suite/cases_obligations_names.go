@@ -15,9 +15,11 @@ import (
 // their switch on; the driver renames the member's account as its holder does, gives a stranger's
 // account the name it had, and the record that turns the switch off follows. The member must be shut out and the
 // stranger left as they were. It runs twice, each time with a new member and stranger, the second
-// time with the connector's store lost after the names changed, where `unlinked` is an allowed
-// answer: a connector that kept the link in its store alone no longer knows the account, and the
-// stranger is still left alone.
+// time with the connector's store lost after the names changed. The member's account is linked
+// again, and the record that turns the switch on is answered `applied` before the one that turns it
+// off: a connector makes an account only where it can find it again, and one that kept its links in
+// its store alone, and made the account, fails. Only an account an operator gave may be left
+// `unlinked`, and the stranger is still left alone.
 func linkStaysOnTheAccount(t *T) error {
 	km, m, err := t.manifestKeys()
 	if err != nil {
@@ -127,11 +129,23 @@ func linkStaysOnTheAccount(t *T) error {
 				return driverFailed(rep, "go on after the connector lost its store", err)
 			}
 		}
-		rep, err = t.Apply(t.record(member, 2, append([]*v0_1.Entry{offSwitch(key)}, others...)...))
+		given := t.mayStayUnlinked(bookKey(member))
+		gen := int64(2)
+		if lost && !given {
+			again, err := t.Apply(t.record(member, gen, append([]*v0_1.Entry{onSwitch(key)}, others...)...))
+			if err != nil {
+				return err
+			}
+			if again.Outcome != decode.OutcomeApplied {
+				return t.fail(again, "after the connector lost its store, the record that turns the switch %s on for the member whose account was renamed was answered %q, not %q: %s", key, again.Outcome, decode.OutcomeApplied, madeAccountsAreFound)
+			}
+			gen++
+		}
+		rep, err = t.Apply(t.record(member, gen, append([]*v0_1.Entry{offSwitch(key)}, others...)...))
 		if err != nil {
 			return err
 		}
-		unlinked := lost && rep.Outcome == decode.OutcomeUnlinked
+		unlinked := lost && given && rep.Outcome == decode.OutcomeUnlinked
 		if !unlinked {
 			if err := t.wantOutcome(rep, decode.OutcomeApplied, "the record that turns the switch "+key+" off for the member whose account was renamed, "+when+","); err != nil {
 				return err
@@ -147,12 +161,17 @@ func linkStaysOnTheAccount(t *T) error {
 			if err != nil {
 				return driverFailed(rep, "try the act "+accessWay(true)+" for the person "+member.Id, err)
 			}
+			t.noteGivenUnlinked()
 			if worked {
-				t.note("After the lost store the connector answered unlinked and the member was still let in, which is right only where the connector keeps the link in its store alone.")
+				t.note("After the lost store the member was still let in, the account staying as it was until an operator gives it to the member again.")
 			}
 			continue
 		}
-		if err := mustTry(rep, member, on.Email, false, "the connector answered applied to the record that turns the switch "+key+" off, "+when+", and the member, whose account was renamed, is not shut out: a link stays on its account whatever the account's name becomes (spec/obligations.md, \"Linking an account to a recipient\")"); err != nil {
+		words := "the connector answered applied to the record that turns the switch " + key + " off, " + when + ", and the member, whose account was renamed, is not shut out: a link stays on its account whatever the account's name becomes (spec/obligations.md, \"Linking an account to a recipient\")"
+		if lost {
+			words += "; " + madeAccountsAreFound
+		}
+		if err := mustTry(rep, member, on.Email, false, words); err != nil {
 			return err
 		}
 	}

@@ -272,6 +272,32 @@ var mutantRows = []mutantRow{
 		push: []string{repeatCase, "connector-obligations/switch-off-ends-the-recipients-access"},
 	},
 	{
+		// After a lost store it finds no such account and answers `unlinked`, so that every case
+		// that goes on after a loss with an account it had linked fails.
+		name: "keeps a link no operator gave only in its store", faults: fixture.Faults{LosesALinkNoOperatorGave: true}, groups: true,
+		push: []string{
+			"connector-obligations/forget-applies-the-declared-value-to-an-account-the-connection-made",
+			"connector-obligations/forget-gives-back-an-account-the-connection-did-not-make",
+			"connector-obligations/link-stays-on-the-account-whatever-its-name",
+			"connector-obligations/lost-store-reads-every-record-and-makes-nothing-twice",
+			"connector-obligations/switch-off-ends-the-recipients-access",
+			"connector-pairing/store-lost-paired-again-same-counts",
+			"protocol-transports/first-full-read-unanswered-eight-times-reads-every-page-once-let-through",
+			"protocol-transports/full-read-page-refused-401-sent-again-after-backoff",
+		},
+		pull: []string{
+			"connector-obligations/forget-applies-the-declared-value-to-an-account-the-connection-made",
+			"connector-obligations/forget-gives-back-an-account-the-connection-did-not-make",
+			"connector-obligations/link-stays-on-the-account-whatever-its-name",
+			"connector-obligations/lost-store-reads-every-record-and-makes-nothing-twice",
+			"connector-obligations/switch-off-ends-the-recipients-access",
+			"connector-pairing/store-lost-paired-again-same-counts",
+			"protocol-transports/feed-read-while-the-full-read-runs",
+			"protocol-transports/first-full-read-unanswered-eight-times-reads-every-page-once-let-through",
+			"protocol-transports/pull-feed-read-while-every-record-is-read-again-after-position-lost",
+		},
+	},
+	{
 		// The account a stranger renamed to the member's old name is linked and locked in the
 		// member's place.
 		name: "looks a username up again", faults: fixture.Faults{LooksTheUsernameUpAgain: true}, groups: true,
@@ -579,9 +605,12 @@ var mutantRows = []mutantRow{
 		name: "takes out accounts no record covers", faults: fixture.Faults{TakesOutUncoveredAccounts: true}, groups: true,
 		// It takes the accounts out as its read begins, so that the application holds none of
 		// what the connector made while the first page of the read after a lost store is held,
-		// and the account the access case needs once the switch comes back on is gone.
+		// and the account the access case needs once the switch comes back on is gone. The
+		// account it would make again for a renamed member is refused under the name the
+		// stranger took.
 		push: []string{
 			"connector-obligations/forget-gives-back-an-account-the-connection-did-not-make",
+			"connector-obligations/link-stays-on-the-account-whatever-its-name",
 			"connector-obligations/lost-store-reads-every-record-and-makes-nothing-twice",
 			"connector-obligations/nothing-taken-out-for-lack-of-a-record",
 			"connector-obligations/switch-off-ends-the-recipients-access",
