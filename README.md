@@ -196,6 +196,24 @@ The exit status 2 means the run could not begin, or its report could not be writ
 connector passes the core on a transport when a run on that transport exits 0 and its
 report says `passed`.
 
+Some rules of `spec/obligations.md` have no case, or a case for part of them only, and a run
+that passes says nothing of the rest, among them:
+
+- a workspace's link to what the application holds: the case of a renamed account is a
+  person's;
+- the command an operator gives an account with, and the file of accounts an operator gave;
+- links the connector cannot read;
+- a link kept by a proved address that its holder changes: the case renames a username only;
+- a switch read off while a second way in is open: the off direction of the case about a
+  repeat opens the account's own secret and no other way;
+- a repeat answered from the store by a connector with a flag and a note of its own: the flag
+  refuses the new secret and the switch reads off, so that the case is skipped;
+- an administrator's own lock, which stays when the switch comes back on, and the note a
+  connector writes beside a flag;
+- the role taken off an administrator's account, a forget that waits for it, and the
+  account the connector's credentials belong to;
+- what a connector's documentation says, and when it refuses to start.
+
 The first Ctrl-C (SIGINT) or SIGTERM starts no further case: the program reports the case
 in flight and every later case `not_run`, writes the report with `core` `incomplete` and
 exits 3, unless a case had failed, in which case `core` is `failed` and the status is 1. A
@@ -209,8 +227,11 @@ own fixed words but for the names a driver gives the other ways in. It names a r
 try the case left out and why: the second round's replacement of the secret after the driver
 answered `none` to `replace-secret`, the try of the other way in after it answered `none` to
 `try-other-access`, and the case of an administrator's account for a kind after `make-admin`
-answered `none` for it. It also says which direction the case about a repeat ran, and lists
-the other ways in the access case tried. The note changes neither the case's outcome nor
+answered `none` for it. It also says which direction the case about a repeat ran and, in the
+off direction, that the repeat was judged by the read-back alone where the new secret was
+refused though the switch read on; lists the other ways in the access case tried, or says
+that one was tried which the driver did not name; and says where a connector answered
+`unlinked` after a lost store while the member was still let in. The note changes neither the case's outcome nor
 `core`. The report
 also names when the run ended (`ended_at`, RFC 3339 in UTC) and, for a suite built without
 a release (`development`), the revision it was built from (`revision`) and whether the
@@ -313,9 +334,11 @@ program answer in place of a person. The requests are:
   secret that works then was refused by something other than the secret, and the case is
   skipped; one that does not fails it, naming the driver. It is skipped too when you say
   `none` to the replacement;
-- rename the account you opened access on for a person to a name the suite supplies, the
-  way its holder or an administrator renames one, and type the name it had before, or `none`
-  when no act of theirs gives it that name. A link is to one account and not to a name
+- rename the account you opened access on for a person to a name the suite supplies, as its
+  holder renames it (you may write, as the administrator, what that act writes), and type the
+  name it had before, or `none`, changing nothing, where the holder cannot give it that name,
+  as where only an administrator renames an account and a connector may keep its link by the
+  name. A link is to one account and not to a name
   (`spec/obligations.md`, "Linking an account to a recipient"): the case renames a member's
   account, gives a stranger's account the old name, and turns the member's switch off, which
   must shut the member out and leave the stranger as they were, with the connector's store
@@ -621,7 +644,7 @@ verbs and their values are:
 | `switch-off` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | turn the switch `KEY` off in the application, for the recipient; print the line `none`, and change nothing, when no act an administrator could do by hand reads as this connection's switch being off, and anything else, or nothing, when it is off |
 | `make-account` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | make, in the application, by hand as its administrator would and never through the connector, the account that the switch `KEY` gates, for the person whose email address is `EMAIL`, with the identity in the field the connector's documentation names as the one it finds it in (confirmed, or marked confirmed by hand), and the provider identity `ISSUER SUBJECT` bound where the manifest declares `oidc_subject`; no record has linked it; print nothing or `made`, or the line `none` where the connector names no such field |
 | `give-account` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | give to the recipient `ID` the account that the switch `KEY` gates for the person whose email address is `EMAIL` (empty where the manifest does not declare `email`) and whose provider identity is `ISSUER SUBJECT` (given only where the manifest declares `oidc_subject`; where it declares no identity item, `EMAIL` is empty and there is no `ISSUER SUBJECT`, and the recipient `KIND ID` is given an account): the account the application already holds for the identity, or one you make as the administrator makes any account, given the way the connector's documentation says an operator gives an account (its configuration, then a restart where it says so); print `given`, or `refused` where the application holds no account to give and refuses a new one under the address of one it deleted |
-| `rename-account` | `KIND ID EMAIL KEY NAME [ISSUER SUBJECT]` | give the account `open-access` noted, found by the application's own identifier of it, the name `NAME` (its username or login name, lowercase letters and digits where the suite supplies it) the way its holder or an administrator renames it; print the name it had before, on one line, or `none`, changing nothing, when no such act gives it that name |
+| `rename-account` | `KIND ID EMAIL KEY NAME [ISSUER SUBJECT]` | give the account `open-access` noted, found by the application's own identifier of it, the name `NAME` (its username or login name, lowercase letters and digits where the suite supplies it) as its holder renames it (you may write, as the administrator, what that act writes); print the name it had before, on one line, or `none`, changing nothing, where the holder cannot give it that name, as where only an administrator renames an account and a connector may keep its link by the name |
 | `claim-identity` | `KIND ID EMAIL KEY` | make, as the administrator makes any account, an account for the stranger `ID`, to whom the suite sends no record, with the switch `KEY` off, open access on it as `open-access` does, and then, signed in as that account and never as the administrator, set to `EMAIL`, a member's address, every field the holder can set without answering a message (a username, a display name, an address added without confirming it, a provider identity); print `claimed`, or `none` where the application has no such field |
 | `count-held` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | print how many things the application holds for the recipient under `KEY`, the accounts, instances or objects the key made, on or off |
 | `open-access` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | while the switch `KEY` is on for the recipient, open the account's own sign-in the way the connector's documentation says the person gets it (where that is the administrator setting the first password, set it as the administrator does), and keep the secret and a credential in use |
@@ -669,8 +692,8 @@ answer that leaves them out.
 `claim-identity` is asked by the case of an identity that is not proved alone; a driver that
 does not answer it fails the case, naming the request, and one that prints `none` has the
 case skipped. `try-other-access` is asked by the access case, and `replace-secret` by its
-second round and by the case about a repeat when `switch-off` answered `none`, which asks
-`open-access` and `try-access` too; a driver that does not answer them fails the case,
+second round and by the case about a repeat when `switch-off` answered `none`; a driver
+that does not answer them fails the case,
 naming the request. One that answers `none` to `replace-secret` has the second round's
 last sign-in tried with the old secret, and the case about a repeat skipped. `make-admin` is asked by the case of an
 administrator's account alone, once for each kind of recipient for which the manifest
@@ -682,16 +705,17 @@ where it answers `none` for every kind.
 account a new name and a stranger's account the old one, then turns the member's switch off,
 and does the same again, with a new member and stranger, with the connector's store lost
 after the names changed. The member must be shut out and the stranger left as they were;
-after the lost store the connector may answer `unlinked`, and the stranger is still left as
-they were. It asks `open-access` and `try-access` for both, and `make-account` for the
-stranger, or sends the stranger a record where no account can be made by hand. A driver that
-does not answer `rename-account` fails the case, naming the request, and one that prints
-`none` has it skipped.
+after the lost store the connector may answer `unlinked`, which the report notes where the
+member is still let in, and the stranger is still left as they were. A session the rename ends
+is held against nobody: the fresh sign-in is what the case goes by then. A driver that does not
+answer `rename-account` fails the case, naming the request, and one that prints `none` has it
+skipped.
 `account-state` is asked by the two cases of a
 forget; a driver that does not answer it fails them. `open-access` is asked by the access
 case, by the case of an administrator's account, by the three cases that ask `make-account`,
 by the first case of a forget and by the case of a record that turns a switch off and comes
-twice before the one that turns it on; `try-access` by the same, except that the second case
+twice before the one that turns it on, by the case of a renamed account and by the case about
+a repeat in the off direction; `try-access` by the same, except that the second case
 of a forget and the case of the record that comes twice ask `try-sign-in` and ask
 `try-access` only when the driver leaves `try-sign-in` out, the case of the record that
 comes twice for a workspace's account as well as a person's, and except that the case of an
@@ -720,16 +744,19 @@ the stranger's `try-access` and `try-sign-in` after `claim-identity`, which get 
 SUBJECT`, and for a person whose record carries no email address, which `give-account` is asked for. `count-held` prints one
 line that holds a whole number, 0 or more, and nothing else. `open-access` keeps the
 account's own secret and the credential in a file only the program reads, found again by
-`KIND ID KEY`, and prints neither. It also keeps there the other way in it opened and the
+`KIND ID KEY`, and prints neither. It also keeps there each other way in it opened and the
 application's own identifier of the account, which `account-state` finds the account by
-and `try-access` finds it by once a forget has taken the email address off. It exits 3
+and `try-access` finds it by once a forget has taken the email address off; after
+`rename-account`, a fresh sign-in finds the account by that identifier and uses the name it has
+then. It exits 3
 when the application issues no way to act through the key, which fails the case.
 `replace-secret` replaces the secret in that file and prints `done`, or prints `none` and
 changes nothing when no act of the administrator or the person gives the account a secret
 the application accepts at sign-in. `try-other-access`
 makes the same request with each other way in, and prints one line for each, such as
 `feed client password yes`: a name of up to 40 letters, digits, spaces, hyphens and
-underscores, then `yes` or `no`. A lone `yes` or `no` is one way with no name, and `none`
+underscores, the first a letter or a digit, then `yes` or `no`, at most 16 lines and no name
+twice. A lone `yes` or `no` is one way with no name, and `none`
 says there is no such way. A driver written in Go returns them from
 `TryOtherAccess` as a map from each way's name to whether it worked, empty for none and with
 the name `""` for one way with no name.
@@ -753,7 +780,7 @@ Any other status, output that is not what the verb needs, and a request that tak
 than `--driver-timeout` (five minutes by default) fail the case. A request that times out
 kills the program and not what the program started, so a command it ran may still finish
 after the case has failed. Only `show-code`, `switch-off`, `count-held`, `try-access`, `try-sign-in`,
-`try-other-access`, `replace-secret`, `make-admin`, `claim-identity`, `make-account`, `give-account` and
+`try-other-access`, `replace-secret`, `make-admin`, `claim-identity`, `make-account`, `give-account`,
 `account-state` and `rename-account` need standard output, and it is read for those thirteen
 alone, `make-account` and `switch-off` possibly empty. What the program wrote on standard error, the last two
 kilobytes of it, is part of the failure, with every code the suite gave it left out. A
