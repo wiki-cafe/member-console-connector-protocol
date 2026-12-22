@@ -1683,7 +1683,7 @@ func repeatRestoresOff(t *T, m *v0_1.Manifest, kind, key string) error {
 			return err
 		}
 		if worked {
-			return fmt.Errorf("%w: the new secret replace-secret set did not sign in while the switch was off and does once it is on, so that something other than the secret refused it, and replacing the secret opens no way in for a repeat of the record to close; %s", ErrNotApplicable, lift)
+			return fmt.Errorf("%w: the new secret replace-secret set did not sign in while the switch was off and does once it is on, so that something other than the secret refused it, such as a second gate of the application's, or the connector's mark put back on the new secret by replace-secret, which overwrites that mark and never restores it, and replacing the secret opens no way in for a repeat of the record to close; %s", ErrNotApplicable, lift)
 		}
 		return t.fail(again, "the driver answered done to replace-secret for the %s %s, and the new secret signs in neither with the switch %s off nor once it is on: replace-secret must set the secret the way an administrator does and keep it for try-access, which is a mistake of the driver's", kind, r.Id, key)
 	}

@@ -379,7 +379,8 @@ replace-secret)
 	# Replace the account's own secret that open-access opened, the way the application's
 	# administrator or the person replaces it: a new password, set in the administrator's
 	# screen or through the person's reset by email, or the account bound to another
-	# identity at your provider. Write what that act writes and nothing else: no copy of
+	# identity at your provider. The act overwrites the connector's mark; never put it back.
+	# Write what that act writes and nothing else: no copy of
 	# the secret or its hash in a file or table the connector made, or in a spare column of
 	# the application's own row. Keep the new secret in the file where open-access keeps
 	# the account's own secret, in place of that secret, so that the next try-access fresh

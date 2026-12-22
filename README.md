@@ -337,9 +337,10 @@ program answer in place of a person. The requests are:
   then the same record again; a new secret still refused after `done`, with the read-back on,
   is tried once more at the end with the switch on, and one refused there too fails the case,
   naming the driver. Where the new secret still does not sign in and the read-back says off,
-  the case turns the switch on: a secret that works then was refused by something other than the secret, and the case is
-  skipped; one that does not fails it, naming the driver. It is skipped too when you say
-  `none` to the replacement;
+  the case turns the switch on: a secret that works then was refused by something other than
+  the secret, such as a second gate of the application's or the connector's mark put back on
+  the new secret by your `replace-secret`, and the case is skipped; one that does not fails
+  it, naming the driver. It is skipped too when you say `none` to the replacement;
 - take off, as the application's administrator does, the flag that disables the account,
   writing nothing else, and say `done`, or `none` where no flag disables it: the case about a
   repeat asks it in the off direction, where the new secret is refused while the read-back
@@ -454,8 +455,8 @@ program answer in place of a person. The requests are:
   anew with the secret you kept must fail. You then replace the account's own secret that
   you opened, as the application's administrator or the person replaces it: a new
   password, set in the administrator's screen or through the person's reset by email, or
-  the account bound to another identity at your provider. A record turns the switch on
-  again. Keep the new secret as the account's own in place of the old one, and sign in
+  the account bound to another identity at your provider. The act overwrites the
+  connector's mark; never put it back. A record turns the switch on again. Keep the new secret as the account's own in place of the old one, and sign in
   anew with it: it must work, since coming back on takes off what going off put in place
   and replaces no secret, and a connector that writes back the secret it saved when the
   switch went off overwrites the new one. The sign-in before the replacement fails a
@@ -666,7 +667,7 @@ verbs and their values are:
 | `count-held` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | print how many things the application holds for the recipient under `KEY`, the accounts, instances or objects the key made, on or off |
 | `open-access` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | while the switch `KEY` is on for the recipient, open the account's own sign-in the way the connector's documentation says the person gets it (where that is the administrator setting the first password, set it as the administrator does), and keep the secret and a credential in use |
 | `try-other-access` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | try the act `KEY` allows with each other way in `open-access` kept, a feed client's password, an application password or a key, which is neither the account's own sign-in nor a session; print one line for each with its name and `yes` or `no`, or a lone `yes` or `no` for one way with no name, or `none` when the application issues no such way in |
-| `replace-secret` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | while the switch `KEY` is off for the recipient, replace the account's own secret that `open-access` opened, as the application's administrator or the person replaces it (a new password, or the account bound to another identity at your provider), write what that act writes and nothing else, and keep the new secret as the account's own in place of the old one; print `done`, or `none` when no act of the administrator or the person gives the account a secret the application then accepts at sign-in |
+| `replace-secret` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | while the switch `KEY` is off for the recipient, replace the account's own secret that `open-access` opened, as the application's administrator or the person replaces it (a new password, or the account bound to another identity at your provider), write what that act writes and nothing else (it overwrites the connector's mark, which you never put back), and keep the new secret as the account's own in place of the old one; print `done`, or `none` when no act of the administrator or the person gives the account a secret the application then accepts at sign-in |
 | `lift-flag` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | optional: while the switch `KEY` is off for the recipient, take off, as the administrator does, the flag that disables the account `open-access` noted, and write nothing else; print `done`, or `none`, changing nothing, where no flag disables it |
 | `make-admin` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | while the switch `KEY` is on for the recipient, give the account `open-access` opened the role or group of an administrator of the application, the kind that can change the connector's own credentials or the application's permission settings beyond what the holder's own workspaces hold, the way an administrator of the application gives it by hand; end no sign-in, session, token, key or application password of the account; print `made`, or `none` when the application has no such role or the recipient's account cannot hold it |
 | `account-state` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | print `gone`, `identified` or `anonymous` for the account `open-access` noted, found by the application's own identifier of it and not by `EMAIL` |
