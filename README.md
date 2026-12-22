@@ -542,6 +542,7 @@ program answer in place of a person. The requests are:
   proof. The driver makes the stranger's account with the switch off and opens access on it,
   and, signed in as the stranger, sets every field the holder can set without answering a
   message to the member's address; it says `none` where the application has no such field,
+  or where an account without the switch cannot sign in, so that its holder can set nothing,
   and the case is skipped. Where the stranger's tries work before any record, the application
   lets the stranger act whatever the connector does, and the tries after the member's switch
   goes on are left out, with a note. The suite then sends the member a record that turns the
@@ -595,7 +596,12 @@ program answer in place of a person. The requests are:
   switch that gives something inside the account, such as a seat in a group, ends with the
   forget and the person's own sign-in does not; a driver that leaves `try-sign-in` out,
   because access through its key is the sign-in itself, is tried with `try-access` and a
-  fresh sign-in;
+  fresh sign-in. Where the switch gives a seat, a role or a group's membership that sign-in
+  requires, the forget leaves the person without it and refused: `try-sign-in` says `none`
+  there, when the secret is good and nothing else refuses, and the case leaves the sign-in
+  out, with a note. A lock, a mark or a flag is `no`, never `none`. `try-access` has no
+  `none`, so a driver that leaves `try-sign-in` out fails the case for such a switch: write
+  the verb;
 - restart the connector, keeping its key and its store, or restart it with its key, its
   pairing and its store deleted and the application left as it is;
 - under pull, give the connector a pull code.
@@ -645,7 +651,7 @@ verbs and their values are:
 | `make-account` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | make, in the application, by hand as its administrator would and never through the connector, the account that the switch `KEY` gates, for the person whose email address is `EMAIL`, with the identity in the field the connector's documentation names as the one it finds it in (confirmed, or marked confirmed by hand), and the provider identity `ISSUER SUBJECT` bound where the manifest declares `oidc_subject`; no record has linked it; print nothing or `made`, or the line `none` where the connector names no such field |
 | `give-account` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | give to the recipient `ID` the account that the switch `KEY` gates for the person whose email address is `EMAIL` (empty where the manifest does not declare `email`) and whose provider identity is `ISSUER SUBJECT` (given only where the manifest declares `oidc_subject`; where it declares no identity item, `EMAIL` is empty and there is no `ISSUER SUBJECT`, and the recipient `KIND ID` is given an account): the account the application already holds for the identity, or one you make as the administrator makes any account, given the way the connector's documentation says an operator gives an account (its configuration, then a restart where it says so); print `given`, or `refused` where the application holds no account to give and refuses a new one under the address of one it deleted |
 | `rename-account` | `KIND ID EMAIL KEY NAME [ISSUER SUBJECT]` | give the account `open-access` noted, found by the application's own identifier of it, the name `NAME` (its username or login name, lowercase letters and digits where the suite supplies it) as its holder renames it (you may write, as the administrator, what that act writes); print the name it had before, on one line, or `none`, changing nothing, where the holder cannot give it that name, as where only an administrator renames an account and a connector may keep its link by the name |
-| `claim-identity` | `KIND ID EMAIL KEY` | make, as the administrator makes any account, an account for the stranger `ID`, to whom the suite sends no record, with the switch `KEY` off, open access on it as `open-access` does, and then, signed in as that account and never as the administrator, set to `EMAIL`, a member's address, every field the holder can set without answering a message (a username, a display name, an address added without confirming it, a provider identity); print `claimed`, or `none` where the application has no such field |
+| `claim-identity` | `KIND ID EMAIL KEY` | make, as the administrator makes any account, an account for the stranger `ID`, to whom the suite sends no record, with the switch `KEY` off, open access on it as `open-access` does, and then, signed in as that account and never as the administrator, set to `EMAIL`, a member's address, every field the holder can set without answering a message (a username, a display name, an address added without confirming it, a provider identity); print `claimed`, or `none` where the application has no such field, or where an account without the switch cannot sign in, so that its holder can set nothing |
 | `count-held` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | print how many things the application holds for the recipient under `KEY`, the accounts, instances or objects the key made, on or off |
 | `open-access` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | while the switch `KEY` is on for the recipient, open the account's own sign-in the way the connector's documentation says the person gets it (where that is the administrator setting the first password, set it as the administrator does), and keep the secret and a credential in use |
 | `try-other-access` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | try the act `KEY` allows with each other way in `open-access` kept, a feed client's password, an application password or a key, which is neither the account's own sign-in nor a session; print one line for each with its name and `yes` or `no`, or a lone `yes` or `no` for one way with no name, or `none` when the application issues no such way in |
@@ -653,7 +659,7 @@ verbs and their values are:
 | `make-admin` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | while the switch `KEY` is on for the recipient, give the account `open-access` opened the role or group of an administrator of the application, the kind that can change the connector's own credentials or the application's permission settings beyond what the holder's own workspaces hold, the way an administrator of the application gives it by hand; end no sign-in, session, token, key or application password of the account; print `made`, or `none` when the application has no such role or the recipient's account cannot hold it |
 | `account-state` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | print `gone`, `identified` or `anonymous` for the account `open-access` noted, found by the application's own identifier of it and not by `EMAIL` |
 | `try-access` | `KIND ID EMAIL KEY MODE [ISSUER SUBJECT]` | try the act `KEY` allows, with the kept credential (`MODE` `kept`) or by signing in anew with the kept secret (`fresh`); print `yes` or `no` |
-| `try-sign-in` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | optional: sign in anew to the account `open-access` noted, for a person or for a workspace, with the kept secret, and try nothing else; print `yes` if the application let the person in or `no` if it refused |
+| `try-sign-in` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | optional: sign in anew to the account `open-access` noted, for a person or for a workspace, with the kept secret, and try nothing else; print `yes` if the application let the person in or `no` if it refused, or `none` if the secret is good and only a seat, a role or a group's membership that the switch gives refuses the person, never for a lock, a mark or a flag, which is `no` |
 
 `make-account` is asked by three cases, and a driver that does not answer it fails all
 three, by the case of a renamed account, for the stranger's account, and by the case of an

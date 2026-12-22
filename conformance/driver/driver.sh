@@ -301,7 +301,8 @@ claim-identity)
 	# change is such a field: an application that lets the holder change theirs has one, and
 	# the answer is not none. Print one line and nothing
 	# else: claimed when you set them, none when the application has no field the holder can
-	# set without answering a message. The suite then skips the case. After claimed, the suite
+	# set without answering a message, or when an account without the switch cannot sign in,
+	# so that its holder can set nothing. The suite then skips the case. After claimed, the suite
 	# sends the member a record that turns the switch on, and tries try-access and try-sign-in
 	# on the stranger, with EMAIL empty. Exit 3 when you cannot make the account or sign in as
 	# it, which fails the case.
@@ -480,7 +481,12 @@ try-sign-in)
 	# opened access on, found by the application's own identifier that open-access kept,
 	# with the secret it kept and nothing from an earlier session, and try nothing else: not
 	# the act the switch allows, only whether the application lets the person in. Print one
-	# line and nothing else: yes when the person got in, no when the application refused.
+	# line and nothing else: yes when the person got in, no when the application refused, or
+	# none when the secret is good and only a seat, a role or a group's membership that the
+	# switch gives, and that the application no longer holds for the person, refuses them.
+	# A lock, a mark or a flag on the account is no, never none. After a forget a none leaves
+	# the sign-in out, with a note; try-access has no none, so write this verb where sign-in
+	# requires what the switch gives.
 	# A server error, a timeout or a throttled sign-in is no answer: exit 3. The suite asks
 	# after a forget has given an account the connection did not make back to the person,
 	# who must be able to sign in, which is less than the access a switch gave where the

@@ -459,6 +459,11 @@ func TestATrySignInThatPrintsNeitherYesNorNoFailsTheCaseAndOneThatIsUnknownIsLef
 		}
 	}
 	d, dir := recorded(t)
+	put(t, dir, "out", "none\n")
+	if _, err := d.TrySignIn(ctx, r, "e", "k"); !errors.Is(err, ErrSignInNeedsTheSwitch) {
+		t.Errorf("none: %v", err)
+	}
+	d, dir = recorded(t)
 	put(t, dir, "exit", "64")
 	if _, err := d.TrySignIn(ctx, r, "e", "k"); !errors.Is(err, ErrNoSignInCheck) {
 		t.Errorf("a program that does not know try-sign-in: %v", err)

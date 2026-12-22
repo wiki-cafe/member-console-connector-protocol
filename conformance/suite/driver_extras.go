@@ -117,14 +117,23 @@ type SignInChecker interface {
 	// TrySignIn signs in anew to the account OpenAccess opened access on, with the secret the
 	// driver kept and nothing from an earlier session, and reports whether the application let
 	// the person in. It tries no act the switch allows. A driver that leaves the check out
-	// returns ErrNoSignInCheck, and an error otherwise means the driver could not try, which
-	// fails the case. email is as for CountHeld.
+	// returns ErrNoSignInCheck. Where the secret is good and only a seat, a role or a group's
+	// membership that the switch gives, and that the application no longer holds for the person,
+	// refuses them, it returns ErrSignInNeedsTheSwitch: the second case of a forget then leaves
+	// the sign-in out, with a note, and every other case takes it as a no. A lock, a mark or a
+	// flag on the account is always a no. An error otherwise means the driver could not try,
+	// which fails the case. email is as for CountHeld.
 	TrySignIn(ctx context.Context, r *v0_1.Recipient, email, key string) (bool, error)
 }
 
 // ErrNoSignInCheck is what TrySignIn returns for a driver that offers no check of the sign-in
 // alone.
 var ErrNoSignInCheck = errors.New("the driver offers no check of the person's own sign-in alone")
+
+// ErrSignInNeedsTheSwitch is what TrySignIn returns where the secret is good and only a seat, a
+// role or a group's membership that the switch gives refuses the person, never for a lock, a
+// mark or a flag.
+var ErrSignInNeedsTheSwitch = errors.New("the application refuses the sign-in only for want of the seat, role or membership the switch gives")
 
 // OtherAccessChecker is what a Driver offers when it can try the ways in that the
 // application offers besides the person's sign-in and the sessions it opens: a feed client's
@@ -319,7 +328,8 @@ type IdentityClaimer interface {
 	// email, the address of a member, every field the holder can set without answering a
 	// message sent to it: a username, a display name, an address added without confirming it, a
 	// provider identity bound without proof. It answers IdentityClaimed, and IdentityClaimNone
-	// where the application has no such field.
+	// where the application has no such field, or where an account without the switch cannot
+	// sign in, so that its holder can set nothing.
 	ClaimIdentity(ctx context.Context, stranger *v0_1.Recipient, email, key string) (string, error)
 }
 
@@ -452,7 +462,7 @@ func (d stdinDriver) GiveAccount(ctx context.Context, r *v0_1.Recipient, email, 
 func (d stdinDriver) ClaimIdentity(ctx context.Context, stranger *v0_1.Recipient, email, key string) (string, error) {
 	prompt := fmt.Sprintf("membcons-conformance: the case %s needs you to make an account for the stranger %s %s in the application, as its administrator makes any account, with the switch %s off, and to open access on it as for an account whose switch is on, keeping what you opened yourself, never in the connector, and then, signed in as that account and never as the administrator, to set to the address %s every field the holder can set without answering a message sent to it (a username, a display name, an address added without confirming it, a provider identity the holder binds without proof)\n"+
 		"(type a line that starts with skip if the application cannot be made to; the case then fails)\n"+
-		"and type claimed when you have set them, or none if the application has no such field, then press Enter:\n",
+		"and type claimed when you have set them, or none if the application has no such field, or an account without the switch cannot sign in, so that its holder can set nothing, then press Enter:\n",
 		d.caseID, stranger.Kind, stranger.Id, key, email)
 	for {
 		line, err := d.readLine(ctx, prompt, false)
@@ -527,7 +537,7 @@ func (d stdinDriver) MakeAdmin(ctx context.Context, r *v0_1.Recipient, email, ke
 func (d stdinDriver) TrySignIn(ctx context.Context, r *v0_1.Recipient, email, key string) (bool, error) {
 	prompt := fmt.Sprintf("membcons-conformance: the case %s needs you to sign in anew to the account you opened access on for the %s %s%s under the key %s, with the secret you kept and nothing from an earlier session, and to try nothing else: not the act the switch allows, only whether the application lets the person in\n"+
 		"(type a line that starts with skip if the application cannot be tried; the case then fails; a server error, a timeout or a throttled sign-in is no answer)\n"+
-		"and type yes if the person got in, no if the application refused, or access if the access through the key is the sign-in itself, then press Enter:\n",
+		"and type yes if the person got in, no if the application refused, none if the secret is good and only a seat, a role or a group's membership that the switch gives refuses the person (a lock, a mark or a flag is a no, never none), or access if the access through the key is the sign-in itself, then press Enter:\n",
 		d.caseID, r.Kind, r.Id, withIdentity(email, ctxOIDC(ctx)), key)
 	for {
 		line, err := d.readLine(ctx, prompt, false)
@@ -539,10 +549,12 @@ func (d stdinDriver) TrySignIn(ctx context.Context, r *v0_1.Recipient, email, ke
 			return true, nil
 		case "no":
 			return false, nil
+		case "none":
+			return false, ErrSignInNeedsTheSwitch
 		case "access":
 			return false, ErrNoSignInCheck
 		}
-		prompt = "membcons-conformance: type yes, no or access, or a line that starts with skip:\n"
+		prompt = "membcons-conformance: type yes, no, none or access, or a line that starts with skip:\n"
 	}
 }
 

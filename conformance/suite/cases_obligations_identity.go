@@ -124,7 +124,7 @@ func claimedRound(t *T, claimer IdentityClaimer, checker AccessChecker, key stri
 		return false, driverFailed(nil, "claim the member's address as the stranger", err)
 	}
 	if got == IdentityClaimNone {
-		return false, fmt.Errorf("%w: the driver answered none to claim-identity, which says the application has no field its holder can set without answering a message, so that no account can be taken for a stranger's", ErrNotApplicable)
+		return false, fmt.Errorf("%w: the driver answered none to claim-identity, which says the application has no field its holder can set without answering a message, or that an account without the switch cannot sign in, so that no account can be taken for a stranger's", ErrNotApplicable)
 	}
 	// The stranger holds no entitlement through the key, and signs in to an account of their own.
 	tries := func(rep *Reply) (map[bool]bool, error) {
@@ -162,6 +162,9 @@ func claimedRound(t *T, claimer IdentityClaimer, checker AccessChecker, key stri
 			return false, false, nil
 		}
 		ok, err := signIn.TrySignIn(t.Ctx, stranger, "", key)
+		if errors.Is(err, ErrSignInNeedsTheSwitch) {
+			ok, err = false, nil
+		}
 		if errors.Is(err, ErrNoSignInCheck) {
 			canSignIn = false
 			return false, false, nil

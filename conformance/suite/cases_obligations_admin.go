@@ -255,6 +255,9 @@ func switchOffLeavesAnAdministratorsWayIn(t *T) error {
 			var worked bool
 			if ok {
 				worked, err = signIn.TrySignIn(t.dctx(r), r, on.Email, key)
+				if errors.Is(err, ErrSignInNeedsTheSwitch) {
+					worked, err = false, nil
+				}
 			}
 			if !ok || errors.Is(err, ErrNoSignInCheck) {
 				return false, rep, t.fail(rep, "the case could not be run: the driver cannot answer the request try-sign-in, which the case needs to judge an `applied` answer to %s: the act the switch allows may end with the switch, and only the person's own sign-in tried alone tells a switch whose going off ends no way in from a lock", what)

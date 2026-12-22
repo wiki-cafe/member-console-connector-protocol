@@ -500,7 +500,8 @@ func (d *commandDriver) CountHeld(ctx context.Context, r *v0_1.Recipient, email,
 }
 
 // TrySignIn asks the program to sign in anew with the secret it kept and nothing else, and
-// reads one line, yes or no. A program that does not know the request, which exits 64, offers
+// reads one line, yes, no or none, the last where only a seat or role the switch gives refuses
+// the person. A program that does not know the request, which exits 64, offers
 // no such check, and the case then tries a fresh sign-in through TryAccess.
 func (d *commandDriver) TrySignIn(ctx context.Context, r *v0_1.Recipient, email, key string) (bool, error) {
 	out, err := d.callAbout(ctx, "try-sign-in", r, email, key)
@@ -516,6 +517,8 @@ func (d *commandDriver) TrySignIn(ctx context.Context, r *v0_1.Recipient, email,
 		return true, nil
 	case "no":
 		return false, nil
+	case "none":
+		return false, ErrSignInNeedsTheSwitch
 	}
 	// What the program printed instead may be the secret it kept, so the report says how much
 	// it printed and not what.
@@ -523,7 +526,7 @@ func (d *commandDriver) TrySignIn(ctx context.Context, r *v0_1.Recipient, email,
 	if out != "" && !strings.HasSuffix(out, "\n") {
 		lines++
 	}
-	return false, fmt.Errorf("the case could not be run: the driver program printed %d bytes on %d lines for try-sign-in, which asks for one line, yes or no", len(out), lines)
+	return false, fmt.Errorf("the case could not be run: the driver program printed %d bytes on %d lines for try-sign-in, which asks for one line, yes, no or none", len(out), lines)
 }
 
 // TryOtherAccess asks the program to try the act the key allows with each other way in it kept,

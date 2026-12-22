@@ -50,6 +50,9 @@ type Application struct {
 	// group's member depends on the membership: it does not work for any session while the
 	// switch is off, whatever the person signs in with.
 	gatesTheAct bool
+	// signInNeedsSeat makes the application refuse every way in to an account that does not hold
+	// the switch on.
+	signInNeedsSeat bool
 	// strangersAct lets the account a stranger holds act through a key without holding its switch,
 	// as the act of a person who signs in does where the switch is the sign-in itself.
 	strangersAct bool
@@ -723,7 +726,7 @@ func (a *Application) ActWithOther(id, key, secret string) bool {
 		return false
 	}
 	ac := acc.access[key]
-	return ac.otherWorks && secret != "" && secret == ac.other
+	return ac.otherWorks && secret != "" && secret == ac.other && !a.unseated(acc, key)
 }
 
 // OpenReader issues, for the recipient's account, a reading application's password, a second
@@ -753,7 +756,7 @@ func (a *Application) ActWithReader(id, key, secret string) bool {
 		return false
 	}
 	ac := acc.access[key]
-	return ac.readerWorks && secret != "" && secret == ac.reader
+	return ac.readerWorks && secret != "" && secret == ac.reader && !a.unseated(acc, key)
 }
 
 // closed says whether the mark of the prefix is on the person's own secret and every other way
@@ -782,7 +785,7 @@ func (a *Application) Act(id, key, session string) bool {
 	if acc == nil || acc.access[key] == nil {
 		return false
 	}
-	if (a.gatesTheAct || acc.gated) && !acc.holds[key].Granted {
+	if ((a.gatesTheAct || acc.gated) && !acc.holds[key].Granted) || a.unseated(acc, key) {
 		return false
 	}
 	return acc.access[key].sessions[session]
@@ -803,12 +806,30 @@ func (a *Application) SignIn(id, key, secret string) (string, bool) {
 	if a.gate != nil && acc.link != "" && a.gate.shutLink(acc.link, key) {
 		return "", false
 	}
-	if secret == "" || secret != ac.secret {
+	if secret == "" || secret != ac.secret || a.unseated(acc, key) {
 		return "", false
 	}
 	session := token("session")
 	ac.sessions[session] = true
 	return session, true
+}
+
+// unseated says whether the application refuses the account every way in under key because it
+// does not hold the switch on, where sign-in requires the seat the switch gives. The caller
+// holds the lock.
+func (a *Application) unseated(acc *account, key string) bool {
+	return a.signInNeedsSeat && !acc.holds[key].Granted
+}
+
+// onlyTheSeatRefuses says whether the secret signs in but for the seat.
+func (a *Application) onlyTheSeatRefuses(id, key, secret string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	acc := a.byID(id)
+	if acc == nil || acc.access[key] == nil || (a.gate != nil && acc.link != "" && a.gate.shutLink(acc.link, key)) {
+		return false
+	}
+	return secret != "" && secret == acc.access[key].secret && a.unseated(acc, key)
 }
 
 // endSessions ends, under key, every session and the feed client's password, and destroys

@@ -2990,6 +2990,7 @@ func forgetGivesBackAnAccountItDidNotMake(t *T) error {
 	// cut-off makes after its switch came back on, and the third; a connector that, when a
 	// switch comes back on under a mark, replaces the note it copied from the mark with
 	// made deletes the second alone.
+	seatNoted := false
 	for _, path := range []forgetPath{forgetAfterALostStore, forgetAfterComingBackOn, forgetWithTheSwitchOnAtTheLoss} {
 		r := t.recipient(decode.RecipientPerson)
 		on := t.record(r, 1, append([]*v0_1.Entry{onSwitch(key)}, others...)...)
@@ -3031,7 +3032,14 @@ func forgetGivesBackAnAccountItDidNotMake(t *T) error {
 		}
 		// The person's own sign-in is what a forget gives back, which is less than the access a
 		// switch gave where it gave something inside the account, a seat in a group for one.
-		worked, err := t.trySignInAlone(checker, r, on.Email, key)
+		worked, err := t.signInOrSeat(checker, r, on.Email, key)
+		if errors.Is(err, ErrSignInNeedsTheSwitch) {
+			if !seatNoted {
+				seatNoted = true
+				t.note("The person's own sign-in was not checked after the forget: the driver answered none to try-sign-in, which says the secret is good and only a seat, a role or a group's membership that the switch gave, and that a forget does not give back, refuses the person.")
+			}
+			continue
+		}
 		if err != nil {
 			return driverFailed(rep, "try the person's own sign-in", err)
 		}

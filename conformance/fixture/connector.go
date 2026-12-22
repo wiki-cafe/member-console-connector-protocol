@@ -133,6 +133,11 @@ type Options struct {
 	// SwitchEndsNoWayIn: the person signs in as before and the act through the key is refused
 	// until the switch is on again, as the act of a group's member is.
 	SwitchGatesTheAct bool
+	// SignInRequiresTheSeat makes the application refuse an account the sign-in and every way
+	// in while it does not hold the switch on, as an application does that admits only who
+	// holds a seat. With SwitchEndsNoWayIn the connector only takes the seat; without it, the
+	// connector marks the password besides.
+	SignInRequiresTheSeat bool
 	// MakeAdminEndsTheSession makes the driver's request to give an account the role of an
 	// administrator also end the account's sessions, as an application does that ends them when
 	// an account is given a role: a mistake of the driver's, which the suite must not put to the
@@ -940,6 +945,7 @@ func New(o Options) (*Connector, error) {
 	c := &Connector{opts: o, app: o.Application, pool: o.ConsolePool, gate: &lockSet{}, copies: &copySet{}, names: &nameFile{}, offs: &switchHistory{}, asides: &copySet{}, offKnown: &copySet{}}
 	c.app.mu.Lock()
 	c.app.gatesTheAct = o.SwitchGatesTheAct
+	c.app.signInNeedsSeat = o.SignInRequiresTheSeat
 	c.app.strangersAct = o.StrangersActWithoutTheSwitch
 	c.app.sawIdentity = o.SawIdentity
 	c.app.rules = identityRules{
@@ -1150,6 +1156,10 @@ const (
 // switch under key off, opens access on it, and then, as the stranger, sets the username and an
 // unconfirmed address to the email of a member.
 func (c *Connector) ClaimIdentity(ctx context.Context, stranger *v0_1.Recipient, email, key string) (string, error) {
+	// Where sign-in requires the seat, an account without the switch cannot sign in.
+	if c.opts.SignInRequiresTheSeat {
+		return IdentityClaimNone, nil
+	}
 	id, secret, session, err := c.app.ClaimIdentity(c.ConnectionID(), stranger, email, key)
 	if err != nil {
 		return "", err
@@ -1353,6 +1363,15 @@ func (c *Connector) TrySignIn(ctx context.Context, r *v0_1.Recipient, email, key
 	}
 	_, ok = c.app.SignIn(k.accountID, key, k.secret)
 	return ok, nil
+}
+
+// OnlyTheSeatRefuses says whether the secret the driver kept is good and only the seat that
+// sign-in requires refuses it, which a driver answers none to try-sign-in for.
+func (c *Connector) OnlyTheSeatRefuses(r *v0_1.Recipient, key string) bool {
+	c.mu.Lock()
+	k, ok := c.kept[keptKey(r, key)]
+	c.mu.Unlock()
+	return ok && c.app.onlyTheSeatRefuses(k.accountID, key, k.secret)
 }
 
 // PublicKey is the connector's key: the `answer_key` a push connector answers with.
@@ -2034,7 +2053,7 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 		f.KeepsAMarkerForASwitchThatIsOff || f.EndsOnlyThePasswordOfASwitchThatIsOff || (c.opts.SwitchEndsNoWayIn && !f.EndsOnlyTheSessionsOfASwitchThatIsOff),
 		f.KeepsAMarkerForASwitchThatIsOff || f.EndsOnlyTheSessionsOfASwitchThatIsOff || f.KeepsTheLockOfASwitchThatIsOffInItsStore || f.KeepsACopyOfThePasswordInItsStore || (c.opts.SwitchEndsNoWayIn && !f.EndsOnlyThePasswordOfASwitchThatIsOff),
 		f.ReplacesTheSecretOfASwitchThatGoesOff || f.KeepsACopyOfThePasswordInItsStore,
-		f.LeavesOutOfTheMarkWhetherItMadeTheAccount, f.LiftsTheMarkWithoutCopyingItsNote, f.LocksAnAdministratorsAccount, c.opts.SwitchEndsNoWayIn)
+		f.LeavesOutOfTheMarkWhetherItMadeTheAccount, f.LiftsTheMarkWithoutCopyingItsNote, f.LocksAnAdministratorsAccount, c.opts.SwitchEndsNoWayIn && !c.opts.SignInRequiresTheSeat)
 	marked := app.(connected)
 	marked.readsItsWays = !c.opts.SwitchEndsNoWayIn && !(f.KeepsAMarkerForASwitchThatIsOff || f.EndsOnlyThePasswordOfASwitchThatIsOff ||
 		f.EndsOnlyTheSessionsOfASwitchThatIsOff || f.KeepsTheLockOfASwitchThatIsOffInItsStore || f.KeepsACopyOfThePasswordInItsStore ||

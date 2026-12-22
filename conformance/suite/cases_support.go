@@ -404,6 +404,16 @@ func identityKey(rec *v0_1.Record) string {
 // driver's own check where it offers one and with a fresh try of the act where it does not,
 // for a driver whose access through the key is the sign-in itself.
 func (t *T) trySignInAlone(checker AccessChecker, r *v0_1.Recipient, email, key string) (bool, error) {
+	worked, err := t.signInOrSeat(checker, r, email, key)
+	if errors.Is(err, ErrSignInNeedsTheSwitch) {
+		return false, nil
+	}
+	return worked, err
+}
+
+// signInOrSeat is trySignInAlone for the one case that leaves the sign-in out where only the seat
+// or role the switch gives refuses the person: it returns ErrSignInNeedsTheSwitch there.
+func (t *T) signInOrSeat(checker AccessChecker, r *v0_1.Recipient, email, key string) (bool, error) {
 	if s, ok := t.Driver.(SignInChecker); ok {
 		worked, err := s.TrySignIn(t.dctx(r), r, email, key)
 		if !errors.Is(err, ErrNoSignInCheck) {
