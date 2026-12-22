@@ -138,7 +138,7 @@ func (c *controlled) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		err = c.conn.AllowEntries(ctx)
 	case "switch-off":
 		var said string
-		if said, err = c.conn.SwitchOffDirectlyOrNone(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3]); err == nil && said == SwitchOffNone {
+		if said, err = c.conn.SwitchOffDirectly(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3]); err == nil && said == SwitchOffNone {
 			ans.Out = said + "\n"
 		}
 	case "make-account":
@@ -172,10 +172,10 @@ func (c *controlled) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			ans.Out = map[bool]string{true: "yes\n", false: "no\n"}[worked]
 		}
 	case "try-other-access":
-		var ways []OtherWay
-		if ways, err = c.conn.TryOtherWays(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3]); err == nil {
-			for _, w := range ways {
-				ans.Out += w.Name + " " + map[bool]string{true: "yes", false: "no"}[w.Worked] + "\n"
+		var ways map[string]bool
+		if ways, err = c.conn.TryOtherAccess(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3]); err == nil {
+			for _, name := range wayNames(ways) {
+				ans.Out += name + " " + map[bool]string{true: "yes", false: "no"}[ways[name]] + "\n"
 			}
 		}
 	case "account-state":

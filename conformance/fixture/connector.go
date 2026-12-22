@@ -1060,19 +1060,14 @@ func (c *Connector) AllowEntries(ctx context.Context) error {
 }
 
 // SwitchOffDirectly turns a switch off in the application for a recipient the
-// connector linked, without a record. The application finds the account by the email
-// the record carried, as a person with access would.
-func (c *Connector) SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, email, key string) error {
-	return c.app.SwitchOff(c.ConnectionID(), r, email, key)
-}
-
-// SwitchOffDirectlyOrNone does what SwitchOffDirectly does, and answers none for a connector
-// that locks by its marks, whose switch reads off from what the application holds of them.
-func (c *Connector) SwitchOffDirectlyOrNone(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+// connector linked, without a record, and answers done. The application finds the account by
+// the email the record carried, as a person with access would. A connector that locks by its
+// marks answers none: its switch reads off from the marks, which no administrator writes.
+func (c *Connector) SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
 	if c.opts.LocksByItsMarks {
 		return "none", nil
 	}
-	return "done", c.SwitchOffDirectly(ctx, r, email, key)
+	return "done", c.app.SwitchOff(c.ConnectionID(), r, email, key)
 }
 
 // MakeAccount makes, in the application, an account for a person by hand, as its
@@ -1242,57 +1237,27 @@ func (c *Connector) AccountState(ctx context.Context, r *v0_1.Recipient, email, 
 	return c.app.AccountState(k.accountID), nil
 }
 
-// TryOtherAccess tries the act the switch under key allows with the feed client's password
-// OpenAccess issued, a way in beside the person's sign-in and the sessions it opens.
-func (c *Connector) TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
-	c.mu.Lock()
-	k, ok := c.kept[keptKey(r, key)]
-	c.mu.Unlock()
-	if !ok {
-		return "", errors.New("the driver holds no access opened for the recipient under the key")
-	}
-	if c.app.ActWithOther(k.accountID, key, k.other) {
-		return OtherWorked, nil
-	}
-	return OtherRefused, nil
-}
-
 // The names of the reference connector's other ways in.
 const (
 	FeedWay   = "feed client password"
 	ReaderWay = "reader password"
 )
 
-// TryOtherWays tries the act the switch under key allows with each way in OpenAccess issued
+// TryOtherAccess tries the act the switch under key allows with each way in OpenAccess issued
 // beside the person's sign-in and its sessions, and says of each, by its name, whether it
 // worked.
-func (c *Connector) TryOtherWays(ctx context.Context, r *v0_1.Recipient, email, key string) ([]OtherWay, error) {
+func (c *Connector) TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email, key string) (map[string]bool, error) {
 	c.mu.Lock()
 	k, ok := c.kept[keptKey(r, key)]
 	c.mu.Unlock()
 	if !ok {
 		return nil, errors.New("the driver holds no access opened for the recipient under the key")
 	}
-	return []OtherWay{
-		{Name: FeedWay, Worked: c.app.ActWithOther(k.accountID, key, k.other)},
-		{Name: ReaderWay, Worked: c.app.ActWithReader(k.accountID, key, k.reader)},
+	return map[string]bool{
+		FeedWay:   c.app.ActWithOther(k.accountID, key, k.other),
+		ReaderWay: c.app.ActWithReader(k.accountID, key, k.reader),
 	}, nil
 }
-
-// OtherWay is what trying the act with one other way in showed, the same type as the suite's.
-type OtherWay = struct {
-	Name   string
-	Worked bool
-}
-
-// The answers TryOtherAccess gives.
-const (
-	OtherWorked  = "yes"
-	OtherRefused = "no"
-	// OtherNone is the answer of a driver whose application issues no way in beside the
-	// person's sign-in and the sessions it opens.
-	OtherNone = "none"
-)
 
 // RenameAccount gives the account OpenAccess noted the name, as its holder or an administrator
 // does, and returns the name it had.

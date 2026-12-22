@@ -458,10 +458,7 @@ func (findsByIdentityOnly) named(ctx context.Context, r *v0_1.Recipient, email s
 	return &v0_1.Recipient{Kind: r.Kind, Id: "by-nothing"}, ""
 }
 
-func (w findsByIdentityOnly) SwitchOffDirectlyOrNone(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
-	return SwitchedOff, w.SwitchOffDirectly(ctx, r, email, key)
-}
-func (w findsByIdentityOnly) SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, email, key string) error {
+func (w findsByIdentityOnly) SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
 	n, e := w.named(ctx, r, email)
 	return w.Connector.SwitchOffDirectly(ctx, n, e, key)
 }
@@ -496,11 +493,7 @@ func (w findsByIdentityOnly) TrySignIn(ctx context.Context, r *v0_1.Recipient, e
 	return w.Connector.TrySignIn(ctx, n, e, key)
 }
 
-func (w findsByIdentityOnly) TryOtherWays(ctx context.Context, r *v0_1.Recipient, email, key string) ([]OtherWay, error) {
-	n, e := w.named(ctx, r, email)
-	return w.Connector.TryOtherWays(ctx, n, e, key)
-}
-func (w findsByIdentityOnly) TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+func (w findsByIdentityOnly) TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email, key string) (map[string]bool, error) {
 	n, e := w.named(ctx, r, email)
 	return w.Connector.TryOtherAccess(ctx, n, e, key)
 }

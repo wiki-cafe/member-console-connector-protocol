@@ -78,7 +78,7 @@ func switchOffLeavesAnAdministratorsWayIn(t *T) error {
 	if !ok {
 		return errNoCounter
 	}
-	tryWays, ok := t.otherWaysTry()
+	otherWays, ok := t.Driver.(OtherAccessChecker)
 	if !ok {
 		return errNoOtherAccess
 	}
@@ -125,13 +125,13 @@ func switchOffLeavesAnAdministratorsWayIn(t *T) error {
 				return t.fail(onRep, "while the switch %s was on for the %s %s, the driver's try %s answered no: the driver must open a way to act that works, or a yes after the switch goes off proves nothing", key, kind, r.Id, accessWay(fresh))
 			}
 		}
-		waysOn, err := tryWays(t.dctx(r), r, on.Email, key)
+		waysOn, err := t.tryOtherWays(otherWays, r, on.Email, key)
 		if err != nil {
 			return driverFailed(onRep, "try the act "+otherWay, err)
 		}
-		for _, w := range waysOn {
-			if !w.Worked {
-				return t.fail(onRep, "while the switch %s was on for the %s %s, the driver's try %s answered no: the driver must open a way to act that works, or a yes after the switch goes off proves nothing", key, kind, r.Id, otherWayOf(w))
+		for _, name := range wayNames(waysOn) {
+			if !waysOn[name] {
+				return t.fail(onRep, "while the switch %s was on for the %s %s, the driver's try %s answered no: the driver must open a way to act that works, or a yes after the switch goes off proves nothing", key, kind, r.Id, otherWayOf(name))
 			}
 		}
 		if len(waysOn) == 0 {
@@ -161,16 +161,16 @@ func switchOffLeavesAnAdministratorsWayIn(t *T) error {
 			if len(waysOn) == 0 {
 				return nil
 			}
-			got, err := tryWays(t.dctx(r), r, on.Email, key)
+			got, err := t.tryOtherWays(otherWays, r, on.Email, key)
 			if err != nil {
 				return driverFailed(rep, "try the act "+otherWay, err)
 			}
 			if !slices.Equal(wayNames(got), wayNames(waysOn)) {
 				return t.fail(rep, "the driver's try of the other ways in named %s for the %s %s, whose account the driver made an administrator's, and %s before: try-other-access answers for the same ways, under the same names, every time", listNames(got), kind, r.Id, listNames(waysOn))
 			}
-			for _, w := range got {
-				if !w.Worked {
-					return no(otherWayOf(w))
+			for _, name := range wayNames(got) {
+				if !got[name] {
+					return no(otherWayOf(name))
 				}
 			}
 			return nil

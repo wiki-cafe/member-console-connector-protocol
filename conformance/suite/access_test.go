@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -502,19 +503,19 @@ type (
 	}
 )
 
-func (otherNone) TryOtherWays(context.Context, *v0_1.Recipient, string, string) ([]OtherWay, error) {
+func (otherNone) TryOtherAccess(context.Context, *v0_1.Recipient, string, string) (map[string]bool, error) {
 	return nil, nil
 }
-func (otherNeverWorks) TryOtherWays(context.Context, *v0_1.Recipient, string, string) ([]OtherWay, error) {
-	return []OtherWay{{}}, nil
+func (otherNeverWorks) TryOtherAccess(context.Context, *v0_1.Recipient, string, string) (map[string]bool, error) {
+	return map[string]bool{"": false}, nil
 }
 
-// TryOtherWays works once and then says the application issues none, which is no answer
+// TryOtherAccess works once and then says the application issues none, which is no answer
 // to a way in that was opened.
-func (d *otherGoesNone) TryOtherWays(ctx context.Context, r *v0_1.Recipient, email, key string) ([]OtherWay, error) {
+func (d *otherGoesNone) TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email, key string) (map[string]bool, error) {
 	d.tries++
 	if d.tries == 1 {
-		return d.Connector.TryOtherWays(ctx, r, email, key)
+		return d.Connector.TryOtherAccess(ctx, r, email, key)
 	}
 	return nil, nil
 }
@@ -561,27 +562,25 @@ type renamedWays struct {
 	tries int
 }
 
-func (d *renamedWays) TryOtherWays(ctx context.Context, r *v0_1.Recipient, email, key string) ([]OtherWay, error) {
-	ways, err := d.Connector.TryOtherWays(ctx, r, email, key)
+func (d *renamedWays) TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email, key string) (map[string]bool, error) {
+	ways, err := d.Connector.TryOtherAccess(ctx, r, email, key)
 	if d.tries++; d.tries > 1 && err == nil {
-		ways = ways[:1]
+		delete(ways, fixture.ReaderWay)
 	}
 	return ways, err
 }
 
-// bareOtherWay offers TryOtherAccess and not TryOtherWays, as a driver written before the
-// second did.
-type bareOtherWay struct {
-	Driver
-	AccessChecker
-	HeldCounter
-	OtherAccessChecker
-	SecretReplacer
+// unnamedWay is a driver that tries one other way in and does not name it.
+type unnamedWay struct{ *fixture.Connector }
+
+func (d unnamedWay) TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email, key string) (map[string]bool, error) {
+	ways, err := d.Connector.TryOtherAccess(ctx, r, email, key)
+	return map[string]bool{"": ways[fixture.FeedWay]}, err
 }
 
 // The access case requires every named way to work while the switch is on and none while it
-// is off, under the same names both times, and its note lists them. A bare answer is one way
-// with no name.
+// is off, under the same names both times, and its note lists them, or says that the one way
+// tried has no name.
 func TestEveryNamedOtherWayInIsHeldToTheSwitch(t *testing.T) {
 	for _, tr := range []string{Push, Pull} {
 		t.Run(tr, func(t *testing.T) {
@@ -598,12 +597,42 @@ func TestEveryNamedOtherWayInIsHeldToTheSwitch(t *testing.T) {
 			if res.Outcome != Failed || !strings.Contains(res.Message, "under the same names") {
 				t.Errorf("other names: %s: %s", res.Outcome, res.Message)
 			}
-			bare := func(c *fixture.Connector) Driver {
-				return bareOtherWay{Driver: c, AccessChecker: c, HeldCounter: c, OtherAccessChecker: c, SecretReplacer: c}
+			res = runCaseWith(t, tr, accessCase, fixture.Faults{}, func(c *fixture.Connector) Driver { return unnamedWay{c} })
+			if res.Outcome != Passed || !strings.Contains(res.Note, "one other way in was tried, which the driver did not name") {
+				t.Errorf("one way with no name: %s: %q: %s", res.Outcome, res.Note, res.Message)
 			}
-			res = runCaseWith(t, tr, accessCase, fixture.Faults{}, bare)
-			if res.Outcome != Passed || strings.Contains(res.Note, "ways in tried") {
-				t.Errorf("a bare answer: %s: %q: %s", res.Outcome, res.Note, res.Message)
+		})
+	}
+}
+
+// manyWays is a driver whose try of the other ways in answers beyond the bounds a driver
+// program is held to.
+type manyWays struct {
+	*fixture.Connector
+	ways map[string]bool
+}
+
+func (d manyWays) TryOtherAccess(context.Context, *v0_1.Recipient, string, string) (map[string]bool, error) {
+	return d.ways, nil
+}
+
+// A Go driver's names of the other ways in are held to the bounds of a driver program's.
+func TestTheNamesAGoDriverGivesTheOtherWaysAreHeldToTheBounds(t *testing.T) {
+	seventeen := map[string]bool{}
+	for i := range 17 {
+		seventeen["way "+strconv.Itoa(i)] = true
+	}
+	for name, ways := range map[string]map[string]bool{
+		"seventeen ways":          seventeen,
+		"a name of 41 characters": {strings.Repeat("a", 41): true},
+		"a name with a line end":  {"a\nb": true},
+		"one of two with no name": {"": true, "reader": true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			res := runCaseWith(t, Push, accessCase, fixture.Faults{}, func(c *fixture.Connector) Driver { return manyWays{Connector: c, ways: ways} })
+			if res.Outcome != Failed || !strings.Contains(res.Message, "the driver's try of the other ways in") {
+				t.Errorf("%s: %s", res.Outcome, res.Message)
 			}
 		})
 	}

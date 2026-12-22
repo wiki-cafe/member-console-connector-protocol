@@ -587,7 +587,7 @@ func author(t *testing.T, conn *fixture.Connector, stderr io.Reader, stdin io.Wr
 				derr = conn.AllowEntries(ctx)
 			case strings.HasPrefix(what, "turn the switch"):
 				m := switchOff.FindStringSubmatch(what)
-				derr = conn.SwitchOffDirectly(ctx, &v0_1.Recipient{Kind: m[2], Id: m[3]}, m[4], m[1])
+				answer, derr = conn.SwitchOffDirectly(ctx, &v0_1.Recipient{Kind: m[2], Id: m[3]}, m[4], m[1])
 			case strings.HasPrefix(what, "make, in the application"):
 				m := makeAcc.FindStringSubmatch(what)
 				var got string
@@ -632,7 +632,13 @@ func author(t *testing.T, conn *fixture.Connector, stderr io.Reader, stdin io.Wr
 				answer = map[bool]string{true: "yes", false: "no"}[worked]
 			case strings.HasPrefix(what, "try the act") && strings.Contains(what, ", with the other way in"):
 				m := tryOther.FindStringSubmatch(what)
-				answer, derr = conn.TryOtherAccess(ctx, &v0_1.Recipient{Kind: m[2], Id: m[3]}, m[4], m[1])
+				var ways map[string]bool
+				ways, derr = conn.TryOtherAccess(ctx, &v0_1.Recipient{Kind: m[2], Id: m[3]}, m[4], m[1])
+				var parts []string
+				for name, worked := range ways {
+					parts = append(parts, name+" "+map[bool]string{true: "yes", false: "no"}[worked])
+				}
+				answer = strings.Join(parts, ", ")
 			case strings.HasPrefix(what, "try the act"):
 				m := tryAcc.FindStringSubmatch(what)
 				var worked bool
@@ -841,7 +847,7 @@ func TestEveryPromptTheAuthorIsShownMatchesWhatTheTestAnswers(t *testing.T) {
 		ask    func(d suite.Driver)
 	}{
 		{"switch-off", "turn the switch", switchOff, func(m []string) got { return got{m[2], m[3], m[4], m[1]} },
-			func(d suite.Driver) { _ = d.(suite.DirectChanger).SwitchOffDirectly(ctx, person, email, key) }},
+			func(d suite.Driver) { _, _ = d.(suite.DirectChanger).SwitchOffDirectly(ctx, person, email, key) }},
 		{"make-account", "make, in the application", makeAcc, func(m []string) got { return got{m[2], m[3], m[4], m[1]} },
 			func(d suite.Driver) {
 				_, _ = d.(suite.AccountMakerOrNone).MakeAccountOrNone(ctx, person, email, key, nil)
@@ -919,7 +925,7 @@ func TestEveryPromptTheAuthorIsShownMatchesWhatTheTestAnswers(t *testing.T) {
 			re  *regexp.Regexp
 			ask func(d suite.Driver)
 		}{
-			"switch-off":       {switchOff, func(d suite.Driver) { _ = d.(suite.DirectChanger).SwitchOffDirectly(withOIDC, person, "", key) }},
+			"switch-off":       {switchOff, func(d suite.Driver) { _, _ = d.(suite.DirectChanger).SwitchOffDirectly(withOIDC, person, "", key) }},
 			"count-held":       {countHeld, func(d suite.Driver) { _, _ = d.(suite.HeldCounter).CountHeld(withOIDC, person, "", key) }},
 			"open-access":      {openAcc, func(d suite.Driver) { _ = d.(suite.AccessChecker).OpenAccess(withOIDC, person, "", key) }},
 			"replace-secret":   {replaceSecret, func(d suite.Driver) { _, _ = d.(suite.SecretReplacer).ReplaceSecret(withOIDC, person, "", key) }},

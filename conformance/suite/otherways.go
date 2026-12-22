@@ -3,7 +3,9 @@
 package suite
 
 import (
-	"context"
+	"errors"
+	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -19,89 +21,71 @@ var otherWayName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 _-]{0,39}$`)
 
 // parseOtherWays reads the answers to try-other-access, one to each part: a lone none, a lone
 // yes or no for one way with no name, or a name and yes or no for each way, no name twice.
-func parseOtherWays(parts []string) ([]OtherWay, bool) {
+func parseOtherWays(parts []string) (map[string]bool, bool) {
+	answers := map[string]bool{"yes": true, "no": false}
 	if len(parts) == 1 {
-		switch part := strings.TrimSpace(parts[0]); strings.ToLower(part) {
-		case OtherNone:
+		part := strings.ToLower(strings.TrimSpace(parts[0]))
+		if part == "none" {
 			return nil, true
-		case OtherWorked, OtherRefused:
-			return []OtherWay{{Worked: strings.EqualFold(part, OtherWorked)}}, true
+		}
+		if worked, ok := answers[part]; ok {
+			return map[string]bool{"": worked}, true
 		}
 	}
 	if len(parts) == 0 || len(parts) > otherWaysMax {
 		return nil, false
 	}
-	var ways []OtherWay
+	ways := map[string]bool{}
 	for _, part := range parts {
 		part = strings.TrimSpace(part)
 		i := strings.LastIndexByte(part, ' ')
 		if i < 0 {
 			return nil, false
 		}
-		name, answer := strings.TrimSpace(part[:i]), strings.ToLower(part[i+1:])
-		if !otherWayName.MatchString(name) || (answer != OtherWorked && answer != OtherRefused) ||
-			slices.ContainsFunc(ways, func(w OtherWay) bool { return w.Name == name }) {
+		name := strings.TrimSpace(part[:i])
+		worked, ok := answers[strings.ToLower(part[i+1:])]
+		if _, twice := ways[name]; twice || !ok || !otherWayName.MatchString(name) {
 			return nil, false
 		}
-		ways = append(ways, OtherWay{Name: name, Worked: answer == OtherWorked})
+		ways[name] = worked
 	}
 	return ways, true
 }
 
-// oneAnswer is the answer of TryOtherAccess for the ways: none where there is none, yes where
-// any of them worked and no otherwise.
-func oneAnswer(ways []OtherWay) string {
-	switch {
-	case len(ways) == 0:
-		return OtherNone
-	case slices.ContainsFunc(ways, func(w OtherWay) bool { return w.Worked }):
-		return OtherWorked
+// tryOtherWays asks the driver to try the other ways in, and holds what a Go driver returns to
+// the bounds the answers of a driver program are read by: at most sixteen ways, each with a
+// name, save one way alone, which may have none.
+func (t *T) tryOtherWays(c OtherAccessChecker, r *v0_1.Recipient, email, key string) (map[string]bool, error) {
+	ways, err := c.TryOtherAccess(t.dctx(r), r, email, key)
+	if err != nil {
+		return nil, err
 	}
-	return OtherRefused
-}
-
-// otherWaysTry returns the driver's try of the other ways in, through OtherWaysChecker where it
-// offers it and OtherAccessChecker, whose one answer is one way with no name, where it does not.
-func (t *T) otherWaysTry() (func(ctx context.Context, r *v0_1.Recipient, email, key string) ([]OtherWay, error), bool) {
-	if d, ok := t.Driver.(OtherWaysChecker); ok {
-		return d.TryOtherWays, true
+	if len(ways) > otherWaysMax {
+		return nil, fmt.Errorf("the driver's try of the other ways in answered for %d ways, more than %d", len(ways), otherWaysMax)
 	}
-	d, ok := t.Driver.(OtherAccessChecker)
-	if !ok {
-		return nil, false
-	}
-	return func(ctx context.Context, r *v0_1.Recipient, email, key string) ([]OtherWay, error) {
-		got, err := d.TryOtherAccess(ctx, r, email, key)
-		switch {
-		case err != nil:
-			return nil, err
-		case got == OtherNone:
-			return nil, nil
+	for name := range ways {
+		if !otherWayName.MatchString(name) && (name != "" || len(ways) > 1) {
+			return nil, errors.New("the driver's try of the other ways in returned a name that is not up to 40 letters, digits, spaces, hyphens and underscores, the first a letter or a digit, or left one way of several with no name")
 		}
-		return []OtherWay{{Worked: got == OtherWorked}}, nil
-	}, true
+	}
+	return ways, nil
 }
 
-// otherWayOf words the try of the act with one other way in.
-func otherWayOf(w OtherWay) string {
-	if w.Name == "" {
+// otherWayOf words the try of the act with the other way in of a name.
+func otherWayOf(name string) string {
+	if name == "" {
 		return otherWay
 	}
-	return otherWay + " and named " + quoted(w.Name)
+	return otherWay + " and named " + quoted(name)
 }
 
-// wayNames are the names of the ways in order, and whether any has one.
-func wayNames(ways []OtherWay) []string {
-	names := make([]string, len(ways))
-	for i, w := range ways {
-		names[i] = w.Name
-	}
-	slices.Sort(names)
-	return names
+// wayNames are the names of the ways, in order.
+func wayNames(ways map[string]bool) []string {
+	return slices.Sorted(maps.Keys(ways))
 }
 
 // listNames words the names of the ways for a message or a note.
-func listNames(ways []OtherWay) string {
+func listNames(ways map[string]bool) string {
 	var out []string
 	for _, n := range wayNames(ways) {
 		if n == "" {

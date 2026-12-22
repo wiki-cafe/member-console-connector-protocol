@@ -724,8 +724,9 @@ the application accepts at sign-in. `try-other-access`
 makes the same request with each other way in, and prints one line for each, such as
 `feed client password yes`: a name of up to 40 letters, digits, spaces, hyphens and
 underscores, then `yes` or `no`. A lone `yes` or `no` is one way with no name, and `none`
-says there is no such way. A driver written in Go offers `suite.OtherWaysChecker` to name
-them, or `suite.OtherAccessChecker` for one.
+says there is no such way. A driver written in Go returns them from
+`TryOtherAccess` as a map from each way's name to whether it worked, empty for none and with
+the name `""` for one way with no name.
 `try-access` makes the recipient's own request, with the credential (`kept`) or after a
 fresh sign-in with the account's own secret (`fresh`), and prints one line, `yes` when the
 application did the act and `no` when it refused, and nothing else; it never reads the

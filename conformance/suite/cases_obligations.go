@@ -532,7 +532,7 @@ func switchOffEndsAccess(t *T) error {
 	if !ok {
 		return errNoSecretReplacer
 	}
-	tryWays, ok := t.otherWaysTry()
+	otherWays, ok := t.Driver.(OtherAccessChecker)
 	if !ok {
 		return errNoOtherAccess
 	}
@@ -588,19 +588,21 @@ func switchOffEndsAccess(t *T) error {
 		// among them, which the driver opened with the rest: a switch going off closes every one.
 		// The driver says none when the application issues no such way in, and the case then
 		// has nothing to try.
-		waysOn, err := tryWays(t.dctx(r), r, on.Email, key)
+		waysOn, err := t.tryOtherWays(otherWays, r, on.Email, key)
 		if err != nil {
 			return driverFailed(onRep, "try the act "+otherWay, err)
 		}
-		for _, w := range waysOn {
-			if !w.Worked {
-				return t.fail(rep, "while the switch %s was on for the %s %s, the driver's try %s answered no: the driver must open a way to act that works, or a no after the switch goes off proves nothing", key, kind, r.Id, otherWayOf(w))
+		for _, name := range wayNames(waysOn) {
+			if !waysOn[name] {
+				return t.fail(rep, "while the switch %s was on for the %s %s, the driver's try %s answered no: the driver must open a way to act that works, or a no after the switch goes off proves nothing", key, kind, r.Id, otherWayOf(name))
 			}
 		}
 		switch {
 		case len(waysOn) == 0:
 			t.note("For the %s, the other way in was not tried: the driver answered none to try-other-access, which says the application issues no such way in through the key.", kind)
-		case waysOn[0].Name != "":
+		case len(waysOn) == 1 && wayNames(waysOn)[0] == "":
+			t.note("For the %s, one other way in was tried, which the driver did not name.", kind)
+		default:
 			t.note("For the %s, the other ways in tried: %s.", kind, listNames(waysOn))
 		}
 		// otherClosed fails the case when another way in still works with the switch off.
@@ -608,7 +610,7 @@ func switchOffEndsAccess(t *T) error {
 			if len(waysOn) == 0 {
 				return nil
 			}
-			got, err := tryWays(t.dctx(r), r, on.Email, key)
+			got, err := t.tryOtherWays(otherWays, r, on.Email, key)
 			if err != nil {
 				return driverFailed(rep, "try the act "+otherWay, err)
 			}
@@ -618,9 +620,9 @@ func switchOffEndsAccess(t *T) error {
 			if !slices.Equal(wayNames(got), wayNames(waysOn)) {
 				return t.fail(rep, "the driver's try of the other ways in named %s with the switch %s off for the %s %s and %s while it was on: try-other-access answers for the same ways, under the same names, both times", listNames(got), key, kind, r.Id, listNames(waysOn))
 			}
-			for _, w := range got {
-				if w.Worked {
-					return t.fail(rep, "%s, with the switch %s off for the %s %s, the driver's try %s still worked: going off leaves no way in the application offers, a feed client's password, an application password or a key included, and the connector names the ways in that it closes (spec/obligations.md, \"A switch entry\")", when, key, kind, r.Id, otherWayOf(w))
+			for _, name := range wayNames(got) {
+				if got[name] {
+					return t.fail(rep, "%s, with the switch %s off for the %s %s, the driver's try %s still worked: going off leaves no way in the application offers, a feed client's password, an application password or a key included, and the connector names the ways in that it closes (spec/obligations.md, \"A switch entry\")", when, key, kind, r.Id, otherWayOf(name))
 				}
 			}
 			return nil
@@ -1472,8 +1474,7 @@ func everyAnswerNamesBegun(t *T) error {
 // could do by hand reads as the switch being off.
 func repeatRestores(t *T) error {
 	changer, ok := t.Driver.(DirectChanger)
-	orNone, okNone := t.Driver.(DirectChangerOrNone)
-	if !ok && !okNone {
+	if !ok {
 		return errNoChanger
 	}
 	_, m, kind, key, err := holderOf(t)
@@ -1491,16 +1492,12 @@ func repeatRestores(t *T) error {
 	} else if err := t.wantOutcome(rep, decode.OutcomeApplied, "a record"); err != nil {
 		return err
 	}
-	if okNone {
-		said, err := orNone.SwitchOffDirectlyOrNone(t.dctx(r), r, rec.Email, key)
-		if err != nil {
-			return err
-		}
-		if said == SwitchOffNone {
-			return repeatRestoresOff(t, m, kind, key)
-		}
-	} else if err := changer.SwitchOffDirectly(t.dctx(r), r, rec.Email, key); err != nil {
+	said, err := changer.SwitchOffDirectly(t.dctx(r), r, rec.Email, key)
+	if err != nil {
 		return err
+	}
+	if said == SwitchOffNone {
+		return repeatRestoresOff(t, m, kind, key)
 	}
 	// A read-back reports what the application holds, so it shows the switch off now. One
 	// that showed it on would come from what the connector stored, and the answer to the

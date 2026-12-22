@@ -384,18 +384,10 @@ func (d *commandDriver) AllowEntries(ctx context.Context) error {
 	return cannotRun(err)
 }
 
-func (d *commandDriver) SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, email, key string) error {
-	said, err := d.SwitchOffDirectlyOrNone(ctx, r, email, key)
-	if err == nil && said == SwitchOffNone {
-		return errors.New("no act an administrator could do by hand turns the switch off")
-	}
-	return err
-}
-
-// SwitchOffDirectlyOrNone asks the program to turn the switch off in the application and reads
+// SwitchOffDirectly asks the program to turn the switch off in the application and reads
 // what it printed: a last non-empty line that is exactly none says no act an administrator could
 // do by hand reads as the switch being off; anything else, nothing included, says it is off.
-func (d *commandDriver) SwitchOffDirectlyOrNone(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+func (d *commandDriver) SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
 	out, err := d.callAbout(ctx, "switch-off", r, email, key)
 	if err != nil {
 		return "", cannotRun(err)
@@ -534,18 +526,9 @@ func (d *commandDriver) TrySignIn(ctx context.Context, r *v0_1.Recipient, email,
 	return false, fmt.Errorf("the case could not be run: the driver program printed %d bytes on %d lines for try-sign-in, which asks for one line, yes or no", len(out), lines)
 }
 
-// TryOtherAccess asks the program as TryOtherWays does, and answers for all the ways at once.
-func (d *commandDriver) TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
-	ways, err := d.TryOtherWays(ctx, r, email, key)
-	if err != nil {
-		return "", err
-	}
-	return oneAnswer(ways), nil
-}
-
-// TryOtherWays asks the program to try the act the key allows with each other way in it kept,
+// TryOtherAccess asks the program to try the act the key allows with each other way in it kept,
 // and reads yes, no or none on one line, or one line for each way with its name and yes or no.
-func (d *commandDriver) TryOtherWays(ctx context.Context, r *v0_1.Recipient, email, key string) ([]OtherWay, error) {
+func (d *commandDriver) TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email, key string) (map[string]bool, error) {
 	out, err := d.callAbout(ctx, "try-other-access", r, email, key)
 	if err != nil {
 		return nil, cannotRun(err)

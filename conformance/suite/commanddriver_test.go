@@ -91,7 +91,7 @@ func TestEachRequestIsOneRunOfTheProgramWithItsVerbAndValues(t *testing.T) {
 		{"give-code", func(d *commandDriver) error { return d.GivePullCode(ctx, code) }, "arg=give-code\n", code + "\n"},
 		{"refuse-entry", func(d *commandDriver) error { return d.RefuseEntry(ctx, "app_sites") }, "arg=refuse-entry\narg=--\narg=app_sites\n", ""},
 		{"allow-entries", func(d *commandDriver) error { return d.AllowEntries(ctx) }, "arg=allow-entries\n", ""},
-		{"switch-off", func(d *commandDriver) error { return d.SwitchOffDirectly(ctx, r, "", "app_editing") },
+		{"switch-off", func(d *commandDriver) error { _, err := d.SwitchOffDirectly(ctx, r, "", "app_editing"); return err },
 			"arg=switch-off\narg=--\narg=person\narg=a person\narg=\narg=app_editing\n", ""},
 		{"make-account", func(d *commandDriver) error {
 			return d.MakeAccount(ctx, r, "p@x.invalid", "app_editing")
@@ -222,7 +222,7 @@ func TestTheProgramsExitStatusSaysWhatHappened(t *testing.T) {
 		"give-code":     func(d *commandDriver) error { return d.GivePullCode(ctx, "https://h#k=AB0CD1GHJK") },
 		"refuse-entry":  func(d *commandDriver) error { return d.RefuseEntry(ctx, "k") },
 		"allow-entries": func(d *commandDriver) error { return d.AllowEntries(ctx) },
-		"switch-off":    func(d *commandDriver) error { return d.SwitchOffDirectly(ctx, r, "e", "k") },
+		"switch-off":    func(d *commandDriver) error { _, err := d.SwitchOffDirectly(ctx, r, "e", "k"); return err },
 		"make-account":  func(d *commandDriver) error { return d.MakeAccount(ctx, r, "e", "k") },
 		"give-account":  func(d *commandDriver) error { _, err := d.GiveAccount(ctx, r, "e", "k", nil); return err },
 		"count-held":    func(d *commandDriver) error { _, err := d.CountHeld(ctx, r, "e", "k"); return err },
@@ -773,7 +773,8 @@ func TestEveryRequestAboutAPersonCarriesTheProviderIdentityAfterItsValues(t *tes
 	withOIDC := WithIdentity(context.Background(), "", oidc)
 	for verb, run := range map[string]func(ctx context.Context, d *commandDriver, r *v0_1.Recipient) error{
 		"switch-off": func(ctx context.Context, d *commandDriver, r *v0_1.Recipient) error {
-			return d.SwitchOffDirectly(ctx, r, "", "k")
+			_, err := d.SwitchOffDirectly(ctx, r, "", "k")
+			return err
 		},
 		"count-held": func(ctx context.Context, d *commandDriver, r *v0_1.Recipient) error {
 			_, err := d.CountHeld(ctx, r, "", "k")

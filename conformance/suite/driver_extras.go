@@ -42,24 +42,17 @@ type EntryRefuser interface {
 // that offers no EntryRefuser does.
 type DirectChanger interface {
 	// SwitchOffDirectly turns the switch under key off in the application, for the
-	// recipient, the way a person with access to the application would. email is the
-	// email address the record for the recipient carried, empty when it carried none: a
-	// person with access finds the account in the application by it, and not through
-	// anything the connector keeps.
-	SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, email, key string) error
+	// recipient, the way a person with access to the application would, and answers
+	// SwitchedOff. It answers SwitchOffNone, having changed nothing, where no act an
+	// administrator could do by hand reads as this connection's switch being off, as where the
+	// connector locks by its own mark in the password's field: the case about a repeat then
+	// runs in the off direction. email is the email address the record for the recipient
+	// carried, empty when it carried none: a person with access finds the account in the
+	// application by it, and not through anything the connector keeps.
+	SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error)
 }
 
-// DirectChangerOrNone is what a Driver offers beside DirectChanger when no act an administrator
-// could do by hand may read as this connection's switch being off, as where the connector locks by
-// its own mark in the password's field and reads the switch back from the mark: the suite prefers
-// it where a Driver has it. SwitchOffDirectlyOrNone does what SwitchOffDirectly does and answers
-// SwitchedOff, or SwitchOffNone where there is no such act and the driver changed nothing; the
-// case about a repeat then runs in the off direction.
-type DirectChangerOrNone interface {
-	SwitchOffDirectlyOrNone(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error)
-}
-
-// The answers SwitchOffDirectlyOrNone gives.
+// The answers SwitchOffDirectly gives.
 const (
 	SwitchedOff   = "done"
 	SwitchOffNone = "none"
@@ -138,41 +131,15 @@ var ErrNoSignInCheck = errors.New("the driver offers no check of the person's ow
 // leaves the rest working. A Driver that does not offer it fails the case, as one that offers
 // no EntryRefuser does.
 type OtherAccessChecker interface {
-	// TryOtherAccess tries the act the switch under key allows with the other way in that
-	// OpenAccess opened and kept for the recipient, which is neither the account's own
-	// sign-in nor a session (a feed client's password, an application password or a key), and
-	// answers OtherWorked when the act worked, OtherRefused when the application refused
-	// it, and OtherNone when the application issues no such way in through the key. email is
-	// as for CountHeld.
-	TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error)
-}
-
-// The answers TryOtherAccess gives.
-const (
-	OtherWorked  = "yes"
-	OtherRefused = "no"
-	OtherNone    = "none"
-)
-
-// OtherWaysChecker is what a Driver offers beside, or in place of, OtherAccessChecker when the
-// application issues more than one other way in, or to name the one it issues: the suite prefers
-// it where a Driver has it, and requires every named way to work while the switch is on and none
-// while it is off, under the same names both times.
-type OtherWaysChecker interface {
-	// TryOtherWays tries the act the switch under key allows with each other way in that
-	// OpenAccess opened and kept for the recipient, and answers one OtherWay for each, or none
+	// TryOtherAccess tries the act the switch under key allows with each other way in that
+	// OpenAccess opened and kept for the recipient, which is neither the account's own sign-in
+	// nor a session, and returns, by each way's name, whether the act worked. The map is empty
 	// where the application issues no such way in through the key. A name is a few words that
 	// say which way in it is, such as "feed client password", which the report lists; it holds
-	// no secret. email is as for CountHeld.
-	TryOtherWays(ctx context.Context, r *v0_1.Recipient, email, key string) ([]OtherWay, error)
-}
-
-// OtherWay is what trying the act with one other way in showed. Name is empty for the one
-// way of a driver that names none. It is an alias of an unnamed struct, so that a driver can
-// offer the method without importing this package.
-type OtherWay = struct {
-	Name   string
-	Worked bool
+	// no secret, and the name "" is the one way of a driver that names none. The suite requires
+	// every way to work while the switch is on and none while it is off, under the same names
+	// both times. email is as for CountHeld.
+	TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email, key string) (map[string]bool, error)
 }
 
 // AccountRenamer is what a Driver offers when it can rename an account in the application, as
@@ -386,15 +353,7 @@ func (d stdinDriver) AllowEntries(ctx context.Context) error {
 	return d.ask(ctx, "end the refusal and wait until the application answers again, so that the connector's calls for every key work")
 }
 
-func (d stdinDriver) SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, email, key string) error {
-	said, err := d.SwitchOffDirectlyOrNone(ctx, r, email, key)
-	if err == nil && said == SwitchOffNone {
-		return errors.New("no act an administrator could do by hand turns the switch off")
-	}
-	return err
-}
-
-func (d stdinDriver) SwitchOffDirectlyOrNone(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+func (d stdinDriver) SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
 	line, err := d.askLine(ctx, fmt.Sprintf("membcons-conformance: the case %s needs you to turn the switch %s off in the application, without a record, for the %s %s%s\n"+
 		"(type a line that starts with skip if the application cannot be made to; the case then fails)\n"+
 		"and type none if no act an administrator could do by hand reads as this connection's switch being off, or nothing when you have turned it off, then press Enter:\n",
@@ -582,15 +541,7 @@ func (d stdinDriver) TrySignIn(ctx context.Context, r *v0_1.Recipient, email, ke
 	}
 }
 
-func (d stdinDriver) TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
-	ways, err := d.TryOtherWays(ctx, r, email, key)
-	if err != nil {
-		return "", err
-	}
-	return oneAnswer(ways), nil
-}
-
-func (d stdinDriver) TryOtherWays(ctx context.Context, r *v0_1.Recipient, email, key string) ([]OtherWay, error) {
+func (d stdinDriver) TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email, key string) (map[string]bool, error) {
 	prompt := fmt.Sprintf("membcons-conformance: the case %s needs you to try the act the switch %s allows (reading for a sign-in switch, publishing for a publishing switch) for the %s %s%s, with the other way in that you opened and kept, which is neither the account's own sign-in nor a session (a feed client's password, an application password or a key),\n"+
 		"as the recipient's own request, and never from the switch's state or anything the connector made\n"+
 		"(type a line that starts with skip if the application cannot be tried; the case then fails; a server error, a timeout or a throttled sign-in is no answer)\n"+
