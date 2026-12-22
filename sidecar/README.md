@@ -332,21 +332,33 @@ specification rules about that link:
 - It finds each thing it made, and that thing's holder, by the identifiers the console
   sent, kept in the application where the application allows, so that the recipient's
   identifier written into a field, a note or a label the application keeps beside the
-  account, one that only the application's administrator or the code can write, is the
-  link that survives a lost store (`spec/obligations.md`, "The store, and a loss of it";
-  `spec/pairing.md`, "The identifiers a connector keeps for good").
-- Whatever the application has no place for, the code keeps in a store of its own, which a
-  lost store takes with it. The sidecar then reads every record of the connection again and
-  posts each to `/records`, where the code resolves the account by the identity again and
-  makes nothing twice. A link the code kept only there ends with the loss, and a link kept
-  in a place the application offers survives it. For an account the code finds only by the
-  identity, a record of switches that are all off is then answered `unlinked` and the code
-  changes nothing of that account (`spec/obligations.md`, "Linking an account to a
-  recipient"); a record that holds something links the account again where the code finds
-  the account in an allowed field. Where it cannot, the code answers `unlinked`, the account
-  keeps what it held until an operator gives it back to the recipient, a later forget finds
-  nothing of it, and the code's documentation names this consequence (`spec/obligations.md`,
-  "The store, and a loss of it").
+  account, one that only the application's administrator, its directory or the code can
+  set, change or remove, is the link that survives a lost store (`spec/obligations.md`,
+  "The store, and a loss of it"; `spec/pairing.md`, "The identifiers a connector keeps
+  for good").
+- It makes an account only where the application has such a place, for the recipient's
+  identifier or the person's provider identity. An email address does not serve, and a
+  table or a file the code made is part of its store, wherever it lies. Without such a
+  place the code makes no account and an operator gives each one: with the link in its
+  own store alone, code that lost the store would make a second account for a person who
+  had renamed the first, and a switch going off would leave the first open
+  (`spec/obligations.md`, "An account a connector makes"). Code that makes accounts
+  keeps every other link there too, or in an operator's file that names the account, and
+  otherwise links no such account and answers `unlinked`.
+- Whatever the application has no place for, the code keeps in a store of its own, which
+  a lost store takes with it. The sidecar then reads every record of the connection
+  again and posts each to `/records`, where the code finds each account again and makes
+  nothing twice. A link the code kept only there ends with the loss, and a link kept in
+  a place the application offers survives it. For an account the code finds only by the
+  identity, a record of switches that are all off is then answered `unlinked` and the
+  code changes nothing of that account (`spec/obligations.md`, "Linking an account to a
+  recipient"); a record that holds something links the account again where the code
+  finds the account in an allowed field. Code that makes no account, after a loss while
+  a switch is on, does not link again an account it finds in no such field, whether an
+  operator gave it or the code had found it by the identity: it answers `unlinked`, the
+  account keeps what it held until an operator gives it back to the recipient, a later
+  forget finds nothing of it, and the code's documentation names this consequence
+  (`spec/obligations.md`, "The store, and a loss of it").
 - The code takes no account out because no record covers it, except one an operator named
   in a confirmed request, and never an administrator's account or an account its
   credentials belong to (`spec/obligations.md`, "Linking an account to a recipient", and

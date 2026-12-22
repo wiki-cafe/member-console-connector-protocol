@@ -120,7 +120,9 @@ place, on three conditions:
   form;
 - the mark is one the application gives no meaning to, and it names the connection, the
   recipient's identifier and whether the connection made the account, so that it is told
-  apart from an administrator's own lock and from another connection's mark; and
+  apart from an administrator's own lock and from another connection's mark. It names
+  the connection by a value that no other connection has and that a lost store does not
+  change, such as its connection identifier; and
 - the connector can lift the mark from what the application holds alone.
 
 Where the application has no such form for a way in, the connector closes that way in
@@ -470,6 +472,25 @@ account the application makes at a person's first sign-in is the person's own, a
 account made by hand is. An account made when the person accepts an invitation or a reset
 link the connector sent counts as made by the connection.
 
+A connector makes an account for a recipient, itself or through an invitation or a reset
+it sends, only where it can find that account again after it loses its store, whatever
+the account's holder has done to it since. For that it keeps the recipient's identifier
+or the person's provider identity on the account, or elsewhere in the application, as in
+the name of a group that holds the account alone, where only the application's
+administrator, its directory or the connector can set, change or remove it. An email
+address does not serve, because the console sends another once the person proves
+another. A table or a file the connector made is part of its store, wherever it lies.
+With the link in its store alone, a connector that lost the store would make a second
+account for a person who had renamed the first, and a switch going off would leave the
+first open. The connector's documentation names any setting of the application this
+depends on.
+
+Where the application has no such place, the connector makes no account. A connector
+that makes accounts keeps every other link it holds where a lost store does not take it
+either, in such a place or in an operator's file that names the account. Otherwise it
+links no such account and answers `unlinked`, because after a loss it would make a
+second account for that person too.
+
 A connector that makes an account for a person gets the person into it as follows.
 
 - Where the application signs people in through the cooperative's provider and can make
@@ -522,30 +543,37 @@ forget is carried out on it as "A forget, and what each side keeps" says.
 
 ## The store, and a loss of it
 
-A connector keeps its store under the connection identifier it was paired to and uses it for
-no other connection. After losing its store, or restoring it from a backup, it reads every
-record of its connection (`transports.md`). As it reads, it applies, by generation, what
-each record it has read or been sent gives or takes away, finding the account as "The field
-an identity is found in" allows; a record that holds only switches that are off changes
-nothing of an account found only by the recipient's identity ("Linking an account to a
-recipient"). It finds each thing it made, and that thing's holder, by identifiers the
-console sent, kept in the application where the application allows, and makes nothing twice.
-It keeps the link from a recipient to its account in the application wherever the
-application has a place for it that only the application's administrator or the connector
-can write, so that a lost store does not end the link. A connector paired to a second
-connection identifier applies nothing from the first.
+A connector keeps its store under the connection identifier it was paired to and uses it
+for no other connection. After losing its store, or restoring it from a backup, it reads
+every record of its connection (`transports.md`). As it reads, it applies, by
+generation, what each record it has read or been sent gives or takes away, finding the
+account as "The field an identity is found in" allows; a record that holds only switches
+that are off changes nothing of an account found only by the recipient's identity
+("Linking an account to a recipient"). It finds each thing it made, and that thing's
+holder, by identifiers the console sent, kept in the application where the application
+allows, and makes nothing twice. It keeps the link from a recipient to its account in
+the application wherever the application has a place for it that only the application's
+administrator, its directory or the connector can set, change or remove, so that a lost
+store does not end the link, and makes accounts only where it has one ("An account a
+connector makes"). A connector paired to a second connection identifier applies nothing
+from the first.
 
-A connector that keeps its note of which accounts it made only in its store, and loses the
-store, restores an older one, or loses its own table of links while a switch is on, links
-such an account again with no note, where it can find the account as "The field an identity
-is found in" allows, so that the account counts as the person's own, and a later forget then
-gives the account back to the person, and after that forget nothing names the account. Where
-it cannot, it answers `unlinked`, the account keeps what it held until an operator gives it
-to the recipient again, and a later forget finds nothing of it and is answered `forgotten`
-with the account untouched; the console tells the operator of such an answer, an `unlinked`
-for a recipient the connection answered `applied` before, and the connector names this
-consequence in its own documentation. A person who is switched off at the loss and comes
-back on keeps the note, because coming back on copies it from the mark into the link.
+A connector that keeps its note of which accounts it made only in its store, and loses
+the store, restores an older one, or loses its own table of links while a switch is on,
+links such an account again with no note, so that the account counts as the person's
+own, and a later forget then gives the account back to the person, and after that forget
+nothing names the account. A person who is switched off at the loss and comes back on
+keeps the note, because coming back on copies it from the mark into the link.
+
+A connector that makes no account, and loses its store, restores an older one, or loses
+its own table of links while a switch is on, does not link again an account whose link
+was in the store alone and which it cannot find as "The field an identity is found in"
+allows, whether an operator gave the account or the connector had found it by the
+identity. It answers `unlinked`, the account keeps what it held until an operator gives
+it to the recipient again, and a later forget finds nothing of it and is answered
+`forgotten` with the account untouched. The console tells the operator of such an
+answer, an `unlinked` for a recipient the connection answered `applied` before, and the
+connector names this consequence in its own documentation.
 
 A connector that restarts keeps its key and its store and announces its manifest again
 before it sends any other request; under pull it also keeps its feed position
