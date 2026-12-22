@@ -1529,6 +1529,16 @@ func repeatRestores(t *T) error {
 	if err != nil {
 		return err
 	}
+	if e := itemEntry(item, key); e != nil && e.Granted != nil && *e.Granted {
+		// A full read still under way after a pairing carries the record again, and may have done
+		// so after the driver's change: the driver changes it once more before the read-back counts.
+		if _, err := changer.SwitchOffDirectly(t.dctx(r), r, rec.Email, key); err != nil {
+			return err
+		}
+		if item, last, err = readBackOf(t, r); err != nil {
+			return err
+		}
+	}
 	if item == nil {
 		return t.fail(last, "the read-back does not list %s", bookKey(r))
 	}
@@ -1631,7 +1641,28 @@ func repeatRestoresOff(t *T, m *v0_1.Manifest, kind, key string) error {
 		}
 		return *e.Granted, last, nil
 	}
-	readOn, last, err := readsOn()
+	// A full read still under way after a pairing carries the record that turns the switch off
+	// again, and may close the new secret between the sign-in and the read-back. A sign-in that
+	// works beside a read-back that says off is therefore tried again, and a secret refused by then
+	// is replaced once more, before either counts.
+	email := on.Email
+	readsTwice := func() (bool, *Reply, error) {
+		on, last, err := readsOn()
+		if err != nil || on || !worked {
+			return on, last, err
+		}
+		if worked, err = signsIn(rep); err != nil || worked {
+			return on, last, err
+		}
+		if _, err := replacer.ReplaceSecret(t.dctx(r), r, email, key); err != nil {
+			return on, last, driverFailed(rep, "replace the account's own secret as the application's administrator replaces it", err)
+		}
+		if worked, err = signsIn(rep); err != nil {
+			return on, last, err
+		}
+		return readsOn()
+	}
+	readOn, last, err := readsTwice()
 	if err != nil {
 		return err
 	}
@@ -1656,10 +1687,29 @@ func repeatRestoresOff(t *T, m *v0_1.Manifest, kind, key string) error {
 				if worked, err = signsIn(rep); err != nil {
 					return err
 				}
-				if readOn, last, err = readsOn(); err != nil {
+				if readOn, last, err = readsTwice(); err != nil {
 					return err
 				}
 			}
+		}
+	}
+	// The same read may have closed the new secret before the first sign-in: a secret refused
+	// beside a read-back that says off is replaced once more, and a flag lifted again, before the
+	// case leaves the connector out or turns the switch on.
+	if !worked && !readOn {
+		if _, err := replacer.ReplaceSecret(t.dctx(r), r, email, key); err != nil {
+			return driverFailed(rep, "replace the account's own secret as the application's administrator replaces it", err)
+		}
+		if lifted {
+			if _, err := t.Driver.(FlagLifter).LiftFlag(t.dctx(r), r, email, key); err != nil {
+				return driverFailed(rep, "take off the flag that disables the account", err)
+			}
+		}
+		if worked, err = signsIn(rep); err != nil {
+			return err
+		}
+		if readOn, last, err = readsTwice(); err != nil {
+			return err
 		}
 	}
 	// Whether the way in the driver opened was open at all, which the report's note says.

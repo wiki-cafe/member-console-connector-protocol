@@ -53,10 +53,10 @@ func TestARepeatIsHeldToAConnectorThatClosesByAFlag(t *testing.T) {
 		} {
 			t.Run(tr+" "+name, func(t *testing.T) {
 				t.Parallel()
-				if res := runCaseWith(t, tr, repeatCase, fixture.Faults{}, later, tc.edit); res.Outcome != Passed || !strings.Contains(res.Note, tc.want) {
+				if res := runCaseWith(t, tr, repeatCase, fixture.Faults{}, nil, tc.edit); res.Outcome != Passed || !strings.Contains(res.Note, tc.want) {
 					t.Errorf("%s: %q: %s", res.Outcome, res.Note, res.Message)
 				}
-				if res := runCaseWith(t, tr, repeatCase, stored, later, tc.edit); res.Outcome != Failed {
+				if res := runCaseWith(t, tr, repeatCase, stored, nil, tc.edit); res.Outcome != Failed {
 					t.Errorf("a repeat answered from the store: %s: %q: %s", res.Outcome, res.Note, res.Message)
 				}
 			})
