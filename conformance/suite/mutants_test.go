@@ -37,7 +37,13 @@ type mutantRow struct {
 	// lists: the row asserts what the fault fails among them, and a run of the whole suite
 	// for each such fault would be long.
 	groups bool
+	// edit, when it is given, makes the connector the fault is put into another than the
+	// reference connector's default.
+	edit func(*fixture.Options)
 }
+
+// locksByItsMarks makes the reference connector the one that locks by its marks.
+func locksByItsMarks(o *fixture.Options) { o.LocksByItsMarks = true }
 
 // failedBy returns the cases the row lists under a transport.
 func (r mutantRow) failedBy(transport string) []string {
@@ -246,6 +252,58 @@ var mutantRows = []mutantRow{
 		push: []string{"connector-obligations/repeat-carried-out-again-restores-the-record"},
 	},
 	{
+		// The driver answers none to switch-off, so that the case runs in the off direction: the
+		// secret an administrator set signs in again, and the repeat closes nothing.
+		name: "answers a repeat from what it stored and locks by its marks", faults: fixture.Faults{AnswersARepeatFromItsStore: true}, groups: true, edit: locksByItsMarks,
+		push: []string{"connector-obligations/repeat-carried-out-again-restores-the-record"},
+	},
+	{
+		// The read-back after the secret was replaced says the switch is off.
+		name: "answers a repeat and reads back from what it stored and locks by its marks", faults: fixture.Faults{AnswersARepeatFromItsStore: true, ReadsSwitchesFromItsStore: true}, groups: true, edit: locksByItsMarks,
+		push: []string{"connector-obligations/repeat-carried-out-again-restores-the-record"},
+	},
+	{
+		name: "reads off while one of its two marked ways is closed", faults: fixture.Faults{ReadsOffWhileOneOfTwoWaysIsClosed: true}, groups: true, edit: locksByItsMarks,
+		push: []string{"connector-obligations/repeat-carried-out-again-restores-the-record"},
+	},
+	{
+		// The reference connector's driver names both of its other ways in.
+		name: "leaves one named way in open", faults: fixture.Faults{LeavesOneNamedWayOpen: true}, groups: true,
+		push: []string{repeatCase, "connector-obligations/switch-off-ends-the-recipients-access"},
+	},
+	{
+		// After a lost store it finds no such account and answers `unlinked`, so that every case
+		// that goes on after a loss with an account it had linked fails.
+		name: "keeps a link no operator gave only in its store", faults: fixture.Faults{LosesALinkNoOperatorGave: true}, groups: true,
+		push: []string{
+			"connector-obligations/forget-applies-the-declared-value-to-an-account-the-connection-made",
+			"connector-obligations/forget-gives-back-an-account-the-connection-did-not-make",
+			"connector-obligations/link-stays-on-the-account-whatever-its-name",
+			"connector-obligations/lost-store-reads-every-record-and-makes-nothing-twice",
+			"connector-obligations/switch-off-ends-the-recipients-access",
+			"connector-pairing/store-lost-paired-again-same-counts",
+			"protocol-transports/first-full-read-unanswered-eight-times-reads-every-page-once-let-through",
+			"protocol-transports/full-read-page-refused-401-sent-again-after-backoff",
+		},
+		pull: []string{
+			"connector-obligations/forget-applies-the-declared-value-to-an-account-the-connection-made",
+			"connector-obligations/forget-gives-back-an-account-the-connection-did-not-make",
+			"connector-obligations/link-stays-on-the-account-whatever-its-name",
+			"connector-obligations/lost-store-reads-every-record-and-makes-nothing-twice",
+			"connector-obligations/switch-off-ends-the-recipients-access",
+			"connector-pairing/store-lost-paired-again-same-counts",
+			"protocol-transports/feed-read-while-the-full-read-runs",
+			"protocol-transports/first-full-read-unanswered-eight-times-reads-every-page-once-let-through",
+			"protocol-transports/pull-feed-read-while-every-record-is-read-again-after-position-lost",
+		},
+	},
+	{
+		// The account a stranger renamed to the member's old name is linked and locked in the
+		// member's place.
+		name: "looks a username up again", faults: fixture.Faults{LooksTheUsernameUpAgain: true}, groups: true,
+		push: []string{linkStaysCase},
+	},
+	{
 		name: "reads every limit as 0", faults: fixture.Faults{ReadsEveryLimitAsZero: true}, groups: true,
 		// The records of the vectors with a limit above 0 read it as 0, so the reported limit
 		// differs, and a recipient given a limit first holds nothing and is not linked. After
@@ -375,8 +433,10 @@ var mutantRows = []mutantRow{
 		},
 	},
 	{
+		// A connector with a fault that leaves a way open reads its switch from the entry it
+		// keeps, so that the case about a repeat fails it too, in the off direction.
 		name: "keeps a marker for a switch that is off", faults: fixture.Faults{KeepsAMarkerForASwitchThatIsOff: true}, groups: true,
-		push: []string{"connector-obligations/switch-off-ends-the-recipients-access"},
+		push: []string{linkStaysCase, repeatCase, "connector-obligations/switch-off-ends-the-recipients-access"},
 	},
 	{
 		// The copy is gone once the access case loses the connector's store, so the person
@@ -385,7 +445,7 @@ var mutantRows = []mutantRow{
 		name: "keeps a copy of the password in its own store when a switch goes off", faults: fixture.Faults{KeepsACopyOfThePasswordInItsStore: true}, groups: true,
 		push: []string{
 			"connector-obligations/forget-gives-back-an-account-the-connection-did-not-make",
-			"connector-obligations/switch-off-ends-the-recipients-access",
+			repeatCase, "connector-obligations/switch-off-ends-the-recipients-access",
 		},
 	},
 	{
@@ -414,7 +474,7 @@ var mutantRows = []mutantRow{
 		// The connector answers applied to the second record that turns a switch off and ends
 		// nothing: the try before the secret is replaced still works.
 		name: "answers applied to the second record that turns a switch off and closes nothing", faults: fixture.Faults{ClosesNothingTheSecondTimeASwitchGoesOff: true}, groups: true,
-		push: []string{"connector-obligations/switch-off-ends-the-recipients-access"},
+		push: []string{repeatCase, "connector-obligations/switch-off-ends-the-recipients-access"},
 	},
 	{
 		// The connector marks the secret again only when its store says the switch is off
@@ -545,9 +605,12 @@ var mutantRows = []mutantRow{
 		name: "takes out accounts no record covers", faults: fixture.Faults{TakesOutUncoveredAccounts: true}, groups: true,
 		// It takes the accounts out as its read begins, so that the application holds none of
 		// what the connector made while the first page of the read after a lost store is held,
-		// and the account the access case needs once the switch comes back on is gone.
+		// and the account the access case needs once the switch comes back on is gone. The
+		// account it would make again for a renamed member is refused under the name the
+		// stranger took.
 		push: []string{
 			"connector-obligations/forget-gives-back-an-account-the-connection-did-not-make",
+			"connector-obligations/link-stays-on-the-account-whatever-its-name",
 			"connector-obligations/lost-store-reads-every-record-and-makes-nothing-twice",
 			"connector-obligations/nothing-taken-out-for-lack-of-a-record",
 			"connector-obligations/switch-off-ends-the-recipients-access",
@@ -702,7 +765,11 @@ func TestEachMutantFailsExactlyTheCasesItBreaks(t *testing.T) {
 			want := tc.failedBy(tr)
 			t.Run(tc.name+" under "+tr, func(t *testing.T) {
 				t.Parallel()
-				rep := runWith(t, tr, tc.keep(tr), tc.faults)
+				var edits []func(*fixture.Options)
+				if tc.edit != nil {
+					edits = append(edits, tc.edit)
+				}
+				rep := runWith(t, tr, tc.keep(tr), tc.faults, edits...)
 				var got []string
 				said := map[string]string{}
 				for _, r := range rep.Results {

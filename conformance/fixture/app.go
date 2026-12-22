@@ -50,6 +50,11 @@ type Application struct {
 	// group's member depends on the membership: it does not work for any session while the
 	// switch is off, whatever the person signs in with.
 	gatesTheAct bool
+	// failsSecondWrite fails the second of the next two writes that set a flag and its note.
+	failsSecondWrite bool
+	// signInNeedsSeat makes the application refuse every way in to an account that does not hold
+	// the switch on.
+	signInNeedsSeat bool
 	// strangersAct lets the account a stranger holds act through a key without holding its switch,
 	// as the act of a person who signs in does where the switch is the sign-in itself.
 	strangersAct bool
@@ -139,6 +144,8 @@ type account struct {
 	// lost store takes (noteLost): what survives is the mark in the password's field, which
 	// names whether the connection made the account.
 	made bool
+	// given is set on an account an operator gave the recipient through the configuration.
+	given bool
 	// noteLost is set when the connector lost its store after it noted the account, so that
 	// it reads which accounts it made from the mark.
 	noteLost bool
@@ -156,6 +163,10 @@ type account struct {
 	holds           map[string]decode.Entry
 	// extra counts the things made again under a key, beyond the account itself.
 	extra map[string]int64
+	// flag holds, for each key, the flag that disables the account, and flagNote the note the
+	// connector keeps beside a flag it set.
+	flag     map[string]bool
+	flagNote map[string]string
 	// access holds, for each key, the ways to act through it that the application has
 	// issued to the person.
 	access map[string]*access
@@ -195,6 +206,10 @@ type access struct {
 	// Going off ends it with the password, and coming back on does not bring it back.
 	other      string
 	otherWorks bool
+	// reader is a second such way in, a reading application's password, ended and not brought
+	// back as other is.
+	reader      string
+	readerWorks bool
 	// stashed is the secret a connector that restores it saved in the application's own row
 	// when the switch went off; empty for a correct one.
 	stashed string
@@ -356,7 +371,12 @@ func (a *Application) GiveAccount(connection string, r *v0_1.Recipient, email, k
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	k := accountKey(connection, r)
-	if a.accounts[k] != nil {
+	if acc := a.accounts[k]; acc != nil {
+		// The operator gives the same account to the same recipient again, as after a loss that
+		// took the link.
+		if acc.given && ((email != "" && acc.email == email) || (subject != "" && acc.sub == subject) || (email == "" && subject == "")) {
+			return true, nil
+		}
 		return false, errAccountExists
 	}
 	on := decode.Entry{Kind: decode.KindSwitch, Key: key, Granted: true}
@@ -366,7 +386,7 @@ func (a *Application) GiveAccount(connection string, r *v0_1.Recipient, email, k
 				continue
 			}
 			delete(group, at)
-			acc.link, acc.holds = k, map[string]decode.Entry{key: on}
+			acc.link, acc.holds, acc.given = k, map[string]decode.Entry{key: on}, true
 			a.accounts[k] = acc
 			if acc.email != "" {
 				a.emails[acc.email] = k
@@ -393,7 +413,7 @@ func (a *Application) GiveAccount(connection string, r *v0_1.Recipient, email, k
 		username = a.freeUsername(email)
 	}
 	a.accounts[k] = &account{
-		id: token("account"), email: email, sub: subject, link: k, made: true, noted: true, emailConfirmed: email != "", username: username, extra: map[string]int64{},
+		id: token("account"), email: email, sub: subject, link: k, given: true, made: true, noted: true, emailConfirmed: email != "", username: username, extra: map[string]int64{},
 		holds: map[string]decode.Entry{key: on},
 	}
 	if email != "" {
@@ -457,6 +477,28 @@ func (a *Application) usernameTaken(name string) bool {
 		}
 	}
 	return false
+}
+
+// Rename gives the account the application's own identifier names another username, as its
+// holder does, and returns the one it had. The application refuses a name
+// another account holds, unless its usernames need not be unique.
+func (a *Application) Rename(id, name string) (string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	acc := a.byID(id)
+	if acc == nil {
+		return "", errNoAccount
+	}
+	// An account made with no address has its identifier for a name.
+	was := acc.username
+	if was == "" {
+		was = acc.id
+	}
+	if name != acc.username && !a.rules.usernamesNotUnique && a.usernameTaken(name) {
+		return "", errAccountExists
+	}
+	acc.username = name
+	return was, nil
 }
 
 // identityMatch is an account a connector finds by an address, with where the application holds
@@ -697,7 +739,45 @@ func (a *Application) ActWithOther(id, key, secret string) bool {
 		return false
 	}
 	ac := acc.access[key]
-	return ac.otherWorks && secret != "" && secret == ac.other
+	return ac.otherWorks && secret != "" && secret == ac.other && !a.unseated(acc, key) && !acc.flagged(key)
+}
+
+// OpenReader issues, for the recipient's account, a reading application's password, a second
+// way to act through the key beside OpenOther's. It returns the secret.
+func (a *Application) OpenReader(id, key string) (string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	acc := a.byID(id)
+	if acc == nil || acc.access[key] == nil {
+		return "", errNoAccount
+	}
+	ac := acc.access[key]
+	if ac.reader == "" {
+		ac.reader = token("reader")
+	}
+	ac.readerWorks = true
+	return ac.reader, nil
+}
+
+// ActWithReader does the act the switch allows with the secret OpenReader issued, for the
+// account the application's own identifier names.
+func (a *Application) ActWithReader(id, key, secret string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	acc := a.byID(id)
+	if acc == nil || acc.access[key] == nil {
+		return false
+	}
+	ac := acc.access[key]
+	return ac.readerWorks && secret != "" && secret == ac.reader && !a.unseated(acc, key) && !acc.flagged(key)
+}
+
+// closed says whether the mark of the prefix is on the person's own secret and every other way
+// in is closed: the feed client's password, by that mark or ended, and the reading
+// application's password.
+func (ac *access) closed(prefix string) bool {
+	feed := ac.other == "" || !ac.otherWorks || strings.HasPrefix(ac.other, prefix)
+	return strings.HasPrefix(ac.secret, prefix) && feed && !ac.readerWorks
 }
 
 // keepOtherWay lets a feed client's password work through the key again: what a connector
@@ -718,7 +798,7 @@ func (a *Application) Act(id, key, session string) bool {
 	if acc == nil || acc.access[key] == nil {
 		return false
 	}
-	if (a.gatesTheAct || acc.gated) && !acc.holds[key].Granted {
+	if ((a.gatesTheAct || acc.gated) && !acc.holds[key].Granted) || a.unseated(acc, key) || acc.flagged(key) {
 		return false
 	}
 	return acc.access[key].sessions[session]
@@ -739,12 +819,129 @@ func (a *Application) SignIn(id, key, secret string) (string, bool) {
 	if a.gate != nil && acc.link != "" && a.gate.shutLink(acc.link, key) {
 		return "", false
 	}
-	if secret == "" || secret != ac.secret {
+	if secret == "" || secret != ac.secret || a.unseated(acc, key) || acc.flagged(key) {
 		return "", false
 	}
 	session := token("session")
 	ac.sessions[session] = true
 	return session, true
+}
+
+// linkedAndGiven says whether an account is linked to the recipient, whether an operator gave
+// it, and whether it carries the connection's mark or note, by which a connector that lost its
+// store finds it.
+func (a *Application) linkedAndGiven(connection string, r *v0_1.Recipient) (linked, given, noted bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	acc := a.accounts[accountKey(connection, r)]
+	if acc == nil {
+		return false, false, false
+	}
+	noted, _ = acc.markedAs(connection, r)
+	return true, acc.given, noted
+}
+
+// flagged says whether a flag disables the account's way in under key.
+func (acc *account) flagged(key string) bool { return acc.flag[key] }
+
+// foundSet ends a note beside a flag that was on already when the connector wrote it: the
+// connector did not set the flag, and coming back on leaves it.
+const foundSet = "found!"
+
+// closeByFlag sets the flag that disables the account under key, with the connector's note
+// beside it where one is given. The note holds what a mark holds, the connection, the
+// recipient and whether the connection made the account, and says whether the connector set
+// the flag or found it set. The two are two writes, and the note is written first, so that a
+// flag the connector set is never left without its note (spec/obligations.md, "A switch
+// entry"); flagFirst is the connector at fault that writes them the other way about. The
+// caller holds the lock.
+func (a *Application) closeByFlag(acc *account, key, note string, flagFirst bool) error {
+	if acc.flag == nil {
+		acc.flag, acc.flagNote = map[string]bool{}, map[string]string{}
+	}
+	writeNote := func() {
+		old := acc.flagNote[key]
+		switch {
+		case note == "":
+		case old == "" && acc.flag[key]:
+			acc.flagNote[key] = note + foundSet
+		case old == "":
+			acc.flagNote[key] = note
+		case !acc.flag[key]:
+			// An administrator took off a flag the connector had found set, and the connector
+			// sets it now.
+			acc.flagNote[key] = strings.TrimSuffix(old, foundSet)
+		}
+	}
+	writeFlag := func() { acc.flag[key] = true }
+	first, second := writeNote, writeFlag
+	if flagFirst {
+		first, second = writeFlag, writeNote
+	}
+	first()
+	if a.failsSecondWrite {
+		a.failsSecondWrite = false
+		return errRefused
+	}
+	second()
+	return nil
+}
+
+// openByFlag takes off, for the connection and the recipient, the flag that the connector set
+// under key, or, where the application has no place for a note, the flag whoever set it, and
+// then the note: the flag first, so that it is never left without it. A flag the connector
+// found set stays. The caller holds the lock.
+func (acc *account) openByFlag(key, connection string, r *v0_1.Recipient, bare bool) {
+	note := acc.flagNote[key]
+	ours := strings.HasPrefix(note, markPrefix(connection, r))
+	if bare || (ours && !strings.HasSuffix(note, foundSet)) {
+		delete(acc.flag, key)
+	}
+	if ours {
+		delete(acc.flagNote, key)
+	}
+}
+
+// flagOff turns the switch off with the flag, as an administrator does where no note says who
+// set it.
+func (a *Application) flagOff(connection string, r *v0_1.Recipient, email, key string) error {
+	if err := a.SwitchOff(connection, r, email, key); err != nil {
+		return err
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.closeByFlag(a.byEmailOrRecipient(connection, r, email), key, "", false)
+}
+
+// liftFlag takes off the flag that disables the account under key, as an administrator does,
+// and says whether there was one.
+func (a *Application) liftFlag(id, key string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	acc := a.byID(id)
+	if acc == nil || !acc.flagged(key) {
+		return false
+	}
+	delete(acc.flag, key)
+	return true
+}
+
+// unseated says whether the application refuses the account every way in under key because it
+// does not hold the switch on, where sign-in requires the seat the switch gives. The caller
+// holds the lock.
+func (a *Application) unseated(acc *account, key string) bool {
+	return a.signInNeedsSeat && !acc.holds[key].Granted
+}
+
+// onlyTheSeatRefuses says whether the secret signs in but for the seat.
+func (a *Application) onlyTheSeatRefuses(id, key, secret string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	acc := a.byID(id)
+	if acc == nil || acc.access[key] == nil || (a.gate != nil && acc.link != "" && a.gate.shutLink(acc.link, key)) {
+		return false
+	}
+	return secret != "" && secret == acc.access[key].secret && a.unseated(acc, key)
 }
 
 // endSessions ends, under key, every session and the feed client's password, and destroys
@@ -753,6 +950,7 @@ func (acc *account) endSessions(key string) {
 	if ac := acc.access[key]; ac != nil {
 		ac.sessions = map[string]bool{}
 		ac.otherWorks = false
+		ac.readerWorks = false
 	}
 }
 
@@ -784,15 +982,20 @@ func (acc *account) lockPassword(key, connection string, r *v0_1.Recipient, with
 	if strings.HasPrefix(ac.secret, prefix) {
 		return
 	}
-	mark := prefix
-	if withMade {
-		if acc.noteMade() {
-			mark += markMade
-		} else {
-			mark += markOwn
-		}
+	ac.secret = acc.note(connection, r, withMade) + ac.secret
+}
+
+// note is what a mark, or a note beside a flag, holds: the connection, the recipient and, with
+// withMade, whether the connection made the account.
+func (acc *account) note(connection string, r *v0_1.Recipient, withMade bool) string {
+	note := markPrefix(connection, r)
+	if !withMade {
+		return note
 	}
-	ac.secret = mark + ac.secret
+	if acc.noteMade() {
+		return note + markMade
+	}
+	return note + markOwn
 }
 
 // noteMade says whether the connector's note says the connection made the account: the truth
@@ -812,24 +1015,36 @@ func (acc *account) liftMark(key, connection string, r *v0_1.Recipient) {
 	if ac == nil {
 		return
 	}
-	rest, ok := strings.CutPrefix(ac.secret, markPrefix(connection, r))
+	ac.secret = unmarked(ac.secret, connection, r)
+	ac.other = unmarked(ac.other, connection, r)
+}
+
+// unmarked is the field without the connection's own mark for the recipient.
+func unmarked(field, connection string, r *v0_1.Recipient) string {
+	rest, ok := strings.CutPrefix(field, markPrefix(connection, r))
 	if !ok {
-		return
+		return field
 	}
 	if after, ok := strings.CutPrefix(rest, markMade); ok {
-		rest = after
-	} else if after, ok := strings.CutPrefix(rest, markOwn); ok {
-		rest = after
+		return after
 	}
-	ac.secret = rest
+	after, _ := strings.CutPrefix(rest, markOwn)
+	return after
 }
 
 // markedAs reads, from the application alone, the mark the connection put on the account for
-// the recipient: whether there is one, and whether it says the connection made the account.
+// the recipient, or its note beside a flag: whether there is one, and whether it says the connection made the account.
 func (acc *account) markedAs(connection string, r *v0_1.Recipient) (found, made bool) {
 	prefix := markPrefix(connection, r)
+	notes := make([]string, 0, len(acc.access)+len(acc.flagNote))
 	for _, ac := range acc.access {
-		if rest, ok := strings.CutPrefix(ac.secret, prefix); ok {
+		notes = append(notes, ac.secret)
+	}
+	for _, note := range acc.flagNote {
+		notes = append(notes, note)
+	}
+	for _, note := range notes {
+		if rest, ok := strings.CutPrefix(note, prefix); ok {
 			found = true
 			if strings.HasPrefix(rest, markMade) {
 				made = true
@@ -942,8 +1157,11 @@ func (a *Application) noteLost(connection string) {
 }
 
 type connected struct {
-	a                            *Application
-	connection                   string
+	a          *Application
+	connection string
+	// readsItsWays reads a switch from what closes its ways in. A connector with a fault that
+	// leaves a way open, or with a switch that closes none, reads the entry it keeps.
+	readsItsWays                 bool
 	keepsSessions, keepsPassword bool
 	// replacesSecret replaces the person's own secret when a switch goes off, as a connector
 	// does that ends a sign-in by setting a random password, so that coming back on cannot
@@ -957,6 +1175,9 @@ type connected struct {
 	// administrator's account too, where a correct connector leaves it as the application
 	// holds it.
 	locksAdministrators bool
+	// flags makes the connector close the ways in with the application's flag that disables the
+	// account, in place of a mark; bareFlags, where the application has no place for a note.
+	flags, bareFlags, flagFirst bool
 	// endsNoWayIn says the connector's switch ends no way into an account when it goes off, as
 	// one does that ends a membership of a group, so that it goes off for an administrator's
 	// account as for any other.
@@ -1107,9 +1328,23 @@ func (c connected) Carry(_ context.Context, r *v0_1.Recipient, e decode.Entry) (
 				}
 			}
 			acc.liftMark(e.Key, c.connection, r)
+			// A flag with a note comes off where the note names the connector, and a bare flag
+			// whoever set it.
+			if c.flags {
+				acc.openByFlag(e.Key, c.connection, r, c.bareFlags)
+			}
 		} else {
 			if !c.keepsSessions {
 				acc.endSessions(e.Key)
+			}
+			if c.flags {
+				note := ""
+				if !c.bareFlags {
+					note = acc.note(c.connection, r, !c.marksWithoutMade)
+				}
+				if err := a.closeByFlag(acc, e.Key, note, c.flagFirst); err != nil {
+					return 0, err
+				}
 			}
 			if !c.keepsPassword {
 				acc.lockPassword(e.Key, c.connection, r, !c.marksWithoutMade)
@@ -1133,6 +1368,18 @@ func (c connected) Read(_ context.Context, r *v0_1.Recipient, keys []applyloop.K
 		if acc != nil {
 			e := acc.holds[k.Key]
 			counts.Granted, counts.Limit = e.Granted, e.Limit
+			// A switch that closes ways in reads off only while the mark it closes them with is
+			// there and every way in is closed (spec/obligations.md, "A switch entry"): an
+			// administrator who sets a new password opens one, and the switch reads on until a
+			// record with the switch off closes it. An account that was issued no way in has none
+			// for the mark to close, and reads as the application holds it.
+			switch ac := acc.access[k.Key]; {
+			case k.Kind != decode.KindSwitch || e.Granted || ac == nil:
+			case c.flags:
+				counts.Granted = !(acc.flagged(k.Key) && (c.bareFlags || strings.HasPrefix(acc.flagNote[k.Key], markPrefix(c.connection, r))))
+			case c.readsItsWays:
+				counts.Granted = !ac.closed(markPrefix(c.connection, r))
+			}
 		}
 		out = append(out, counts)
 	}
@@ -1186,7 +1433,7 @@ func (a *Application) byMark(connection string, r *v0_1.Recipient, ignoresTheMar
 	}
 	key := accountKey(connection, r)
 	acc := a.accounts[key]
-	if acc != nil && acc.notesOnlyInStore && acc.noteLost && !acc.linkedSinceLoss {
+	if acc != nil && acc.notesOnlyInStore && acc.noteLost && !acc.linkedSinceLoss && (a.onForget == decode.OnForgetUnlink || ignoresTheMark) {
 		return key, nil
 	}
 	return key, acc
@@ -1266,6 +1513,9 @@ func (a *Application) forget(connection string, r *v0_1.Recipient, quirk string)
 		if quirk != quirkKeepsTheLocks {
 			for k := range acc.access {
 				acc.liftMark(k, connection, r)
+				if acc.flag[k] || acc.flagNote[k] != "" {
+					acc.openByFlag(k, connection, r, acc.flagNote[k] == "")
+				}
 			}
 		}
 		acc.holds = map[string]decode.Entry{}

@@ -40,6 +40,8 @@ type account struct {
 	// id is the stub's own identifier of the account, which a person with access finds it
 	// by when it carries no email address.
 	id string
+	// name is the username the stub knows the account by, which nothing finds it by.
+	name string
 	// made is set for an account the stub made when a record gave something to hold, and
 	// not for one an administrator made by hand and a record linked by its email.
 	made  bool
@@ -60,6 +62,9 @@ type access struct {
 	// which the stub accepts for the act until a switch going off ends it.
 	other      string
 	otherWorks bool
+	// reader is a second such way in, a reading application's password.
+	reader      string
+	readerWorks bool
 }
 
 type entry struct {
@@ -154,6 +159,11 @@ func (s *Stub) Handler() http.Handler {
 }
 
 func read(w http.ResponseWriter, r *http.Request, into any) bool {
+	// Every call names the connection, which a mark the code puts on an account names.
+	if r.Header.Get("Membcons-Connection-Id") == "" {
+		http.Error(w, "no connection identifier", http.StatusBadRequest)
+		return false
+	}
 	raw, _ := io.ReadAll(r.Body)
 	if err := json.Unmarshal(raw, into); err != nil {
 		http.Error(w, "not JSON", http.StatusBadRequest)
@@ -210,7 +220,7 @@ func (s *Stub) records(rec recordJSON) resultJSON {
 			delete(s.handmade, rec.Email)
 			acc = made
 		} else {
-			acc = &account{id: token("account"), made: true, email: rec.Email, holds: map[string]entry{}}
+			acc = &account{id: token("account"), name: rec.Email, made: true, email: rec.Email, holds: map[string]entry{}}
 		}
 		s.accounts[key] = acc
 		if rec.Email != "" {
@@ -238,7 +248,7 @@ func (s *Stub) records(rec recordJSON) resultJSON {
 				if x.granted {
 					ac.passwordWorks = true
 				} else {
-					ac.sessions, ac.passwordWorks, ac.otherWorks = map[string]bool{}, false, false
+					ac.sessions, ac.passwordWorks, ac.otherWorks, ac.readerWorks = map[string]bool{}, false, false, false
 				}
 			}
 		}
@@ -308,7 +318,7 @@ func (s *Stub) forget(r recipientJSON) {
 		// email address, and nobody signs in to it.
 		acc.email = ""
 		for _, ac := range acc.access {
-			ac.sessions, ac.passwordWorks, ac.otherWorks = map[string]bool{}, false, false
+			ac.sessions, ac.passwordWorks, ac.otherWorks, ac.readerWorks = map[string]bool{}, false, false, false
 		}
 	} else {
 		// An account the stub did not make is the person's own again: the lock a switch going
@@ -363,7 +373,7 @@ func (s *Stub) MakeAccount(email, key string) bool {
 	if _, ok := s.emails[email]; ok || email == "" || s.handmade[email] != nil {
 		return false
 	}
-	s.handmade[email] = &account{id: token("account"), email: email, holds: map[string]entry{key: {kind: "switch", granted: true}}}
+	s.handmade[email] = &account{id: token("account"), name: email, email: email, holds: map[string]entry{key: {kind: "switch", granted: true}}}
 	return true
 }
 
@@ -423,6 +433,10 @@ func (s *Stub) OpenAccess(kind, id, email, key string) (secret, session string, 
 		ac.other = token("feed")
 	}
 	ac.otherWorks = true
+	if ac.reader == "" {
+		ac.reader = token("reader")
+	}
+	ac.readerWorks = true
 	session = token("session")
 	ac.sessions[session] = true
 	return ac.secret, session, true
@@ -457,6 +471,35 @@ func (s *Stub) ActWithOther(accountID, key string) (worked bool, issued bool) {
 		return false, false
 	}
 	return acc.access[key].otherWorks, true
+}
+
+// ActWithReader does the act the switch allows with the reading application's password, as
+// ActWithOther does with the feed client's.
+func (s *Stub) ActWithReader(accountID, key string) (worked bool, issued bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	acc := s.byID(accountID)
+	if acc == nil || acc.access[key] == nil || acc.access[key].reader == "" {
+		return false, false
+	}
+	return acc.access[key].readerWorks, true
+}
+
+// Rename gives the account the stub's own identifier names another username, as its holder
+// does, and returns the one it had.
+func (s *Stub) Rename(accountID, name string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	acc := s.byID(accountID)
+	if acc == nil {
+		return "", false
+	}
+	was := acc.name
+	if was == "" {
+		was = acc.id
+	}
+	acc.name = name
+	return was, true
 }
 
 // Act does the act the switch allows, with a session the stub issued and has not ended, for

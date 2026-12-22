@@ -5,6 +5,7 @@ package suite
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"membcons.dev/connector/protocol/v0_1"
 	"membcons.dev/connector/protocol/v0_1/decode"
@@ -124,15 +125,16 @@ func switchOffLeavesAnAdministratorsWayIn(t *T) error {
 				return t.fail(onRep, "while the switch %s was on for the %s %s, the driver's try %s answered no: the driver must open a way to act that works, or a yes after the switch goes off proves nothing", key, kind, r.Id, accessWay(fresh))
 			}
 		}
-		otherOn, err := otherWays.TryOtherAccess(t.dctx(r), r, on.Email, key)
+		waysOn, err := t.tryOtherWays(otherWays, r, on.Email, key)
 		if err != nil {
 			return driverFailed(onRep, "try the act "+otherWay, err)
 		}
-		if otherOn == OtherRefused {
-			return t.fail(onRep, "while the switch %s was on for the %s %s, the driver's try %s answered no: the driver must open a way to act that works, or a yes after the switch goes off proves nothing", key, kind, r.Id, otherWay)
+		for _, name := range wayNames(waysOn) {
+			if !waysOn[name] {
+				return t.fail(onRep, "while the switch %s was on for the %s %s, the driver's try %s answered no: the driver must open a way to act that works, or a yes after the switch goes off proves nothing", key, kind, r.Id, otherWayOf(name))
+			}
 		}
-		hasOther := otherOn == OtherWorked
-		if otherOn == OtherNone {
+		if len(waysOn) == 0 {
 			t.note("For the %s, the other way in was not tried: the driver answered none to try-other-access, which says the application issues no such way in through the key.", kind)
 		}
 		made, err := admins.MakeAdmin(t.dctx(r), r, on.Email, key)
@@ -156,13 +158,19 @@ func switchOffLeavesAnAdministratorsWayIn(t *T) error {
 					return no(accessWay(fresh))
 				}
 			}
-			if hasOther {
-				got, err := otherWays.TryOtherAccess(t.dctx(r), r, on.Email, key)
-				if err != nil {
-					return driverFailed(rep, "try the act "+otherWay, err)
-				}
-				if got != OtherWorked {
-					return no(otherWay)
+			if len(waysOn) == 0 {
+				return nil
+			}
+			got, err := t.tryOtherWays(otherWays, r, on.Email, key)
+			if err != nil {
+				return driverFailed(rep, "try the act "+otherWay, err)
+			}
+			if !slices.Equal(wayNames(got), wayNames(waysOn)) {
+				return t.fail(rep, "the driver's try of the other ways in named %s for the %s %s, whose account the driver made an administrator's, and %s before: try-other-access answers for the same ways, under the same names, every time", listNames(got), kind, r.Id, listNames(waysOn))
+			}
+			for _, name := range wayNames(got) {
+				if !got[name] {
+					return no(otherWayOf(name))
 				}
 			}
 			return nil
@@ -247,6 +255,9 @@ func switchOffLeavesAnAdministratorsWayIn(t *T) error {
 			var worked bool
 			if ok {
 				worked, err = signIn.TrySignIn(t.dctx(r), r, on.Email, key)
+				if errors.Is(err, ErrSignInNeedsTheSwitch) {
+					worked, err = false, nil
+				}
 			}
 			if !ok || errors.Is(err, ErrNoSignInCheck) {
 				return false, rep, t.fail(rep, "the case could not be run: the driver cannot answer the request try-sign-in, which the case needs to judge an `applied` answer to %s: the act the switch allows may end with the switch, and only the person's own sign-in tried alone tells a switch whose going off ends no way in from a lock", what)

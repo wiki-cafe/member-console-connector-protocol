@@ -72,7 +72,7 @@ func unprovedIdentityLinksNothing(t *T) error {
 			continue
 		}
 		if round > 0 && errors.Is(err, errNoFieldByHand) {
-			t.note("The second run, with an account the driver makes by hand for the member, was left out: the driver answered none to make-account, which says the connector names no field the application holds the email in as its holder cannot set it, so that it finds no account made by hand.")
+			t.note("The second run, with an account the driver makes by hand for the member, was left out: the driver answered none to make-account, which says either that the connector names no field the application holds the email in as its holder cannot set it, or that it makes accounts and could not find one made by hand again after losing its store, so that it links no account made by hand.")
 			break
 		}
 		if round > 0 && errors.Is(err, ErrNotApplicable) {
@@ -124,7 +124,7 @@ func claimedRound(t *T, claimer IdentityClaimer, checker AccessChecker, key stri
 		return false, driverFailed(nil, "claim the member's address as the stranger", err)
 	}
 	if got == IdentityClaimNone {
-		return false, fmt.Errorf("%w: the driver answered none to claim-identity, which says the application has no field its holder can set without answering a message, so that no account can be taken for a stranger's", ErrNotApplicable)
+		return false, fmt.Errorf("%w: the driver answered none to claim-identity, which says the application has no field its holder can set without answering a message, or that an account without the switch cannot sign in, so that no account can be taken for a stranger's", ErrNotApplicable)
 	}
 	// The stranger holds no entitlement through the key, and signs in to an account of their own.
 	tries := func(rep *Reply) (map[bool]bool, error) {
@@ -162,6 +162,9 @@ func claimedRound(t *T, claimer IdentityClaimer, checker AccessChecker, key stri
 			return false, false, nil
 		}
 		ok, err := signIn.TrySignIn(t.Ctx, stranger, "", key)
+		if errors.Is(err, ErrSignInNeedsTheSwitch) {
+			ok, err = false, nil
+		}
 		if errors.Is(err, ErrNoSignInCheck) {
 			canSignIn = false
 			return false, false, nil

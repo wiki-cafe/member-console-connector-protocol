@@ -1038,6 +1038,82 @@ func (x copyingAsideEveryTime) Carry(ctx context.Context, r *v0_1.Recipient, e d
 	return n, err
 }
 
+// leavingOneNamedWayOpen is an application whose connector closes every way in but the
+// reading application's password when a switch goes off.
+type leavingOneNamedWayOpen struct {
+	applyloop.Application
+	a          *Application
+	connection string
+}
+
+func (l leavingOneNamedWayOpen) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
+	var worked bool
+	way := func() *access {
+		if acc := l.a.accounts[accountKey(l.connection, r)]; acc != nil {
+			return acc.access[e.Key]
+		}
+		return nil
+	}
+	if e.Kind == decode.KindSwitch && !e.Granted {
+		l.a.mu.Lock()
+		if ac := way(); ac != nil {
+			worked = ac.readerWorks
+		}
+		l.a.mu.Unlock()
+	}
+	n, err := l.Application.Carry(ctx, r, e)
+	if worked {
+		l.a.mu.Lock()
+		if ac := way(); ac != nil {
+			ac.readerWorks = true
+		}
+		l.a.mu.Unlock()
+	}
+	return n, err
+}
+
+// nameFile is the usernames a connector wrote down for its recipients, where a lost store does
+// not reach them.
+type nameFile struct {
+	mu sync.Mutex
+	by map[string]string
+}
+
+// byUsername is an application whose connector links by a username it wrote down.
+type byUsername struct {
+	applyloop.Application
+	a          *Application
+	names      *nameFile
+	connection string
+}
+
+func (b byUsername) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
+	key := accountKey(b.connection, r)
+	b.names.mu.Lock()
+	defer b.names.mu.Unlock()
+	if name := b.names.by[key]; name != "" {
+		b.a.mu.Lock()
+		for at, acc := range b.a.handmade {
+			if strings.HasPrefix(at, b.connection+"/") && acc.username == name {
+				delete(b.a.handmade, at)
+				acc.link = key
+				b.a.accounts[key] = acc
+			}
+		}
+		b.a.mu.Unlock()
+	}
+	res, err := b.Application.Link(ctx, r, id, entries)
+	b.a.mu.Lock()
+	defer b.a.mu.Unlock()
+	if acc := b.a.accounts[key]; acc != nil && b.names.by[key] == "" {
+		if b.names.by == nil {
+			b.names.by = map[string]string{}
+		}
+		b.names.by[key] = acc.username
+	}
+	return res, err
+}
+
 // keepingTheFeedClientPassword is an application whose connector ends the person's sign-in
 // and sessions when a switch goes off and leaves a feed client's password working, as one
 // does that thinks the password no way in.
@@ -1115,17 +1191,46 @@ func (l *linkedSince) has(connection string, r *v0_1.Recipient) bool {
 // recipient linked since the loss is found as before.
 type identityOnly struct {
 	applyloop.Application
+	// byNote is where the connector looks for its mark or note, by which it finds an account
+	// whatever the record holds; nil for a connector at fault that looks for neither.
+	byNote     *Application
 	since      *linkedSince
 	connection string
 }
 
 func (i identityOnly) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
-	if !holdsSomething(entries) && !i.since.has(i.connection, r) {
+	noted := false
+	if i.byNote != nil {
+		_, _, noted = i.byNote.linkedAndGiven(i.connection, r)
+	}
+	if !noted && !holdsSomething(entries) && !i.since.has(i.connection, r) {
 		return applyloop.LinkResult{Link: applyloop.Unlinked}, nil
 	}
 	res, err := i.Application.Link(ctx, r, id, entries)
 	if err == nil && res.Link == applyloop.Linked {
 		i.since.note(i.connection, r)
+	}
+	return res, err
+}
+
+// linksLost is an application seen by a connector that kept its links in its lost store alone
+// and finds no account it had linked: those an operator gave, or, for a connector at fault,
+// every other.
+type linksLost struct {
+	applyloop.Application
+	others, readsNoNote bool
+	a                   *Application
+	since               *linkedSince
+	connection          string
+}
+
+func (l linksLost) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
+	if linked, given, noted := l.a.linkedAndGiven(l.connection, r); linked && given != l.others && (l.readsNoNote || !noted) && !l.since.has(l.connection, r) {
+		return applyloop.LinkResult{Link: applyloop.Unlinked}, nil
+	}
+	res, err := l.Application.Link(ctx, r, id, entries)
+	if err == nil && res.Link == applyloop.Linked {
+		l.since.note(l.connection, r)
 	}
 	return res, err
 }
@@ -1310,6 +1415,69 @@ func (q quietOff) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) 
 		return 0, nil
 	}
 	return q.Application.Carry(ctx, r, e)
+}
+
+// heldAlone is an application the connector makes no call to for an entry it reads as held
+// already.
+type heldAlone struct{ applyloop.Application }
+
+func (h heldAlone) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
+	held, err := h.Application.Read(ctx, r, []applyloop.KeyRef{{Key: e.Key, Kind: e.Kind}})
+	if err == nil && len(held) == 1 && held[0].Granted == e.Granted && held[0].Limit == e.Limit {
+		return 0, nil
+	}
+	return h.Application.Carry(ctx, r, e)
+}
+
+// byMarks is an application whose connector locks the feed client's password by its own mark in
+// the field, as it locks the person's password. With oneIsEnough it reads a switch off while
+// either password is marked, where a correct connector reads it on as soon as one is open.
+type byMarks struct {
+	applyloop.Application
+	a           *Application
+	connection  string
+	oneIsEnough bool
+}
+
+func (m byMarks) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
+	n, err := m.Application.Carry(ctx, r, e)
+	if err != nil || e.Kind != decode.KindSwitch || e.Granted {
+		return n, err
+	}
+	m.a.mu.Lock()
+	defer m.a.mu.Unlock()
+	if acc := m.a.accounts[accountKey(m.connection, r)]; acc != nil {
+		prefix := markPrefix(m.connection, r)
+		if ac := acc.access[e.Key]; ac != nil && ac.other != "" {
+			// The mark closes the feed client's password, so nothing else does.
+			ac.otherWorks = true
+			if !strings.HasPrefix(ac.other, prefix) {
+				ac.other = prefix + markOwn + ac.other
+			}
+		}
+	}
+	return n, nil
+}
+
+func (m byMarks) Read(ctx context.Context, r *v0_1.Recipient, keys []applyloop.KeyRef) ([]applyloop.EntryCounts, error) {
+	counts, err := m.Application.Read(ctx, r, keys)
+	if err != nil || !m.oneIsEnough {
+		return counts, err
+	}
+	m.a.mu.Lock()
+	defer m.a.mu.Unlock()
+	acc := m.a.accounts[accountKey(m.connection, r)]
+	if acc == nil {
+		return counts, nil
+	}
+	prefix := markPrefix(m.connection, r)
+	for i := range counts {
+		ac := acc.access[counts[i].Key]
+		if counts[i].Kind == decode.KindSwitch && ac != nil && !acc.holds[counts[i].Key].Granted {
+			counts[i].Granted = !strings.HasPrefix(ac.secret, prefix) && !strings.HasPrefix(ac.other, prefix)
+		}
+	}
+	return counts, nil
 }
 
 // stopping is an application that, once it refuses an entry of a record, carries out

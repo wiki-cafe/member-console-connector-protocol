@@ -57,6 +57,8 @@ type code struct {
 	mu  sync.Mutex
 	// records, counts and forgets are the raw bodies posted to each path.
 	records, counts, forgets []string
+	// connections are the values of the connection header, one for each call.
+	connections []string
 	// records answers /records with the JSON the function returns.
 	onRecord func(n int) string
 	onCounts string
@@ -73,6 +75,7 @@ func newCode(t *testing.T) *code {
 	c.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		c.mu.Lock()
+		c.connections = append(c.connections, r.Header.Get(connector.ConnectionHeader))
 		var answer string
 		switch r.URL.Path {
 		case "/records":
@@ -130,9 +133,10 @@ func newRig(t *testing.T) *rig {
 
 func (r *rig) applier(connection string) *apply.Applier {
 	return apply.New(apply.Config{
-		Ledger:    r.store.Recipients(connection),
-		Connector: &connector.Client{Base: r.code.srv.URL},
-		Manifest:  func() *v0_1.Manifest { return r.m },
+		Ledger:       r.store.Recipients(connection),
+		Connector:    &connector.Client{Base: r.code.srv.URL},
+		ConnectionID: connection,
+		Manifest:     func() *v0_1.Manifest { return r.m },
 	})
 }
 
@@ -579,5 +583,29 @@ func TestAReadBackPageThatWouldPassTheBoundIsSentInFewerItems(t *testing.T) {
 	}
 	if seen != 200 || next != "" {
 		t.Fatalf("read back %d recipients, not 200, and the next cursor %q", seen, next)
+	}
+}
+
+// Every call to the connector's code names the connection in a header: a record, a count of a
+// read-back and a forget.
+func TestEveryCallToTheCodeNamesTheConnection(t *testing.T) {
+	r := newRig(t)
+	a := r.applier(conn)
+	r.apply(a, person("p1", 1, sw("refapp_editing", true)))
+	if _, _, err := a.Loop().ReadBack(context.Background(), "", 10); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Loop().Forget(context.Background(), &v0_1.Recipient{Kind: "person", Id: "p1"}); err != nil {
+		t.Fatal(err)
+	}
+	r.code.mu.Lock()
+	defer r.code.mu.Unlock()
+	if len(r.code.records) == 0 || len(r.code.counts) == 0 || len(r.code.forgets) == 0 {
+		t.Fatalf("the three calls were not all made: %d, %d, %d", len(r.code.records), len(r.code.counts), len(r.code.forgets))
+	}
+	for _, got := range r.code.connections {
+		if got != conn {
+			t.Errorf("a call named the connection %q, not %q", got, conn)
+		}
 	}
 }

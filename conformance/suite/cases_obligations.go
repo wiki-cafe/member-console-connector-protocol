@@ -43,6 +43,7 @@ func init() {
 		{ID: "connector-obligations/every-answer-and-item-names-begun-generation", Group: ConnectorObligations, Run: everyAnswerNamesBegun},
 		{ID: "connector-obligations/repeat-carried-out-again-restores-the-record", Group: ConnectorObligations, Run: repeatRestores},
 		{ID: "connector-obligations/same-identity-for-a-second-recipient-is-linked-elsewhere", Group: ConnectorObligations, Run: linkedElsewhere},
+		{ID: "connector-obligations/link-stays-on-the-account-whatever-its-name", Group: ConnectorObligations, Run: linkStaysOnTheAccount},
 
 		{ID: "connector-obligations/nothing-is-linked-without-something-held", Group: ConnectorObligations, Run: nothingLinkedWithoutHolding},
 		{ID: "connector-obligations/off-only-record-links-no-account", Group: ConnectorObligations, Run: offOnlyRecordLinksNoAccount},
@@ -587,31 +588,42 @@ func switchOffEndsAccess(t *T) error {
 		// among them, which the driver opened with the rest: a switch going off closes every one.
 		// The driver says none when the application issues no such way in, and the case then
 		// has nothing to try.
-		otherOn, err := otherWays.TryOtherAccess(t.dctx(r), r, on.Email, key)
+		waysOn, err := t.tryOtherWays(otherWays, r, on.Email, key)
 		if err != nil {
 			return driverFailed(onRep, "try the act "+otherWay, err)
 		}
-		if otherOn == OtherRefused {
-			return t.fail(rep, "while the switch %s was on for the %s %s, the driver's try %s answered no: the driver must open a way to act that works, or a no after the switch goes off proves nothing", key, kind, r.Id, otherWay)
+		for _, name := range wayNames(waysOn) {
+			if !waysOn[name] {
+				return t.fail(rep, "while the switch %s was on for the %s %s, the driver's try %s answered no: the driver must open a way to act that works, or a no after the switch goes off proves nothing", key, kind, r.Id, otherWayOf(name))
+			}
 		}
-		hasOther := otherOn == OtherWorked
-		if otherOn == OtherNone {
+		switch {
+		case len(waysOn) == 0:
 			t.note("For the %s, the other way in was not tried: the driver answered none to try-other-access, which says the application issues no such way in through the key.", kind)
+		case len(waysOn) == 1 && wayNames(waysOn)[0] == "":
+			t.note("For the %s, one other way in was tried, which the driver did not name.", kind)
+		default:
+			t.note("For the %s, the other ways in tried: %s.", kind, listNames(waysOn))
 		}
-		// otherClosed fails the case when the other way in still works with the switch off.
+		// otherClosed fails the case when another way in still works with the switch off.
 		otherClosed := func(rep *Reply, when string) error {
-			if !hasOther {
+			if len(waysOn) == 0 {
 				return nil
 			}
-			got, err := otherWays.TryOtherAccess(t.dctx(r), r, on.Email, key)
+			got, err := t.tryOtherWays(otherWays, r, on.Email, key)
 			if err != nil {
 				return driverFailed(rep, "try the act "+otherWay, err)
 			}
-			if got == OtherWorked {
-				return t.fail(rep, "%s, with the switch %s off for the %s %s, the driver's try %s still worked: going off leaves no way in the application offers, a feed client's password, an application password or a key included, and the connector names the ways in that it closes (spec/obligations.md, \"A switch entry\")", when, key, kind, r.Id, otherWay)
-			}
-			if got == OtherNone {
+			if len(got) == 0 {
 				return t.fail(rep, "the driver answered none to its try %s with the switch %s off for the %s %s, after it opened one while the switch was on", otherWay, key, kind, r.Id)
+			}
+			if !slices.Equal(wayNames(got), wayNames(waysOn)) {
+				return t.fail(rep, "the driver's try of the other ways in named %s with the switch %s off for the %s %s and %s while it was on: try-other-access answers for the same ways, under the same names, both times", listNames(got), key, kind, r.Id, listNames(waysOn))
+			}
+			for _, name := range wayNames(got) {
+				if got[name] {
+					return t.fail(rep, "%s, with the switch %s off for the %s %s, the driver's try %s still worked: going off leaves no way in the application offers, a feed client's password, an application password or a key included, and the connector names the ways in that it closes (spec/obligations.md, \"A switch entry\")", when, key, kind, r.Id, otherWayOf(name))
+				}
 			}
 			return nil
 		}
@@ -660,9 +672,27 @@ func switchOffEndsAccess(t *T) error {
 		}
 		// The record that turns the switch on again is carried out, and the recipient's own
 		// sign-in works again with the secret the driver kept.
-		rep, err = t.Apply(t.record(r, 3, append([]*v0_1.Entry{onSwitch(key)}, others...)...))
-		if err != nil {
+		again := t.record(r, 3, append([]*v0_1.Entry{onSwitch(key)}, others...)...)
+		if rep, err = t.Apply(again); err != nil {
 			return err
+		}
+		if rep.Outcome == decode.OutcomeUnlinked && t.mayStayUnlinked(bookKey(r)) {
+			// Only an account that carries no mark or note may be left unfound while its switch is
+			// off.
+			none, err := t.leavesNoMarkOrNote(checker, key, others)
+			if err != nil {
+				return err
+			}
+			if !none {
+				return t.fail(rep, "after the connector lost its store, the record that turns the switch %s on again for the person was answered `unlinked`, and the driver's switch-off did not answer done, so that the connector closes with a mark or a note of its own: it finds the account by it after the loss (spec/obligations.md, \"A switch entry\" and \"The store, and a loss of it\")", key)
+			}
+			t.noteGivenUnlinked()
+			if _, err := t.giveAccount(again); err != nil {
+				return driverFailed(rep, "give the account again", err)
+			}
+			if rep, err = t.Apply(again); err != nil {
+				return err
+			}
 		}
 		if err := t.wantOutcome(rep, decode.OutcomeApplied, "the record that turns the switch "+key+" on again for a "+kind); err != nil {
 			return err
@@ -1057,34 +1087,58 @@ func noGenerationCarriedOutCarriesZero(t *T) error {
 // application must answer, may find the record carried out, by a read of the
 // connector's own or a retry: its item, when there is one, names either nothing carried
 // out or the pushed generation carried out whole.
+//
+// An account the suite asks the driver for is made or given before the refusal starts. It has
+// the switch on already, so that the record that turns it on changes nothing and may be
+// answered `applied`. The record that turns it off then follows under the same refusal: it
+// changes something, so it is answered `failed`, and names the generation of the first as
+// applied.
 func failedCarriesZero(t *T, kind, key string) (err error) {
+	r := t.recipient(kind)
+	rec := t.record(r, 4, onSwitch(key))
+	supplied, err := t.accountBeforeRefusal(rec)
+	if err != nil {
+		return err
+	}
 	refused, err := refuse(t, key)
 	if err != nil {
 		return err
 	}
 	defer refused.endOnReturn(&err)
-	r := t.recipient(kind)
-	rep, err := t.Apply(t.record(r, 4, onSwitch(key)))
+	rep, err := t.Apply(rec)
 	if err != nil {
 		return err
 	}
-	if err := t.wantOutcome(rep, decode.OutcomeFailed, "a record for a new recipient whose only entry cannot be carried out"); err != nil {
+	// pushed is the generation of the record that cannot be carried out, earlier the one carried
+	// out whole before it, and on the switch as that record gives it.
+	var earlier, pushed int64 = 0, 4
+	on := true
+	what := "a record for a new recipient whose only entry cannot be carried out"
+	if supplied && rep.Outcome == decode.OutcomeApplied {
+		earlier, pushed, on = 4, 5, false
+		what = "the record that turns the switch " + key + " off while the refusal holds, after the record that turns it on, which changed nothing, was answered applied"
+		if rep, err = t.Apply(t.record(r, pushed, offSwitch(key))); err != nil {
+			return err
+		}
+	}
+	if err := t.wantOutcome(rep, decode.OutcomeFailed, what); err != nil {
 		return err
 	}
 	var top map[string]json.RawMessage
 	if json.Unmarshal(rep.Raw, &top) != nil {
 		return t.fail(rep, "the answer is not a JSON object")
 	}
-	if string(top["applied_generation"]) != `"0"` {
-		return t.fail(rep, "a `failed` answer for a record that carried out nothing has `applied_generation` %s, not \"0\" written", top["applied_generation"])
+	if want := fmt.Sprintf(`"%d"`, earlier); string(top["applied_generation"]) != want {
+		return t.fail(rep, "a `failed` answer for a record that carried out nothing has `applied_generation` %s, not \"%d\" written", top["applied_generation"], earlier)
 	}
 	if err := t.checkGenerations(rep); err != nil {
 		return err
 	}
-	if !begunOrNotYet(rep.BegunGeneration, 4) {
-		return t.fail(rep, "a `failed` answer for a record that carried out nothing carries `begun_generation` %d, not 4 or more for a record the connector began or 0 for one it did not", rep.BegunGeneration)
+	begunAt := func(begun int64) bool { return begunOrNotYet(begun, earlier, pushed) }
+	if !begunAt(rep.BegunGeneration) {
+		return t.fail(rep, "a `failed` answer for a record that carried out nothing carries `begun_generation` %d, not %d or more for a record the connector began or %d for one it did not", rep.BegunGeneration, pushed, earlier)
 	}
-	if _, err := readBackWhileRefused(t, r, rep, 4); err != nil {
+	if _, err := readBackWhileRefused(t, r, rep, pushed); err != nil {
 		return err
 	}
 	if err := refused.end(); err != nil {
@@ -1100,21 +1154,24 @@ func failedCarriesZero(t *T, kind, key string) (err error) {
 	// connector after the refusal ended; it never names a begun generation below the
 	// answer's.
 	item := items[bookKey(r)]
+	last := lastPage(pages)
 	if item == nil {
+		if earlier > 0 {
+			return t.fail(last, "the read-back does not list %s, whose record the connector answered applied", bookKey(r))
+		}
 		return nil
 	}
-	last := lastPage(pages)
 	switch {
-	case item.AppliedGeneration == 0 && begunOrNotYet(item.BegunGeneration, 4):
-	case item.AppliedGeneration == 4 && item.BegunGeneration >= 4:
-		// A record carried out whole leaves its switch on, as the read-back shows.
-		if err := t.wantSwitch(last, itemEntry(item, key), key, true, "the read-back item that names the record carried out whole"); err != nil {
+	case item.AppliedGeneration == earlier && begunAt(item.BegunGeneration):
+	case item.AppliedGeneration == pushed && item.BegunGeneration >= pushed:
+		// A record carried out whole leaves its switch as it gives it, as the read-back shows.
+		if err := t.wantSwitch(last, itemEntry(item, key), key, on, "the read-back item that names the record carried out whole"); err != nil {
 			return err
 		}
 	default:
-		return t.fail(last, "the read-back item of a recipient whose record carried out nothing names %d as applied and %d as begun, not 0 and 4 or more, or 0, nor 4 and 4 or more once the connector carried the record out", item.AppliedGeneration, item.BegunGeneration)
+		return t.fail(last, "the read-back item of a recipient whose record carried out nothing names %d as applied and %d as begun, not %d and %d or more, or %d, nor %d and %d or more once the connector carried the record out", item.AppliedGeneration, item.BegunGeneration, earlier, pushed, earlier, pushed, pushed)
 	}
-	if rep.BegunGeneration >= 4 && item.BegunGeneration < rep.BegunGeneration {
+	if rep.BegunGeneration >= pushed && item.BegunGeneration < rep.BegunGeneration {
 		return t.fail(last, "the read-back item names %d as begun after the answer named %d: a begun generation never goes down", item.BegunGeneration, rep.BegunGeneration)
 	}
 	return itemGenerationsWritten(t, pages, r)
@@ -1176,11 +1233,11 @@ func readBackWhileRefused(t *T, r *v0_1.Recipient, rep *Reply, pushed int64) (an
 }
 
 // begunOrNotYet says whether a begun generation is one the connector may name for a record
-// of the generation pushed that failed with nothing carried out for a new recipient: the
-// pushed generation or a higher one, when the connector began it, and 0, when the failure
-// came before the connector began.
-func begunOrNotYet(begun, pushed int64) bool {
-	return begun == 0 || begun >= pushed
+// of the generation pushed that failed with nothing carried out: the pushed generation or a
+// higher one, when the connector began it, and earlier, the generation carried out before it
+// or 0 for none, when the failure came before the connector began.
+func begunOrNotYet(begun, earlier, pushed int64) bool {
+	return begun == earlier || begun >= pushed
 }
 
 // callsRefused is what the author was asked to cause for a key: the connector's calls that
@@ -1241,6 +1298,11 @@ func lastPage(pages []*Reply) *Reply {
 // ended the connector may carry the record out, so the second read-back is held only to
 // what survives that: the item is listed and names the generation begun. A first
 // read-back, while the refusal holds, does not name the pushed generation as applied.
+//
+// An account the suite asks the driver for is made or given before the refusal starts. Where
+// the record then changes nothing it cannot hold and is answered `applied`, the record that
+// turns both entries off follows under the same refusal, and is the one held to all of this,
+// with the generation of the first named as applied.
 func failedLeavesOthers(t *T) (err error) {
 	_, m, kind, key, err := holderOf(t)
 	if err != nil {
@@ -1250,33 +1312,55 @@ func failedLeavesOthers(t *T) (err error) {
 	if other == nil {
 		return fmt.Errorf("%w: the manifest declares no second key for a %s", ErrNotApplicable, kind)
 	}
-	refused, err := refuse(t, other.Key)
-	if err != nil {
-		return err
+	// A driver that cannot refuse fails the case before anything is sent.
+	if _, ok := t.Driver.(EntryRefuser); !ok {
+		return errNoRefuser
 	}
-	defer refused.endOnReturn(&err)
 	r := t.recipient(kind)
 	// The refused entry is one the connector must write, a switch on or a limit above 0.
 	// It comes first: a connector that stopped at it would leave the switch after it
 	// undone, and the answer would show it.
 	rec := t.record(r, 5, other, onSwitch(key))
+	supplied, err := t.accountBeforeRefusal(rec)
+	if err != nil {
+		return err
+	}
+	refused, err := refuse(t, other.Key)
+	if err != nil {
+		return err
+	}
+	defer refused.endOnReturn(&err)
 	rep, err := t.Apply(rec)
 	if err != nil {
 		return err
 	}
-	if err := t.wantOutcome(rep, decode.OutcomeFailed, "a record one of whose entries cannot be carried out"); err != nil {
+	var earlier, pushed int64 = 0, 5
+	on := true
+	what := "a record one of whose entries cannot be carried out"
+	if supplied && rep.Outcome == decode.OutcomeApplied {
+		earlier, pushed, on = 5, 6, false
+		what = "the record that turns both entries off while the refusal holds, after the record that turns them on, which changed nothing the application refuses, was answered applied"
+		rec = t.record(r, pushed, offEntry(other), offSwitch(key))
+		if rep, err = t.Apply(rec); err != nil {
+			return err
+		}
+	}
+	if err := t.wantOutcome(rep, decode.OutcomeFailed, what); err != nil {
 		return err
 	}
-	if rep.AppliedGeneration >= 5 {
+	if rep.AppliedGeneration >= pushed {
 		return t.fail(rep, "a `failed` answer names the pushed generation or a higher one as applied")
 	}
-	if rep.BegunGeneration < 5 {
-		return t.fail(rep, "a `failed` answer for a record the connector began carries `begun_generation` %d, not 5 or more", rep.BegunGeneration)
+	if earlier > 0 && rep.AppliedGeneration != earlier {
+		return t.fail(rep, "a `failed` answer after generation %d was carried out whole names %d as applied, not %d", earlier, rep.AppliedGeneration, earlier)
+	}
+	if rep.BegunGeneration < pushed {
+		return t.fail(rep, "a `failed` answer for a record the connector began carries `begun_generation` %d, not %d or more", rep.BegunGeneration, pushed)
 	}
 	if err := t.checkGenerations(rep); err != nil {
 		return err
 	}
-	readable, err := readBackWhileRefused(t, r, rep, 5)
+	readable, err := readBackWhileRefused(t, r, rep, pushed)
 	if err != nil {
 		return err
 	}
@@ -1291,7 +1375,7 @@ func failedLeavesOthers(t *T) (err error) {
 	if entry == nil {
 		return t.fail(rep, "the `failed` answer carries no count for the switch %s, though the application can be read: it carries the counts of every entry of the record (spec/obligations.md, \"The counts every answer and read-back carries\")", key)
 	}
-	if err := t.wantSwitch(rep, entry, key, true, "a `failed` answer (the record's own entry was carried out)"); err != nil {
+	if err := t.wantSwitch(rep, entry, key, on, "a `failed` answer (the record's own entry was carried out)"); err != nil {
 		return err
 	}
 	if err := refused.end(); err != nil {
@@ -1304,7 +1388,7 @@ func failedLeavesOthers(t *T) (err error) {
 	if item == nil {
 		return t.fail(last, "the read-back does not list %s, whose record the connector began", bookKey(r))
 	}
-	if item.BegunGeneration < 5 {
+	if item.BegunGeneration < pushed {
 		return t.fail(last, "the read-back item of a record the connector began names %d as begun", item.BegunGeneration)
 	}
 	// The application holds the entry again: the same record is carried out again.
@@ -1315,8 +1399,8 @@ func failedLeavesOthers(t *T) (err error) {
 	if err := t.wantOutcome(rep, decode.OutcomeApplied, "the same record once the application holds every entry"); err != nil {
 		return err
 	}
-	if rep.AppliedGeneration != 5 {
-		return t.fail(rep, "the repeat names %d as applied, not 5", rep.AppliedGeneration)
+	if rep.AppliedGeneration != pushed {
+		return t.fail(rep, "the repeat names %d as applied, not %d", rep.AppliedGeneration, pushed)
 	}
 	return nil
 }
@@ -1402,12 +1486,16 @@ func everyAnswerNamesBegun(t *T) error {
 	return nil
 }
 
+// repeatRestores sends a record again after the application no longer holds what it gives, and
+// the connector carries it out again. It runs in the on direction where the driver turns the
+// switch off by hand, and in the off direction, repeatRestoresOff, where no act an administrator
+// could do by hand reads as the switch being off.
 func repeatRestores(t *T) error {
 	changer, ok := t.Driver.(DirectChanger)
 	if !ok {
 		return errNoChanger
 	}
-	_, _, kind, key, err := holderOf(t)
+	_, m, kind, key, err := holderOf(t)
 	if err != nil {
 		return err
 	}
@@ -1422,8 +1510,12 @@ func repeatRestores(t *T) error {
 	} else if err := t.wantOutcome(rep, decode.OutcomeApplied, "a record"); err != nil {
 		return err
 	}
-	if err := changer.SwitchOffDirectly(t.dctx(r), r, rec.Email, key); err != nil {
+	said, err := changer.SwitchOffDirectly(t.dctx(r), r, rec.Email, key)
+	if err != nil {
 		return err
+	}
+	if said == SwitchOffNone {
+		return repeatRestoresOff(t, m, kind, key)
 	}
 	// A read-back reports what the application holds, so it shows the switch off now. One
 	// that showed it on would come from what the connector stored, and the answer to the
@@ -1431,6 +1523,16 @@ func repeatRestores(t *T) error {
 	item, last, err := readBackOf(t, r)
 	if err != nil {
 		return err
+	}
+	if e := itemEntry(item, key); e != nil && e.Granted != nil && *e.Granted {
+		// A full read still under way after a pairing carries the record again, and may have done
+		// so after the driver's change: the driver changes it once more before the read-back counts.
+		if _, err := changer.SwitchOffDirectly(t.dctx(r), r, rec.Email, key); err != nil {
+			return err
+		}
+		if item, last, err = readBackOf(t, r); err != nil {
+			return err
+		}
 	}
 	if item == nil {
 		return t.fail(last, "the read-back does not list %s", bookKey(r))
@@ -1458,7 +1560,251 @@ func repeatRestores(t *T) error {
 	if item == nil {
 		return t.fail(last, "the read-back does not list %s", bookKey(r))
 	}
-	return t.wantSwitch(last, itemEntry(item, key), key, true, "the read-back after the repeat restored the record")
+	if err := t.wantSwitch(last, itemEntry(item, key), key, true, "the read-back after the repeat restored the record"); err != nil {
+		return err
+	}
+	t.note("The case ran in the on direction: the driver turned the switch off in the application, and the record that turns it on, sent again, turned it on.")
+	return nil
+}
+
+// repeatRestoresOff is repeatRestores in the off direction: a record turns the switch off, an
+// administrator replaces the account's own secret, which opens a way in the connector closed,
+// and the same record, sent again under its identifier, closes it. Where something else refuses
+// the new secret and the read-back says on, the repeat must still leave the switch read off. The kind's other switches are
+// on throughout, so that no other switch closes the account.
+func repeatRestoresOff(t *T, m *v0_1.Manifest, kind, key string) error {
+	checker, ok := t.Driver.(AccessChecker)
+	if !ok {
+		return errNoAccessChecker
+	}
+	replacer, ok := t.Driver.(SecretReplacer)
+	if !ok {
+		return errNoSecretReplacer
+	}
+	r := t.recipient(kind)
+	others := otherSwitchesOn(m, kind, key)
+	record := func(gen int64, sw *v0_1.Entry) *v0_1.Record {
+		return t.record(r, gen, append([]*v0_1.Entry{sw}, others...)...)
+	}
+	on := record(1, onSwitch(key))
+	rep, err := t.Apply(on)
+	if err != nil {
+		return err
+	}
+	if err := t.wantOutcome(rep, decode.OutcomeApplied, "the record that turns the switch "+key+" on for a new "+kind); err != nil {
+		return err
+	}
+	driverFailed := func(rep *Reply, what string, err error) error {
+		if t.Ctx.Err() != nil {
+			return err
+		}
+		return t.fail(rep, "the driver could not %s for the %s %s: %v", what, kind, r.Id, err)
+	}
+	// signsIn tries a fresh sign-in with the secret the driver keeps.
+	signsIn := func(rep *Reply) (bool, error) {
+		worked, err := checker.TryAccess(t.dctx(r), r, on.Email, key, true)
+		if err != nil {
+			return false, driverFailed(rep, "try the act "+accessWay(true), err)
+		}
+		return worked, nil
+	}
+	if err := checker.OpenAccess(t.dctx(r), r, on.Email, key); err != nil {
+		return driverFailed(rep, "open access", err)
+	}
+	worked, err := signsIn(rep)
+	if err != nil {
+		return err
+	}
+	if !worked {
+		return t.fail(rep, "while the switch %s was on for the %s %s, the driver's try %s answered no: the driver must open a way to act that works, or a no after the switch goes off proves nothing", key, kind, r.Id, accessWay(true))
+	}
+	off := record(2, offSwitch(key))
+	// The repeat carries the identifier of the first attempt, as a console's does.
+	id := recordID(off)
+	rep, err = t.ApplyUnder(id, off)
+	if err != nil {
+		return err
+	}
+	if err := t.wantOutcome(rep, decode.OutcomeApplied, "the record that turns the switch "+key+" off"); err != nil {
+		return err
+	}
+	if worked, err = signsIn(rep); err != nil {
+		return err
+	}
+	if worked {
+		return t.fail(rep, "the connector answered applied to the record that turns the switch %s off for the %s %s, and the driver's try %s still worked (spec/obligations.md, \"A switch entry\")", key, kind, r.Id, accessWay(true))
+	}
+	replaced, err := replacer.ReplaceSecret(t.dctx(r), r, on.Email, key)
+	if err != nil {
+		return driverFailed(rep, "replace the account's own secret as the application's administrator replaces it", err)
+	}
+	if replaced == SecretNone {
+		return fmt.Errorf("%w: the driver answered none to switch-off and to replace-secret, which says no act an administrator could do by hand reads as the switch being off and none opens the way in again, so that nothing differs from the record for a repeat of it to restore", ErrNotApplicable)
+	}
+	if worked, err = signsIn(rep); err != nil {
+		return err
+	}
+	// readsOn reads the switch back.
+	readsOn := func() (bool, *Reply, error) {
+		item, last, err := readBackOf(t, r)
+		if err != nil {
+			return false, last, err
+		}
+		if item == nil {
+			return false, last, t.fail(last, "the read-back does not list %s", bookKey(r))
+		}
+		e := itemEntry(item, key)
+		if e == nil || e.Granted == nil {
+			return false, last, t.fail(last, "the read-back of %s does not say whether the switch %s is on", bookKey(r), key)
+		}
+		return *e.Granted, last, nil
+	}
+	// A full read still under way after a pairing carries the record that turns the switch off
+	// again, and may close the new secret between the sign-in and the read-back. A sign-in that
+	// works beside a read-back that says off is therefore tried again, and a secret refused by then
+	// is replaced once more, before either counts.
+	email := on.Email
+	readsTwice := func() (bool, *Reply, error) {
+		on, last, err := readsOn()
+		if err != nil || on || !worked {
+			return on, last, err
+		}
+		if worked, err = signsIn(rep); err != nil || worked {
+			return on, last, err
+		}
+		if _, err := replacer.ReplaceSecret(t.dctx(r), r, email, key); err != nil {
+			return on, last, driverFailed(rep, "replace the account's own secret as the application's administrator replaces it", err)
+		}
+		if worked, err = signsIn(rep); err != nil {
+			return on, last, err
+		}
+		return readsOn()
+	}
+	readOn, last, err := readsTwice()
+	if err != nil {
+		return err
+	}
+	// A flag that disables the account refuses every secret, so that a connector that closes a way
+	// in with one reads off after the replacement too: the driver takes the flag off, and the way
+	// in is open for the repeat to close. lift says what came of asking, where the case is left
+	// out all the same.
+	opened, lifted, lift := "replaced the account's own secret", false, ""
+	if !worked && !readOn {
+		lift = "the driver offers no lift-flag, which takes off a flag that disables the account"
+		if lifter, ok := t.Driver.(FlagLifter); ok {
+			answer, err := lifter.LiftFlag(t.dctx(r), r, on.Email, key)
+			switch {
+			case errors.Is(err, ErrNoFlagLift):
+			case err != nil:
+				return driverFailed(rep, "take off the flag that disables the account", err)
+			case answer != FlagLifted:
+				lift = "the driver answered none to lift-flag, which says no flag disables the account"
+			default:
+				lift, lifted = "the driver answered done to lift-flag and the sign-in still failed", true
+				opened = "replaced the account's own secret and lifted the flag that disables the account"
+				if worked, err = signsIn(rep); err != nil {
+					return err
+				}
+				if readOn, last, err = readsTwice(); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	// The same read may have closed the new secret before the first sign-in: a secret refused
+	// beside a read-back that says off is replaced once more, and a flag lifted again, before the
+	// case leaves the connector out or turns the switch on.
+	if !worked && !readOn {
+		if _, err := replacer.ReplaceSecret(t.dctx(r), r, email, key); err != nil {
+			return driverFailed(rep, "replace the account's own secret as the application's administrator replaces it", err)
+		}
+		if lifted {
+			if _, err := t.Driver.(FlagLifter).LiftFlag(t.dctx(r), r, email, key); err != nil {
+				return driverFailed(rep, "take off the flag that disables the account", err)
+			}
+		}
+		if worked, err = signsIn(rep); err != nil {
+			return err
+		}
+		if readOn, last, err = readsTwice(); err != nil {
+			return err
+		}
+	}
+	// Whether the way in the driver opened was open at all, which the report's note says.
+	open := worked
+	switch {
+	case worked && !readOn:
+		return t.fail(last, "the driver %s while the switch %s was off for the %s %s, the new secret signs in, and the read-back says the switch is off: a switch reads off only while every way in the connector's documentation names is closed, read in the application and never from what the connector stored (spec/obligations.md, \"A switch entry\")", opened, key, kind, r.Id)
+	case !worked && !readOn:
+		// The read-back says off and the new secret is refused, a flag lifted where one was. A record that turns the switch on
+		// tells a secret the application never took from something else that refused it. A
+		// refused secret with the switch read on goes on to the repeat: the connector says a way
+		// in is open, which the secret is not the only thing to decide.
+		again, err := t.Apply(record(3, onSwitch(key)))
+		if err != nil {
+			return err
+		}
+		if err := t.wantOutcome(again, decode.OutcomeApplied, "the record that turns the switch "+key+" on again"); err != nil {
+			return err
+		}
+		if worked, err = signsIn(again); err != nil {
+			return err
+		}
+		if worked {
+			return fmt.Errorf("%w: the new secret replace-secret set did not sign in while the switch was off and does once it is on, so that something other than the secret refused it, such as a second gate of the application's, or the connector's mark put back on the new secret by replace-secret, which overwrites that mark and never restores it, and replacing the secret opens no way in for a repeat of the record to close; %s", ErrNotApplicable, lift)
+		}
+		return t.fail(again, "the driver answered done to replace-secret for the %s %s, and the new secret signs in neither with the switch %s off nor once it is on: replace-secret must set the secret the way an administrator does and keep it for try-access, which is a mistake of the driver's", kind, r.Id, key)
+	}
+	t.Console.Settle(t.Ctx, 1100*time.Millisecond) // the repeat is signed afresh, at another second
+	rep, err = t.ApplyUnder(id, off)
+	if err != nil {
+		return err
+	}
+	if err := t.wantOutcome(rep, decode.OutcomeApplied, "a repeat of the record that turns the switch off, after an administrator replaced the secret"); err != nil {
+		return err
+	}
+	if err := t.wantSwitch(rep, reportedEntry(rep, key), key, false, "the answer to the repeat"); err != nil {
+		return err
+	}
+	if worked, err = signsIn(rep); err != nil {
+		return err
+	}
+	if worked {
+		return t.fail(rep, "the connector answered applied to the repeat of the record that turns the switch %s off for the %s %s, and the secret an administrator set since the first still signs in: a record with the switch off closes that way again, so a repeat is carried out in the application and not answered from what the connector stored (spec/obligations.md, \"A switch entry\")", key, kind, r.Id)
+	}
+	if readOn, last, err = readsOn(); err != nil {
+		return err
+	}
+	if readOn {
+		return t.fail(last, "the read-back after the repeat of the record that turns the switch %s off says it is on, though the repeat was answered applied", key)
+	}
+	// A secret refused after the flag came off may also be one the application never took, which
+	// only the switch coming on tells from something else that refuses it.
+	if lifted && !open {
+		again, err := t.Apply(record(3, onSwitch(key)))
+		if err != nil {
+			return err
+		}
+		if err := t.wantOutcome(again, decode.OutcomeApplied, "the record that turns the switch "+key+" on again"); err != nil {
+			return err
+		}
+		if worked, err = signsIn(again); err != nil {
+			return err
+		}
+		if !worked {
+			return t.fail(again, "the driver answered done to replace-secret for the %s %s, and the new secret signs in neither with the flag of the switch %s lifted nor once it is on: replace-secret must set the secret the way an administrator does and keep it for try-access, which is a mistake of the driver's", kind, r.Id, key)
+		}
+	}
+	if !open {
+		t.note("The case ran in the off direction: the driver answered none to switch-off and %s while the switch was off. The new secret was refused though the switch read on, so the repeat was judged by the read-back alone.", opened)
+		return nil
+	}
+	if lifted {
+		t.note("The case ran in the off direction: the driver answered none to switch-off, replaced the account's own secret while the switch was off, and, the new secret refused and the switch read off, took off the flag that disables the account with lift-flag; the record that turns the switch off, sent again, closed that way in.")
+		return nil
+	}
+	t.note("The case ran in the off direction: the driver answered none to switch-off, replaced the account's own secret while the switch was off, and the record that turns it off, sent again, closed that way in.")
+	return nil
 }
 
 // identityRecord makes a record for a person that carries the identity the manifest's
@@ -1821,9 +2167,9 @@ func nothingTakenOutForLackOfRecord(t *T) error {
 		bobOff = t.record(bob, 1, offSwitch(km.person))
 		if bobOff.Email != "" {
 			if err := t.madeByHand(maker, bob, bobOff.Email, km.person, bobOff.OidcSubject); errors.Is(err, errNoFieldByHand) {
-				// A connector that finds no account by an identity links none made by hand, so that
-				// the second person has nothing to leave alone.
-				t.note("The second person, whose account the driver makes by hand, was left out: the driver answered none to make-account, which says the connector names no field the application holds the email in as its holder cannot set it, so that it finds no account made by hand.")
+				// A connector that links no account made by hand has nothing to leave alone in the
+				// second person.
+				t.note("The second person, whose account the driver makes by hand, was left out: the driver answered none to make-account, which says either that the connector names no field the application holds the email in as its holder cannot set it, or that it makes accounts and could not find one made by hand again after losing its store, so that it links no account made by hand.")
 				bob = nil
 			} else if err != nil {
 				return fmt.Errorf("the driver could not make an account by hand for the person %s: %w", bob.Id, err)
@@ -1988,6 +2334,10 @@ func otherSwitchesOn(m *v0_1.Manifest, kind, key string) []*v0_1.Entry {
 // the driver something meanwhile.
 const heldReadLimit = 3 * time.Minute
 
+// lostStoreMakesNothingTwice checks that a connector that lost its store finds each thing it
+// made again, makes nothing twice and answers each record `applied`, save one for a person
+// whose account an operator gave a connector that makes none, which may answer `unlinked` with
+// the account and its count unchanged.
 func lostStoreMakesNothingTwice(t *T) error {
 	counter, ok := t.Driver.(HeldCounter)
 	if !ok {
@@ -2098,17 +2448,22 @@ func lostStoreMakesNothingTwice(t *T) error {
 		complete := true
 		for _, rec := range recs {
 			k := bookKey(rec.Recipient)
+			// A person whose account an operator gave may be left `unlinked`: the record sent
+			// again below says which.
+			if t.mayStayUnlinked(k) {
+				continue
+			}
 			if after[k] == nil {
 				complete = false
 			} else if !proto.Equal(listedOnly(before[k], listed), listedOnly(after[k], listed)) {
-				return t.fail(pages[len(pages)-1], "the read-back of %s after the full read differs from what it reported before the store was lost", k)
+				return t.fail(pages[len(pages)-1], "the read-back of %s after the full read differs from what it reported before the store was lost: %s", k, madeAccountsAreFound)
 			}
 		}
 		if complete {
 			break
 		}
 		if time.Now().After(deadline) {
-			return t.fail(pages[len(pages)-1], "the connector did not apply the records of the full read after it lost its store")
+			return t.fail(pages[len(pages)-1], "the connector did not apply the records of the full read after it lost its store: %s", madeAccountsAreFound)
 		}
 		t.Console.Settle(t.Ctx, 100*time.Millisecond)
 	}
@@ -2125,7 +2480,11 @@ func lostStoreMakesNothingTwice(t *T) error {
 		if err != nil {
 			return err
 		}
-		if k := bookKey(rec.Recipient); now > counts[k] {
+		k := bookKey(rec.Recipient)
+		if t.mayStayUnlinked(k) && now < counts[k] {
+			return t.fail(read[len(read)-1], "after losing its store the application holds %d things for %s under %s, where it held %d before: the account an operator gave stays as it was", now, k, key, counts[k])
+		}
+		if now > counts[k] {
 			return t.fail(read[len(read)-1], "after losing its store and reading its records again the application holds %d things for %s under %s, where it held %d before: the connector made again what it had made", now, k, key, counts[k])
 		}
 	}
@@ -2133,6 +2492,13 @@ func lostStoreMakesNothingTwice(t *T) error {
 		rep, err := t.Apply(rec)
 		if err != nil {
 			return err
+		}
+		if t.mayStayUnlinked(bookKey(rec.Recipient)) && rep.Outcome == decode.OutcomeUnlinked {
+			t.noteGivenUnlinked()
+			continue
+		}
+		if rep.Outcome == decode.OutcomeUnlinked {
+			return t.fail(rep, "a record pushed again after the store was lost was answered `unlinked`: %s", madeAccountsAreFound)
 		}
 		if err := t.wantOutcome(rep, decode.OutcomeApplied, "a record pushed again after the store was lost"); err != nil {
 			return err
@@ -2659,6 +3025,9 @@ func forgetAppliesTheValueToAMadeAccount(t *T) error {
 	// made for the first and drops it for the second does not pass; and one whose switch came
 	// back on after the loss and went off again as the erasure's cut-off, so that a connector
 	// that lifts the mark without keeping what it says does not pass.
+	// none is asked once, when a case first needs it: whether the connector leaves no mark or note.
+	var none *bool
+	noted := false
 	for _, path := range []forgetPath{forgetAfterALostStore, forgetWithTheStoreKept, forgetAfterComingBackOn} {
 		r := t.recipient(decode.RecipientPerson)
 		on := t.record(r, 1, append([]*v0_1.Entry{onSwitch(key)}, others...)...)
@@ -2692,6 +3061,33 @@ func forgetAppliesTheValueToAMadeAccount(t *T) error {
 		state, err := inspector.AccountState(t.dctx(r), r, on.Email, key)
 		if err != nil {
 			return driverFailed(rep, "say what the application holds of the account", err)
+		}
+		// A connector that leaves no mark or note may keep who made an account in its store, which
+		// the loss takes: the account is then the person's own, and the forget gives it back.
+		if state == AccountIdentified && path != forgetWithTheStoreKept {
+			if none == nil {
+				got, err := t.leavesNoMarkOrNote(checker, key, others)
+				if err != nil {
+					return err
+				}
+				none = &got
+			}
+			if *none {
+				worked, err := t.signInOrSeat(checker, r, on.Email, key)
+				if errors.Is(err, ErrSignInNeedsTheSwitch) {
+					worked, err = true, nil
+				}
+				if err != nil {
+					return driverFailed(rep, "try the person's own sign-in", err)
+				}
+				if worked {
+					if !noted {
+						noted = true
+						t.note("After the lost store a forget gave back an account the connection had made, as the person's own: nothing in the application says who made it, which switch-off answering done shows.")
+					}
+					continue
+				}
+			}
 		}
 		if value == decode.OnForgetDelete {
 			if state != AccountGone {
@@ -2760,6 +3156,7 @@ func forgetGivesBackAnAccountItDidNotMake(t *T) error {
 	// cut-off makes after its switch came back on, and the third; a connector that, when a
 	// switch comes back on under a mark, replaces the note it copied from the mark with
 	// made deletes the second alone.
+	seatNoted := false
 	for _, path := range []forgetPath{forgetAfterALostStore, forgetAfterComingBackOn, forgetWithTheSwitchOnAtTheLoss} {
 		r := t.recipient(decode.RecipientPerson)
 		on := t.record(r, 1, append([]*v0_1.Entry{onSwitch(key)}, others...)...)
@@ -2801,7 +3198,14 @@ func forgetGivesBackAnAccountItDidNotMake(t *T) error {
 		}
 		// The person's own sign-in is what a forget gives back, which is less than the access a
 		// switch gave where it gave something inside the account, a seat in a group for one.
-		worked, err := t.trySignInAlone(checker, r, on.Email, key)
+		worked, err := t.signInOrSeat(checker, r, on.Email, key)
+		if errors.Is(err, ErrSignInNeedsTheSwitch) {
+			if !seatNoted {
+				seatNoted = true
+				t.note("The person's own sign-in was not checked after the forget: the driver answered none to try-sign-in, which says the secret is good and only a seat, a role or a group's membership that the switch gave, and that a forget does not give back, refuses the person.")
+			}
+			continue
+		}
 		if err != nil {
 			return driverFailed(rep, "try the person's own sign-in", err)
 		}

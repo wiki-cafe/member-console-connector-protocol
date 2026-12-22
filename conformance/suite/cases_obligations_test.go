@@ -115,7 +115,7 @@ func TestAnAuthorWhoCannotDoWhatACaseAsksFailsIt(t *testing.T) {
 		t.Fatalf("RefuseEntry = %v, want an error that is no skip", err)
 	}
 	d = stdinDriver{in: bufio.NewReader(strings.NewReader("\n")), caseID: "x/y"}
-	if err := d.SwitchOffDirectly(context.Background(), &v0_1.Recipient{Kind: "person", Id: "p"}, "p@x.invalid", "k"); err != nil {
+	if _, err := d.SwitchOffDirectly(context.Background(), &v0_1.Recipient{Kind: "person", Id: "p"}, "p@x.invalid", "k"); err != nil {
 		t.Fatalf("SwitchOffDirectly after the author did it: %v", err)
 	}
 }
@@ -133,6 +133,7 @@ func TestACaseThatNeedsWhatTheDriverLacksFails(t *testing.T) {
 		"connector-obligations/lost-store-reads-every-record-and-makes-nothing-twice",
 		"connector-obligations/switch-off-ends-the-recipients-access",
 		"connector-obligations/switch-off-leaves-an-administrators-way-in",
+		"connector-obligations/link-stays-on-the-account-whatever-its-name",
 		"protocol-personal-data/failed-carries-no-reason-or-text",
 	} {
 		c, ok := Default.Lookup(id)

@@ -322,6 +322,29 @@ func (t *T) accountBeforeFirstRecord(rec *v0_1.Record) error {
 	return nil
 }
 
+// accountBeforeRefusal makes or gives, before a case starts a refusal, the account the suite asks
+// the driver for before a person's first record, so that the driver makes it in an application
+// that refuses nothing, and says whether the person of the record has an account made or given so.
+// Such an account already has the first switch of the person kind on, so that a record that turns
+// that switch on changes nothing, and a connector may answer it `applied` under the refusal.
+func (t *T) accountBeforeRefusal(rec *v0_1.Record) (bool, error) {
+	if err := t.accountBeforeFirstRecord(rec); err != nil {
+		return false, err
+	}
+	m := t.Console.Manifest()
+	return t.probe == nil && m != nil && m.GetOnForget().GetValue() == decode.OnForgetUnlink && keyMapOf(m).person != "" &&
+		rec.GetRecipient().GetKind() == decode.RecipientPerson && recordHoldsSomething(rec), nil
+}
+
+// offEntry is the entry that turns off what e gives: a switch that is off, or a limit of 0.
+func offEntry(e *v0_1.Entry) *v0_1.Entry {
+	if e.GetKind() == decode.KindLimit {
+		zero := int64(0)
+		return &v0_1.Entry{Kind: decode.KindLimit, Key: e.GetKey(), Limit: &zero}
+	}
+	return offSwitch(e.GetKey())
+}
+
 // giveAccount asks the driver to give the person of a record an account, and returns its answer.
 func (t *T) giveAccount(rec *v0_1.Record) (string, error) {
 	m := t.Console.Manifest()
@@ -329,7 +352,56 @@ func (t *T) giveAccount(rec *v0_1.Record) (string, error) {
 	if !ok || m == nil {
 		return "", errNoGiver
 	}
-	return giver.GiveAccount(WithIdentity(t.Ctx, rec.GetEmail(), rec.GetOidcSubject()), rec.Recipient, rec.GetEmail(), keyMapOf(m).person, rec.GetOidcSubject())
+	got, err := giver.GiveAccount(WithIdentity(t.Ctx, rec.GetEmail(), rec.GetOidcSubject()), rec.Recipient, rec.GetEmail(), keyMapOf(m).person, rec.GetOidcSubject())
+	if err == nil && got == AccountGiven {
+		t.Console.NoteGiven(bookKey(rec.Recipient))
+	}
+	return got, err
+}
+
+// madeAccountsAreFound points, in a case's failure after a lost store, to the rule it rests on.
+const madeAccountsAreFound = "a connector that makes accounts keeps every link where a lost store does not take it, and only one that keeps `on_forget` `unlink` may leave `unlinked` by a loss an account an operator gave (spec/obligations.md, \"An account a connector makes\" and \"The store, and a loss of it\")"
+
+// mayStayUnlinked says whether a connector may answer `unlinked` for the recipient after it
+// loses its store: it keeps `on_forget` `unlink`, so that it makes no account, and an operator
+// gave the recipient's.
+func (t *T) mayStayUnlinked(recipient string) bool {
+	m := t.Console.Manifest()
+	return m != nil && m.GetOnForget().GetValue() == decode.OnForgetUnlink && t.Console.Given(recipient)
+}
+
+// leavesNoMarkOrNote says whether the connector closes a switch with neither a mark nor a note
+// of its own, which is where switch-off answers done: it asks for a person of its own, whose
+// switch it turns on and then off in the application. A mark, or a note beside a flag, holds
+// what a connector must find an account by after it loses its store, and who made it
+// (spec/obligations.md, "A switch entry"). A driver that cannot be asked leaves the answer no.
+func (t *T) leavesNoMarkOrNote(checker AccessChecker, key string, others []*v0_1.Entry) (bool, error) {
+	changer, ok := t.Driver.(DirectChanger)
+	if !ok {
+		return false, nil
+	}
+	r := t.recipient(decode.RecipientPerson)
+	on := t.record(r, 1, append([]*v0_1.Entry{onSwitch(key)}, others...)...)
+	rep, err := t.Apply(on)
+	if err != nil {
+		return false, err
+	}
+	if err := t.wantOutcome(rep, decode.OutcomeApplied, "the record that turns the switch "+key+" on for a new person"); err != nil {
+		return false, err
+	}
+	if err := checker.OpenAccess(t.dctx(r), r, on.Email, key); err != nil {
+		return false, t.fail(rep, "the driver could not open access for the person %s: %v", r.Id, err)
+	}
+	said, err := changer.SwitchOffDirectly(t.dctx(r), r, on.Email, key)
+	if err != nil {
+		return false, t.fail(rep, "the driver could not turn the switch %s off in the application for the person %s: %v", key, r.Id, err)
+	}
+	return said == SwitchedOff, nil
+}
+
+// noteGivenUnlinked says in the report that an operator's given account was left `unlinked`.
+func (t *T) noteGivenUnlinked() {
+	t.note("After the lost store the connector answered unlinked for a person whose account an operator gave (give-account), and left the account and what it holds as they were.")
 }
 
 // accountForANewRecipient gives, where the manifest declares `on_forget` `unlink` and the driver
@@ -381,6 +453,16 @@ func identityKey(rec *v0_1.Record) string {
 // driver's own check where it offers one and with a fresh try of the act where it does not,
 // for a driver whose access through the key is the sign-in itself.
 func (t *T) trySignInAlone(checker AccessChecker, r *v0_1.Recipient, email, key string) (bool, error) {
+	worked, err := t.signInOrSeat(checker, r, email, key)
+	if errors.Is(err, ErrSignInNeedsTheSwitch) {
+		return false, nil
+	}
+	return worked, err
+}
+
+// signInOrSeat is trySignInAlone for the one case that leaves the sign-in out where only the seat
+// or role the switch gives refuses the person: it returns ErrSignInNeedsTheSwitch there.
+func (t *T) signInOrSeat(checker AccessChecker, r *v0_1.Recipient, email, key string) (bool, error) {
 	if s, ok := t.Driver.(SignInChecker); ok {
 		worked, err := s.TrySignIn(t.dctx(r), r, email, key)
 		if !errors.Is(err, ErrNoSignInCheck) {
@@ -393,8 +475,8 @@ func (t *T) trySignInAlone(checker AccessChecker, r *v0_1.Recipient, email, key 
 // madeByHand asks the driver for the account of a person and notes that the email address
 // has one, so that the suite asks no second time. It returns errNoFieldByHand where the driver
 // answered none, which says the connector names no field the application holds the identity in as
-// its holder cannot set it, so that it would find no account made by hand; the caller leaves out
-// what needs one. oidc is the provider identity the record carries, nil where it carries none, and
+// its holder cannot set it, or makes accounts and could not find one made by hand again after
+// losing its store, so that it links none; the caller leaves out what needs one. oidc is the provider identity the record carries, nil where it carries none, and
 // a driver that offers only AccountMaker is asked with the email alone.
 func (t *T) madeByHand(maker AccountMaker, r *v0_1.Recipient, email, key string, oidc *v0_1.OidcSubject) error {
 	if m, ok := t.Driver.(AccountMakerOrNone); ok {
@@ -418,7 +500,7 @@ func (t *T) madeByHand(maker AccountMaker, r *v0_1.Recipient, email, key string,
 }
 
 // errNoFieldByHand is what madeByHand returns for an answer of none to make-account.
-var errNoFieldByHand = errors.New("the driver answered none to make-account, which says the connector names no field the application holds the identity in as its holder cannot set it, so that it finds no account made by hand")
+var errNoFieldByHand = errors.New("the driver answered none to make-account, which says either that the connector names no field the application holds the identity in as its holder cannot set it, or that it makes accounts and could not find one made by hand again after losing its store, so that it links no account made by hand")
 
 // withoutAccount notes that a person with the email address is to have no account, so that the
 // suite asks the driver for none before the person's first record.

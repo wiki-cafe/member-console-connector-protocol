@@ -196,6 +196,36 @@ The exit status 2 means the run could not begin, or its report could not be writ
 connector passes the core on a transport when a run on that transport exits 0 and its
 report says `passed`.
 
+Some rules of `spec/obligations.md` have no case, or a case for part of them only, and a run
+that passes says nothing of the rest, among them:
+
+- a workspace's link to what the application holds, such as an instance or organisation
+  that its owner can rename: the case of a renamed account is a person's;
+- the command an operator gives an account with, and the file of accounts an operator gave;
+- links the connector cannot read;
+- a link kept by a proved address that its holder changes: the case renames a username only;
+- a switch read off while a second way in is open: the off direction of the case about a
+  repeat opens the account's own secret and no other way;
+- a repeat answered from the store by a connector with a flag and a note of its own, where
+  the driver leaves `lift-flag` out or answers `none` to it: the flag refuses the new secret
+  and the switch reads off, so that the case is skipped;
+- an administrator's own lock, which stays when the switch comes back on, and the note a
+  connector writes beside a flag;
+- the role taken off an administrator's account, a forget that waits for it, and the
+  account the connector's credentials belong to;
+- what a connector's documentation says, and when it refuses to start;
+- a connector that would find the accounts it made or found by an email address: no case
+  changes the address and loses the store together;
+- a connector that leaves no mark and could keep its note of who made an account beside the
+  link, but keeps it in the store, which passes with a note;
+- a flag left without its note where the second of the two writes fails: no case fails one
+  of the two alone;
+- what a connector does to an account made by hand, where the driver answers `none` to
+  `make-account`: nothing shows that it links none, or that a forget leaves one alone;
+- a seat, a role or a group's membership that a forget ends after a lost store, and a
+  connector that looks for an account by the identity at a forget though it knows that its
+  store is whole.
+
 The first Ctrl-C (SIGINT) or SIGTERM starts no further case: the program reports the case
 in flight and every later case `not_run`, writes the report with `core` `incomplete` and
 exits 3, unless a case had failed, in which case `core` is `failed` and the status is 1. A
@@ -205,11 +235,18 @@ With `--report FILE`, the program writes the file when the run begins and again 
 every case, replacing it whole each time, and `core` is `incomplete` until the last case
 ends. A run that is killed, or ended by a second signal, leaves a file that lists the
 cases that ended and claims no pass. A case that passed may carry a `note`, in the suite's
-own fixed words and never in the driver's, that names a round or a try it left out and
-why: the second round's replacement of the secret after the driver answered `none` to
-`replace-secret`, the try of the other way in after it answered `none` to
+own fixed words but for the names a driver gives the other ways in. It names a round or a
+try the case left out and why: the second round's replacement of the secret after the driver
+answered `none` to `replace-secret`, the try of the other way in after it answered `none` to
 `try-other-access`, and the case of an administrator's account for a kind after `make-admin`
-answered `none` for it. The note changes neither the case's outcome nor `core`. The report
+answered `none` for it. It also says which direction the case about a repeat ran and, in the
+off direction, that the repeat was judged by the read-back alone where the new secret was
+refused though the switch read on, and that the flag was lifted where `lift-flag` did so;
+lists the other ways in the access case tried, or says
+that one was tried which the driver did not name; and says where a connector answered
+`unlinked` after a lost store for an account an operator gave, and whether a renamed member
+was still let in then. The note changes neither the case's outcome nor
+`core`. The report
 also names when the run ended (`ended_at`, RFC 3339 in UTC) and, for a suite built without
 a release (`development`), the revision it was built from (`revision`) and whether the
 tree held changes (`revision_modified`), when the build recorded them. `go build` in a
@@ -220,7 +257,7 @@ the commit, as the first twelve digits of its hash, in the program's version. `g
 protocol version the connector's manifest announced; the protocol carries no version of
 the connector's own software, so the report names none.
 
-A run takes 18 to 33 minutes on each transport in the runs measured so far, because cases
+A run takes 18 to 39 minutes on each transport in the runs measured so far, because cases
 wait out the delays the specification sets, up to five minutes each. Without `--report`,
 the program prints the report only when the run ends. What it writes on standard error
 while it runs is what it asks of the author, so a run that prints nothing is not stuck.
@@ -241,9 +278,15 @@ first, read the push code it shows (`spec/pairing.md`; for the sidecar,
 `membcons-sidecar code`), and name both:
 
 ```
+SSL_CERT_FILE="$HOME/.local/share/membcons-conformance/trust.pem" \
 membcons-conformance --transport push --public-url https://localhost:8443 \
   --address https://localhost:9443 --code '<the code the connector shows>' --report report.json
 ```
+
+`SSL_CERT_FILE` names the authorities the suite trusts for the connector's certificate. The
+line above names the suite's `trust.pem`, at its path on Linux, for a certificate that
+`membcons-conformance cert` issued ("Trusting the suite's certificates", below); for a
+certificate of another authority, name a file that holds that authority.
 
 A case that needs a new code names itself on standard error, and the suite reads the
 code from standard input; with `--driver` (see below) the driver's `show-code` gives it.
@@ -260,7 +303,11 @@ program answer in place of a person. The requests are:
 
 - make the connector's calls that change a key fail, by something outside the connector,
   until the refusal ends, and later end the refusal, which returns only once the
-  application answers again. The application still answers what it holds, as one that
+  application answers again. The refusal holds in both directions, turning the key on and
+  turning it off: an account the author made before it has its switch on already, so that the
+  record that turns it on may be answered `applied` and only the record that turns it off, under
+  the same refusal, meets it. A quota that blocks only one direction does not serve. The
+  application still answers what it holds, as one that
   refuses to hold something still shows what it does hold. For any application this can
   be done by a setting, a permission or a quota of the application; by a trigger or a
   constraint in the application's database on what the key writes, on a table of the
@@ -282,13 +329,56 @@ program answer in place of a person. The requests are:
   pass. A proxy cannot fail a call the connector never makes, and cannot split one key
   out of a request that carries several; there, use a permission, a scoped credential or
   a setting of the application;
-- turn a switch off in the application, without a record, for a recipient;
+- turn a switch off in the application, without a record, for a recipient, or say `none`
+  when no act an administrator could do by hand reads as this connection's switch being
+  off. Which it is depends on what the connector itself writes in the application
+  (`spec/obligations.md`, "A switch entry"). Where it closes any of the ways in with a mark
+  in a secret's field, or with a flag that disables the account and a note of its own beside it that holds what a mark
+  holds and says whether the connector set the flag, only what the mark or the note names counts, an
+  administrator's own lock or flag does not read as off, and you say `none`. Otherwise,
+  where the application has no place for such a note, or where the switch gives a seat, a
+  role or a group's membership, what the application holds counts whoever changed it, the
+  administrator's same act is this request, and the answer is not `none`. After `none` the case about a repeat runs in the off
+  direction, on a new recipient with the kind's other switches on: it opens access, sends a
+  record that turns the switch off, after which a fresh sign-in must fail, asks you to
+  replace the account's own secret, after which a new secret that signs in must go with a
+  read-back that says the switch is on, and sends the same record again under the same message
+  identifier, after which the sign-in must fail and the read-back say off. Where the new
+  secret does not sign in and the read-back says off, the case asks `lift-flag`, below, and
+  after `done` goes on as before: a sign-in that works must go with a read-back that says on,
+  then the same record again; a new secret still refused after `done`, with the read-back on,
+  is tried once more at the end with the switch on, and one refused there too fails the case,
+  naming the driver. Where the new secret still does not sign in and the read-back says off,
+  the case turns the switch on: a secret that works then was refused by something other than
+  the secret, such as a second gate of the application's or the connector's mark put back on
+  the new secret by your `replace-secret`, and the case is skipped; one that does not fails
+  it, naming the driver. It is skipped too when you say `none` to the replacement;
+- take off, as the application's administrator does, the flag that disables the account,
+  writing nothing else, and say `done`, or `none` where no flag disables it: the case about a
+  repeat asks it in the off direction, where the new secret is refused while the read-back
+  says off, which a flag does to any secret. A driver that leaves it out has the case skipped
+  there;
+- rename the account you opened access on for a person to a name the suite supplies, as its
+  holder renames it (you may write, as the administrator, what that act writes), and type the
+  name it had before, or `none`, changing nothing, where the holder cannot give it that name,
+  as where only an administrator renames an account and a connector may keep its link by the
+  name. A link is to one account and not to a name
+  (`spec/obligations.md`, "Linking an account to a recipient"): the case renames a member's
+  account, gives a stranger's account the old name, and turns the member's switch off, which
+  must shut the member out and leave the stranger as they were, with the connector's store
+  kept and again with it lost, where the record that turns the switch on again is sent first
+  and must be answered `applied` for the member's own account. Only a connector that keeps
+  `on_forget` `unlink` may answer `unlinked` after a loss, for an account an operator gave
+  (`spec/obligations.md`, "An account a connector makes"). The case is skipped when the
+  manifest declares no switch for a person, or after `none`;
 - make an account in the application by hand, as its administrator would and never through
   the connector, for a person under the email address the person's record will carry: the
   account that the first switch of the person kind gates, with no record having linked it.
   Put the address in the field the connector's documentation names as the one it finds the
   email in, the way the administrator does, confirmed or marked confirmed by hand, and say
-  `none` where the documentation names no such field. The suite then counts and opens access on the account, sends a record that holds only
+  `none` where the documentation names no such field, or where the connector makes accounts
+  and could not find an account made so again after losing its store, and so links none
+  (`spec/obligations.md`, "An account a connector makes"). The suite then counts and opens access on the account, sends a record that holds only
   that switch, off, twice, which links no account and is answered `unlinked` each time
   (`spec/obligations.md`, "Linking an account to a recipient"), tries access twice and
   counts again after each, and sends a record that turns the switch on, with the person's
@@ -364,24 +454,30 @@ program answer in place of a person. The requests are:
   Say for each whether it worked; a server error, a timeout or a throttled sign-in is not
   an answer, and the driver exits 3 for it, not "no". Both must fail once the switch is
   off, and both must work while it is on, or a failure afterwards proves nothing. Try, as
-  well, the other way in you opened, a feed client's password for example, with the
-  credential and the sign-in: it must work while the switch is on, and fail once the
+  well, each other way in you opened, a feed client's password for example, with the
+  credential and the sign-in: each must work while the switch is on, and fail once the
   switch is off, since a connector names the ways in that it closes and a switch going off
-  closes every one the application offers. Say `none` while the switch is on when the
-  application issues no such way in, and the try is left out. Then the connector loses its
+  closes every one the application offers. Answer for each way by name, the same names
+  both times, and the report lists them; an answer of `yes` or `no` alone is one way with no
+  name. Say `none` while the switch is on when the application issues no such way in, and
+  the try is left out. Then the connector loses its
   store and is paired again, as in the request to restart it with its store deleted, and
   the suite waits until the connector has read every record of the connection. Try the
   other way in, and sign in anew with the same secret, once more: both must still fail,
-  since what going off put in place must not depend on what the connector lost. After the
-  record that turns the switch on again is answered `applied`, sign in anew once more with
+  since what going off put in place must not depend on what the connector lost. The record
+  that turns the switch on again must be answered `applied`. One answer of `unlinked` is
+  accepted first, under `on_forget` `unlink`, for a person whose account an operator gave,
+  where `switch-off` answers `done` for a person of the case's own, so that nothing in the
+  application finds the account: the suite then asks `give-account` for the same account
+  again and sends the record again. After `applied`, sign in anew once more with
   the same secret: it must work without an administrator setting a password, though the
   credential in use need not. The same recipient then goes through a second round, with no
   lost store: a record turns the switch off again, the count must not fall, and signing in
   anew with the secret you kept must fail. You then replace the account's own secret that
   you opened, as the application's administrator or the person replaces it: a new
   password, set in the administrator's screen or through the person's reset by email, or
-  the account bound to another identity at your provider. A record turns the switch on
-  again. Keep the new secret as the account's own in place of the old one, and sign in
+  the account bound to another identity at your provider. The act overwrites the
+  connector's mark; never put it back. A record turns the switch on again. Keep the new secret as the account's own in place of the old one, and sign in
   anew with it: it must work, since coming back on takes off what going off put in place
   and replaces no secret, and a connector that writes back the secret it saved when the
   switch went off overwrites the new one. The sign-in before the replacement fails a
@@ -479,6 +575,7 @@ program answer in place of a person. The requests are:
   proof. The driver makes the stranger's account with the switch off and opens access on it,
   and, signed in as the stranger, sets every field the holder can set without answering a
   message to the member's address; it says `none` where the application has no such field,
+  or where an account without the switch cannot sign in, so that its holder can set nothing,
   and the case is skipped. Where the stranger's tries work before any record, the application
   lets the stranger act whatever the connector does, and the tries after the member's switch
   goes on are left out, with a note. The suite then sends the member a record that turns the
@@ -514,7 +611,11 @@ program answer in place of a person. The requests are:
   a connector that knows which accounts it made only after a loss fails it, and for a
   third whose switch comes back on after the loss, goes off again as the erasure's cut-off
   and who is then forgotten, so that a connector that keeps its note of the accounts it
-  made only in its store and loses it fails it. Under `on_forget` `delete` the account
+  made only in its store and loses it fails it where the application says who made the
+  account: a mark, or a note beside a flag, does. Where `switch-off` answers `done` for a
+  person of the case's own, which says the connector leaves neither, the case accepts after a
+  loss an account given back as the person's own, whose sign-in works, and the report notes
+  it. Under `on_forget` `delete` the account
   must be `gone`; under `detach` it must be `anonymous`, and both tries, with the
   credential and by a fresh sign-in, must fail. The case is skipped under `unlink`, which
   a connector that makes no account keeps and a connector that makes accounts, itself or
@@ -532,9 +633,19 @@ program answer in place of a person. The requests are:
   switch that gives something inside the account, such as a seat in a group, ends with the
   forget and the person's own sign-in does not; a driver that leaves `try-sign-in` out,
   because access through its key is the sign-in itself, is tried with `try-access` and a
-  fresh sign-in;
+  fresh sign-in. Where the switch gives a seat, a role or a group's membership that sign-in
+  requires, the forget leaves the person without it and refused: `try-sign-in` says `none`
+  there, when the secret is good and nothing else refuses, and the case leaves the sign-in
+  out, with a note. A lock, a mark or a flag is `no`, never `none`. `try-access` has no
+  `none`, so a driver that leaves `try-sign-in` out fails the case for such a switch: write
+  the verb;
 - restart the connector, keeping its key and its store, or restart it with its key, its
-  pairing and its store deleted and the application left as it is;
+  pairing and its store deleted and the application left as it is. A connector that makes
+  accounts keeps every link where this does not delete it, and the cases of a lost store ask
+  for `applied` after it for every record that holds something; only under `on_forget` `unlink` may a person
+  whose account an operator gave be answered `unlinked`, with the account and its count
+  unchanged and a note in the report (`spec/obligations.md`, "An account a connector
+  makes" and "The store, and a loss of it");
 - under pull, give the connector a pull code.
 
 A request that names a recipient also names the email address the recipient's record
@@ -578,21 +689,24 @@ verbs and their values are:
 | `show-code` | | push: print the code the connector shows now, on one line |
 | `refuse-entry` | `KEY` | make the connector's calls that change `KEY` fail, by something outside the connector: a setting, a permission or a trigger on a table of the application, never on one the connector made |
 | `allow-entries` | | end every refusal, and return once the application answers again |
-| `switch-off` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | turn the switch `KEY` off in the application, for the recipient |
-| `make-account` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | make, in the application, by hand as its administrator would and never through the connector, the account that the switch `KEY` gates, for the person whose email address is `EMAIL`, with the identity in the field the connector's documentation names as the one it finds it in (confirmed, or marked confirmed by hand), and the provider identity `ISSUER SUBJECT` bound where the manifest declares `oidc_subject`; no record has linked it; print nothing or `made`, or the line `none` where the connector names no such field |
+| `switch-off` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | turn the switch `KEY` off in the application, for the recipient; print the line `none`, and change nothing, when no act an administrator could do by hand reads as this connection's switch being off, and anything else, or nothing, when it is off |
+| `make-account` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | make, in the application, by hand as its administrator would and never through the connector, the account that the switch `KEY` gates, for the person whose email address is `EMAIL`, with the identity in the field the connector's documentation names as the one it finds it in (confirmed, or marked confirmed by hand), and the provider identity `ISSUER SUBJECT` bound where the manifest declares `oidc_subject`; no record has linked it; print nothing or `made`, or the line `none` where the connector names no such field, or links no account made so because it could not find it again after losing its store |
 | `give-account` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | give to the recipient `ID` the account that the switch `KEY` gates for the person whose email address is `EMAIL` (empty where the manifest does not declare `email`) and whose provider identity is `ISSUER SUBJECT` (given only where the manifest declares `oidc_subject`; where it declares no identity item, `EMAIL` is empty and there is no `ISSUER SUBJECT`, and the recipient `KIND ID` is given an account): the account the application already holds for the identity, or one you make as the administrator makes any account, given the way the connector's documentation says an operator gives an account (its configuration, then a restart where it says so); print `given`, or `refused` where the application holds no account to give and refuses a new one under the address of one it deleted |
-| `claim-identity` | `KIND ID EMAIL KEY` | make, as the administrator makes any account, an account for the stranger `ID`, to whom the suite sends no record, with the switch `KEY` off, open access on it as `open-access` does, and then, signed in as that account and never as the administrator, set to `EMAIL`, a member's address, every field the holder can set without answering a message (a username, a display name, an address added without confirming it, a provider identity); print `claimed`, or `none` where the application has no such field |
+| `rename-account` | `KIND ID EMAIL KEY NAME [ISSUER SUBJECT]` | give the account `open-access` noted, found by the application's own identifier of it, the name `NAME` (its username or login name, lowercase letters and digits where the suite supplies it) as its holder renames it (you may write, as the administrator, what that act writes); print the name it had before, on one line, or `none`, changing nothing, where the holder cannot give it that name, as where only an administrator renames an account and a connector may keep its link by the name |
+| `claim-identity` | `KIND ID EMAIL KEY` | make, as the administrator makes any account, an account for the stranger `ID`, to whom the suite sends no record, with the switch `KEY` off, open access on it as `open-access` does, and then, signed in as that account and never as the administrator, set to `EMAIL`, a member's address, every field the holder can set without answering a message (a username, a display name, an address added without confirming it, a provider identity); print `claimed`, or `none` where the application has no such field, or where an account without the switch cannot sign in, so that its holder can set nothing |
 | `count-held` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | print how many things the application holds for the recipient under `KEY`, the accounts, instances or objects the key made, on or off |
 | `open-access` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | while the switch `KEY` is on for the recipient, open the account's own sign-in the way the connector's documentation says the person gets it (where that is the administrator setting the first password, set it as the administrator does), and keep the secret and a credential in use |
-| `try-other-access` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | try the act `KEY` allows with the other way in `open-access` kept, a feed client's password, an application password or a key, which is neither the account's own sign-in nor a session; print `yes`, `no`, or `none` when the application issues no such way in |
-| `replace-secret` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | while the switch `KEY` is off for the recipient, replace the account's own secret that `open-access` opened, as the application's administrator or the person replaces it (a new password, or the account bound to another identity at your provider), write what that act writes and nothing else, and keep the new secret as the account's own in place of the old one; print `done`, or `none` when no act of the administrator or the person gives the account a secret the application then accepts at sign-in |
+| `try-other-access` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | try the act `KEY` allows with each other way in `open-access` kept, a feed client's password, an application password or a key, which is neither the account's own sign-in nor a session; print one line for each with its name and `yes` or `no`, or a lone `yes` or `no` for one way with no name, or `none` when the application issues no such way in; an application that issues a key or a feed client's password has such a way in, and `none` there is a false answer |
+| `replace-secret` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | while the switch `KEY` is off for the recipient, replace the account's own secret that `open-access` opened, as the application's administrator or the person replaces it (a new password, or the account bound to another identity at your provider), write what that act writes and nothing else (it overwrites the connector's mark, which you never put back), and keep the new secret as the account's own in place of the old one; print `done`, or `none` when no act of the administrator or the person gives the account a secret the application then accepts at sign-in |
+| `lift-flag` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | optional: while the switch `KEY` is off for the recipient, take off, as the administrator does, the flag that disables the account `open-access` noted, and write nothing else; print `done`, or `none`, changing nothing, where no flag disables it |
 | `make-admin` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | while the switch `KEY` is on for the recipient, give the account `open-access` opened the role or group of an administrator of the application, the kind that can change the connector's own credentials or the application's permission settings beyond what the holder's own workspaces hold, the way an administrator of the application gives it by hand; end no sign-in, session, token, key or application password of the account; print `made`, or `none` when the application has no such role or the recipient's account cannot hold it |
 | `account-state` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | print `gone`, `identified` or `anonymous` for the account `open-access` noted, found by the application's own identifier of it and not by `EMAIL` |
 | `try-access` | `KIND ID EMAIL KEY MODE [ISSUER SUBJECT]` | try the act `KEY` allows, with the kept credential (`MODE` `kept`) or by signing in anew with the kept secret (`fresh`); print `yes` or `no` |
-| `try-sign-in` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | optional: sign in anew to the account `open-access` noted, for a person or for a workspace, with the kept secret, and try nothing else; print `yes` if the application let the person in or `no` if it refused |
+| `try-sign-in` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | optional: sign in anew to the account `open-access` noted, for a person or for a workspace, with the kept secret, and try nothing else; print `yes` if the application let the person in or `no` if it refused, or `none` if the secret is good and only a seat, a role or a group's membership that the switch gives refuses the person, never for a lock, a mark or a flag, which is `no` |
 
 `make-account` is asked by three cases, and a driver that does not answer it fails all
-three, and by the case of an identity that is not proved: the case of a record that holds
+three, by the case of a renamed account, for the stranger's account, and by the case of an
+identity that is not proved. The three are the case of a record that holds
 only a switch that is off, which asks for an account made by hand that no record has linked;
 the case of nothing taken out for lack of a record, which asks for a second person made by
 hand; and the second case of a forget, which asks for an account made by hand before any
@@ -600,10 +714,12 @@ record, that a record turning the switch on then links. Where the manifest decla
 `on_forget` `unlink`, it is asked as well before each other person's first record, whatever
 identity items the manifest declares, and a driver that does not answer it fails those
 cases. A driver that prints `none` says the connector's documentation names no field the
-application holds the identity in as its holder cannot set it, so that the connector finds no
-account made by hand: the case of a record that holds only a switch that is off, and the
+application holds the identity in as its holder cannot set it, or that the connector could not
+find such an account again after losing its store, so that the connector finds no account made
+by hand: the case of a record that holds only a switch that is off, and the
 second case of a forget, are then skipped; the case of nothing taken out for lack of a
-record leaves out its second person, with a note; and every other case that sends a person's
+record leaves out its second person, and the case of an identity that is not proved its
+second run, each with a note; and every other case that sends a person's
 first record under `on_forget` `unlink` asks `give-account` for the person instead, and runs.
 Output whose last line that is not empty is exactly `none` says none, however much else it
 holds, and any other output, nothing included, says the account is made. Where the manifest declares
@@ -626,20 +742,37 @@ does not answer `give-account` fails the cases that ask, naming the request, and
 answer that leaves them out.
 `claim-identity` is asked by the case of an identity that is not proved alone; a driver that
 does not answer it fails the case, naming the request, and one that prints `none` has the
-case skipped. `try-other-access` and `replace-secret` are asked by the access case alone,
-`replace-secret` for its second round; a driver that does not answer them fails the case,
-naming the request, and one that answers `none` to `replace-secret` has the second round's
-last sign-in tried with the old secret. `make-admin` is asked by the case of an
-administrator's account alone, once for each kind of recipient for which the manifest
+case skipped. `try-other-access` is asked by the access case, and `replace-secret` by its
+second round and by the case about a repeat when `switch-off` answered `none`; a driver
+that does not answer them fails the case,
+naming the request. One that answers `none` to `replace-secret` has the second round's
+last sign-in tried with the old secret, and the case about a repeat skipped. `lift-flag` is
+asked by the case about a repeat alone, in the off direction, after a new secret was refused
+while the read-back said off; a driver that does not know it, or answers `none`, has the case
+skipped there, naming the request. That case may ask `switch-off`, `replace-secret` and
+`lift-flag` a second time for the same recipient, because a full read can carry a record
+out again in between. `make-admin` is asked by the case of an administrator's account alone, once for each kind of recipient for which the manifest
 declares a switch; a driver that does not answer it fails the case, naming the request, and
 one that answers `none` has the case left out for that kind, with a note in the report, or skipped
 where it answers `none` for every kind.
 `try-other-access` is asked by this case too.
+`rename-account` is asked by the case of a renamed account alone, which gives a member's
+account a new name and a stranger's account the old one, then turns the member's switch off,
+and does the same again, with a new member and stranger, with the connector's store lost
+after the names changed. The member must be shut out and the stranger left as they were.
+After the lost store the record that turns the switch on again comes first and must be
+answered `applied`, so that a connector that makes accounts and kept a link only in its store
+fails; only one that keeps `on_forget` `unlink` may answer `unlinked`, for an account an
+operator gave (`give-account`), which the report notes. A session the rename ends
+is held against nobody: the fresh sign-in is what the case goes by then. A driver that does not
+answer `rename-account` fails the case, naming the request, and one that prints `none` has it
+skipped.
 `account-state` is asked by the two cases of a
 forget; a driver that does not answer it fails them. `open-access` is asked by the access
 case, by the case of an administrator's account, by the three cases that ask `make-account`,
 by the first case of a forget and by the case of a record that turns a switch off and comes
-twice before the one that turns it on; `try-access` by the same, except that the second case
+twice before the one that turns it on, by the case of a renamed account and by the case about
+a repeat in the off direction; `try-access` by the same, except that the second case
 of a forget and the case of the record that comes twice ask `try-sign-in` and ask
 `try-access` only when the driver leaves `try-sign-in` out, the case of the record that
 comes twice for a workspace's account as well as a person's, and except that the case of an
@@ -668,14 +801,22 @@ the stranger's `try-access` and `try-sign-in` after `claim-identity`, which get 
 SUBJECT`, and for a person whose record carries no email address, which `give-account` is asked for. `count-held` prints one
 line that holds a whole number, 0 or more, and nothing else. `open-access` keeps the
 account's own secret and the credential in a file only the program reads, found again by
-`KIND ID KEY`, and prints neither. It also keeps there the other way in it opened and the
+`KIND ID KEY`, and prints neither. It also keeps there each other way in it opened and the
 application's own identifier of the account, which `account-state` finds the account by
-and `try-access` finds it by once a forget has taken the email address off. It exits 3
+and `try-access` finds it by once a forget has taken the email address off; after
+`rename-account`, a fresh sign-in finds the account by that identifier and uses the name it has
+then. It exits 3
 when the application issues no way to act through the key, which fails the case.
 `replace-secret` replaces the secret in that file and prints `done`, or prints `none` and
 changes nothing when no act of the administrator or the person gives the account a secret
 the application accepts at sign-in. `try-other-access`
-makes the same request with the other way in, and prints `yes`, `no` or `none`.
+makes the same request with each other way in, and prints one line for each, such as
+`feed client password yes`: a name of up to 40 letters, digits, spaces, hyphens and
+underscores, the first a letter or a digit, then `yes` or `no`, at most 16 lines and no name
+twice. A lone `yes` or `no` is one way with no name, and `none`
+says there is no such way. A driver written in Go returns them from
+`TryOtherAccess` as a map from each way's name to whether it worked, empty for none and with
+the name `""` for one way with no name.
 `try-access` makes the recipient's own request, with the credential (`kept`) or after a
 fresh sign-in with the account's own secret (`fresh`), and prints one line, `yes` when the
 application did the act and `no` when it refused, and nothing else; it never reads the
@@ -690,15 +831,15 @@ The program's exit status says what happened:
 | 0 | done |
 | 3 | the program cannot do what was asked: the case fails and says so |
 | 4 | `give-code` only: the connector refused the code before it made any call |
-| 64 | the program does not know the verb: the case fails and names it, except for `try-sign-in`, which it leaves out, and the suite then asks `try-access` with a fresh sign-in |
+| 64 | the program does not know the verb: the case fails and names it, except for `try-sign-in`, which it leaves out, and the suite then asks `try-access` with a fresh sign-in, and for `lift-flag`, which has the case about a repeat skipped where it asks |
 
 Any other status, output that is not what the verb needs, and a request that takes longer
 than `--driver-timeout` (five minutes by default) fail the case. A request that times out
 kills the program and not what the program started, so a command it ran may still finish
-after the case has failed. Only `show-code`, `count-held`, `try-access`, `try-sign-in`,
-`try-other-access`, `replace-secret`, `make-admin`, `claim-identity`, `make-account`, `give-account` and
-`account-state` need standard output, and it is read for those eleven alone, `make-account`
-possibly empty. What the program wrote on standard error, the last two
+after the case has failed. Only `show-code`, `switch-off`, `count-held`, `try-access`, `try-sign-in`,
+`try-other-access`, `replace-secret`, `lift-flag`, `make-admin`, `claim-identity`, `make-account`, `give-account`,
+`account-state` and `rename-account` need standard output, and it is read for those fourteen
+alone, `make-account` and `switch-off` possibly empty. What the program wrote on standard error, the last two
 kilobytes of it, is part of the failure, with every code the suite gave it left out. A
 program that starts the connector must leave it detached, with its output in a file: a
 connector still holding the program's output is cut off from it two seconds after the

@@ -411,15 +411,14 @@ func (s *sidecarRun) control(stub *Stub) http.Handler {
 					ans.Exit, ans.Err = exitCannot, "no access was opened for the recipient\n"
 					break
 				}
-				worked, issued := stub.ActWithOther(k.accountID, v[3])
-				switch {
-				case !issued:
+				feed, issued := stub.ActWithOther(k.accountID, v[3])
+				reader, _ := stub.ActWithReader(k.accountID, v[3])
+				if !issued {
 					ans.Out = "none\n"
-				case worked:
-					ans.Out = "yes\n"
-				default:
-					ans.Out = "no\n"
+					break
 				}
+				yesNo := map[bool]string{true: "yes\n", false: "no\n"}
+				ans.Out = "feed client password " + yesNo[feed] + "reader password " + yesNo[reader]
 			}
 		case "replace-secret":
 			if want(4) {
@@ -436,6 +435,20 @@ func (s *sidecarRun) control(stub *Stub) http.Handler {
 				k.secret = secret
 				kept[v[0]+"/"+v[1]+"/"+v[3]] = k
 				ans.Out = "done\n"
+			}
+		case "rename-account":
+			if want(5) {
+				k, ok := kept[v[0]+"/"+v[1]+"/"+v[3]]
+				if !ok {
+					ans.Exit, ans.Err = exitCannot, "no access was opened for the recipient\n"
+					break
+				}
+				was, renamed := stub.Rename(k.accountID, v[4])
+				if !renamed {
+					ans.Exit, ans.Err = exitCannot, "the stub holds no such account\n"
+					break
+				}
+				ans.Out = was + "\n"
 			}
 		case "claim-identity":
 			// The stub finds an account by the email in a field only its administrator sets, and

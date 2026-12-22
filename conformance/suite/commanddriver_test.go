@@ -91,7 +91,7 @@ func TestEachRequestIsOneRunOfTheProgramWithItsVerbAndValues(t *testing.T) {
 		{"give-code", func(d *commandDriver) error { return d.GivePullCode(ctx, code) }, "arg=give-code\n", code + "\n"},
 		{"refuse-entry", func(d *commandDriver) error { return d.RefuseEntry(ctx, "app_sites") }, "arg=refuse-entry\narg=--\narg=app_sites\n", ""},
 		{"allow-entries", func(d *commandDriver) error { return d.AllowEntries(ctx) }, "arg=allow-entries\n", ""},
-		{"switch-off", func(d *commandDriver) error { return d.SwitchOffDirectly(ctx, r, "", "app_editing") },
+		{"switch-off", func(d *commandDriver) error { _, err := d.SwitchOffDirectly(ctx, r, "", "app_editing"); return err },
 			"arg=switch-off\narg=--\narg=person\narg=a person\narg=\narg=app_editing\n", ""},
 		{"make-account", func(d *commandDriver) error {
 			return d.MakeAccount(ctx, r, "p@x.invalid", "app_editing")
@@ -222,7 +222,7 @@ func TestTheProgramsExitStatusSaysWhatHappened(t *testing.T) {
 		"give-code":     func(d *commandDriver) error { return d.GivePullCode(ctx, "https://h#k=AB0CD1GHJK") },
 		"refuse-entry":  func(d *commandDriver) error { return d.RefuseEntry(ctx, "k") },
 		"allow-entries": func(d *commandDriver) error { return d.AllowEntries(ctx) },
-		"switch-off":    func(d *commandDriver) error { return d.SwitchOffDirectly(ctx, r, "e", "k") },
+		"switch-off":    func(d *commandDriver) error { _, err := d.SwitchOffDirectly(ctx, r, "e", "k"); return err },
 		"make-account":  func(d *commandDriver) error { return d.MakeAccount(ctx, r, "e", "k") },
 		"give-account":  func(d *commandDriver) error { _, err := d.GiveAccount(ctx, r, "e", "k", nil); return err },
 		"count-held":    func(d *commandDriver) error { _, err := d.CountHeld(ctx, r, "e", "k"); return err },
@@ -459,6 +459,11 @@ func TestATrySignInThatPrintsNeitherYesNorNoFailsTheCaseAndOneThatIsUnknownIsLef
 		}
 	}
 	d, dir := recorded(t)
+	put(t, dir, "out", "none\n")
+	if _, err := d.TrySignIn(ctx, r, "e", "k"); !errors.Is(err, ErrSignInNeedsTheSwitch) {
+		t.Errorf("none: %v", err)
+	}
+	d, dir = recorded(t)
 	put(t, dir, "exit", "64")
 	if _, err := d.TrySignIn(ctx, r, "e", "k"); !errors.Is(err, ErrNoSignInCheck) {
 		t.Errorf("a program that does not know try-sign-in: %v", err)
@@ -602,7 +607,28 @@ func TestADriverThatIsNotThereIsRefusedBeforeTheRun(t *testing.T) {
 	}
 }
 
-// The template is a driver that does nothing: each of its verbs but the optional try-sign-in
+// lift-flag reads done or none, and a program that does not know it leaves it out.
+func TestLiftFlagReadsDoneOrNoneAndOneThatIsUnknownIsLeftOut(t *testing.T) {
+	ctx := context.Background()
+	r := &v0_1.Recipient{Kind: "person", Id: "p"}
+	for _, tc := range []struct {
+		out, want string
+	}{{"done\n", FlagLifted}, {"none\n", FlagNone}, {"", ""}, {"hunter2\n", ""}} {
+		d, dir := recorded(t)
+		put(t, dir, "out", tc.out)
+		got, err := d.LiftFlag(ctx, r, "e", "k")
+		if got != tc.want || (err == nil) != (tc.want != "") || (err != nil && strings.Contains(err.Error(), "hunter2")) {
+			t.Errorf("%q: %q, %v", tc.out, got, err)
+		}
+	}
+	d, dir := recorded(t)
+	put(t, dir, "exit", "64")
+	if _, err := d.LiftFlag(ctx, r, "e", "k"); !errors.Is(err, ErrNoFlagLift) {
+		t.Errorf("a program that does not know lift-flag: %v", err)
+	}
+}
+
+// The template is a driver that does nothing: each of its verbs but the optional try-sign-in and lift-flag
 // says it is not written and exits 3, and a verb it does not know exits 64.
 func TestTheTemplateDriverExitsThreeForEveryVerbAndSixtyFourForOthers(t *testing.T) {
 	needSh(t)
@@ -639,6 +665,7 @@ func TestTheTemplateDriverExitsThreeForEveryVerbAndSixtyFourForOthers(t *testing
 		{"open-access", "--", "person", "p1", "p1@example.invalid", "app_editing"},
 		{"make-admin", "--", "person", "p1", "p1@example.invalid", "app_editing"},
 		{"claim-identity", "--", "person", "p1", "p1@example.invalid", "app_editing"},
+		{"rename-account", "--", "person", "p1", "p1@example.invalid", "app_editing", "mc1"},
 		{"try-access", "--", "person", "p1", "p1@example.invalid", "app_editing", "kept"},
 		{"try-access", "--", "workspace", "w1", "", "app_hosting", "fresh"},
 		{"switch-off", "--", "workspace", "w1", "", "app_hosting"},
@@ -651,6 +678,9 @@ func TestTheTemplateDriverExitsThreeForEveryVerbAndSixtyFourForOthers(t *testing
 	// try-access with a fresh sign-in.
 	if code, _ := run("try-sign-in", "--", "person", "p1", "p1@example.invalid", "app_editing"); code != 64 {
 		t.Errorf("try-sign-in: exit %d, want 64", code)
+	}
+	if code, _ := run("lift-flag", "--", "person", "p1", "p1@example.invalid", "app_editing"); code != 64 {
+		t.Errorf("lift-flag: exit %d, want 64", code)
 	}
 	if code, out := run("no-such-verb"); code != 64 || !strings.Contains(out, "no-such-verb") {
 		t.Errorf("an unknown verb: exit %d, %q", code, out)
@@ -667,7 +697,7 @@ func TestTheTemplateNamesEveryVerbTheSuiteSends(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, verb := range []string{"restart", "lose-store", "give-code", "show-code", "refuse-entry", "allow-entries", "switch-off", "make-account", "give-account", "count-held", "open-access", "try-access", "try-sign-in", "try-other-access", "replace-secret", "make-admin", "claim-identity", "account-state"} {
+	for _, verb := range []string{"restart", "lose-store", "give-code", "show-code", "refuse-entry", "allow-entries", "switch-off", "make-account", "give-account", "count-held", "open-access", "try-access", "try-sign-in", "try-other-access", "replace-secret", "lift-flag", "make-admin", "claim-identity", "account-state", "rename-account"} {
 		if !strings.Contains(string(raw), "\n"+verb+")\n") {
 			t.Errorf("the template has no branch for %s", verb)
 		}
@@ -772,7 +802,8 @@ func TestEveryRequestAboutAPersonCarriesTheProviderIdentityAfterItsValues(t *tes
 	withOIDC := WithIdentity(context.Background(), "", oidc)
 	for verb, run := range map[string]func(ctx context.Context, d *commandDriver, r *v0_1.Recipient) error{
 		"switch-off": func(ctx context.Context, d *commandDriver, r *v0_1.Recipient) error {
-			return d.SwitchOffDirectly(ctx, r, "", "k")
+			_, err := d.SwitchOffDirectly(ctx, r, "", "k")
+			return err
 		},
 		"count-held": func(ctx context.Context, d *commandDriver, r *v0_1.Recipient) error {
 			_, err := d.CountHeld(ctx, r, "", "k")
@@ -797,6 +828,10 @@ func TestEveryRequestAboutAPersonCarriesTheProviderIdentityAfterItsValues(t *tes
 			_, err := d.TrySignIn(ctx, r, "", "k")
 			return err
 		},
+		"lift-flag": func(ctx context.Context, d *commandDriver, r *v0_1.Recipient) error {
+			_, err := d.LiftFlag(ctx, r, "", "k")
+			return err
+		},
 		"try-other-access": func(ctx context.Context, d *commandDriver, r *v0_1.Recipient) error {
 			_, err := d.TryOtherAccess(ctx, r, "", "k")
 			return err
@@ -807,7 +842,7 @@ func TestEveryRequestAboutAPersonCarriesTheProviderIdentityAfterItsValues(t *tes
 		},
 	} {
 		t.Run(verb, func(t *testing.T) {
-			outputs := map[string]string{"count-held": "1\n", "try-sign-in": "yes\n", "try-access": "yes\n", "try-other-access": "none\n", "replace-secret": "none\n", "make-admin": "none\n", "account-state": "gone\n"}
+			outputs := map[string]string{"count-held": "1\n", "try-sign-in": "yes\n", "try-access": "yes\n", "try-other-access": "none\n", "replace-secret": "none\n", "lift-flag": "none\n", "make-admin": "none\n", "account-state": "gone\n"}
 			tail := map[string]string{"try-access": "arg=fresh\n"}[verb]
 			base := "arg=" + verb + "\narg=--\narg=person\narg=p\narg=\narg=k\n" + tail
 			d, dir := recorded(t)
@@ -831,5 +866,27 @@ func TestEveryRequestAboutAPersonCarriesTheProviderIdentityAfterItsValues(t *tes
 				t.Errorf("a workspace was given a provider identity: %s", got)
 			}
 		})
+	}
+}
+
+// rename-account takes the new name after the key, before the provider identity, and reads one
+// line: the name the account had, or none.
+func TestRenameAccountReadsTheNameTheAccountHad(t *testing.T) {
+	person := &v0_1.Recipient{Kind: "person", Id: "p"}
+	d, dir := recorded(t)
+	put(t, dir, "out", "old name\n")
+	ctx := WithIdentity(context.Background(), "", &v0_1.OidcSubject{Iss: "https://idp.example", Sub: "s-1"})
+	was, err := d.RenameAccount(ctx, person, "", "k", "mc1")
+	if err != nil || was != "old name" {
+		t.Fatalf("%q, %v", was, err)
+	}
+	if got, want := read(t, dir, "argv-rename-account"), "case=some-group/some-case\narg=rename-account\narg=--\narg=person\narg=p\narg=\narg=k\narg=mc1\narg=https://idp.example\narg=s-1\n"; got != want {
+		t.Errorf("the program was run with\n%s\nwant\n%s", got, want)
+	}
+	for _, out := range []string{"", "\n", "a\nb\n"} {
+		put(t, dir, "out", out)
+		if _, err := d.RenameAccount(ctx, person, "", "k", "mc1"); err == nil {
+			t.Errorf("%q was read as a name", out)
+		}
 	}
 }

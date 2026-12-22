@@ -45,9 +45,9 @@
 # by default), fails the case. A request that times out kills this program and not what it
 # started, so a command it ran may still finish after the case has failed. Whatever the
 # program writes on standard error is part of the failure, so say there what went wrong;
-# never write a code, a secret or a credential there. Only show-code, count-held,
+# never write a code, a secret or a credential there. Only show-code, switch-off, count-held,
 # try-access, try-sign-in, try-other-access, replace-secret, make-admin, claim-identity,
-# make-account, give-account and account-state write on standard output; make-account may
+# make-account, give-account, account-state and rename-account write on standard output; make-account may
 # print nothing, and prints none only as a line that is exactly none.
 #
 # MEMBCONS_CASE is the identifier of the case that asks; for the first pull code, which
@@ -104,7 +104,10 @@ lose-store)
 	# kept only there: the connector links such an account again with no note, and a later
 	# forget gives it back to the person, unless the person was switched off at the loss and
 	# came back on, which copies the note from the mark in the password's field into the
-	# link.
+	# link. The link itself is another matter: a connector that makes accounts keeps every
+	# link where this branch does not delete it, and the cases fail one that does not; only
+	# one that keeps on_forget unlink may answer unlinked after the loss, for an account an
+	# operator gave (spec/obligations.md, "An account a connector makes").
 	not_written lose-store
 	;;
 
@@ -155,6 +158,10 @@ refuse-entry)
 	#     change the key (see below);
 	#   - stopping the application, which blocks reads too, so it serves only when the
 	#     manifest declares no other key (switch or limit) for the same kind of recipient.
+	# The refusal holds in both directions: a call that turns the key on and one that turns it
+	# off, or sets a limit higher or lower, both fail. A quota that blocks only one of them does
+	# not serve: the account may hold the switch on already, so that the record that turns it
+	# on changes nothing and only the record that turns it off meets the refusal.
 	# Never in the connector: a refusal kept in the connector's code, files, store or
 	# tables checks nothing. Exiting 3 fails the case.
 	# A proxy: the connector reaches it through its configured address, or through
@@ -185,7 +192,22 @@ switch-off)
 	# made): the connector's read-back must then show the switch off because the
 	# application holds it off, and a read-back that reports the connector's own marker
 	# would pass the case without testing it. Find the account in the application by the
-	# email address, and not through a table the connector keeps.
+	# email address, and not through a table the connector keeps. Print nothing, or anything but
+	# none, when the switch is off. What the answer is depends on what the connector itself
+	# writes in the application (spec/obligations.md, "A switch entry"):
+	#   - any of the ways in closed with a mark in a secret's field, or with a flag that disables
+	#     the account and a note of its own beside it that holds what a mark holds (the
+	#     connection, the recipient, whether the connection made the account) and says whether
+	#     the connector set the flag: only what the mark or the note names
+	#     counts, and an administrator's own lock or flag does not read as off. Print one line,
+	#     none, and change nothing; never write the mark or the note yourself;
+	#   - otherwise a flag, where the application has no place for such a note, or a seat, a role
+	#     or a group's membership that the switch gives: it counts whoever changed it, so the
+	#     administrator's same act is this request, and the answer is not none.
+	# After none the case runs in the off direction: a record turns the switch off, replace-secret,
+	# below, opens a way in again as an administrator does, and the same record is sent again.
+	# The suite may ask this request again for the same recipient, where the read-back says on
+	# after it: a full read can carry the record out again in between.
 	not_written switch-off
 	;;
 
@@ -233,7 +255,9 @@ make-account)
 	# Print one line, made, or print nothing: the account is made, and so is it for any
 	# output whose last line that is not empty is not exactly none. Print none, and make nothing, when the
 	# connector's documentation names no such field, as for an application that holds the
-	# address only where its holder can set it: the connector then finds no account made by
+	# address only where its holder can set it, or when a connector that makes accounts
+	# could not find an account made so again after losing its store, and so links none
+	# (spec/obligations.md, "An account a connector makes"): the connector then finds no account made by
 	# hand, so that the suite leaves out what needs one, with a note in its report, or skips
 	# the case where nothing is left, and asks give-account, below, for each person whose
 	# first record turns a switch on under on_forget unlink.
@@ -259,7 +283,8 @@ give-account)
 	# application holds no account it can give for the identity and refuses a new one
 	# under it, as one does that keeps the address of an account it deleted; the suite
 	# accepts it for the recipient of a record that follows a forget of another recipient
-	# with the same identity, and fails any other case that gets it. Exit 3 when the
+	# with the same identity, and fails any other case that gets it. After a lost store the
+	# suite may ask again for an account it asked for before: give the same one. Exit 3 when the
 	# connector's documentation has no way to give an account to a recipient, which fails
 	# the case.
 	not_written give-account
@@ -281,9 +306,12 @@ claim-identity)
 	# a provider identity the holder binds without proof. The connector must find an account
 	# by an identity only in a field its holder cannot set to a value they have not proved
 	# (spec/obligations.md, "The field an identity is found in"), so that nothing the
-	# stranger set may link the stranger's account to the member. Print one line and nothing
+	# stranger set may link the stranger's account to the member. A username its holder can
+	# change is such a field: an application that lets the holder change theirs has one, and
+	# the answer is not none. Print one line and nothing
 	# else: claimed when you set them, none when the application has no field the holder can
-	# set without answering a message. The suite then skips the case. After claimed, the suite
+	# set without answering a message, or when an account without the switch cannot sign in,
+	# so that its holder can set nothing. The suite then skips the case. After claimed, the suite
 	# sends the member a record that turns the switch on, and tries try-access and try-sign-in
 	# on the stranger, with EMAIL empty. Exit 3 when you cannot make the account or sign in as
 	# it, which fails the case.
@@ -360,7 +388,8 @@ replace-secret)
 	# Replace the account's own secret that open-access opened, the way the application's
 	# administrator or the person replaces it: a new password, set in the administrator's
 	# screen or through the person's reset by email, or the account bound to another
-	# identity at your provider. Write what that act writes and nothing else: no copy of
+	# identity at your provider. The act overwrites the connector's mark; never put it back.
+	# Write what that act writes and nothing else: no copy of
 	# the secret or its hash in a file or table the connector made, or in a spare column of
 	# the application's own row. Keep the new secret in the file where open-access keeps
 	# the account's own secret, in place of that secret, so that the next try-access fresh
@@ -372,12 +401,35 @@ replace-secret)
 	# its report says the secret was not replaced. After done, the suite turns the switch
 	# on again, and the sign-in with the new secret must work: coming back on takes off
 	# what going off put in place and replaces no secret. The suite tried the old secret
-	# just before this request, with the switch off, and it failed. Where the application
-	# lets the person in with a secret replaced while the switch is off, as one that locks
-	# a password by marking it does, the suite makes no try between this request and the
-	# switch coming on. Exit 3 when you cannot replace the secret, which fails the case;
-	# none is for an account that has no such act, not for one you cannot reach.
+	# just before this request, with the switch off, and it failed. In the access case, where
+	# the application may let the person in with a secret replaced while the switch is off, as
+	# one that locks a password by marking it does, the suite makes no try between this request
+	# and the switch coming on. The case about a repeat asks this request too, after you
+	# answered none to switch-off: it signs in with the new secret at once, with the switch off,
+	# and reads the switch back, which must say on where the sign-in works, since a way in the
+	# connector closed is open again; it then sends the record that turns the switch off once
+	# more, after which the sign-in must fail and the read-back say off. Where the sign-in fails
+	# and the read-back says off, it turns the switch on: a new secret that works then was
+	# refused by something other than the secret, and the case is left out; one that still does
+	# not fails the case. It may ask this request, and lift-flag, a second time for the same
+	# recipient, with another new secret to keep.
+	# There none leaves the case out. Exit 3 when you cannot replace the secret, which fails the
+	# case; none is for an account that has no such act, not for one you cannot reach.
 	not_written replace-secret
+	;;
+
+lift-flag)
+	# Optional. $1 to $4 are as for open-access; the switch $4 is off for the recipient. Take
+	# off, as the application's administrator does, the flag that disables the account
+	# open-access opened access on, found by the application's own identifier it kept, and
+	# write nothing else: no note of the connector's, no mark and no secret. Print one line,
+	# done, or none, changing nothing, where no flag disables the account. The case about a
+	# repeat asks it in the off direction, after you answered none to switch-off, where the
+	# secret replace-secret set is refused while the read-back says off, which a flag does to
+	# any secret; a connector that closes a way in with a flag and a note needs it, or the
+	# case is left out. As shipped the branch exits 64, which leaves the verb out: write it,
+	# and replace the exit, where the connector sets such a flag.
+	exit 64
 	;;
 
 make-admin)
@@ -407,20 +459,45 @@ make-admin)
 	not_written make-admin
 	;;
 
+rename-account)
+	# $1 to $4 are as for open-access, and $5 is a name the suite supplies, lowercase letters
+	# and digits; the provider identity, ISSUER and SUBJECT, comes after it. Give the account
+	# open-access noted for $1 $2 $4, found by the application's own identifier of it that
+	# open-access kept, the name $5 (its username or login name), as its holder renames it, in
+	# the account's own settings. You may write, as the administrator, what that act writes and
+	# nothing else, and no field of the connector's. Print one line and nothing else: the name
+	# the account had before, exactly as the application holds it, or none, changing nothing,
+	# where the holder cannot give it that name, as where only an administrator renames an
+	# account, and a connector may keep its link by the name, or an account has no name apart
+	# from its address. The case then asks you to give a stranger's account the name the first
+	# one had, through this verb with that name as $5. try-access must still sign both in
+	# afterwards, finding each account by its identifier and signing in with the name it has
+	# then, not the name you noted; a session the rename ends is no failure. After none the case
+	# is skipped. Exit 3 when you cannot rename the account, which fails the case.
+	not_written rename-account
+	;;
+
 try-other-access)
 	# $1 to $4 are as for open-access. Try the act the switch allows (its own use, as for
-	# try-access) with the other way in that open-access opened and kept: a feed client's
+	# try-access) with each other way in that open-access opened and kept: a feed client's
 	# password, an application password or a key, which is neither the account's own
-	# sign-in nor a session. Print one line and nothing else: yes when it did the act, no
-	# when the application refused, none when the application issues no such way in
-	# through the key. Print a secret nowhere. A server error, a timeout or a throttled
-	# sign-in is no answer: exit 3. The suite asks while the switch is on, where it must
-	# not say no, and after the record that turns it off and after the connector lost its
-	# store, where it must say no, since a switch going off closes every way in the
-	# application offers (spec/obligations.md, "A switch entry"), a feed client's
-	# password included, and a connector names the ways in that it closes. A driver that
-	# says none while the switch is on leaves the check out, so say none only where the
-	# application issues no such way in.
+	# sign-in nor a session. Print one line for each, its name and then yes when it did the
+	# act or no when the application refused, and nothing else:
+	#     feed client password yes
+	#     API key no
+	# A name is up to 40 letters, digits, spaces, hyphens and underscores, begins with a
+	# letter or a digit, holds no secret, and names one way: the report lists the names, and a
+	# way the connector's documentation names that you opened none of shows by its absence.
+	# Where the application issues one way, a lone yes or no is that way with no name. Print
+	# the one line none when the application issues no such way in through the key. Print a
+	# secret nowhere. A server error, a timeout or a throttled sign-in is no answer: exit 3.
+	# The suite asks while the switch is on, where no way may say no, and after the record
+	# that turns it off and after the connector lost its store, where every way must say no,
+	# since a switch going off closes every way in the application offers (spec/obligations.md,
+	# "A switch entry"), a feed client's password included, and a connector names the ways in
+	# that it closes. It answers for the same ways, under the same names, every time. An
+	# application that issues a key or a feed client's password has such a way in, and none
+	# there is a false answer.
 	not_written try-other-access
 	;;
 
@@ -429,7 +506,12 @@ try-sign-in)
 	# opened access on, found by the application's own identifier that open-access kept,
 	# with the secret it kept and nothing from an earlier session, and try nothing else: not
 	# the act the switch allows, only whether the application lets the person in. Print one
-	# line and nothing else: yes when the person got in, no when the application refused.
+	# line and nothing else: yes when the person got in, no when the application refused, or
+	# none when the secret is good and only a seat, a role or a group's membership that the
+	# switch gives, and that the application no longer holds for the person, refuses them.
+	# A lock, a mark or a flag on the account is no, never none. After a forget a none leaves
+	# the sign-in out, with a note; try-access has no none, so write this verb where sign-in
+	# requires what the switch gives.
 	# A server error, a timeout or a throttled sign-in is no answer: exit 3. The suite asks
 	# after a forget has given an account the connection did not make back to the person,
 	# who must be able to sign in, which is less than the access a switch gave where the

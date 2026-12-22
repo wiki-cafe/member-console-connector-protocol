@@ -527,7 +527,7 @@ var (
 	providerOf    = regexp.MustCompile(`\(provider identity (\S+) (\S+)\)`)
 	needsCode     = regexp.MustCompile(`the case (\S+) needs a live code; enter the code the connector shows:\n`)
 	keyRefuse     = regexp.MustCompile(`calls that change the key (\S+) fail,`)
-	switchOff     = regexp.MustCompile(`turn the switch (\S+) off in the application, without a record, for the (\S+) (\S+)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))? \(`)
+	switchOff     = regexp.MustCompile(`turn the switch (\S+) off in the application, without a record, for the (\S+) (\S+)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))?\s\(`)
 	pullCode      = regexp.MustCompile(`https://\S+#k=\S+`)
 	countHeld     = regexp.MustCompile(`count the things the application holds for the (\S+) (\S+)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))? under the key (\S+)\n`)
 	makeAcc       = regexp.MustCompile(`^make, in the application, by hand .* the switch (\S+) gates, for the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity (\S+) (\S+)\))?, with the identity in the field .*; no record`)
@@ -535,6 +535,8 @@ var (
 	openAcc       = regexp.MustCompile(`^open, in the application, for the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))?, whose switch (\S+) is on`)
 	replaceSecret = regexp.MustCompile(`^replace, in the application, for the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))?, whose switch (\S+) is off`)
 	claimId       = regexp.MustCompile(`^make an account for the stranger (\S+) (\S+) in the application, .* with the switch (\S+) off, .* to the address (\S+) every field`)
+	renameAcc     = regexp.MustCompile(`^rename the account you opened access on for the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))? under the key (\S+) to the name ([^\s,]+),`)
+	liftFlag      = regexp.MustCompile(`^take off, as the application's administrator does, the flag that disables the account you opened access on for the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))?, whose switch (\S+) is off`)
 	makeAdmin     = regexp.MustCompile(`^give the account you opened access on for the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))? under the key (\S+),`)
 	trySignIn     = regexp.MustCompile(`^sign in anew to the account you opened access on for the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))? under the key (\S+),`)
 	acctState     = regexp.MustCompile(`^say what the application holds of the account you opened access on for the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))? under the key (\S+),`)
@@ -586,7 +588,7 @@ func author(t *testing.T, conn *fixture.Connector, stderr io.Reader, stdin io.Wr
 				derr = conn.AllowEntries(ctx)
 			case strings.HasPrefix(what, "turn the switch"):
 				m := switchOff.FindStringSubmatch(what)
-				derr = conn.SwitchOffDirectly(ctx, &v0_1.Recipient{Kind: m[2], Id: m[3]}, m[4], m[1])
+				answer, derr = conn.SwitchOffDirectly(ctx, &v0_1.Recipient{Kind: m[2], Id: m[3]}, m[4], m[1])
 			case strings.HasPrefix(what, "make, in the application"):
 				m := makeAcc.FindStringSubmatch(what)
 				var got string
@@ -612,9 +614,15 @@ func author(t *testing.T, conn *fixture.Connector, stderr io.Reader, stdin io.Wr
 			case strings.HasPrefix(what, "open, in the application"):
 				m := openAcc.FindStringSubmatch(what)
 				derr = conn.OpenAccess(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3], m[4])
+			case strings.HasPrefix(what, "rename the account"):
+				m := renameAcc.FindStringSubmatch(what)
+				answer, derr = conn.RenameAccount(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3], m[4], m[5])
 			case strings.HasPrefix(what, "replace, in the application"):
 				m := replaceSecret.FindStringSubmatch(what)
 				answer, derr = conn.ReplaceSecret(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3], m[4])
+			case strings.HasPrefix(what, "take off, as the application's administrator does"):
+				m := liftFlag.FindStringSubmatch(what)
+				answer, derr = conn.LiftFlag(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3], m[4])
 			case strings.HasPrefix(what, "give the account you opened access on"):
 				m := makeAdmin.FindStringSubmatch(what)
 				answer, derr = conn.MakeAdmin(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3], m[4])
@@ -628,7 +636,13 @@ func author(t *testing.T, conn *fixture.Connector, stderr io.Reader, stdin io.Wr
 				answer = map[bool]string{true: "yes", false: "no"}[worked]
 			case strings.HasPrefix(what, "try the act") && strings.Contains(what, ", with the other way in"):
 				m := tryOther.FindStringSubmatch(what)
-				answer, derr = conn.TryOtherAccess(ctx, &v0_1.Recipient{Kind: m[2], Id: m[3]}, m[4], m[1])
+				var ways map[string]bool
+				ways, derr = conn.TryOtherAccess(ctx, &v0_1.Recipient{Kind: m[2], Id: m[3]}, m[4], m[1])
+				var parts []string
+				for name, worked := range ways {
+					parts = append(parts, name+" "+map[bool]string{true: "yes", false: "no"}[worked])
+				}
+				answer = strings.Join(parts, ", ")
 			case strings.HasPrefix(what, "try the act"):
 				m := tryAcc.FindStringSubmatch(what)
 				var worked bool
@@ -837,7 +851,7 @@ func TestEveryPromptTheAuthorIsShownMatchesWhatTheTestAnswers(t *testing.T) {
 		ask    func(d suite.Driver)
 	}{
 		{"switch-off", "turn the switch", switchOff, func(m []string) got { return got{m[2], m[3], m[4], m[1]} },
-			func(d suite.Driver) { _ = d.(suite.DirectChanger).SwitchOffDirectly(ctx, person, email, key) }},
+			func(d suite.Driver) { _, _ = d.(suite.DirectChanger).SwitchOffDirectly(ctx, person, email, key) }},
 		{"make-account", "make, in the application", makeAcc, func(m []string) got { return got{m[2], m[3], m[4], m[1]} },
 			func(d suite.Driver) {
 				_, _ = d.(suite.AccountMakerOrNone).MakeAccountOrNone(ctx, person, email, key, nil)
@@ -850,8 +864,12 @@ func TestEveryPromptTheAuthorIsShownMatchesWhatTheTestAnswers(t *testing.T) {
 			func(d suite.Driver) { _ = d.(suite.AccessChecker).OpenAccess(ctx, person, email, key) }},
 		{"replace-secret", "replace, in the application", replaceSecret, func(m []string) got { return got{m[1], m[2], m[3], m[4]} },
 			func(d suite.Driver) { _, _ = d.(suite.SecretReplacer).ReplaceSecret(ctx, person, email, key) }},
+		{"lift-flag", "take off, as the application's administrator does", liftFlag, func(m []string) got { return got{m[1], m[2], m[3], m[4]} },
+			func(d suite.Driver) { _, _ = d.(suite.FlagLifter).LiftFlag(ctx, person, email, key) }},
 		{"make-admin", "give the account you opened access on", makeAdmin, func(m []string) got { return got{m[1], m[2], m[3], m[4]} },
 			func(d suite.Driver) { _, _ = d.(suite.AdminMaker).MakeAdmin(ctx, person, email, key) }},
+		{"rename-account", "rename the account", renameAcc, func(m []string) got { return got{m[1], m[2], m[3], m[4]} },
+			func(d suite.Driver) { _, _ = d.(suite.AccountRenamer).RenameAccount(ctx, person, email, key, "mc1") }},
 		{"account-state", "say what the application holds of the account", acctState, func(m []string) got { return got{m[1], m[2], m[3], m[4]} },
 			func(d suite.Driver) { _, _ = d.(suite.AccountInspector).AccountState(ctx, person, email, key) }},
 		{"try-sign-in", "sign in anew to the account", trySignIn, func(m []string) got { return got{m[1], m[2], m[3], m[4]} },
@@ -913,10 +931,11 @@ func TestEveryPromptTheAuthorIsShownMatchesWhatTheTestAnswers(t *testing.T) {
 			re  *regexp.Regexp
 			ask func(d suite.Driver)
 		}{
-			"switch-off":       {switchOff, func(d suite.Driver) { _ = d.(suite.DirectChanger).SwitchOffDirectly(withOIDC, person, "", key) }},
+			"switch-off":       {switchOff, func(d suite.Driver) { _, _ = d.(suite.DirectChanger).SwitchOffDirectly(withOIDC, person, "", key) }},
 			"count-held":       {countHeld, func(d suite.Driver) { _, _ = d.(suite.HeldCounter).CountHeld(withOIDC, person, "", key) }},
 			"open-access":      {openAcc, func(d suite.Driver) { _ = d.(suite.AccessChecker).OpenAccess(withOIDC, person, "", key) }},
 			"replace-secret":   {replaceSecret, func(d suite.Driver) { _, _ = d.(suite.SecretReplacer).ReplaceSecret(withOIDC, person, "", key) }},
+			"lift-flag":        {liftFlag, func(d suite.Driver) { _, _ = d.(suite.FlagLifter).LiftFlag(withOIDC, person, "", key) }},
 			"make-admin":       {makeAdmin, func(d suite.Driver) { _, _ = d.(suite.AdminMaker).MakeAdmin(withOIDC, person, "", key) }},
 			"account-state":    {acctState, func(d suite.Driver) { _, _ = d.(suite.AccountInspector).AccountState(withOIDC, person, "", key) }},
 			"try-sign-in":      {trySignIn, func(d suite.Driver) { _, _ = d.(suite.SignInChecker).TrySignIn(withOIDC, person, "", key) }},

@@ -660,7 +660,10 @@ func restartKeepsItsKey(t *T) error {
 
 // storeLostPairedAgain deletes the connector's key and store, pairs it again onto the
 // same connection and checks its read-back reports the same held counts, with nothing
-// taken out before the last page of the full read.
+// taken out before the last page of the full read. Every recipient is held to the same
+// read-back, save a person whose account an operator gave a connector that makes none, which
+// may answer `unlinked` with the account unchanged (spec/obligations.md, "The store, and a loss
+// of it").
 func storeLostPairedAgain(t *T) error {
 	km, _, err := t.manifestKeys()
 	if err != nil {
@@ -674,6 +677,7 @@ func storeLostPairedAgain(t *T) error {
 		return errNoSwitch
 	}
 	var made []*v0_1.Recipient
+	records := map[string]*v0_1.Record{}
 	listed := map[string]bool{key: true, km.limit: km.limit != ""}
 	for i := 0; i < 2; i++ {
 		r := t.recipient(kind)
@@ -682,10 +686,12 @@ func storeLostPairedAgain(t *T) error {
 			l := int64(2)
 			entries = append(entries, &v0_1.Entry{Kind: decode.KindLimit, Key: km.limit, Limit: &l})
 		}
-		if _, err := t.Apply(t.record(r, 1, entries...)); err != nil {
+		rec := t.record(r, 1, entries...)
+		if _, err := t.Apply(rec); err != nil {
 			return err
 		}
 		made = append(made, r)
+		records[r.Kind+"/"+r.Id] = rec
 	}
 	before, _, err := t.ReadBackAll()
 	if err != nil {
@@ -696,6 +702,11 @@ func storeLostPairedAgain(t *T) error {
 			return fmt.Errorf("the read-back does not list a recipient the connector applied a record for")
 		}
 	}
+
+	// A person whose account an operator gave may be left `unlinked` by the loss, with the
+	// account and what it holds unchanged; every other recipient is linked again.
+	given := func(k string) bool { return t.mayStayUnlinked(k) }
+	counter, counts := t.givenCounts(records, key)
 
 	// The full read has two pages, and the second is held while the read-back is read.
 	asked, release := make(chan struct{}), make(chan struct{})
@@ -743,6 +754,9 @@ func storeLostPairedAgain(t *T) error {
 		return err
 	}
 	for key, item := range mid {
+		if given(key) {
+			continue
+		}
 		// A key the record of the recipient lists is read as the record gave it; a key a
 		// record omits is read as not held only once a record for the kind of holder has
 		// listed it, which the store that was lost remembered.
@@ -768,20 +782,81 @@ func storeLostPairedAgain(t *T) error {
 		complete := true
 		for _, r := range made {
 			k := r.Kind + "/" + r.Id
+			if given(k) {
+				continue
+			}
 			if after[k] == nil {
 				complete = false
 			} else if !proto.Equal(listedOnly(before[k], listed), listedOnly(after[k], listed)) {
-				return t.fail(pages[len(pages)-1], "the read-back of %s after the full read differs from what it reported before the store was lost", k)
+				return t.fail(pages[len(pages)-1], "the read-back of %s after the full read differs from what it reported before the store was lost: %s", k, madeAccountsAreFound)
 			}
 		}
 		if complete {
-			return nil
+			return t.givenAfterALoss(records, before, listed, key, counter, counts)
 		}
 		if time.Now().After(deadline) {
-			return t.fail(pages[len(pages)-1], "the connector did not apply the records of the full read")
+			return t.fail(pages[len(pages)-1], "the connector did not apply the records of the full read: %s", madeAccountsAreFound)
 		}
 		t.Console.Settle(t.Ctx, 100*time.Millisecond)
 	}
+}
+
+// givenCounts counts, where the driver can, what the application holds for each recipient of
+// the records whose account an operator gave.
+func (t *T) givenCounts(records map[string]*v0_1.Record, key string) (HeldCounter, map[string]int64) {
+	counter, ok := t.Driver.(HeldCounter)
+	if !ok {
+		return nil, nil
+	}
+	counts := map[string]int64{}
+	for k, rec := range records {
+		if !t.mayStayUnlinked(k) {
+			continue
+		}
+		if n, err := counter.CountHeld(t.dctx(rec.Recipient), rec.Recipient, rec.Email, key); err == nil {
+			counts[k] = n
+		}
+	}
+	return counter, counts
+}
+
+// givenAfterALoss sends again the record of each recipient whose account an operator gave: it is
+// answered `applied`, and reads back as before the loss, or `unlinked`, with the account and its
+// count unchanged.
+func (t *T) givenAfterALoss(records map[string]*v0_1.Record, before map[string]*v0_1.ReadBackItem, listed map[string]bool, key string, counter HeldCounter, counts map[string]int64) error {
+	for k, rec := range records {
+		if !t.mayStayUnlinked(k) {
+			continue
+		}
+		rep, err := t.applyUnbooked(rec)
+		if err != nil {
+			return err
+		}
+		if n, ok := counts[k]; ok {
+			now, err := counter.CountHeld(t.dctx(rec.Recipient), rec.Recipient, rec.Email, key)
+			if err != nil {
+				return t.fail(rep, "the driver could not count what the application holds for %s: %v", k, err)
+			}
+			if now != n {
+				return t.fail(rep, "after the lost store the application holds %d things for %s under %s, where it held %d before: the account an operator gave stays as it was", now, k, key, n)
+			}
+		}
+		if rep.Outcome == decode.OutcomeUnlinked {
+			t.noteGivenUnlinked()
+			continue
+		}
+		if err := t.wantOutcome(rep, decode.OutcomeApplied, "a record pushed again after the store was lost"); err != nil {
+			return err
+		}
+		item, last, err := readBackOf(t, rec.Recipient)
+		if err != nil {
+			return err
+		}
+		if item == nil || !proto.Equal(listedOnly(before[k], listed), listedOnly(item, listed)) {
+			return t.fail(last, "the read-back of %s after the store was lost differs from what it reported before", k)
+		}
+	}
+	return nil
 }
 
 // listedOnly is a read-back item with the entries of the keys the case's records listed

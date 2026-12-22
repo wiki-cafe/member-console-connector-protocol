@@ -21,7 +21,8 @@ func TestARecordOfSwitchesThatAreOffAfterALostStoreIsAnsweredAppliedOrUnlinked(t
 			edit func(*fixture.Options)
 		}{
 			{"the link kept in the application", func(*fixture.Options) {}},
-			{"the link kept only in the store", func(o *fixture.Options) { o.KeepsTheLinkOnlyInItsStore = true }},
+			// Only a connector that makes no account may keep a link in its store alone.
+			{"no account made, the link kept only in the store", linkOnlyInTheStore},
 		} {
 			t.Run(tr+" "+tc.name, func(t *testing.T) {
 				t.Parallel()
@@ -46,8 +47,8 @@ func TestAnAccountTakenOutAfterALostStoreFailsTheCaseByTheCount(t *testing.T) {
 		want   string
 	}{
 		{"the account taken out", fixture.Faults{TakesOutUncoveredAccounts: true}, nil, func(*fixture.Options) {}, "the connector took the account out for lack of a record"},
-		{"the account taken out, the link kept only in the store", fixture.Faults{TakesOutUncoveredAccounts: true}, nil,
-			func(o *fixture.Options) { o.KeepsTheLinkOnlyInItsStore = true }, "the connector took the account out for lack of a record"},
+		{"the account taken out, no account made and the link kept only in the store", fixture.Faults{TakesOutUncoveredAccounts: true}, nil,
+			linkOnlyInTheStore, "the connector took the account out for lack of a record"},
 		{"an account made by hand linked by a record that holds nothing", fixture.Faults{LinksAnAccountByARecordThatHoldsNothingAfterALostStore: true}, nil, func(*fixture.Options) {},
 			"whose account the driver made by hand and no record ever linked, was answered \"applied\""},
 		{"the access ended by an unlinked answer", fixture.Faults{SwitchesOffTheAccountItAnswersUnlinkedFor: true}, nil, func(*fixture.Options) {},
@@ -82,7 +83,7 @@ func TestTheObligationsGroupUnderALinkKeptOnlyInTheStore(t *testing.T) {
 			edit   func(*fixture.Options)
 			failed []string
 		}{
-			{"the link kept only in the store", fixture.Faults{}, func(o *fixture.Options) { o.KeepsTheLinkOnlyInItsStore = true }, nil},
+			{"no account made, the link kept only in the store", fixture.Faults{}, linkOnlyInTheStore, nil},
 			{"the access of the account ended", fixture.Faults{SwitchesOffTheAccountItAnswersUnlinkedFor: true}, func(*fixture.Options) {}, []string{nothingTakenOutCase}},
 		} {
 			t.Run(tr+" "+tc.name, func(t *testing.T) {
@@ -105,4 +106,12 @@ func TestTheObligationsGroupUnderALinkKeptOnlyInTheStore(t *testing.T) {
 			})
 		}
 	}
+}
+
+// linkOnlyInTheStore makes the reference connector one that keeps `on_forget` `unlink`, and so
+// makes no account, and keeps its links only in its store, which a lost store takes.
+func linkOnlyInTheStore(o *fixture.Options) {
+	onForget("unlink")(o)
+	o.MakesNoAccountForAPerson = true
+	o.KeepsTheLinkOnlyInItsStore = true
 }

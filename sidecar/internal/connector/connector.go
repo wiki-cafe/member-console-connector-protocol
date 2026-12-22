@@ -2,7 +2,8 @@
 
 // Package connector calls the connector's own code, at the loopback address in
 // `--connector`. A call is a JSON `POST`; the sidecar sends no field of the protocol's
-// signed envelope and the code answers with JSON.
+// signed envelope in the body, names the connection in the header `ConnectionHeader`, and the
+// code answers with JSON.
 package connector
 
 import (
@@ -25,6 +26,12 @@ import (
 // manifest does not declare. No request is made.
 var ErrUndeclared = errors.New("the manifest does not declare the class")
 
+// ConnectionHeader is the request header that names, on every call to the connector's code,
+// the identifier of the connection the call is for. A mark that locks a password names the
+// connection (spec/obligations.md, "A switch entry"), and a name the code made up would be lost
+// with its store.
+const ConnectionHeader = "Membcons-Connection-Id"
+
 // Client calls the connector's code.
 type Client struct {
 	// Base is the connector's base URL, without a trailing slash.
@@ -35,6 +42,8 @@ type Client struct {
 	// Manifest returns the manifest the sidecar announces, which says which optional
 	// classes the connector's code carries out.
 	Manifest func() *v0_1.Manifest
+	// ConnectionID is the identifier sent in ConnectionHeader.
+	ConnectionID string
 }
 
 func (c *Client) http() *http.Client {
@@ -66,6 +75,7 @@ func (c *Client) Post(ctx context.Context, path string, in, out proto.Message) e
 	}
 	req.Header.Set("Content-Type", localjson.ContentType)
 	req.Header.Set("Accept", localjson.ContentType)
+	req.Header.Set(ConnectionHeader, c.ConnectionID)
 	resp, err := c.http().Do(req)
 	if err != nil {
 		return fmt.Errorf("the connector's code at %s did not answer", path)

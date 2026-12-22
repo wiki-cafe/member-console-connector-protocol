@@ -137,7 +137,10 @@ func (c *controlled) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "allow-entries":
 		err = c.conn.AllowEntries(ctx)
 	case "switch-off":
-		err = c.conn.SwitchOffDirectly(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3])
+		var said string
+		if said, err = c.conn.SwitchOffDirectly(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3]); err == nil && said == SwitchOffNone {
+			ans.Out = said + "\n"
+		}
 	case "make-account":
 		var got string
 		if got, err = c.conn.MakeAccountOrNone(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3], oidcOf(v)); err == nil && got == AccountNone {
@@ -147,6 +150,11 @@ func (c *controlled) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var got string
 		if got, err = c.conn.GiveAccount(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3], oidcOf(v)); err == nil {
 			ans.Out = got + "\n"
+		}
+	case "rename-account":
+		var was string
+		if was, err = c.conn.RenameAccount(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3], v[4]); err == nil {
+			ans.Out = was + "\n"
 		}
 	case "claim-identity":
 		var got string
@@ -164,9 +172,11 @@ func (c *controlled) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			ans.Out = map[bool]string{true: "yes\n", false: "no\n"}[worked]
 		}
 	case "try-other-access":
-		var got string
-		if got, err = c.conn.TryOtherAccess(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3]); err == nil {
-			ans.Out = got + "\n"
+		var ways map[string]bool
+		if ways, err = c.conn.TryOtherAccess(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3]); err == nil {
+			for _, name := range wayNames(ways) {
+				ans.Out += name + " " + map[bool]string{true: "yes", false: "no"}[ways[name]] + "\n"
+			}
 		}
 	case "account-state":
 		var state string
@@ -229,6 +239,7 @@ var driverCases = map[string]bool{
 	"connector-obligations/lost-store-reads-every-record-and-makes-nothing-twice": true,
 	forgetMadeCase:     true,
 	forgetHandmadeCase: true,
+	linkStaysCase:      true,
 }
 
 // The program, run with --driver, sends every request to the program and reads no
@@ -305,8 +316,13 @@ func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
 			// made by hand opens access once, and tries it twice before the first record and twice
 			// after each of the two records that hold only a switch that is off.
 			const offOnlyCase = "connector-obligations/off-only-record-links-no-account"
-			if got := caseOf("make-account"); got != offOnlyCase {
+			// The case of a renamed account makes a stranger's account by hand in each of its two
+			// rounds, and is the first to ask.
+			if got := caseOf("make-account"); got != linkStaysCase {
 				t.Errorf("make-account came for %q", got)
+			}
+			if n := len(ctl.calls("rename-account")); n != 4 {
+				t.Errorf("rename-account was sent %d times, want a member's and a stranger's account in each of two rounds", n)
 			}
 			// The case of a record that turns a switch off twice opens access once for each of the two
 			// kinds of recipient, and tries the recipient's own sign-in alone twice for each.
@@ -314,12 +330,17 @@ func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
 			// recipient, and tries the kept credential and a fresh sign-in before the role is given,
 			// after it, after each of the two records that take the switch off, which are answered
 			// failed, and a fresh sign-in once after each of the two records that turn it on again.
-			if n := len(ctl.calls("open-access")); n != 13 {
-				t.Errorf("open-access was sent %d times, want 13", n)
+			// The case of a renamed account opens access for a member and a stranger in each round, and
+			// tries both ways for each before and after the names change, and both once the member's
+			// switch is off.
+			// The case of a repeat runs in the off direction against the reference connector: it opens
+			// access once, tries a fresh sign-in four times and replaces the secret once.
+			if n := len(ctl.calls("open-access")); n != 18 {
+				t.Errorf("open-access was sent %d times, want 18", n)
 			}
 			tries := ctl.calls("try-access")
-			if len(tries) != 45 {
-				t.Errorf("try-access was sent %d times, want 45", len(tries))
+			if len(tries) != 73 {
+				t.Errorf("try-access was sent %d times, want 73", len(tries))
 			}
 			if got := caseOf("make-admin"); got != administratorCase {
 				t.Errorf("make-admin came for %q", got)
@@ -352,8 +373,8 @@ func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
 			if n := len(ctl.calls("try-sign-in")); n != 7 {
 				t.Errorf("try-sign-in was sent %d times, want 7", n)
 			}
-			if n := len(ctl.calls("replace-secret")); n != 2 {
-				t.Errorf("replace-secret was sent %d times, want 2", n)
+			if n := len(ctl.calls("replace-secret")); n != 3 {
+				t.Errorf("replace-secret was sent %d times, want 3", n)
 			}
 			for _, c := range tries {
 				if len(c.Values) != 5 || (c.Values[4] != "kept" && c.Values[4] != "fresh") {
@@ -417,8 +438,8 @@ func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
 				}
 			}
 			kept := conn.KeptSecrets()
-			if len(kept) != 26 {
-				t.Errorf("the driver kept %d credentials, want a secret and a session for each of thirteen recipients", len(kept))
+			if len(kept) != 36 {
+				t.Errorf("the driver kept %d credentials, want a secret and a session for each of eighteen recipients", len(kept))
 			}
 			for _, secret := range kept {
 				if strings.Contains(text, strings.ToLower(secret)) {

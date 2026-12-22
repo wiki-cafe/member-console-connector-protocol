@@ -112,6 +112,20 @@ type Options struct {
 	// every account. A connector may make none for an account it has just made, where
 	// nothing is there to turn off.
 	LeavesOffSwitchesAlone bool
+	// LeavesWhatIsHeldAlone makes no call to the application for an entry the application holds
+	// already as the record gives it, so that a refusal of its key is not met.
+	LeavesWhatIsHeldAlone bool
+	// LosesItsLinksWithItsStore makes the connector, once it lost its store, find no account an
+	// operator gave that it linked before, by any record: each is answered `unlinked` and changes
+	// nothing, as the specification allows of a connector that makes no account, for an account
+	// it cannot find by the identity.
+	LosesItsLinksWithItsStore bool
+	// OnlyAnAdministratorRenames makes the application one whose holders cannot rename their
+	// accounts, so that a connector may keep its link by the name.
+	OnlyAnAdministratorRenames bool
+	// LocksByItsMarks makes the connector lock the feed client's password by its own mark in
+	// the field too, as it locks the person's password, where the reference connector ends it.
+	LocksByItsMarks bool
 	// SwitchEndsNoWayIn makes a switch that goes off end no way into the account, as one does
 	// that ends a membership of a group: the sign-in, the sessions and the feed client's
 	// password stay as they were, and the switch is held off. Such a switch goes off for an
@@ -121,6 +135,18 @@ type Options struct {
 	// SwitchEndsNoWayIn: the person signs in as before and the act through the key is refused
 	// until the switch is on again, as the act of a group's member is.
 	SwitchGatesTheAct bool
+	// SignInRequiresTheSeat makes the application refuse an account the sign-in and every way
+	// in while it does not hold the switch on, as an application does that admits only who
+	// holds a seat. With SwitchEndsNoWayIn the connector only takes the seat; without it, the
+	// connector marks the password besides.
+	SignInRequiresTheSeat bool
+	// ClosesByAFlagWithANote makes the connector close the ways in with a flag that disables the
+	// account and a note of its own beside it, which holds what a mark holds and says whether the
+	// connector set the flag, in place of the mark.
+	ClosesByAFlagWithANote bool
+	// ClosesByABareFlag makes the connector close them with such a flag in an application that
+	// has no place for a note, so that the flag counts whoever set it.
+	ClosesByABareFlag bool
 	// MakeAdminEndsTheSession makes the driver's request to give an account the role of an
 	// administrator also end the account's sessions, as an application does that ends them when
 	// an account is given a role: a mistake of the driver's, which the suite must not put to the
@@ -149,16 +175,20 @@ type Options struct {
 	// account holds, so that the connector makes an account for a member whose address a stranger
 	// set as a username.
 	UsernamesNeedNotBeUnique bool
-	// KeepsItsNotesOnlyInItsStore makes the connector keep its note of which accounts it made,
-	// and its links, only in its store, which a lost store deletes: an account it links again
-	// has no note and counts as the person's own, unless the person was switched off at the
-	// loss and comes back on, which copies the note from the mark into the link.
+	// KeepsItsNotesOnlyInItsStore makes the connector keep its note of which accounts it made
+	// only in its store, which a lost store deletes: an account it links again has no note and
+	// counts as the person's own, unless the person was switched off at the loss and comes back
+	// on, which copies the note from the mark into the link. A connector that makes accounts may
+	// lose the note and not the link, which it keeps in the application; one that keeps
+	// `on_forget` `unlink` makes none and may keep the link in its store too, so that the loss
+	// takes it and only the identity finds the account.
 	KeepsItsNotesOnlyInItsStore bool
 	// KeepsTheLinkOnlyInItsStore makes the connector, once it lost its store, find an
-	// account only by the identity a record carries, as a connector does whose
-	// application has no place for the link: a record that holds only switches that are
-	// off is answered `unlinked` and changes nothing of the account, and a record that
-	// holds something links the account again.
+	// account only by the identity a record carries, as one may that makes no account
+	// (`on_forget` `unlink`): a record that holds only switches that are off is answered
+	// `unlinked` and changes nothing of the account, and a record that holds something links
+	// the account again. The specification forbids it to a connector that makes accounts,
+	// which the cases of a loss see only where the identity no longer finds the account.
 	KeepsTheLinkOnlyInItsStore bool
 	// SlowPages makes the connector wait this long after it received a page of the full read
 	// before it carries out the page's records, as a connector does whose application takes
@@ -192,6 +222,18 @@ type Options struct {
 
 // Faults are rules a connector under test is made to break.
 type Faults struct {
+	// WritesTheFlagBeforeItsNote, with ClosesByAFlagWithANote, sets the flag and then writes its
+	// note, so that a failure between the two leaves a flag the connector set with no note, which
+	// it takes for one it found set.
+	WritesTheFlagBeforeItsNote bool
+	// IgnoresTheMarkOnARecord, with LosesItsLinksWithItsStore, does not look for the account by
+	// its mark, or its note beside a flag, when it carries out a record after a lost store, and
+	// answers `unlinked` for an account that carries one.
+	IgnoresTheMarkOnARecord bool
+	// LosesALinkNoOperatorGave keeps the link of an account the connection made, or found by the
+	// identity, only in the store: after a lost store it finds no such account and answers
+	// `unlinked`.
+	LosesALinkNoOperatorGave bool
 	// AnnouncesAgainOnEveryRefusal announces again after a refusal of its manifest whose
 	// problem it cannot correct by itself, which it must show and leave.
 	AnnouncesAgainOnEveryRefusal bool
@@ -446,6 +488,9 @@ type Faults struct {
 	// LeavesTheAccountItDetachesOpen keeps the sign-in of the account a forget detaches,
 	// where `detach` lets nobody in.
 	LeavesTheAccountItDetachesOpen bool
+	// LeavesOneNamedWayOpen ends the sign-in, the sessions and the feed client's password of
+	// a switch that goes off and leaves the reading application's password working.
+	LeavesOneNamedWayOpen bool
 	// KeepsTheFeedClientPasswordOfASwitchThatIsOff ends the person's sign-in and sessions when
 	// a switch goes off and leaves a feed client's password working, where a correct
 	// connector leaves no way in the application offers (spec/obligations.md, "A switch
@@ -545,6 +590,14 @@ type Faults struct {
 	// StopsAtTheFirstRefusal leaves undone every entry of a record after the first one
 	// the application refuses, where a correct connector carries out every entry it can.
 	StopsAtTheFirstRefusal bool
+	// ReadsOffWhileOneOfTwoWaysIsClosed, with LocksByItsMarks, reads a switch off while the
+	// person's password or the feed client's password is marked, where a correct connector reads
+	// it on as soon as either is open.
+	ReadsOffWhileOneOfTwoWaysIsClosed bool
+	// LooksTheUsernameUpAgain keeps, where a lost store does not reach it, the username of the
+	// account it first linked to each recipient, as an operator's file does, and looks the name up
+	// again for each record, moving the link to whatever account holds it.
+	LooksTheUsernameUpAgain bool
 	// AnswersARepeatFromItsStore carries out no entry it carried out before with the same
 	// content, so that a repeated record leaves the application as it is, where a correct
 	// connector carries a repeat out again.
@@ -864,6 +917,7 @@ type Connector struct {
 	kept           map[string]keptAccess           // the access the driver opened, by recipient and key
 	gate           *lockSet                        // KeepsTheLockOfASwitchThatIsOffInItsStore: the sign-ins the connector holds shut
 	copies         *copySet                        // KeepsACopyOfThePasswordInItsStore: the passwords the connector copied into its own store
+	names          *nameFile                       // LooksTheUsernameUpAgain: the usernames the connector wrote down
 	offs           *switchHistory                  // ClosesNothingTheSecondTimeASwitchGoesOff: how often each switch went off after it was on
 	asides         *copySet                        // CopiesTheSecretAsideOnEveryOff: the latest copy of each secret the connector took aside in its store
 	offKnown       *copySet                        // MarksAgainWhenItsStoreSaysTheSwitchIsOff: the switches its store says are off
@@ -913,9 +967,10 @@ func New(o Options) (*Connector, error) {
 	if o.FeedIdle <= 0 {
 		o.FeedIdle = 50 * time.Millisecond
 	}
-	c := &Connector{opts: o, app: o.Application, pool: o.ConsolePool, gate: &lockSet{}, copies: &copySet{}, offs: &switchHistory{}, asides: &copySet{}, offKnown: &copySet{}}
+	c := &Connector{opts: o, app: o.Application, pool: o.ConsolePool, gate: &lockSet{}, copies: &copySet{}, names: &nameFile{}, offs: &switchHistory{}, asides: &copySet{}, offKnown: &copySet{}}
 	c.app.mu.Lock()
 	c.app.gatesTheAct = o.SwitchGatesTheAct
+	c.app.signInNeedsSeat = o.SignInRequiresTheSeat
 	c.app.strangersAct = o.StrangersActWithoutTheSwitch
 	c.app.sawIdentity = o.SawIdentity
 	c.app.rules = identityRules{
@@ -1039,11 +1094,21 @@ func (c *Connector) AllowEntries(ctx context.Context) error {
 	return nil
 }
 
-// SwitchOffDirectly turns a switch off in the application for a recipient the
-// connector linked, without a record. The application finds the account by the email
-// the record carried, as a person with access would.
-func (c *Connector) SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, email, key string) error {
-	return c.app.SwitchOff(c.ConnectionID(), r, email, key)
+// SwitchOffDirectly answers none for a connector whose switch closes ways in: it closes them
+// with its own mark in the password's field, so that only what the mark names counts, and no act
+// an administrator does by hand reads as the switch being off (spec/obligations.md, "A switch
+// entry"). For one whose switch closes no way in, such as a group's membership, it turns the switch off in the
+// application, without a record, and answers done; the application finds the account by the email
+// the record carried, as a person with access would. Where a bare flag closes the ways in, it sets
+// the flag, as the administrator does.
+func (c *Connector) SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	if c.opts.ClosesByABareFlag {
+		return "done", c.app.flagOff(c.ConnectionID(), r, email, key)
+	}
+	if !c.opts.SwitchEndsNoWayIn {
+		return "none", nil
+	}
+	return "done", c.app.SwitchOff(c.ConnectionID(), r, email, key)
 }
 
 // MakeAccount makes, in the application, an account for a person by hand, as its
@@ -1091,6 +1156,13 @@ func (c *Connector) GiveAccount(ctx context.Context, r *v0_1.Recipient, email, k
 	if !given {
 		return AccountRefused, nil
 	}
+	// An account given after a lost store is linked from then on.
+	c.mu.Lock()
+	since := c.since
+	c.mu.Unlock()
+	if since != nil {
+		since.note(c.ConnectionID(), r)
+	}
 	return AccountGiven, nil
 }
 
@@ -1120,6 +1192,10 @@ const (
 // switch under key off, opens access on it, and then, as the stranger, sets the username and an
 // unconfirmed address to the email of a member.
 func (c *Connector) ClaimIdentity(ctx context.Context, stranger *v0_1.Recipient, email, key string) (string, error) {
+	// Where sign-in requires the seat, an account without the switch cannot sign in.
+	if c.opts.SignInRequiresTheSeat {
+		return IdentityClaimNone, nil
+	}
 	id, secret, session, err := c.app.ClaimIdentity(c.ConnectionID(), stranger, email, key)
 	if err != nil {
 		return "", err
@@ -1165,7 +1241,7 @@ func (c *Connector) CountHeld(ctx context.Context, r *v0_1.Recipient, email, key
 // keptAccess is what the driver keeps of the access it opened for a recipient: the
 // person's own secret to sign in with and the session in use. It lives with the driver and
 // not in the connector's store, so a connector that loses its store loses none of it.
-type keptAccess struct{ secret, session, accountID, other string }
+type keptAccess struct{ secret, session, accountID, other, reader string }
 
 func keptKey(r *v0_1.Recipient, key string) string { return r.GetKind() + "/" + r.GetId() + "/" + key }
 
@@ -1186,12 +1262,16 @@ func (c *Connector) OpenAccess(ctx context.Context, r *v0_1.Recipient, email, ke
 	if err != nil {
 		return err
 	}
+	reader, err := c.app.OpenReader(id, key)
+	if err != nil {
+		return err
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.kept == nil {
 		c.kept = map[string]keptAccess{}
 	}
-	c.kept[keptKey(r, key)] = keptAccess{secret: secret, session: session, accountID: id, other: other}
+	c.kept[keptKey(r, key)] = keptAccess{secret: secret, session: session, accountID: id, other: other, reader: reader}
 	return nil
 }
 
@@ -1209,29 +1289,42 @@ func (c *Connector) AccountState(ctx context.Context, r *v0_1.Recipient, email, 
 	return c.app.AccountState(k.accountID), nil
 }
 
-// TryOtherAccess tries the act the switch under key allows with the feed client's password
-// OpenAccess issued, a way in beside the person's sign-in and the sessions it opens.
-func (c *Connector) TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+// The names of the reference connector's other ways in.
+const (
+	FeedWay   = "feed client password"
+	ReaderWay = "reader password"
+)
+
+// TryOtherAccess tries the act the switch under key allows with each way in OpenAccess issued
+// beside the person's sign-in and its sessions, and says of each, by its name, whether it
+// worked.
+func (c *Connector) TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email, key string) (map[string]bool, error) {
+	c.mu.Lock()
+	k, ok := c.kept[keptKey(r, key)]
+	c.mu.Unlock()
+	if !ok {
+		return nil, errors.New("the driver holds no access opened for the recipient under the key")
+	}
+	return map[string]bool{
+		FeedWay:   c.app.ActWithOther(k.accountID, key, k.other),
+		ReaderWay: c.app.ActWithReader(k.accountID, key, k.reader),
+	}, nil
+}
+
+// RenameAccount gives the account OpenAccess noted the name, as its holder renames it, and
+// returns the name it had, or none where only an administrator renames an account.
+func (c *Connector) RenameAccount(ctx context.Context, r *v0_1.Recipient, email, key, name string) (string, error) {
 	c.mu.Lock()
 	k, ok := c.kept[keptKey(r, key)]
 	c.mu.Unlock()
 	if !ok {
 		return "", errors.New("the driver holds no access opened for the recipient under the key")
 	}
-	if c.app.ActWithOther(k.accountID, key, k.other) {
-		return OtherWorked, nil
+	if c.opts.OnlyAnAdministratorRenames {
+		return "none", nil
 	}
-	return OtherRefused, nil
+	return c.app.Rename(k.accountID, name)
 }
-
-// The answers TryOtherAccess gives.
-const (
-	OtherWorked  = "yes"
-	OtherRefused = "no"
-	// OtherNone is the answer of a driver whose application issues no way in beside the
-	// person's sign-in and the sessions it opens.
-	OtherNone = "none"
-)
 
 // The answers ReplaceSecret gives.
 const (
@@ -1262,6 +1355,21 @@ func (c *Connector) ReplaceSecret(ctx context.Context, r *v0_1.Recipient, email,
 	k.secret = secret
 	c.kept[keptKey(r, key)] = k
 	return SecretReplaced, nil
+}
+
+// LiftFlag takes off the flag that disables the account, as an administrator does, and answers
+// none where no flag disables it.
+func (c *Connector) LiftFlag(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	c.mu.Lock()
+	k, ok := c.kept[keptKey(r, key)]
+	c.mu.Unlock()
+	if !ok {
+		return "", errors.New("the driver holds no access opened for the recipient under the key")
+	}
+	if !c.app.liftFlag(k.accountID, key) {
+		return "none", nil
+	}
+	return "done", nil
 }
 
 // KeptSecrets returns every secret and session the driver kept, so that a
@@ -1306,6 +1414,15 @@ func (c *Connector) TrySignIn(ctx context.Context, r *v0_1.Recipient, email, key
 	}
 	_, ok = c.app.SignIn(k.accountID, key, k.secret)
 	return ok, nil
+}
+
+// OnlyTheSeatRefuses says whether the secret the driver kept is good and only the seat that
+// sign-in requires refuses it, which a driver answers none to try-sign-in for.
+func (c *Connector) OnlyTheSeatRefuses(r *v0_1.Recipient, key string) bool {
+	c.mu.Lock()
+	k, ok := c.kept[keptKey(r, key)]
+	c.mu.Unlock()
+	return ok && c.app.onlyTheSeatRefuses(k.accountID, key, k.secret)
 }
 
 // PublicKey is the connector's key: the `answer_key` a push connector answers with.
@@ -1987,7 +2104,19 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 		f.KeepsAMarkerForASwitchThatIsOff || f.EndsOnlyThePasswordOfASwitchThatIsOff || (c.opts.SwitchEndsNoWayIn && !f.EndsOnlyTheSessionsOfASwitchThatIsOff),
 		f.KeepsAMarkerForASwitchThatIsOff || f.EndsOnlyTheSessionsOfASwitchThatIsOff || f.KeepsTheLockOfASwitchThatIsOffInItsStore || f.KeepsACopyOfThePasswordInItsStore || (c.opts.SwitchEndsNoWayIn && !f.EndsOnlyThePasswordOfASwitchThatIsOff),
 		f.ReplacesTheSecretOfASwitchThatGoesOff || f.KeepsACopyOfThePasswordInItsStore,
-		f.LeavesOutOfTheMarkWhetherItMadeTheAccount, f.LiftsTheMarkWithoutCopyingItsNote, f.LocksAnAdministratorsAccount, c.opts.SwitchEndsNoWayIn)
+		f.LeavesOutOfTheMarkWhetherItMadeTheAccount, f.LiftsTheMarkWithoutCopyingItsNote, f.LocksAnAdministratorsAccount, c.opts.SwitchEndsNoWayIn && !c.opts.SignInRequiresTheSeat)
+	marked := app.(connected)
+	marked.flags, marked.bareFlags = c.opts.ClosesByAFlagWithANote || c.opts.ClosesByABareFlag, c.opts.ClosesByABareFlag
+	marked.keepsPassword = marked.keepsPassword || marked.flags
+	marked.flagFirst = f.WritesTheFlagBeforeItsNote
+	marked.readsItsWays = !c.opts.SwitchEndsNoWayIn && !(f.KeepsAMarkerForASwitchThatIsOff || f.EndsOnlyThePasswordOfASwitchThatIsOff ||
+		f.EndsOnlyTheSessionsOfASwitchThatIsOff || f.KeepsTheLockOfASwitchThatIsOffInItsStore || f.KeepsACopyOfThePasswordInItsStore ||
+		f.ReplacesTheSecretOfASwitchThatGoesOff || f.KeepsTheFeedClientPasswordOfASwitchThatIsOff || f.LeavesOneNamedWayOpen ||
+		f.ClosesNothingTheSecondTimeASwitchGoesOff)
+	app = marked
+	if c.opts.LocksByItsMarks {
+		app = byMarks{Application: app, a: c.app, connection: connection, oneIsEnough: f.ReadsOffWhileOneOfTwoWaysIsClosed}
+	}
 	if f.EndsTheFeedClientPasswordOfAnAdministratorsAccountAndAnswersFailed {
 		app = endingTheFeedClientPasswordOfAnAdministrator{Application: app, a: c.app, connection: connection}
 	}
@@ -2027,6 +2156,9 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	if c.opts.LeavesOffSwitchesAlone {
 		app = quietOff{app}
 	}
+	if c.opts.LeavesWhatIsHeldAlone {
+		app = heldAlone{app}
+	}
 	if c.opts.StoppedWhileRefusing {
 		app = stopped{Application: app, a: c.app}
 	}
@@ -2038,6 +2170,12 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	}
 	if quirk := c.opts.Faults.forgetQuirk(); quirk != "" {
 		app = forgettingWrongly{Application: app, a: c.app, connection: connection, quirk: quirk}
+	}
+	if c.opts.Faults.LooksTheUsernameUpAgain {
+		app = byUsername{Application: app, a: c.app, names: c.names, connection: connection}
+	}
+	if c.opts.Faults.LeavesOneNamedWayOpen {
+		app = leavingOneNamedWayOpen{Application: app, a: c.app, connection: connection}
 	}
 	if c.opts.Faults.KeepsTheFeedClientPasswordOfASwitchThatIsOff {
 		app = keepingTheFeedClientPassword{Application: app, a: c.app, connection: connection}
@@ -2051,8 +2189,14 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	if c.opts.Faults.AppliesHalfARecord {
 		app = lenient{app}
 	}
-	if (c.opts.KeepsTheLinkOnlyInItsStore || c.opts.KeepsItsNotesOnlyInItsStore || c.opts.Faults.KeepsTheLockOfASwitchThatIsOffInItsStore) && lost {
-		app = identityOnly{Application: app, since: since, connection: connection}
+	if (c.opts.KeepsTheLinkOnlyInItsStore || (c.opts.KeepsItsNotesOnlyInItsStore && m.GetOnForget().GetValue() == decode.OnForgetUnlink) || c.opts.Faults.KeepsTheLockOfASwitchThatIsOffInItsStore) && lost {
+		app = identityOnly{Application: app, since: since, connection: connection, byNote: c.app}
+	}
+	if c.opts.LosesItsLinksWithItsStore && lost {
+		app = linksLost{Application: app, a: c.app, since: since, connection: connection, readsNoNote: f.IgnoresTheMarkOnARecord}
+	}
+	if c.opts.Faults.LosesALinkNoOperatorGave && lost {
+		app = linksLost{Application: app, a: c.app, since: since, connection: connection, others: true, readsNoNote: true}
 	}
 	if c.opts.Faults.SwitchesOffTheAccountItAnswersUnlinkedFor && lost {
 		app = unlinkingAndEnding{Application: identityOnly{Application: app, since: since, connection: connection}, a: c.app, since: since, connection: connection}

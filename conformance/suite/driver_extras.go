@@ -13,7 +13,7 @@ import (
 )
 
 // EntryRefuser is what a Driver offers when it can make the connector's calls that change
-// a key fail: the protocol has no message that makes a connector fail to carry out an
+// a key fail, whether they turn it on or off: the protocol has no message that makes a connector fail to carry out an
 // entry, so a case about a record that cannot be carried out whole asks the connector's
 // author. The failure comes from something outside the connector, never from the
 // connector, and the application still answers what it holds, as one that refuses to
@@ -42,12 +42,25 @@ type EntryRefuser interface {
 // that offers no EntryRefuser does.
 type DirectChanger interface {
 	// SwitchOffDirectly turns the switch under key off in the application, for the
-	// recipient, the way a person with access to the application would. email is the
-	// email address the record for the recipient carried, empty when it carried none: a
-	// person with access finds the account in the application by it, and not through
-	// anything the connector keeps.
-	SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, email, key string) error
+	// recipient, the way a person with access to the application would, and answers
+	// SwitchedOff. It answers SwitchOffNone, having changed nothing, where no act an
+	// administrator could do by hand reads as this connection's switch being off, as where the
+	// connector closes any of the ways in with its own mark in a secret's field, or with a flag
+	// that disables the account and a note of its own beside it, which holds what a mark holds and
+	// says whether it set the flag: the
+	// case about a repeat then runs in the off direction. Where the application has no place
+	// for such a note, or the switch gives a seat, a role or a group's membership, the
+	// administrator's same act turns the switch off. email is the email address the record for the recipient
+	// carried, empty when it carried none: a person with access finds the account in the
+	// application by it, and not through anything the connector keeps.
+	SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error)
 }
+
+// The answers SwitchOffDirectly gives.
+const (
+	SwitchedOff   = "done"
+	SwitchOffNone = "none"
+)
 
 // HeldCounter is what a Driver offers when it can say how many things the connector's
 // application holds for a recipient under a key: the wire cannot show a second account
@@ -105,14 +118,23 @@ type SignInChecker interface {
 	// TrySignIn signs in anew to the account OpenAccess opened access on, with the secret the
 	// driver kept and nothing from an earlier session, and reports whether the application let
 	// the person in. It tries no act the switch allows. A driver that leaves the check out
-	// returns ErrNoSignInCheck, and an error otherwise means the driver could not try, which
-	// fails the case. email is as for CountHeld.
+	// returns ErrNoSignInCheck. Where the secret is good and only a seat, a role or a group's
+	// membership that the switch gives, and that the application no longer holds for the person,
+	// refuses them, it returns ErrSignInNeedsTheSwitch: the second case of a forget then leaves
+	// the sign-in out, with a note, and every other case takes it as a no. A lock, a mark or a
+	// flag on the account is always a no. An error otherwise means the driver could not try,
+	// which fails the case. email is as for CountHeld.
 	TrySignIn(ctx context.Context, r *v0_1.Recipient, email, key string) (bool, error)
 }
 
 // ErrNoSignInCheck is what TrySignIn returns for a driver that offers no check of the sign-in
 // alone.
 var ErrNoSignInCheck = errors.New("the driver offers no check of the person's own sign-in alone")
+
+// ErrSignInNeedsTheSwitch is what TrySignIn returns where the secret is good and only a seat, a
+// role or a group's membership that the switch gives refuses the person, never for a lock, a
+// mark or a flag.
+var ErrSignInNeedsTheSwitch = errors.New("the application refuses the sign-in only for want of the seat, role or membership the switch gives")
 
 // OtherAccessChecker is what a Driver offers when it can try the ways in that the
 // application offers besides the person's sign-in and the sessions it opens: a feed client's
@@ -122,21 +144,36 @@ var ErrNoSignInCheck = errors.New("the driver offers no check of the person's ow
 // leaves the rest working. A Driver that does not offer it fails the case, as one that offers
 // no EntryRefuser does.
 type OtherAccessChecker interface {
-	// TryOtherAccess tries the act the switch under key allows with the other way in that
-	// OpenAccess opened and kept for the recipient, which is neither the account's own
-	// sign-in nor a session (a feed client's password, an application password or a key), and
-	// answers OtherWorked when the act worked, OtherRefused when the application refused
-	// it, and OtherNone when the application issues no such way in through the key. email is
-	// as for CountHeld.
-	TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error)
+	// TryOtherAccess tries the act the switch under key allows with each other way in that
+	// OpenAccess opened and kept for the recipient, which is neither the account's own sign-in
+	// nor a session, and returns, by each way's name, whether the act worked. The map is empty
+	// where the application issues no such way in through the key. A name is a few words that
+	// say which way in it is, such as "feed client password", which the report lists; it holds
+	// no secret, and the name "" is the one way of a driver that names none. The suite requires
+	// every way to work while the switch is on and none while it is off, under the same names
+	// both times. email is as for CountHeld.
+	TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email, key string) (map[string]bool, error)
 }
 
-// The answers TryOtherAccess gives.
-const (
-	OtherWorked  = "yes"
-	OtherRefused = "no"
-	OtherNone    = "none"
-)
+// AccountRenamer is what a Driver offers when it can rename an account in the application as
+// its holder renames it: a link is to one account and not to a name (spec/obligations.md,
+// "Linking an account to a recipient"), and only a holder's rename, with another account taking
+// the old name, shows a connector that looks the name up again. A name that only an
+// administrator changes may keep a link, so that an administrator's rename shows nothing. A
+// Driver that does not offer it fails the case, naming the request `rename-account`.
+type AccountRenamer interface {
+	// RenameAccount gives the account OpenAccess opened access on for the recipient under key,
+	// found by the application's own identifier of it, the name given (its username or login
+	// name, of lowercase letters and digits where the suite supplies it), as its holder renames
+	// it: the driver may write, as the administrator, what that act writes and nothing else. It
+	// returns the name the account had before, or RenameNone, having changed nothing, where the
+	// holder cannot give it that name, as where only an administrator renames an account and a
+	// connector may keep its link by the name. email is as for CountHeld.
+	RenameAccount(ctx context.Context, r *v0_1.Recipient, email, key, name string) (string, error)
+}
+
+// RenameNone is the answer RenameAccount gives where it renamed nothing.
+const RenameNone = "none"
 
 // SecretReplacer is what a Driver offers when it can replace the account's own secret, as the
 // application's administrator or the person replaces it: a connector that writes back the
@@ -162,6 +199,29 @@ const (
 	SecretReplaced = "done"
 	SecretNone     = "none"
 )
+
+// FlagLifter is what a Driver may offer beside SecretReplacer, where the connector closes a way
+// in with a flag that disables the account: the case about a repeat asks it in the off
+// direction alone, and only after a new secret was refused while the read-back said off, which
+// a flag does to any secret. A Driver that does not offer it has the case skipped there.
+type FlagLifter interface {
+	// LiftFlag takes off, as the application's administrator does, the flag that disables the
+	// account OpenAccess opened access on, while the switch under key is off for the recipient,
+	// and writes nothing else: no note of the connector's, no mark and no secret. It answers
+	// FlagLifted when it took the flag off, and FlagNone, having changed nothing, where no flag
+	// disables the account. A driver that leaves the request out returns ErrNoFlagLift. email is
+	// as for CountHeld.
+	LiftFlag(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error)
+}
+
+// The answers LiftFlag gives.
+const (
+	FlagLifted = "done"
+	FlagNone   = "none"
+)
+
+// ErrNoFlagLift is what LiftFlag returns for a driver that leaves the request out.
+var ErrNoFlagLift = errors.New("the driver offers no lift-flag")
 
 // AdminMaker is what a Driver offers when it can give the account of a recipient the role of an
 // administrator of the application, as an administrator of the application would by hand: the
@@ -236,8 +296,9 @@ type AccountMaker interface {
 // documentation may name no field the application holds the identity in as its holder cannot set
 // it, so that the connector would find no account made by hand, or when the manifest declares
 // `oidc_subject`: the suite prefers it where a Driver has it. MakeAccountOrNone does what
-// MakeAccount does and answers AccountMade, or AccountNone where the connector names no such field
-// and the driver made nothing; a case that needs an account found by the identity is then left out
+// MakeAccount does and answers AccountMade, or AccountNone where the connector names no such field,
+// or makes accounts and could not find one made so again after losing its store and so links
+// none, and the driver made nothing; a case that needs an account found by the identity is then left out
 // for that part, with a note, or skipped where nothing is left. email is empty where the manifest
 // does not declare `email`, and oidc is nil where it does not declare `oidc_subject`: the driver
 // binds the provider identity, as the application's administrator does, in the field the connector
@@ -292,7 +353,8 @@ type IdentityClaimer interface {
 	// email, the address of a member, every field the holder can set without answering a
 	// message sent to it: a username, a display name, an address added without confirming it, a
 	// provider identity bound without proof. It answers IdentityClaimed, and IdentityClaimNone
-	// where the application has no such field.
+	// where the application has no such field, or where an account without the switch cannot
+	// sign in, so that its holder can set nothing.
 	ClaimIdentity(ctx context.Context, stranger *v0_1.Recipient, email, key string) (string, error)
 }
 
@@ -309,6 +371,7 @@ var (
 	errNoGiver          = errors.New("the case could not be run: the driver cannot answer the request give-account, which gives an account to a recipient the way the connector's documentation says an operator gives one")
 	errNoClaimer        = errors.New("the case could not be run: the driver cannot answer the request claim-identity, which sets, as a stranger signed in to an account of their own, every field the holder can set without answering a message to the address of a member")
 	errNoAdminMaker     = errors.New("the case could not be run: the driver cannot answer the request make-admin, which gives the account of a recipient the role of an administrator of the application")
+	errNoRenamer        = errors.New("the case could not be run: the driver cannot answer the request rename-account, which renames an account as its holder renames it")
 	errNoSecretReplacer = errors.New("the case could not be run: the driver cannot answer the request replace-secret, which replaces the account's own secret as the application's administrator or the person replaces it")
 	errNoAccessChecker  = errors.New("the case could not be run: the driver cannot open and try a way to act through a switch")
 	errNoCounter        = errors.New("the case could not be run: the driver cannot say how many things the application holds")
@@ -322,6 +385,7 @@ func (d stdinDriver) RefuseEntry(ctx context.Context, key string) error {
 		"  a trigger or a constraint in the application's database on what the key writes;\n"+
 		"  a proxy between the connector and the application that fails the requests that change the key;\n"+
 		"  stopping the application, which blocks reads too, so it serves only when the manifest declares no other key (switch or limit) for the same kind of recipient.\n"+
+		"The calls fail in both directions, turning the key on and turning it off: a quota that blocks only one does not serve.\n"+
 		"Do not do it in the connector", key)))
 }
 
@@ -329,8 +393,18 @@ func (d stdinDriver) AllowEntries(ctx context.Context) error {
 	return d.ask(ctx, "end the refusal and wait until the application answers again, so that the connector's calls for every key work")
 }
 
-func (d stdinDriver) SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, email, key string) error {
-	return d.askOrSkip(ctx, fmt.Sprintf("turn the switch %s off in the application, without a record, for the %s %s%s", key, r.Kind, r.Id, withIdentity(email, ctxOIDC(ctx))))
+func (d stdinDriver) SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	line, err := d.askLine(ctx, fmt.Sprintf("membcons-conformance: the case %s needs you to turn the switch %s off in the application, without a record, for the %s %s%s\n"+
+		"(type a line that starts with skip if the application cannot be made to; the case then fails)\n"+
+		"and type none if no act an administrator could do by hand reads as this connection's switch being off, as where the connector closes any of the ways in with its own mark, or with a flag and a note of its own beside it (a seat, a role or a group's membership that the switch gives, or a flag with no place for a note, you turn off as the administrator does), or nothing when you have turned it off, then press Enter:\n",
+		d.caseID, key, r.Kind, r.Id, withIdentity(email, ctxOIDC(ctx))))
+	if err != nil {
+		return "", couldNotRun(err)
+	}
+	if line == SwitchOffNone {
+		return SwitchOffNone, nil
+	}
+	return SwitchedOff, nil
 }
 
 // withEmail words the email address a record carried, as part of naming its recipient.
@@ -385,7 +459,7 @@ func (d stdinDriver) MakeAccount(ctx context.Context, r *v0_1.Recipient, email, 
 func (d stdinDriver) MakeAccountOrNone(ctx context.Context, r *v0_1.Recipient, email, key string, oidc *v0_1.OidcSubject) (string, error) {
 	line, err := d.askLine(ctx, fmt.Sprintf("membcons-conformance: the case %s needs you to make, in the application, by hand as its administrator would and never through the connector, the account that the switch %s gates, for the %s %s%s, with the identity in the field the connector's documentation names as the one it finds it in, confirmed or marked confirmed by hand; no record has linked it\n"+
 		"(type a line that starts with skip if the application cannot be made to; the case then fails)\n"+
-		"and type none if the connector's documentation names no such field, or nothing when you have made it, then press Enter:\n",
+		"and type none if the connector's documentation names no such field, or the connector could not find the account again after losing its store and so links none, or nothing when you have made it, then press Enter:\n",
 		d.caseID, key, r.Kind, r.Id, withIdentity(email, oidc)))
 	if err != nil {
 		return "", couldNotRun(err)
@@ -413,7 +487,7 @@ func (d stdinDriver) GiveAccount(ctx context.Context, r *v0_1.Recipient, email, 
 func (d stdinDriver) ClaimIdentity(ctx context.Context, stranger *v0_1.Recipient, email, key string) (string, error) {
 	prompt := fmt.Sprintf("membcons-conformance: the case %s needs you to make an account for the stranger %s %s in the application, as its administrator makes any account, with the switch %s off, and to open access on it as for an account whose switch is on, keeping what you opened yourself, never in the connector, and then, signed in as that account and never as the administrator, to set to the address %s every field the holder can set without answering a message sent to it (a username, a display name, an address added without confirming it, a provider identity the holder binds without proof)\n"+
 		"(type a line that starts with skip if the application cannot be made to; the case then fails)\n"+
-		"and type claimed when you have set them, or none if the application has no such field, then press Enter:\n",
+		"and type claimed when you have set them, or none if the application has no such field, or an account without the switch cannot sign in, so that its holder can set nothing, then press Enter:\n",
 		d.caseID, stranger.Kind, stranger.Id, key, email)
 	for {
 		line, err := d.readLine(ctx, prompt, false)
@@ -450,6 +524,41 @@ func (d stdinDriver) ReplaceSecret(ctx context.Context, r *v0_1.Recipient, email
 	}
 }
 
+func (d stdinDriver) LiftFlag(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	prompt := fmt.Sprintf("membcons-conformance: the case %s needs you to take off, as the application's administrator does, the flag that disables the account you opened access on for the %s %s%s, whose switch %s is off, writing nothing else (no note of the connector's, no mark and no secret)\n"+
+		"(type a line that starts with skip if the application cannot be made to; the case then fails)\n"+
+		"and type done when you have taken it off, or none, changing nothing, if no flag disables the account, then press Enter:\n",
+		d.caseID, r.Kind, r.Id, withIdentity(email, ctxOIDC(ctx)), key)
+	for {
+		line, err := d.readLine(ctx, prompt, false)
+		if err != nil {
+			return "", fmt.Errorf("the case could not be run: %w", err)
+		}
+		switch strings.ToLower(line) {
+		case FlagLifted, FlagNone:
+			return strings.ToLower(line), nil
+		}
+		prompt = "membcons-conformance: type done or none, or a line that starts with skip:\n"
+	}
+}
+
+func (d stdinDriver) RenameAccount(ctx context.Context, r *v0_1.Recipient, email, key, name string) (string, error) {
+	prompt := fmt.Sprintf("membcons-conformance: the case %s needs you to rename the account you opened access on for the %s %s%s under the key %s to the name %s, as its holder renames it (you may write, as the administrator, what that act writes and nothing else)\n"+
+		"(type a line that starts with skip if the application cannot be made to; the case then fails)\n"+
+		"and type the name the account had before, or none, changing nothing, if the holder cannot give it that name, as where only an administrator renames an account and a connector may keep its link by the name, then press Enter:\n",
+		d.caseID, r.Kind, r.Id, withIdentity(email, ctxOIDC(ctx)), key, name)
+	for {
+		line, err := d.readLine(ctx, prompt, false)
+		if err != nil {
+			return "", fmt.Errorf("the case could not be run: %w", err)
+		}
+		if line != "" {
+			return line, nil
+		}
+		prompt = "membcons-conformance: type the name the account had before, or none, or a line that starts with skip:\n"
+	}
+}
+
 func (d stdinDriver) MakeAdmin(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
 	prompt := fmt.Sprintf("membcons-conformance: the case %s needs you to give the account you opened access on for the %s %s%s under the key %s, whose switch is on, the role or group of an administrator of the application: the kind that can change the connector's own credentials or the application's permission settings beyond what the holder's own workspaces hold, as an administrator of the application gives it by hand, writing what that act writes and nothing else, and ending no sign-in, session or key of the account\n"+
 		"(type a line that starts with skip if the application cannot be made to; the case then fails)\n"+
@@ -471,7 +580,7 @@ func (d stdinDriver) MakeAdmin(ctx context.Context, r *v0_1.Recipient, email, ke
 func (d stdinDriver) TrySignIn(ctx context.Context, r *v0_1.Recipient, email, key string) (bool, error) {
 	prompt := fmt.Sprintf("membcons-conformance: the case %s needs you to sign in anew to the account you opened access on for the %s %s%s under the key %s, with the secret you kept and nothing from an earlier session, and to try nothing else: not the act the switch allows, only whether the application lets the person in\n"+
 		"(type a line that starts with skip if the application cannot be tried; the case then fails; a server error, a timeout or a throttled sign-in is no answer)\n"+
-		"and type yes if the person got in, no if the application refused, or access if the access through the key is the sign-in itself, then press Enter:\n",
+		"and type yes if the person got in, no if the application refused, none if the secret is good and only a seat, a role or a group's membership that the switch gives refuses the person (a lock, a mark or a flag is a no, never none), or access if the access through the key is the sign-in itself, then press Enter:\n",
 		d.caseID, r.Kind, r.Id, withIdentity(email, ctxOIDC(ctx)), key)
 	for {
 		line, err := d.readLine(ctx, prompt, false)
@@ -483,29 +592,30 @@ func (d stdinDriver) TrySignIn(ctx context.Context, r *v0_1.Recipient, email, ke
 			return true, nil
 		case "no":
 			return false, nil
+		case "none":
+			return false, ErrSignInNeedsTheSwitch
 		case "access":
 			return false, ErrNoSignInCheck
 		}
-		prompt = "membcons-conformance: type yes, no or access, or a line that starts with skip:\n"
+		prompt = "membcons-conformance: type yes, no, none or access, or a line that starts with skip:\n"
 	}
 }
 
-func (d stdinDriver) TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+func (d stdinDriver) TryOtherAccess(ctx context.Context, r *v0_1.Recipient, email, key string) (map[string]bool, error) {
 	prompt := fmt.Sprintf("membcons-conformance: the case %s needs you to try the act the switch %s allows (reading for a sign-in switch, publishing for a publishing switch) for the %s %s%s, with the other way in that you opened and kept, which is neither the account's own sign-in nor a session (a feed client's password, an application password or a key),\n"+
 		"as the recipient's own request, and never from the switch's state or anything the connector made\n"+
 		"(type a line that starts with skip if the application cannot be tried; the case then fails; a server error, a timeout or a throttled sign-in is no answer)\n"+
-		"and type yes if the act worked, no if the application refused it, or none if the application issues no such way in through the key, then press Enter:\n",
+		"and type yes if the act worked, no if the application refused it, or none if the application issues no such way in through the key; where it issues several, or to name the one, type each way's name and yes or no, the ways separated by commas, then press Enter:\n",
 		d.caseID, key, r.Kind, r.Id, withIdentity(email, ctxOIDC(ctx)))
 	for {
 		line, err := d.readLine(ctx, prompt, false)
 		if err != nil {
-			return "", fmt.Errorf("the case could not be run: %w", err)
+			return nil, fmt.Errorf("the case could not be run: %w", err)
 		}
-		switch strings.ToLower(line) {
-		case OtherWorked, OtherRefused, OtherNone:
-			return strings.ToLower(line), nil
+		if ways, ok := parseOtherWays(strings.Split(line, ",")); ok {
+			return ways, nil
 		}
-		prompt = "membcons-conformance: type yes, no or none, or a line that starts with skip:\n"
+		prompt = "membcons-conformance: type yes, no or none, or each way's name and yes or no, separated by commas, or a line that starts with skip:\n"
 	}
 }
 
