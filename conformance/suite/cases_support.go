@@ -370,6 +370,35 @@ func (t *T) mayStayUnlinked(recipient string) bool {
 	return m != nil && m.GetOnForget().GetValue() == decode.OnForgetUnlink && t.Console.Given(recipient)
 }
 
+// leavesNoMarkOrNote says whether the connector closes a switch with neither a mark nor a note
+// of its own, which is where switch-off answers done: it asks for a person of its own, whose
+// switch it turns on and then off in the application. A mark, or a note beside a flag, holds
+// what a connector must find an account by after it loses its store, and who made it
+// (spec/obligations.md, "A switch entry"). A driver that cannot be asked leaves the answer no.
+func (t *T) leavesNoMarkOrNote(checker AccessChecker, key string, others []*v0_1.Entry) (bool, error) {
+	changer, ok := t.Driver.(DirectChanger)
+	if !ok {
+		return false, nil
+	}
+	r := t.recipient(decode.RecipientPerson)
+	on := t.record(r, 1, append([]*v0_1.Entry{onSwitch(key)}, others...)...)
+	rep, err := t.Apply(on)
+	if err != nil {
+		return false, err
+	}
+	if err := t.wantOutcome(rep, decode.OutcomeApplied, "the record that turns the switch "+key+" on for a new person"); err != nil {
+		return false, err
+	}
+	if err := checker.OpenAccess(t.dctx(r), r, on.Email, key); err != nil {
+		return false, t.fail(rep, "the driver could not open access for the person %s: %v", r.Id, err)
+	}
+	said, err := changer.SwitchOffDirectly(t.dctx(r), r, on.Email, key)
+	if err != nil {
+		return false, t.fail(rep, "the driver could not turn the switch %s off in the application for the person %s: %v", key, r.Id, err)
+	}
+	return said == SwitchedOff, nil
+}
+
 // noteGivenUnlinked says in the report that an operator's given account was left `unlinked`.
 func (t *T) noteGivenUnlinked() {
 	t.note("After the lost store the connector answered unlinked for a person whose account an operator gave (give-account), and left the account and what it holds as they were.")

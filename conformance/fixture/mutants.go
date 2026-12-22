@@ -1191,12 +1191,19 @@ func (l *linkedSince) has(connection string, r *v0_1.Recipient) bool {
 // recipient linked since the loss is found as before.
 type identityOnly struct {
 	applyloop.Application
+	// byNote is where the connector looks for its mark or note, by which it finds an account
+	// whatever the record holds; nil for a connector at fault that looks for neither.
+	byNote     *Application
 	since      *linkedSince
 	connection string
 }
 
 func (i identityOnly) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
-	if !holdsSomething(entries) && !i.since.has(i.connection, r) {
+	noted := false
+	if i.byNote != nil {
+		_, _, noted = i.byNote.linkedAndGiven(i.connection, r)
+	}
+	if !noted && !holdsSomething(entries) && !i.since.has(i.connection, r) {
 		return applyloop.LinkResult{Link: applyloop.Unlinked}, nil
 	}
 	res, err := i.Application.Link(ctx, r, id, entries)
@@ -1211,14 +1218,14 @@ func (i identityOnly) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.
 // every other.
 type linksLost struct {
 	applyloop.Application
-	others     bool
-	a          *Application
-	since      *linkedSince
-	connection string
+	others, readsNoNote bool
+	a                   *Application
+	since               *linkedSince
+	connection          string
 }
 
 func (l linksLost) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
-	if linked, given := l.a.linkedAndGiven(l.connection, r); linked && given != l.others && !l.since.has(l.connection, r) {
+	if linked, given, noted := l.a.linkedAndGiven(l.connection, r); linked && given != l.others && (l.readsNoNote || !noted) && !l.since.has(l.connection, r) {
 		return applyloop.LinkResult{Link: applyloop.Unlinked}, nil
 	}
 	res, err := l.Application.Link(ctx, r, id, entries)

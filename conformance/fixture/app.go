@@ -50,6 +50,8 @@ type Application struct {
 	// group's member depends on the membership: it does not work for any session while the
 	// switch is off, whatever the person signs in with.
 	gatesTheAct bool
+	// failsSecondWrite fails the second of the next two writes that set a flag and its note.
+	failsSecondWrite bool
 	// signInNeedsSeat makes the application refuse every way in to an account that does not hold
 	// the switch on.
 	signInNeedsSeat bool
@@ -161,9 +163,10 @@ type account struct {
 	holds           map[string]decode.Entry
 	// extra counts the things made again under a key, beyond the account itself.
 	extra map[string]int64
-	// flag holds, for each key, the flag that disables the account, and flagNote the connector's
-	// note that it set it.
-	flag, flagNote map[string]bool
+	// flag holds, for each key, the flag that disables the account, and flagNote the note the
+	// connector keeps beside a flag it set.
+	flag     map[string]bool
+	flagNote map[string]string
 	// access holds, for each key, the ways to act through it that the application has
 	// issued to the person.
 	access map[string]*access
@@ -368,7 +371,12 @@ func (a *Application) GiveAccount(connection string, r *v0_1.Recipient, email, k
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	k := accountKey(connection, r)
-	if a.accounts[k] != nil {
+	if acc := a.accounts[k]; acc != nil {
+		// The operator gives the same account to the same recipient again, as after a loss that
+		// took the link.
+		if acc.given && ((email != "" && acc.email == email) || (subject != "" && acc.sub == subject) || (email == "" && subject == "")) {
+			return true, nil
+		}
 		return false, errAccountExists
 	}
 	on := decode.Entry{Kind: decode.KindSwitch, Key: key, Granted: true}
@@ -819,27 +827,78 @@ func (a *Application) SignIn(id, key, secret string) (string, bool) {
 	return session, true
 }
 
-// linkedAndGiven says whether an account is linked to the recipient, and whether an operator
-// gave it.
-func (a *Application) linkedAndGiven(connection string, r *v0_1.Recipient) (linked, given bool) {
+// linkedAndGiven says whether an account is linked to the recipient, whether an operator gave
+// it, and whether it carries the connection's mark or note, by which a connector that lost its
+// store finds it.
+func (a *Application) linkedAndGiven(connection string, r *v0_1.Recipient) (linked, given, noted bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	acc := a.accounts[accountKey(connection, r)]
-	return acc != nil, acc != nil && acc.given
+	if acc == nil {
+		return false, false, false
+	}
+	noted, _ = acc.markedAs(connection, r)
+	return true, acc.given, noted
 }
 
 // flagged says whether a flag disables the account's way in under key.
 func (acc *account) flagged(key string) bool { return acc.flag[key] }
 
-// setFlag sets or takes off the flag that disables the account under key, and, with note, the
-// connector's note beside it that says it set the flag. The caller holds the lock.
-func (acc *account) setFlag(key string, on, note bool) {
+// foundSet ends a note beside a flag that was on already when the connector wrote it: the
+// connector did not set the flag, and coming back on leaves it.
+const foundSet = "found!"
+
+// closeByFlag sets the flag that disables the account under key, with the connector's note
+// beside it where one is given. The note holds what a mark holds, the connection, the
+// recipient and whether the connection made the account, and says whether the connector set
+// the flag or found it set. The two are two writes, and the note is written first, so that a
+// flag the connector set is never left without its note (spec/obligations.md, "A switch
+// entry"); flagFirst is the connector at fault that writes them the other way about. The
+// caller holds the lock.
+func (a *Application) closeByFlag(acc *account, key, note string, flagFirst bool) error {
 	if acc.flag == nil {
-		acc.flag, acc.flagNote = map[string]bool{}, map[string]bool{}
+		acc.flag, acc.flagNote = map[string]bool{}, map[string]string{}
 	}
-	acc.flag[key] = on
-	if note {
-		acc.flagNote[key] = true
+	writeNote := func() {
+		old := acc.flagNote[key]
+		switch {
+		case note == "":
+		case old == "" && acc.flag[key]:
+			acc.flagNote[key] = note + foundSet
+		case old == "":
+			acc.flagNote[key] = note
+		case !acc.flag[key]:
+			// An administrator took off a flag the connector had found set, and the connector
+			// sets it now.
+			acc.flagNote[key] = strings.TrimSuffix(old, foundSet)
+		}
+	}
+	writeFlag := func() { acc.flag[key] = true }
+	first, second := writeNote, writeFlag
+	if flagFirst {
+		first, second = writeFlag, writeNote
+	}
+	first()
+	if a.failsSecondWrite {
+		a.failsSecondWrite = false
+		return errRefused
+	}
+	second()
+	return nil
+}
+
+// openByFlag takes off, for the connection and the recipient, the flag that the connector set
+// under key, or, where the application has no place for a note, the flag whoever set it, and
+// then the note: the flag first, so that it is never left without it. A flag the connector
+// found set stays. The caller holds the lock.
+func (acc *account) openByFlag(key, connection string, r *v0_1.Recipient, bare bool) {
+	note := acc.flagNote[key]
+	ours := strings.HasPrefix(note, markPrefix(connection, r))
+	if bare || (ours && !strings.HasSuffix(note, foundSet)) {
+		delete(acc.flag, key)
+	}
+	if ours {
+		delete(acc.flagNote, key)
 	}
 }
 
@@ -851,8 +910,7 @@ func (a *Application) flagOff(connection string, r *v0_1.Recipient, email, key s
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.byEmailOrRecipient(connection, r, email).setFlag(key, true, false)
-	return nil
+	return a.closeByFlag(a.byEmailOrRecipient(connection, r, email), key, "", false)
 }
 
 // liftFlag takes off the flag that disables the account under key, as an administrator does,
@@ -864,7 +922,7 @@ func (a *Application) liftFlag(id, key string) bool {
 	if acc == nil || !acc.flagged(key) {
 		return false
 	}
-	acc.setFlag(key, false, false)
+	delete(acc.flag, key)
 	return true
 }
 
@@ -924,15 +982,20 @@ func (acc *account) lockPassword(key, connection string, r *v0_1.Recipient, with
 	if strings.HasPrefix(ac.secret, prefix) {
 		return
 	}
-	mark := prefix
-	if withMade {
-		if acc.noteMade() {
-			mark += markMade
-		} else {
-			mark += markOwn
-		}
+	ac.secret = acc.note(connection, r, withMade) + ac.secret
+}
+
+// note is what a mark, or a note beside a flag, holds: the connection, the recipient and, with
+// withMade, whether the connection made the account.
+func (acc *account) note(connection string, r *v0_1.Recipient, withMade bool) string {
+	note := markPrefix(connection, r)
+	if !withMade {
+		return note
 	}
-	ac.secret = mark + ac.secret
+	if acc.noteMade() {
+		return note + markMade
+	}
+	return note + markOwn
 }
 
 // noteMade says whether the connector's note says the connection made the account: the truth
@@ -970,11 +1033,18 @@ func unmarked(field, connection string, r *v0_1.Recipient) string {
 }
 
 // markedAs reads, from the application alone, the mark the connection put on the account for
-// the recipient: whether there is one, and whether it says the connection made the account.
+// the recipient, or its note beside a flag: whether there is one, and whether it says the connection made the account.
 func (acc *account) markedAs(connection string, r *v0_1.Recipient) (found, made bool) {
 	prefix := markPrefix(connection, r)
+	notes := make([]string, 0, len(acc.access)+len(acc.flagNote))
 	for _, ac := range acc.access {
-		if rest, ok := strings.CutPrefix(ac.secret, prefix); ok {
+		notes = append(notes, ac.secret)
+	}
+	for _, note := range acc.flagNote {
+		notes = append(notes, note)
+	}
+	for _, note := range notes {
+		if rest, ok := strings.CutPrefix(note, prefix); ok {
 			found = true
 			if strings.HasPrefix(rest, markMade) {
 				made = true
@@ -1107,7 +1177,7 @@ type connected struct {
 	locksAdministrators bool
 	// flags makes the connector close the ways in with the application's flag that disables the
 	// account, in place of a mark; bareFlags, where the application has no place for a note.
-	flags, bareFlags bool
+	flags, bareFlags, flagFirst bool
 	// endsNoWayIn says the connector's switch ends no way into an account when it goes off, as
 	// one does that ends a membership of a group, so that it goes off for an administrator's
 	// account as for any other.
@@ -1260,15 +1330,21 @@ func (c connected) Carry(_ context.Context, r *v0_1.Recipient, e decode.Entry) (
 			acc.liftMark(e.Key, c.connection, r)
 			// A flag with a note comes off where the note names the connector, and a bare flag
 			// whoever set it.
-			if c.flags && (c.bareFlags || acc.flagNote[e.Key]) {
-				acc.setFlag(e.Key, false, false)
+			if c.flags {
+				acc.openByFlag(e.Key, c.connection, r, c.bareFlags)
 			}
 		} else {
 			if !c.keepsSessions {
 				acc.endSessions(e.Key)
 			}
 			if c.flags {
-				acc.setFlag(e.Key, true, !c.bareFlags)
+				note := ""
+				if !c.bareFlags {
+					note = acc.note(c.connection, r, !c.marksWithoutMade)
+				}
+				if err := a.closeByFlag(acc, e.Key, note, c.flagFirst); err != nil {
+					return 0, err
+				}
 			}
 			if !c.keepsPassword {
 				acc.lockPassword(e.Key, c.connection, r, !c.marksWithoutMade)
@@ -1300,7 +1376,7 @@ func (c connected) Read(_ context.Context, r *v0_1.Recipient, keys []applyloop.K
 			switch ac := acc.access[k.Key]; {
 			case k.Kind != decode.KindSwitch || e.Granted || ac == nil:
 			case c.flags:
-				counts.Granted = !(acc.flagged(k.Key) && (c.bareFlags || acc.flagNote[k.Key]))
+				counts.Granted = !(acc.flagged(k.Key) && (c.bareFlags || strings.HasPrefix(acc.flagNote[k.Key], markPrefix(c.connection, r))))
 			case c.readsItsWays:
 				counts.Granted = !ac.closed(markPrefix(c.connection, r))
 			}
@@ -1437,7 +1513,9 @@ func (a *Application) forget(connection string, r *v0_1.Recipient, quirk string)
 		if quirk != quirkKeepsTheLocks {
 			for k := range acc.access {
 				acc.liftMark(k, connection, r)
-				acc.setFlag(k, false, false)
+				if acc.flag[k] || acc.flagNote[k] != "" {
+					acc.openByFlag(k, connection, r, acc.flagNote[k] == "")
+				}
 			}
 		}
 		acc.holds = map[string]decode.Entry{}

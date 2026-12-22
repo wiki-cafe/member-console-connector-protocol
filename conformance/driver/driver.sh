@@ -196,8 +196,9 @@ switch-off)
 	# none, when the switch is off. What the answer is depends on what the connector itself
 	# writes in the application (spec/obligations.md, "A switch entry"):
 	#   - any of the ways in closed with a mark in a secret's field, or with a flag that disables
-	#     the account and a note of its own that says whether the connector set the flag: only
-	#     what the mark or the note names
+	#     the account and a note of its own beside it that holds what a mark holds (the
+	#     connection, the recipient, whether the connection made the account) and says whether
+	#     the connector set the flag: only what the mark or the note names
 	#     counts, and an administrator's own lock or flag does not read as off. Print one line,
 	#     none, and change nothing; never write the mark or the note yourself;
 	#   - otherwise a flag, where the application has no place for such a note, or a seat, a role

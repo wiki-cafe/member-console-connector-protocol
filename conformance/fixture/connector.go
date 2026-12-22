@@ -141,7 +141,8 @@ type Options struct {
 	// connector marks the password besides.
 	SignInRequiresTheSeat bool
 	// ClosesByAFlagWithANote makes the connector close the ways in with a flag that disables the
-	// account and a note of its own that it set it, in place of the mark.
+	// account and a note of its own beside it, which holds what a mark holds and says whether the
+	// connector set the flag, in place of the mark.
 	ClosesByAFlagWithANote bool
 	// ClosesByABareFlag makes the connector close them with such a flag in an application that
 	// has no place for a note, so that the flag counts whoever set it.
@@ -221,6 +222,14 @@ type Options struct {
 
 // Faults are rules a connector under test is made to break.
 type Faults struct {
+	// WritesTheFlagBeforeItsNote, with ClosesByAFlagWithANote, sets the flag and then writes its
+	// note, so that a failure between the two leaves a flag the connector set with no note, which
+	// it takes for one it found set.
+	WritesTheFlagBeforeItsNote bool
+	// IgnoresTheMarkOnARecord, with LosesItsLinksWithItsStore, does not look for the account by
+	// its mark, or its note beside a flag, when it carries out a record after a lost store, and
+	// answers `unlinked` for an account that carries one.
+	IgnoresTheMarkOnARecord bool
 	// LosesALinkNoOperatorGave keeps the link of an account the connection made, or found by the
 	// identity, only in the store: after a lost store it finds no such account and answers
 	// `unlinked`.
@@ -1146,6 +1155,13 @@ func (c *Connector) GiveAccount(ctx context.Context, r *v0_1.Recipient, email, k
 	}
 	if !given {
 		return AccountRefused, nil
+	}
+	// An account given after a lost store is linked from then on.
+	c.mu.Lock()
+	since := c.since
+	c.mu.Unlock()
+	if since != nil {
+		since.note(c.ConnectionID(), r)
 	}
 	return AccountGiven, nil
 }
@@ -2092,6 +2108,7 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	marked := app.(connected)
 	marked.flags, marked.bareFlags = c.opts.ClosesByAFlagWithANote || c.opts.ClosesByABareFlag, c.opts.ClosesByABareFlag
 	marked.keepsPassword = marked.keepsPassword || marked.flags
+	marked.flagFirst = f.WritesTheFlagBeforeItsNote
 	marked.readsItsWays = !c.opts.SwitchEndsNoWayIn && !(f.KeepsAMarkerForASwitchThatIsOff || f.EndsOnlyThePasswordOfASwitchThatIsOff ||
 		f.EndsOnlyTheSessionsOfASwitchThatIsOff || f.KeepsTheLockOfASwitchThatIsOffInItsStore || f.KeepsACopyOfThePasswordInItsStore ||
 		f.ReplacesTheSecretOfASwitchThatGoesOff || f.KeepsTheFeedClientPasswordOfASwitchThatIsOff || f.LeavesOneNamedWayOpen ||
@@ -2173,13 +2190,13 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 		app = lenient{app}
 	}
 	if (c.opts.KeepsTheLinkOnlyInItsStore || (c.opts.KeepsItsNotesOnlyInItsStore && m.GetOnForget().GetValue() == decode.OnForgetUnlink) || c.opts.Faults.KeepsTheLockOfASwitchThatIsOffInItsStore) && lost {
-		app = identityOnly{Application: app, since: since, connection: connection}
+		app = identityOnly{Application: app, since: since, connection: connection, byNote: c.app}
 	}
 	if c.opts.LosesItsLinksWithItsStore && lost {
-		app = linksLost{Application: app, a: c.app, since: since, connection: connection}
+		app = linksLost{Application: app, a: c.app, since: since, connection: connection, readsNoNote: f.IgnoresTheMarkOnARecord}
 	}
 	if c.opts.Faults.LosesALinkNoOperatorGave && lost {
-		app = linksLost{Application: app, a: c.app, since: since, connection: connection, others: true}
+		app = linksLost{Application: app, a: c.app, since: since, connection: connection, others: true, readsNoNote: true}
 	}
 	if c.opts.Faults.SwitchesOffTheAccountItAnswersUnlinkedFor && lost {
 		app = unlinkingAndEnding{Application: identityOnly{Application: app, since: since, connection: connection}, a: c.app, since: since, connection: connection}

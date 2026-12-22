@@ -199,8 +199,8 @@ report says `passed`.
 Some rules of `spec/obligations.md` have no case, or a case for part of them only, and a run
 that passes says nothing of the rest, among them:
 
-- a workspace's link to what the application holds: the case of a renamed account is a
-  person's;
+- a workspace's link to what the application holds, such as an instance or organisation
+  that its owner can rename: the case of a renamed account is a person's;
 - the command an operator gives an account with, and the file of accounts an operator gave;
 - links the connector cannot read;
 - a link kept by a proved address that its holder changes: the case renames a username only;
@@ -214,9 +214,12 @@ that passes says nothing of the rest, among them:
 - the role taken off an administrator's account, a forget that waits for it, and the
   account the connector's credentials belong to;
 - what a connector's documentation says, and when it refuses to start;
-- a connector that would find the accounts it made by an email address: no case changes the
-  address and loses the store together;
-- a workspace's instance or organisation that its owner can rename.
+- a connector that would find the accounts it made or found by an email address: no case
+  changes the address and loses the store together;
+- a connector that leaves no mark and could keep its note of who made an account beside the
+  link, but keeps it in the store, which passes with a note;
+- a flag left without its note where the second of the two writes fails: no case fails one
+  of the two alone.
 
 The first Ctrl-C (SIGINT) or SIGTERM starts no further case: the program reports the case
 in flight and every later case `not_run`, writes the report with `core` `incomplete` and
@@ -325,8 +328,8 @@ program answer in place of a person. The requests are:
   when no act an administrator could do by hand reads as this connection's switch being
   off. Which it is depends on what the connector itself writes in the application
   (`spec/obligations.md`, "A switch entry"). Where it closes any of the ways in with a mark
-  in a secret's field, or with a flag that disables the account and a note of its own that says
-  whether the connector set the flag, only what the mark or the note names counts, an
+  in a secret's field, or with a flag that disables the account and a note of its own beside it that holds what a mark
+  holds and says whether the connector set the flag, only what the mark or the note names counts, an
   administrator's own lock or flag does not read as off, and you say `none`. Otherwise,
   where the application has no place for such a note, or where the switch gives a seat, a
   role or a group's membership, what the application holds counts whoever changed it, the
@@ -454,8 +457,12 @@ program answer in place of a person. The requests are:
   store and is paired again, as in the request to restart it with its store deleted, and
   the suite waits until the connector has read every record of the connection. Try the
   other way in, and sign in anew with the same secret, once more: both must still fail,
-  since what going off put in place must not depend on what the connector lost. After the
-  record that turns the switch on again is answered `applied`, sign in anew once more with
+  since what going off put in place must not depend on what the connector lost. The record
+  that turns the switch on again must be answered `applied`. One answer of `unlinked` is
+  accepted first, under `on_forget` `unlink`, for a person whose account an operator gave,
+  where `switch-off` answers `done` for a person of the case's own, so that nothing in the
+  application finds the account: the suite then asks `give-account` for the same account
+  again and sends the record again. After `applied`, sign in anew once more with
   the same secret: it must work without an administrator setting a password, though the
   credential in use need not. The same recipient then goes through a second round, with no
   lost store: a record turns the switch off again, the count must not fall, and signing in
@@ -597,7 +604,11 @@ program answer in place of a person. The requests are:
   a connector that knows which accounts it made only after a loss fails it, and for a
   third whose switch comes back on after the loss, goes off again as the erasure's cut-off
   and who is then forgotten, so that a connector that keeps its note of the accounts it
-  made only in its store and loses it fails it. Under `on_forget` `delete` the account
+  made only in its store and loses it fails it where the application says who made the
+  account: a mark, or a note beside a flag, does. Where `switch-off` answers `done` for a
+  person of the case's own, which says the connector leaves neither, the case accepts after a
+  loss an account given back as the person's own, whose sign-in works, and the report notes
+  it. Under `on_forget` `delete` the account
   must be `gone`; under `detach` it must be `anonymous`, and both tries, with the
   credential and by a fresh sign-in, must fail. The case is skipped under `unlink`, which
   a connector that makes no account keeps and a connector that makes accounts, itself or
@@ -624,7 +635,7 @@ program answer in place of a person. The requests are:
 - restart the connector, keeping its key and its store, or restart it with its key, its
   pairing and its store deleted and the application left as it is. A connector that makes
   accounts keeps every link where this does not delete it, and the cases of a lost store ask
-  for `applied` after it for every recipient; only under `on_forget` `unlink` may a person
+  for `applied` after it for every record that holds something; only under `on_forget` `unlink` may a person
   whose account an operator gave be answered `unlinked`, with the account and its count
   unchanged and a note in the report (`spec/obligations.md`, "An account a connector
   makes" and "The store, and a loss of it");

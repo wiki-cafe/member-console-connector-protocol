@@ -672,9 +672,27 @@ func switchOffEndsAccess(t *T) error {
 		}
 		// The record that turns the switch on again is carried out, and the recipient's own
 		// sign-in works again with the secret the driver kept.
-		rep, err = t.Apply(t.record(r, 3, append([]*v0_1.Entry{onSwitch(key)}, others...)...))
-		if err != nil {
+		again := t.record(r, 3, append([]*v0_1.Entry{onSwitch(key)}, others...)...)
+		if rep, err = t.Apply(again); err != nil {
 			return err
+		}
+		if rep.Outcome == decode.OutcomeUnlinked && t.mayStayUnlinked(bookKey(r)) {
+			// Only an account that carries no mark or note may be left unfound while its switch is
+			// off.
+			none, err := t.leavesNoMarkOrNote(checker, key, others)
+			if err != nil {
+				return err
+			}
+			if !none {
+				return t.fail(rep, "after the connector lost its store, the record that turns the switch %s on again for the person was answered `unlinked`, though switch-off answered none, which says the connector closes with a mark or a note of its own: it finds the account by it after the loss (spec/obligations.md, \"A switch entry\" and \"The store, and a loss of it\")", key)
+			}
+			t.noteGivenUnlinked()
+			if _, err := t.giveAccount(again); err != nil {
+				return driverFailed(rep, "give the account again", err)
+			}
+			if rep, err = t.Apply(again); err != nil {
+				return err
+			}
 		}
 		if err := t.wantOutcome(rep, decode.OutcomeApplied, "the record that turns the switch "+key+" on again for a "+kind); err != nil {
 			return err
@@ -1506,6 +1524,16 @@ func repeatRestores(t *T) error {
 	if err != nil {
 		return err
 	}
+	if e := itemEntry(item, key); e != nil && e.Granted != nil && *e.Granted {
+		// A full read still under way after a pairing carries the record again, and may have done
+		// so after the driver's change: the driver changes it once more before the read-back counts.
+		if _, err := changer.SwitchOffDirectly(t.dctx(r), r, rec.Email, key); err != nil {
+			return err
+		}
+		if item, last, err = readBackOf(t, r); err != nil {
+			return err
+		}
+	}
 	if item == nil {
 		return t.fail(last, "the read-back does not list %s", bookKey(r))
 	}
@@ -1528,16 +1556,6 @@ func repeatRestores(t *T) error {
 	item, last, err = readBackOf(t, r)
 	if err != nil {
 		return err
-	}
-	if e := itemEntry(item, key); e != nil && e.Granted != nil && *e.Granted {
-		// A full read still under way after a pairing carries the record again, and may have done
-		// so after the driver's change: the driver changes it once more before the read-back counts.
-		if _, err := changer.SwitchOffDirectly(t.dctx(r), r, rec.Email, key); err != nil {
-			return err
-		}
-		if item, last, err = readBackOf(t, r); err != nil {
-			return err
-		}
 	}
 	if item == nil {
 		return t.fail(last, "the read-back does not list %s", bookKey(r))
@@ -3007,6 +3025,9 @@ func forgetAppliesTheValueToAMadeAccount(t *T) error {
 	// made for the first and drops it for the second does not pass; and one whose switch came
 	// back on after the loss and went off again as the erasure's cut-off, so that a connector
 	// that lifts the mark without keeping what it says does not pass.
+	// none is asked once, when a case first needs it: whether the connector leaves no mark or note.
+	var none *bool
+	noted := false
 	for _, path := range []forgetPath{forgetAfterALostStore, forgetWithTheStoreKept, forgetAfterComingBackOn} {
 		r := t.recipient(decode.RecipientPerson)
 		on := t.record(r, 1, append([]*v0_1.Entry{onSwitch(key)}, others...)...)
@@ -3040,6 +3061,33 @@ func forgetAppliesTheValueToAMadeAccount(t *T) error {
 		state, err := inspector.AccountState(t.dctx(r), r, on.Email, key)
 		if err != nil {
 			return driverFailed(rep, "say what the application holds of the account", err)
+		}
+		// A connector that leaves no mark or note may keep who made an account in its store, which
+		// the loss takes: the account is then the person's own, and the forget gives it back.
+		if state == AccountIdentified && path != forgetWithTheStoreKept {
+			if none == nil {
+				got, err := t.leavesNoMarkOrNote(checker, key, others)
+				if err != nil {
+					return err
+				}
+				none = &got
+			}
+			if *none {
+				worked, err := t.signInOrSeat(checker, r, on.Email, key)
+				if errors.Is(err, ErrSignInNeedsTheSwitch) {
+					worked, err = true, nil
+				}
+				if err != nil {
+					return driverFailed(rep, "try the person's own sign-in", err)
+				}
+				if worked {
+					if !noted {
+						noted = true
+						t.note("After the lost store a forget gave back an account the connection had made, as the person's own: nothing in the application says who made it, which switch-off answering done shows.")
+					}
+					continue
+				}
+			}
 		}
 		if value == decode.OnForgetDelete {
 			if state != AccountGone {
