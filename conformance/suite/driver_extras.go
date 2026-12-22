@@ -296,8 +296,9 @@ type AccountMaker interface {
 // documentation may name no field the application holds the identity in as its holder cannot set
 // it, so that the connector would find no account made by hand, or when the manifest declares
 // `oidc_subject`: the suite prefers it where a Driver has it. MakeAccountOrNone does what
-// MakeAccount does and answers AccountMade, or AccountNone where the connector names no such field
-// and the driver made nothing; a case that needs an account found by the identity is then left out
+// MakeAccount does and answers AccountMade, or AccountNone where the connector names no such field,
+// or makes accounts and could not find one made so again after losing its store and so links
+// none, and the driver made nothing; a case that needs an account found by the identity is then left out
 // for that part, with a note, or skipped where nothing is left. email is empty where the manifest
 // does not declare `email`, and oidc is nil where it does not declare `oidc_subject`: the driver
 // binds the provider identity, as the application's administrator does, in the field the connector
@@ -458,7 +459,7 @@ func (d stdinDriver) MakeAccount(ctx context.Context, r *v0_1.Recipient, email, 
 func (d stdinDriver) MakeAccountOrNone(ctx context.Context, r *v0_1.Recipient, email, key string, oidc *v0_1.OidcSubject) (string, error) {
 	line, err := d.askLine(ctx, fmt.Sprintf("membcons-conformance: the case %s needs you to make, in the application, by hand as its administrator would and never through the connector, the account that the switch %s gates, for the %s %s%s, with the identity in the field the connector's documentation names as the one it finds it in, confirmed or marked confirmed by hand; no record has linked it\n"+
 		"(type a line that starts with skip if the application cannot be made to; the case then fails)\n"+
-		"and type none if the connector's documentation names no such field, or nothing when you have made it, then press Enter:\n",
+		"and type none if the connector's documentation names no such field, or the connector could not find the account again after losing its store and so links none, or nothing when you have made it, then press Enter:\n",
 		d.caseID, key, r.Kind, r.Id, withIdentity(email, oidc)))
 	if err != nil {
 		return "", couldNotRun(err)

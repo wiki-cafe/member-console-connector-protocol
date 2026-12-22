@@ -475,8 +475,8 @@ func (t *T) signInOrSeat(checker AccessChecker, r *v0_1.Recipient, email, key st
 // madeByHand asks the driver for the account of a person and notes that the email address
 // has one, so that the suite asks no second time. It returns errNoFieldByHand where the driver
 // answered none, which says the connector names no field the application holds the identity in as
-// its holder cannot set it, so that it would find no account made by hand; the caller leaves out
-// what needs one. oidc is the provider identity the record carries, nil where it carries none, and
+// its holder cannot set it, or makes accounts and could not find one made by hand again after
+// losing its store, so that it links none; the caller leaves out what needs one. oidc is the provider identity the record carries, nil where it carries none, and
 // a driver that offers only AccountMaker is asked with the email alone.
 func (t *T) madeByHand(maker AccountMaker, r *v0_1.Recipient, email, key string, oidc *v0_1.OidcSubject) error {
 	if m, ok := t.Driver.(AccountMakerOrNone); ok {
@@ -500,7 +500,7 @@ func (t *T) madeByHand(maker AccountMaker, r *v0_1.Recipient, email, key string,
 }
 
 // errNoFieldByHand is what madeByHand returns for an answer of none to make-account.
-var errNoFieldByHand = errors.New("the driver answered none to make-account, which says the connector names no field the application holds the identity in as its holder cannot set it, so that it finds no account made by hand")
+var errNoFieldByHand = errors.New("the driver answered none to make-account, which says either that the connector names no field the application holds the identity in as its holder cannot set it, or that it makes accounts and could not find one made by hand again after losing its store, so that it links no account made by hand")
 
 // withoutAccount notes that a person with the email address is to have no account, so that the
 // suite asks the driver for none before the person's first record.

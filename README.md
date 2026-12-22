@@ -219,7 +219,12 @@ that passes says nothing of the rest, among them:
 - a connector that leaves no mark and could keep its note of who made an account beside the
   link, but keeps it in the store, which passes with a note;
 - a flag left without its note where the second of the two writes fails: no case fails one
-  of the two alone.
+  of the two alone;
+- what a connector does to an account made by hand, where the driver answers `none` to
+  `make-account`: nothing shows that it links none, or that a forget leaves one alone;
+- a seat, a role or a group's membership that a forget ends after a lost store, and a
+  connector that looks for an account by the identity at a forget though it knows that its
+  store is whole.
 
 The first Ctrl-C (SIGINT) or SIGTERM starts no further case: the program reports the case
 in flight and every later case `not_run`, writes the report with `core` `incomplete` and
@@ -371,7 +376,9 @@ program answer in place of a person. The requests are:
   account that the first switch of the person kind gates, with no record having linked it.
   Put the address in the field the connector's documentation names as the one it finds the
   email in, the way the administrator does, confirmed or marked confirmed by hand, and say
-  `none` where the documentation names no such field. The suite then counts and opens access on the account, sends a record that holds only
+  `none` where the documentation names no such field, or where the connector makes accounts
+  and could not find an account made so again after losing its store, and so links none
+  (`spec/obligations.md`, "An account a connector makes"). The suite then counts and opens access on the account, sends a record that holds only
   that switch, off, twice, which links no account and is answered `unlinked` each time
   (`spec/obligations.md`, "Linking an account to a recipient"), tries access twice and
   counts again after each, and sends a record that turns the switch on, with the person's
@@ -683,7 +690,7 @@ verbs and their values are:
 | `refuse-entry` | `KEY` | make the connector's calls that change `KEY` fail, by something outside the connector: a setting, a permission or a trigger on a table of the application, never on one the connector made |
 | `allow-entries` | | end every refusal, and return once the application answers again |
 | `switch-off` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | turn the switch `KEY` off in the application, for the recipient; print the line `none`, and change nothing, when no act an administrator could do by hand reads as this connection's switch being off, and anything else, or nothing, when it is off |
-| `make-account` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | make, in the application, by hand as its administrator would and never through the connector, the account that the switch `KEY` gates, for the person whose email address is `EMAIL`, with the identity in the field the connector's documentation names as the one it finds it in (confirmed, or marked confirmed by hand), and the provider identity `ISSUER SUBJECT` bound where the manifest declares `oidc_subject`; no record has linked it; print nothing or `made`, or the line `none` where the connector names no such field |
+| `make-account` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | make, in the application, by hand as its administrator would and never through the connector, the account that the switch `KEY` gates, for the person whose email address is `EMAIL`, with the identity in the field the connector's documentation names as the one it finds it in (confirmed, or marked confirmed by hand), and the provider identity `ISSUER SUBJECT` bound where the manifest declares `oidc_subject`; no record has linked it; print nothing or `made`, or the line `none` where the connector names no such field, or links no account made so because it could not find it again after losing its store |
 | `give-account` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | give to the recipient `ID` the account that the switch `KEY` gates for the person whose email address is `EMAIL` (empty where the manifest does not declare `email`) and whose provider identity is `ISSUER SUBJECT` (given only where the manifest declares `oidc_subject`; where it declares no identity item, `EMAIL` is empty and there is no `ISSUER SUBJECT`, and the recipient `KIND ID` is given an account): the account the application already holds for the identity, or one you make as the administrator makes any account, given the way the connector's documentation says an operator gives an account (its configuration, then a restart where it says so); print `given`, or `refused` where the application holds no account to give and refuses a new one under the address of one it deleted |
 | `rename-account` | `KIND ID EMAIL KEY NAME [ISSUER SUBJECT]` | give the account `open-access` noted, found by the application's own identifier of it, the name `NAME` (its username or login name, lowercase letters and digits where the suite supplies it) as its holder renames it (you may write, as the administrator, what that act writes); print the name it had before, on one line, or `none`, changing nothing, where the holder cannot give it that name, as where only an administrator renames an account and a connector may keep its link by the name |
 | `claim-identity` | `KIND ID EMAIL KEY` | make, as the administrator makes any account, an account for the stranger `ID`, to whom the suite sends no record, with the switch `KEY` off, open access on it as `open-access` does, and then, signed in as that account and never as the administrator, set to `EMAIL`, a member's address, every field the holder can set without answering a message (a username, a display name, an address added without confirming it, a provider identity); print `claimed`, or `none` where the application has no such field, or where an account without the switch cannot sign in, so that its holder can set nothing |
@@ -707,10 +714,12 @@ record, that a record turning the switch on then links. Where the manifest decla
 `on_forget` `unlink`, it is asked as well before each other person's first record, whatever
 identity items the manifest declares, and a driver that does not answer it fails those
 cases. A driver that prints `none` says the connector's documentation names no field the
-application holds the identity in as its holder cannot set it, so that the connector finds no
-account made by hand: the case of a record that holds only a switch that is off, and the
+application holds the identity in as its holder cannot set it, or that the connector could not
+find such an account again after losing its store, so that the connector finds no account made
+by hand: the case of a record that holds only a switch that is off, and the
 second case of a forget, are then skipped; the case of nothing taken out for lack of a
-record leaves out its second person, with a note; and every other case that sends a person's
+record leaves out its second person, and the case of an identity that is not proved its
+second run, each with a note; and every other case that sends a person's
 first record under `on_forget` `unlink` asks `give-account` for the person instead, and runs.
 Output whose last line that is not empty is exactly `none` says none, however much else it
 holds, and any other output, nothing included, says the account is made. Where the manifest declares
@@ -740,8 +749,9 @@ naming the request. One that answers `none` to `replace-secret` has the second r
 last sign-in tried with the old secret, and the case about a repeat skipped. `lift-flag` is
 asked by the case about a repeat alone, in the off direction, after a new secret was refused
 while the read-back said off; a driver that does not know it, or answers `none`, has the case
-skipped there, naming the request. `make-admin` is asked by the case of an
-administrator's account alone, once for each kind of recipient for which the manifest
+skipped there, naming the request. That case may ask `switch-off`, `replace-secret` and
+`lift-flag` a second time for the same recipient, because a full read can carry a record
+out again in between. `make-admin` is asked by the case of an administrator's account alone, once for each kind of recipient for which the manifest
 declares a switch; a driver that does not answer it fails the case, naming the request, and
 one that answers `none` has the case left out for that kind, with a note in the report, or skipped
 where it answers `none` for every kind.

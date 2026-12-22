@@ -684,7 +684,7 @@ func switchOffEndsAccess(t *T) error {
 				return err
 			}
 			if !none {
-				return t.fail(rep, "after the connector lost its store, the record that turns the switch %s on again for the person was answered `unlinked`, though switch-off answered none, which says the connector closes with a mark or a note of its own: it finds the account by it after the loss (spec/obligations.md, \"A switch entry\" and \"The store, and a loss of it\")", key)
+				return t.fail(rep, "after the connector lost its store, the record that turns the switch %s on again for the person was answered `unlinked`, and the driver's switch-off did not answer done, so that the connector closes with a mark or a note of its own: it finds the account by it after the loss (spec/obligations.md, \"A switch entry\" and \"The store, and a loss of it\")", key)
 			}
 			t.noteGivenUnlinked()
 			if _, err := t.giveAccount(again); err != nil {
@@ -2167,9 +2167,9 @@ func nothingTakenOutForLackOfRecord(t *T) error {
 		bobOff = t.record(bob, 1, offSwitch(km.person))
 		if bobOff.Email != "" {
 			if err := t.madeByHand(maker, bob, bobOff.Email, km.person, bobOff.OidcSubject); errors.Is(err, errNoFieldByHand) {
-				// A connector that finds no account by an identity links none made by hand, so that
-				// the second person has nothing to leave alone.
-				t.note("The second person, whose account the driver makes by hand, was left out: the driver answered none to make-account, which says the connector names no field the application holds the email in as its holder cannot set it, so that it finds no account made by hand.")
+				// A connector that links no account made by hand has nothing to leave alone in the
+				// second person.
+				t.note("The second person, whose account the driver makes by hand, was left out: the driver answered none to make-account, which says either that the connector names no field the application holds the email in as its holder cannot set it, or that it makes accounts and could not find one made by hand again after losing its store, so that it links no account made by hand.")
 				bob = nil
 			} else if err != nil {
 				return fmt.Errorf("the driver could not make an account by hand for the person %s: %w", bob.Id, err)

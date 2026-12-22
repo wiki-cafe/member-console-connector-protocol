@@ -206,6 +206,8 @@ switch-off)
 	#     administrator's same act is this request, and the answer is not none.
 	# After none the case runs in the off direction: a record turns the switch off, replace-secret,
 	# below, opens a way in again as an administrator does, and the same record is sent again.
+	# The suite may ask this request again for the same recipient, where the read-back says on
+	# after it: a full read can carry the record out again in between.
 	not_written switch-off
 	;;
 
@@ -253,7 +255,9 @@ make-account)
 	# Print one line, made, or print nothing: the account is made, and so is it for any
 	# output whose last line that is not empty is not exactly none. Print none, and make nothing, when the
 	# connector's documentation names no such field, as for an application that holds the
-	# address only where its holder can set it: the connector then finds no account made by
+	# address only where its holder can set it, or when a connector that makes accounts
+	# could not find an account made so again after losing its store, and so links none
+	# (spec/obligations.md, "An account a connector makes"): the connector then finds no account made by
 	# hand, so that the suite leaves out what needs one, with a note in its report, or skips
 	# the case where nothing is left, and asks give-account, below, for each person whose
 	# first record turns a switch on under on_forget unlink.
@@ -279,7 +283,8 @@ give-account)
 	# application holds no account it can give for the identity and refuses a new one
 	# under it, as one does that keeps the address of an account it deleted; the suite
 	# accepts it for the recipient of a record that follows a forget of another recipient
-	# with the same identity, and fails any other case that gets it. Exit 3 when the
+	# with the same identity, and fails any other case that gets it. After a lost store the
+	# suite may ask again for an account it asked for before: give the same one. Exit 3 when the
 	# connector's documentation has no way to give an account to a recipient, which fails
 	# the case.
 	not_written give-account
@@ -406,7 +411,8 @@ replace-secret)
 	# more, after which the sign-in must fail and the read-back say off. Where the sign-in fails
 	# and the read-back says off, it turns the switch on: a new secret that works then was
 	# refused by something other than the secret, and the case is left out; one that still does
-	# not fails the case.
+	# not fails the case. It may ask this request, and lift-flag, a second time for the same
+	# recipient, with another new secret to keep.
 	# There none leaves the case out. Exit 3 when you cannot replace the secret, which fails the
 	# case; none is for an account that has no such act, not for one you cannot reach.
 	not_written replace-secret

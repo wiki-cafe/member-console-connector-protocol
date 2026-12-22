@@ -72,7 +72,7 @@ func unprovedIdentityLinksNothing(t *T) error {
 			continue
 		}
 		if round > 0 && errors.Is(err, errNoFieldByHand) {
-			t.note("The second run, with an account the driver makes by hand for the member, was left out: the driver answered none to make-account, which says the connector names no field the application holds the email in as its holder cannot set it, so that it finds no account made by hand.")
+			t.note("The second run, with an account the driver makes by hand for the member, was left out: the driver answered none to make-account, which says either that the connector names no field the application holds the email in as its holder cannot set it, or that it makes accounts and could not find one made by hand again after losing its store, so that it links no account made by hand.")
 			break
 		}
 		if round > 0 && errors.Is(err, ErrNotApplicable) {
