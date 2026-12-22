@@ -485,9 +485,9 @@ try-other-access)
 	# that turns it off and after the connector lost its store, where every way must say no,
 	# since a switch going off closes every way in the application offers (spec/obligations.md,
 	# "A switch entry"), a feed client's password included, and a connector names the ways in
-	# that it closes. It answers for the same ways, under the same names, every time. A driver
-	# that says none while the switch is on leaves the check out, so say none only where the
-	# application issues no such way in.
+	# that it closes. It answers for the same ways, under the same names, every time. An
+	# application that issues a key or a feed client's password has such a way in, and none
+	# there is a false answer.
 	not_written try-other-access
 	;;
 
