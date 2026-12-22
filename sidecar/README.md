@@ -225,16 +225,18 @@ then carries out the value and answers `forgotten`. For an administrator's accou
 the person's own, the code leaves anything the connection gave whose end would close a way
 in, such as a seat that sign-in requires, carries out the rest, and answers anything but
 `forgotten` until a person has taken the role off the account, ended that thing or deleted
-the account; it then ends what it left and answers `forgotten`. Until then the code keeps in
-its own store the link and the note of who made the account, and does not delete the link on
-the first `/forget`, so that the forget finds the account once the role is gone. The value
+the account; it then ends what it left and answers `forgotten`. Until then the code keeps
+the link and the note of who made the account, and does not delete the link on the first
+`/forget`, so that the forget finds the account once the role is gone. The value
 is still carried out on the recipient's other accounts (`spec/obligations.md`, "A forget,
 and what each side keeps", and "An administrator's account, and the connector's own"). After
-a lost store the code finds the recipient's accounts by the identifier a mark names
-(`spec/obligations.md`, "A switch entry") and carries the forget out on them. It answers
-`forgotten` for a recipient it finds in no link and no mark, as for one it never held,
-though an account it can no longer name stays in the application until someone deletes it
-there.
+a lost store, or where it cannot tell whether its store was lost, the code finds the
+recipient's accounts by the identifier that a mark, or its note beside a flag, names
+(`spec/obligations.md`, "A switch entry"), or by the identity in the records it has read,
+which it keeps from `/records`, because `/forget` carries none. It carries the forget out on
+them. It answers `forgotten` for a recipient for which it finds no account by any of these,
+as for one it never held, though an account it can no longer name stays in the application
+until someone deletes it there.
 
 <!-- example: forget-request -->
 ```json
@@ -325,8 +327,9 @@ specification rules about that link:
   "Linking an account to a recipient" and "The field an identity is found in"). Where the
   code cannot read its links, it answers `/records` with `failed`, never `unlinked`, and
   `/counts` and `/forget` with an HTTP 503.
-- It notes which accounts it made and which an operator gave it, where it keeps the link,
-  and a forget deletes or detaches only those, never an account with no note
+- It notes which accounts it made and which an operator gave it, where it keeps the link
+  or, where that place cannot hold the note, in its store, and a forget deletes or detaches
+  only those, never an account with no note
   (`spec/obligations.md`, "Linking an account to a recipient", and `spec/manifest.md`,
   "The forget").
 - It finds each thing it made, and that thing's holder, by the identifiers the console
@@ -343,18 +346,19 @@ specification rules about that link:
   own store alone, code that lost the store would make a second account for a person who
   had renamed the first, and a switch going off would leave the first open
   (`spec/obligations.md`, "An account a connector makes"). Code that makes accounts
-  keeps every other link there too, or in an operator's file that names the account, and
-  otherwise links no such account and answers `unlinked`.
-- Whatever the application has no place for, the code keeps in a store of its own, which
-  a lost store takes with it. The sidecar then reads every record of the connection
-  again and posts each to `/records`, where the code finds each account again and makes
-  nothing twice. A link the code kept only there ends with the loss, and a link kept in
-  a place the application offers survives it. For an account the code finds only by the
-  identity, a record of switches that are all off is then answered `unlinked` and the
-  code changes nothing of that account (`spec/obligations.md`, "Linking an account to a
-  recipient"); a record that holds something links the account again where the code
-  finds the account in an allowed field. Code that makes no account, after a loss while
-  a switch is on, does not link again an account it finds in no such field, whether an
+  links another account only where it can find that one again too, by either value in such
+  a place or by an operator's file that names the account, and otherwise answers
+  `unlinked`.
+- Whatever the application has no place for, the code keeps in a store of its own, which a
+  lost store takes with it. The sidecar then reads every record of the connection again and
+  posts each to `/records`, where the code finds each account again and makes nothing
+  twice. A link the code kept only there ends with the loss, and a link kept in a place the
+  application offers survives it. For an account the code finds only by the identity, a
+  record of switches that are all off is then answered `unlinked` and the code changes
+  nothing of that account (`spec/obligations.md`, "Linking an account to a recipient"); a
+  record that holds something links the account again where the code finds the account in
+  an allowed field. Code that makes no account does not link again, after a loss, an
+  account it finds neither by a mark or a note of its own nor in such a field, whether an
   operator gave it or the code had found it by the identity: it answers `unlinked`, the
   account keeps what it held until an operator gives it back to the recipient, a later
   forget finds nothing of it, and the code's documentation names this consequence
@@ -377,7 +381,7 @@ specification rules about that link:
   as an administrator's, and names the roles and groups it counts in its own documentation
   (`spec/obligations.md`, "An administrator's account, and the connector's own").
 - Until the code has carried out the value on an administrator's account, it keeps the link
-  and the note of who made the account in its own store, and the account stays linked to the
+  and the note of who made the account, and the account stays linked to the
   forgotten identifier: a record whose recipient's identity resolves to it, where the code
   finds it in an allowed field, is answered `linked_elsewhere`, and otherwise `unlinked`. A
   new recipient gets an account once the forget is answered, where the application allows
