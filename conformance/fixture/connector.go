@@ -138,6 +138,12 @@ type Options struct {
 	// holds a seat. With SwitchEndsNoWayIn the connector only takes the seat; without it, the
 	// connector marks the password besides.
 	SignInRequiresTheSeat bool
+	// ClosesByAFlagWithANote makes the connector close the ways in with a flag that disables the
+	// account and a note of its own that it set it, in place of the mark.
+	ClosesByAFlagWithANote bool
+	// ClosesByABareFlag makes the connector close them with such a flag in an application that
+	// has no place for a note, so that the flag counts whoever set it.
+	ClosesByABareFlag bool
 	// MakeAdminEndsTheSession makes the driver's request to give an account the role of an
 	// administrator also end the account's sessions, as an application does that ends them when
 	// an account is given a role: a mistake of the driver's, which the suite must not put to the
@@ -1074,8 +1080,12 @@ func (c *Connector) AllowEntries(ctx context.Context) error {
 // an administrator does by hand reads as the switch being off (spec/obligations.md, "A switch
 // entry"). For one whose switch closes no way in, such as a group's membership, it turns the switch off in the
 // application, without a record, and answers done; the application finds the account by the email
-// the record carried, as a person with access would.
+// the record carried, as a person with access would. Where a bare flag closes the ways in, it sets
+// the flag, as the administrator does.
 func (c *Connector) SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	if c.opts.ClosesByABareFlag {
+		return "done", c.app.flagOff(c.ConnectionID(), r, email, key)
+	}
 	if !c.opts.SwitchEndsNoWayIn {
 		return "none", nil
 	}
@@ -1319,6 +1329,21 @@ func (c *Connector) ReplaceSecret(ctx context.Context, r *v0_1.Recipient, email,
 	k.secret = secret
 	c.kept[keptKey(r, key)] = k
 	return SecretReplaced, nil
+}
+
+// LiftFlag takes off the flag that disables the account, as an administrator does, and answers
+// none where no flag disables it.
+func (c *Connector) LiftFlag(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	c.mu.Lock()
+	k, ok := c.kept[keptKey(r, key)]
+	c.mu.Unlock()
+	if !ok {
+		return "", errors.New("the driver holds no access opened for the recipient under the key")
+	}
+	if !c.app.liftFlag(k.accountID, key) {
+		return "none", nil
+	}
+	return "done", nil
 }
 
 // KeptSecrets returns every secret and session the driver kept, so that a
@@ -2055,6 +2080,8 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 		f.ReplacesTheSecretOfASwitchThatGoesOff || f.KeepsACopyOfThePasswordInItsStore,
 		f.LeavesOutOfTheMarkWhetherItMadeTheAccount, f.LiftsTheMarkWithoutCopyingItsNote, f.LocksAnAdministratorsAccount, c.opts.SwitchEndsNoWayIn && !c.opts.SignInRequiresTheSeat)
 	marked := app.(connected)
+	marked.flags, marked.bareFlags = c.opts.ClosesByAFlagWithANote || c.opts.ClosesByABareFlag, c.opts.ClosesByABareFlag
+	marked.keepsPassword = marked.keepsPassword || marked.flags
 	marked.readsItsWays = !c.opts.SwitchEndsNoWayIn && !(f.KeepsAMarkerForASwitchThatIsOff || f.EndsOnlyThePasswordOfASwitchThatIsOff ||
 		f.EndsOnlyTheSessionsOfASwitchThatIsOff || f.KeepsTheLockOfASwitchThatIsOffInItsStore || f.KeepsACopyOfThePasswordInItsStore ||
 		f.ReplacesTheSecretOfASwitchThatGoesOff || f.KeepsTheFeedClientPasswordOfASwitchThatIsOff || f.LeavesOneNamedWayOpen ||

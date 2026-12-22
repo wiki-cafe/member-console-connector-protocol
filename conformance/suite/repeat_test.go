@@ -128,7 +128,7 @@ func TestAMarkBesideASecondGateIsHeldToTheRepeat(t *testing.T) {
 	for _, tr := range []string{Push, Pull} {
 		t.Run(tr, func(t *testing.T) {
 			t.Parallel()
-			if res := runCaseWith(t, tr, repeatCase, fixture.Faults{}, nil, both); res.Outcome != Passed || !strings.Contains(res.Note, "ran in the off direction") {
+			if res := runCaseWith(t, tr, repeatCase, fixture.Faults{}, nil, both); res.Outcome != Passed || !strings.Contains(res.Note, "ran in the off direction") || !strings.Contains(res.Note, "judged by the read-back alone") {
 				t.Errorf("%s: %q: %s", res.Outcome, res.Note, res.Message)
 			}
 			if res := runCaseWith(t, tr, repeatCase, fixture.Faults{AnswersARepeatFromItsStore: true}, nil, both); res.Outcome != Failed {

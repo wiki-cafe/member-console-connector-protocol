@@ -1635,13 +1635,40 @@ func repeatRestoresOff(t *T, m *v0_1.Manifest, kind, key string) error {
 	if err != nil {
 		return err
 	}
+	// A flag that disables the account refuses every secret, so that a connector that closes a way
+	// in with one reads off after the replacement too: the driver takes the flag off, and the way
+	// in is open for the repeat to close. lift says what came of asking, where the case is left
+	// out all the same.
+	opened, lifted, lift := "replaced the account's own secret", false, ""
+	if !worked && !readOn {
+		lift = "the driver offers no lift-flag, which takes off a flag that disables the account"
+		if lifter, ok := t.Driver.(FlagLifter); ok {
+			answer, err := lifter.LiftFlag(t.dctx(r), r, on.Email, key)
+			switch {
+			case errors.Is(err, ErrNoFlagLift):
+			case err != nil:
+				return driverFailed(rep, "take off the flag that disables the account", err)
+			case answer != FlagLifted:
+				lift = "the driver answered none to lift-flag, which says no flag disables the account"
+			default:
+				lift, lifted = "the driver answered done to lift-flag and the sign-in still failed", true
+				opened = "replaced the account's own secret and lifted the flag that disables the account"
+				if worked, err = signsIn(rep); err != nil {
+					return err
+				}
+				if readOn, last, err = readsOn(); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	// Whether the way in the driver opened was open at all, which the report's note says.
-	opened := worked
+	open := worked
 	switch {
 	case worked && !readOn:
-		return t.fail(last, "the driver replaced the account's own secret while the switch %s was off for the %s %s, the new secret signs in, and the read-back says the switch is off: a switch reads off only while every way in the connector's documentation names is closed, read in the application and never from what the connector stored (spec/obligations.md, \"A switch entry\")", key, kind, r.Id)
+		return t.fail(last, "the driver %s while the switch %s was off for the %s %s, the new secret signs in, and the read-back says the switch is off: a switch reads off only while every way in the connector's documentation names is closed, read in the application and never from what the connector stored (spec/obligations.md, \"A switch entry\")", opened, key, kind, r.Id)
 	case !worked && !readOn:
-		// The read-back says off and the new secret is refused. A record that turns the switch on
+		// The read-back says off and the new secret is refused, a flag lifted where one was. A record that turns the switch on
 		// tells a secret the application never took from something else that refused it. A
 		// refused secret with the switch read on goes on to the repeat: the connector says a way
 		// in is open, which the secret is not the only thing to decide.
@@ -1656,7 +1683,7 @@ func repeatRestoresOff(t *T, m *v0_1.Manifest, kind, key string) error {
 			return err
 		}
 		if worked {
-			return fmt.Errorf("%w: the new secret replace-secret set did not sign in while the switch was off and does once it is on, so that something other than the secret refused it, and replacing the secret opens no way in for a repeat of the record to close", ErrNotApplicable)
+			return fmt.Errorf("%w: the new secret replace-secret set did not sign in while the switch was off and does once it is on, so that something other than the secret refused it, and replacing the secret opens no way in for a repeat of the record to close; %s", ErrNotApplicable, lift)
 		}
 		return t.fail(again, "the driver answered done to replace-secret for the %s %s, and the new secret signs in neither with the switch %s off nor once it is on: replace-secret must set the secret the way an administrator does and keep it for try-access, which is a mistake of the driver's", kind, r.Id, key)
 	}
@@ -1683,8 +1710,29 @@ func repeatRestoresOff(t *T, m *v0_1.Manifest, kind, key string) error {
 	if readOn {
 		return t.fail(last, "the read-back after the repeat of the record that turns the switch %s off says it is on, though the repeat was answered applied", key)
 	}
-	if !opened {
-		t.note("The case ran in the off direction: the driver answered none to switch-off and replaced the account's own secret while the switch was off. The new secret was refused though the switch read on, so the repeat was judged by the read-back alone.")
+	// A secret refused after the flag came off may also be one the application never took, which
+	// only the switch coming on tells from something else that refuses it.
+	if lifted && !open {
+		again, err := t.Apply(record(3, onSwitch(key)))
+		if err != nil {
+			return err
+		}
+		if err := t.wantOutcome(again, decode.OutcomeApplied, "the record that turns the switch "+key+" on again"); err != nil {
+			return err
+		}
+		if worked, err = signsIn(again); err != nil {
+			return err
+		}
+		if !worked {
+			return t.fail(again, "the driver answered done to replace-secret for the %s %s, and the new secret signs in neither with the flag of the switch %s lifted nor once it is on: replace-secret must set the secret the way an administrator does and keep it for try-access, which is a mistake of the driver's", kind, r.Id, key)
+		}
+	}
+	if !open {
+		t.note("The case ran in the off direction: the driver answered none to switch-off and %s while the switch was off. The new secret was refused though the switch read on, so the repeat was judged by the read-back alone.", opened)
+		return nil
+	}
+	if lifted {
+		t.note("The case ran in the off direction: the driver answered none to switch-off, replaced the account's own secret while the switch was off, and, the new secret refused and the switch read off, took off the flag that disables the account with lift-flag; the record that turns the switch off, sent again, closed that way in.")
 		return nil
 	}
 	t.note("The case ran in the off direction: the driver answered none to switch-off, replaced the account's own secret while the switch was off, and the record that turns it off, sent again, closed that way in.")

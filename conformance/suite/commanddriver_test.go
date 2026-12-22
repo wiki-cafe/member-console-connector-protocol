@@ -607,7 +607,28 @@ func TestADriverThatIsNotThereIsRefusedBeforeTheRun(t *testing.T) {
 	}
 }
 
-// The template is a driver that does nothing: each of its verbs but the optional try-sign-in
+// lift-flag reads done or none, and a program that does not know it leaves it out.
+func TestLiftFlagReadsDoneOrNoneAndOneThatIsUnknownIsLeftOut(t *testing.T) {
+	ctx := context.Background()
+	r := &v0_1.Recipient{Kind: "person", Id: "p"}
+	for _, tc := range []struct {
+		out, want string
+	}{{"done\n", FlagLifted}, {"none\n", FlagNone}, {"", ""}, {"hunter2\n", ""}} {
+		d, dir := recorded(t)
+		put(t, dir, "out", tc.out)
+		got, err := d.LiftFlag(ctx, r, "e", "k")
+		if got != tc.want || (err == nil) != (tc.want != "") || (err != nil && strings.Contains(err.Error(), "hunter2")) {
+			t.Errorf("%q: %q, %v", tc.out, got, err)
+		}
+	}
+	d, dir := recorded(t)
+	put(t, dir, "exit", "64")
+	if _, err := d.LiftFlag(ctx, r, "e", "k"); !errors.Is(err, ErrNoFlagLift) {
+		t.Errorf("a program that does not know lift-flag: %v", err)
+	}
+}
+
+// The template is a driver that does nothing: each of its verbs but the optional try-sign-in and lift-flag
 // says it is not written and exits 3, and a verb it does not know exits 64.
 func TestTheTemplateDriverExitsThreeForEveryVerbAndSixtyFourForOthers(t *testing.T) {
 	needSh(t)
@@ -658,6 +679,9 @@ func TestTheTemplateDriverExitsThreeForEveryVerbAndSixtyFourForOthers(t *testing
 	if code, _ := run("try-sign-in", "--", "person", "p1", "p1@example.invalid", "app_editing"); code != 64 {
 		t.Errorf("try-sign-in: exit %d, want 64", code)
 	}
+	if code, _ := run("lift-flag", "--", "person", "p1", "p1@example.invalid", "app_editing"); code != 64 {
+		t.Errorf("lift-flag: exit %d, want 64", code)
+	}
 	if code, out := run("no-such-verb"); code != 64 || !strings.Contains(out, "no-such-verb") {
 		t.Errorf("an unknown verb: exit %d, %q", code, out)
 	}
@@ -673,7 +697,7 @@ func TestTheTemplateNamesEveryVerbTheSuiteSends(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, verb := range []string{"restart", "lose-store", "give-code", "show-code", "refuse-entry", "allow-entries", "switch-off", "make-account", "give-account", "count-held", "open-access", "try-access", "try-sign-in", "try-other-access", "replace-secret", "make-admin", "claim-identity", "account-state", "rename-account"} {
+	for _, verb := range []string{"restart", "lose-store", "give-code", "show-code", "refuse-entry", "allow-entries", "switch-off", "make-account", "give-account", "count-held", "open-access", "try-access", "try-sign-in", "try-other-access", "replace-secret", "lift-flag", "make-admin", "claim-identity", "account-state", "rename-account"} {
 		if !strings.Contains(string(raw), "\n"+verb+")\n") {
 			t.Errorf("the template has no branch for %s", verb)
 		}
@@ -804,6 +828,10 @@ func TestEveryRequestAboutAPersonCarriesTheProviderIdentityAfterItsValues(t *tes
 			_, err := d.TrySignIn(ctx, r, "", "k")
 			return err
 		},
+		"lift-flag": func(ctx context.Context, d *commandDriver, r *v0_1.Recipient) error {
+			_, err := d.LiftFlag(ctx, r, "", "k")
+			return err
+		},
 		"try-other-access": func(ctx context.Context, d *commandDriver, r *v0_1.Recipient) error {
 			_, err := d.TryOtherAccess(ctx, r, "", "k")
 			return err
@@ -814,7 +842,7 @@ func TestEveryRequestAboutAPersonCarriesTheProviderIdentityAfterItsValues(t *tes
 		},
 	} {
 		t.Run(verb, func(t *testing.T) {
-			outputs := map[string]string{"count-held": "1\n", "try-sign-in": "yes\n", "try-access": "yes\n", "try-other-access": "none\n", "replace-secret": "none\n", "make-admin": "none\n", "account-state": "gone\n"}
+			outputs := map[string]string{"count-held": "1\n", "try-sign-in": "yes\n", "try-access": "yes\n", "try-other-access": "none\n", "replace-secret": "none\n", "lift-flag": "none\n", "make-admin": "none\n", "account-state": "gone\n"}
 			tail := map[string]string{"try-access": "arg=fresh\n"}[verb]
 			base := "arg=" + verb + "\narg=--\narg=person\narg=p\narg=\narg=k\n" + tail
 			d, dir := recorded(t)

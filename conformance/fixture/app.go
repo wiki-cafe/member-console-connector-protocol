@@ -159,6 +159,9 @@ type account struct {
 	holds           map[string]decode.Entry
 	// extra counts the things made again under a key, beyond the account itself.
 	extra map[string]int64
+	// flag holds, for each key, the flag that disables the account, and flagNote the connector's
+	// note that it set it.
+	flag, flagNote map[string]bool
 	// access holds, for each key, the ways to act through it that the application has
 	// issued to the person.
 	access map[string]*access
@@ -726,7 +729,7 @@ func (a *Application) ActWithOther(id, key, secret string) bool {
 		return false
 	}
 	ac := acc.access[key]
-	return ac.otherWorks && secret != "" && secret == ac.other && !a.unseated(acc, key)
+	return ac.otherWorks && secret != "" && secret == ac.other && !a.unseated(acc, key) && !acc.flagged(key)
 }
 
 // OpenReader issues, for the recipient's account, a reading application's password, a second
@@ -756,7 +759,7 @@ func (a *Application) ActWithReader(id, key, secret string) bool {
 		return false
 	}
 	ac := acc.access[key]
-	return ac.readerWorks && secret != "" && secret == ac.reader && !a.unseated(acc, key)
+	return ac.readerWorks && secret != "" && secret == ac.reader && !a.unseated(acc, key) && !acc.flagged(key)
 }
 
 // closed says whether the mark of the prefix is on the person's own secret and every other way
@@ -785,7 +788,7 @@ func (a *Application) Act(id, key, session string) bool {
 	if acc == nil || acc.access[key] == nil {
 		return false
 	}
-	if ((a.gatesTheAct || acc.gated) && !acc.holds[key].Granted) || a.unseated(acc, key) {
+	if ((a.gatesTheAct || acc.gated) && !acc.holds[key].Granted) || a.unseated(acc, key) || acc.flagged(key) {
 		return false
 	}
 	return acc.access[key].sessions[session]
@@ -806,12 +809,52 @@ func (a *Application) SignIn(id, key, secret string) (string, bool) {
 	if a.gate != nil && acc.link != "" && a.gate.shutLink(acc.link, key) {
 		return "", false
 	}
-	if secret == "" || secret != ac.secret || a.unseated(acc, key) {
+	if secret == "" || secret != ac.secret || a.unseated(acc, key) || acc.flagged(key) {
 		return "", false
 	}
 	session := token("session")
 	ac.sessions[session] = true
 	return session, true
+}
+
+// flagged says whether a flag disables the account's way in under key.
+func (acc *account) flagged(key string) bool { return acc.flag[key] }
+
+// setFlag sets or takes off the flag that disables the account under key, and, with note, the
+// connector's note beside it that says it set the flag. The caller holds the lock.
+func (acc *account) setFlag(key string, on, note bool) {
+	if acc.flag == nil {
+		acc.flag, acc.flagNote = map[string]bool{}, map[string]bool{}
+	}
+	acc.flag[key] = on
+	if note {
+		acc.flagNote[key] = true
+	}
+}
+
+// flagOff turns the switch off with the flag, as an administrator does where no note says who
+// set it.
+func (a *Application) flagOff(connection string, r *v0_1.Recipient, email, key string) error {
+	if err := a.SwitchOff(connection, r, email, key); err != nil {
+		return err
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.byEmailOrRecipient(connection, r, email).setFlag(key, true, false)
+	return nil
+}
+
+// liftFlag takes off the flag that disables the account under key, as an administrator does,
+// and says whether there was one.
+func (a *Application) liftFlag(id, key string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	acc := a.byID(id)
+	if acc == nil || !acc.flagged(key) {
+		return false
+	}
+	acc.setFlag(key, false, false)
+	return true
 }
 
 // unseated says whether the application refuses the account every way in under key because it
@@ -1051,6 +1094,9 @@ type connected struct {
 	// administrator's account too, where a correct connector leaves it as the application
 	// holds it.
 	locksAdministrators bool
+	// flags makes the connector close the ways in with the application's flag that disables the
+	// account, in place of a mark; bareFlags, where the application has no place for a note.
+	flags, bareFlags bool
 	// endsNoWayIn says the connector's switch ends no way into an account when it goes off, as
 	// one does that ends a membership of a group, so that it goes off for an administrator's
 	// account as for any other.
@@ -1201,9 +1247,17 @@ func (c connected) Carry(_ context.Context, r *v0_1.Recipient, e decode.Entry) (
 				}
 			}
 			acc.liftMark(e.Key, c.connection, r)
+			// A flag with a note comes off where the note names the connector, and a bare flag
+			// whoever set it.
+			if c.flags && (c.bareFlags || acc.flagNote[e.Key]) {
+				acc.setFlag(e.Key, false, false)
+			}
 		} else {
 			if !c.keepsSessions {
 				acc.endSessions(e.Key)
+			}
+			if c.flags {
+				acc.setFlag(e.Key, true, !c.bareFlags)
 			}
 			if !c.keepsPassword {
 				acc.lockPassword(e.Key, c.connection, r, !c.marksWithoutMade)
@@ -1232,7 +1286,11 @@ func (c connected) Read(_ context.Context, r *v0_1.Recipient, keys []applyloop.K
 			// administrator who sets a new password opens one, and the switch reads on until a
 			// record with the switch off closes it. An account that was issued no way in has none
 			// for the mark to close, and reads as the application holds it.
-			if ac := acc.access[k.Key]; c.readsItsWays && k.Kind == decode.KindSwitch && !e.Granted && ac != nil {
+			switch ac := acc.access[k.Key]; {
+			case k.Kind != decode.KindSwitch || e.Granted || ac == nil:
+			case c.flags:
+				counts.Granted = !(acc.flagged(k.Key) && (c.bareFlags || acc.flagNote[k.Key]))
+			case c.readsItsWays:
 				counts.Granted = !ac.closed(markPrefix(c.connection, r))
 			}
 		}
@@ -1368,6 +1426,7 @@ func (a *Application) forget(connection string, r *v0_1.Recipient, quirk string)
 		if quirk != quirkKeepsTheLocks {
 			for k := range acc.access {
 				acc.liftMark(k, connection, r)
+				acc.setFlag(k, false, false)
 			}
 		}
 		acc.holds = map[string]decode.Entry{}

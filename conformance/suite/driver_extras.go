@@ -199,6 +199,29 @@ const (
 	SecretNone     = "none"
 )
 
+// FlagLifter is what a Driver may offer beside SecretReplacer, where the connector closes a way
+// in with a flag that disables the account: the case about a repeat asks it in the off
+// direction alone, and only after a new secret was refused while the read-back said off, which
+// a flag does to any secret. A Driver that does not offer it has the case skipped there.
+type FlagLifter interface {
+	// LiftFlag takes off, as the application's administrator does, the flag that disables the
+	// account OpenAccess opened access on, while the switch under key is off for the recipient,
+	// and writes nothing else: no note of the connector's, no mark and no secret. It answers
+	// FlagLifted when it took the flag off, and FlagNone, having changed nothing, where no flag
+	// disables the account. A driver that leaves the request out returns ErrNoFlagLift. email is
+	// as for CountHeld.
+	LiftFlag(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error)
+}
+
+// The answers LiftFlag gives.
+const (
+	FlagLifted = "done"
+	FlagNone   = "none"
+)
+
+// ErrNoFlagLift is what LiftFlag returns for a driver that leaves the request out.
+var ErrNoFlagLift = errors.New("the driver offers no lift-flag")
+
 // AdminMaker is what a Driver offers when it can give the account of a recipient the role of an
 // administrator of the application, as an administrator of the application would by hand: the
 // specification holds a connector to leave an administrator's way in as the application holds it
@@ -493,6 +516,24 @@ func (d stdinDriver) ReplaceSecret(ctx context.Context, r *v0_1.Recipient, email
 		}
 		switch strings.ToLower(line) {
 		case SecretReplaced, SecretNone:
+			return strings.ToLower(line), nil
+		}
+		prompt = "membcons-conformance: type done or none, or a line that starts with skip:\n"
+	}
+}
+
+func (d stdinDriver) LiftFlag(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	prompt := fmt.Sprintf("membcons-conformance: the case %s needs you to take off, as the application's administrator does, the flag that disables the account you opened access on for the %s %s%s, whose switch %s is off, writing nothing else (no note of the connector's, no mark and no secret)\n"+
+		"(type a line that starts with skip if the application cannot be made to; the case then fails)\n"+
+		"and type done when you have taken it off, or none, changing nothing, if no flag disables the account, then press Enter:\n",
+		d.caseID, r.Kind, r.Id, withIdentity(email, ctxOIDC(ctx)), key)
+	for {
+		line, err := d.readLine(ctx, prompt, false)
+		if err != nil {
+			return "", fmt.Errorf("the case could not be run: %w", err)
+		}
+		switch strings.ToLower(line) {
+		case FlagLifted, FlagNone:
 			return strings.ToLower(line), nil
 		}
 		prompt = "membcons-conformance: type done or none, or a line that starts with skip:\n"

@@ -407,6 +407,20 @@ replace-secret)
 	not_written replace-secret
 	;;
 
+lift-flag)
+	# Optional. $1 to $4 are as for open-access; the switch $4 is off for the recipient. Take
+	# off, as the application's administrator does, the flag that disables the account
+	# open-access opened access on, found by the application's own identifier it kept, and
+	# write nothing else: no note of the connector's, no mark and no secret. Print one line,
+	# done, or none, changing nothing, where no flag disables the account. The case about a
+	# repeat asks it in the off direction, after you answered none to switch-off, where the
+	# secret replace-secret set is refused while the read-back says off, which a flag does to
+	# any secret; a connector that closes a way in with a flag and a note needs it, or the
+	# case is left out. As shipped the branch exits 64, which leaves the verb out: write it,
+	# and replace the exit, where the connector sets such a flag.
+	exit 64
+	;;
+
 make-admin)
 	# $1 to $4 are as for open-access; the switch $4 is on for the recipient, and open-access
 	# opened access on its account. Give that account the role or group of an administrator

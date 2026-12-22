@@ -536,6 +536,7 @@ var (
 	replaceSecret = regexp.MustCompile(`^replace, in the application, for the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))?, whose switch (\S+) is off`)
 	claimId       = regexp.MustCompile(`^make an account for the stranger (\S+) (\S+) in the application, .* with the switch (\S+) off, .* to the address (\S+) every field`)
 	renameAcc     = regexp.MustCompile(`^rename the account you opened access on for the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))? under the key (\S+) to the name ([^\s,]+),`)
+	liftFlag      = regexp.MustCompile(`^take off, as the application's administrator does, the flag that disables the account you opened access on for the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))?, whose switch (\S+) is off`)
 	makeAdmin     = regexp.MustCompile(`^give the account you opened access on for the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))? under the key (\S+),`)
 	trySignIn     = regexp.MustCompile(`^sign in anew to the account you opened access on for the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))? under the key (\S+),`)
 	acctState     = regexp.MustCompile(`^say what the application holds of the account you opened access on for the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))? under the key (\S+),`)
@@ -619,6 +620,9 @@ func author(t *testing.T, conn *fixture.Connector, stderr io.Reader, stdin io.Wr
 			case strings.HasPrefix(what, "replace, in the application"):
 				m := replaceSecret.FindStringSubmatch(what)
 				answer, derr = conn.ReplaceSecret(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3], m[4])
+			case strings.HasPrefix(what, "take off, as the application's administrator does"):
+				m := liftFlag.FindStringSubmatch(what)
+				answer, derr = conn.LiftFlag(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3], m[4])
 			case strings.HasPrefix(what, "give the account you opened access on"):
 				m := makeAdmin.FindStringSubmatch(what)
 				answer, derr = conn.MakeAdmin(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3], m[4])
@@ -860,6 +864,8 @@ func TestEveryPromptTheAuthorIsShownMatchesWhatTheTestAnswers(t *testing.T) {
 			func(d suite.Driver) { _ = d.(suite.AccessChecker).OpenAccess(ctx, person, email, key) }},
 		{"replace-secret", "replace, in the application", replaceSecret, func(m []string) got { return got{m[1], m[2], m[3], m[4]} },
 			func(d suite.Driver) { _, _ = d.(suite.SecretReplacer).ReplaceSecret(ctx, person, email, key) }},
+		{"lift-flag", "take off, as the application's administrator does", liftFlag, func(m []string) got { return got{m[1], m[2], m[3], m[4]} },
+			func(d suite.Driver) { _, _ = d.(suite.FlagLifter).LiftFlag(ctx, person, email, key) }},
 		{"make-admin", "give the account you opened access on", makeAdmin, func(m []string) got { return got{m[1], m[2], m[3], m[4]} },
 			func(d suite.Driver) { _, _ = d.(suite.AdminMaker).MakeAdmin(ctx, person, email, key) }},
 		{"rename-account", "rename the account", renameAcc, func(m []string) got { return got{m[1], m[2], m[3], m[4]} },
@@ -929,6 +935,7 @@ func TestEveryPromptTheAuthorIsShownMatchesWhatTheTestAnswers(t *testing.T) {
 			"count-held":       {countHeld, func(d suite.Driver) { _, _ = d.(suite.HeldCounter).CountHeld(withOIDC, person, "", key) }},
 			"open-access":      {openAcc, func(d suite.Driver) { _ = d.(suite.AccessChecker).OpenAccess(withOIDC, person, "", key) }},
 			"replace-secret":   {replaceSecret, func(d suite.Driver) { _, _ = d.(suite.SecretReplacer).ReplaceSecret(withOIDC, person, "", key) }},
+			"lift-flag":        {liftFlag, func(d suite.Driver) { _, _ = d.(suite.FlagLifter).LiftFlag(withOIDC, person, "", key) }},
 			"make-admin":       {makeAdmin, func(d suite.Driver) { _, _ = d.(suite.AdminMaker).MakeAdmin(withOIDC, person, "", key) }},
 			"account-state":    {acctState, func(d suite.Driver) { _, _ = d.(suite.AccountInspector).AccountState(withOIDC, person, "", key) }},
 			"try-sign-in":      {trySignIn, func(d suite.Driver) { _, _ = d.(suite.SignInChecker).TrySignIn(withOIDC, person, "", key) }},

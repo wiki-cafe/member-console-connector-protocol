@@ -206,8 +206,9 @@ that passes says nothing of the rest, among them:
 - a link kept by a proved address that its holder changes: the case renames a username only;
 - a switch read off while a second way in is open: the off direction of the case about a
   repeat opens the account's own secret and no other way;
-- a repeat answered from the store by a connector with a flag and a note of its own: the flag
-  refuses the new secret and the switch reads off, so that the case is skipped;
+- a repeat answered from the store by a connector with a flag and a note of its own, where
+  the driver leaves `lift-flag` out or answers `none` to it: the flag refuses the new secret
+  and the switch reads off, so that the case is skipped;
 - an administrator's own lock, which stays when the switch comes back on, and the note a
   connector writes beside a flag;
 - the role taken off an administrator's account, a forget that waits for it, and the
@@ -229,7 +230,8 @@ answered `none` to `replace-secret`, the try of the other way in after it answer
 `try-other-access`, and the case of an administrator's account for a kind after `make-admin`
 answered `none` for it. It also says which direction the case about a repeat ran and, in the
 off direction, that the repeat was judged by the read-back alone where the new secret was
-refused though the switch read on; lists the other ways in the access case tried, or says
+refused though the switch read on, and that the flag was lifted where `lift-flag` did so;
+lists the other ways in the access case tried, or says
 that one was tried which the driver did not name; and says where a connector answered
 `unlinked` after a lost store while the member was still let in. The note changes neither the case's outcome nor
 `core`. The report
@@ -330,10 +332,19 @@ program answer in place of a person. The requests are:
   replace the account's own secret, after which a new secret that signs in must go with a
   read-back that says the switch is on, and sends the same record again under the same message
   identifier, after which the sign-in must fail and the read-back say off. Where the new
-  secret does not sign in and the read-back says off, the case turns the switch on: a
-  secret that works then was refused by something other than the secret, and the case is
+  secret does not sign in and the read-back says off, the case asks `lift-flag`, below, and
+  after `done` goes on as before: a sign-in that works must go with a read-back that says on,
+  then the same record again; a new secret still refused after `done`, with the read-back on,
+  is tried once more at the end with the switch on, and one refused there too fails the case,
+  naming the driver. Where the new secret still does not sign in and the read-back says off,
+  the case turns the switch on: a secret that works then was refused by something other than the secret, and the case is
   skipped; one that does not fails it, naming the driver. It is skipped too when you say
   `none` to the replacement;
+- take off, as the application's administrator does, the flag that disables the account,
+  writing nothing else, and say `done`, or `none` where no flag disables it: the case about a
+  repeat asks it in the off direction, where the new secret is refused while the read-back
+  says off, which a flag does to any secret. A driver that leaves it out has the case skipped
+  there;
 - rename the account you opened access on for a person to a name the suite supplies, as its
   holder renames it (you may write, as the administrator, what that act writes), and type the
   name it had before, or `none`, changing nothing, where the holder cannot give it that name,
@@ -656,6 +667,7 @@ verbs and their values are:
 | `open-access` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | while the switch `KEY` is on for the recipient, open the account's own sign-in the way the connector's documentation says the person gets it (where that is the administrator setting the first password, set it as the administrator does), and keep the secret and a credential in use |
 | `try-other-access` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | try the act `KEY` allows with each other way in `open-access` kept, a feed client's password, an application password or a key, which is neither the account's own sign-in nor a session; print one line for each with its name and `yes` or `no`, or a lone `yes` or `no` for one way with no name, or `none` when the application issues no such way in |
 | `replace-secret` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | while the switch `KEY` is off for the recipient, replace the account's own secret that `open-access` opened, as the application's administrator or the person replaces it (a new password, or the account bound to another identity at your provider), write what that act writes and nothing else, and keep the new secret as the account's own in place of the old one; print `done`, or `none` when no act of the administrator or the person gives the account a secret the application then accepts at sign-in |
+| `lift-flag` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | optional: while the switch `KEY` is off for the recipient, take off, as the administrator does, the flag that disables the account `open-access` noted, and write nothing else; print `done`, or `none`, changing nothing, where no flag disables it |
 | `make-admin` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | while the switch `KEY` is on for the recipient, give the account `open-access` opened the role or group of an administrator of the application, the kind that can change the connector's own credentials or the application's permission settings beyond what the holder's own workspaces hold, the way an administrator of the application gives it by hand; end no sign-in, session, token, key or application password of the account; print `made`, or `none` when the application has no such role or the recipient's account cannot hold it |
 | `account-state` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | print `gone`, `identified` or `anonymous` for the account `open-access` noted, found by the application's own identifier of it and not by `EMAIL` |
 | `try-access` | `KIND ID EMAIL KEY MODE [ISSUER SUBJECT]` | try the act `KEY` allows, with the kept credential (`MODE` `kept`) or by signing in anew with the kept secret (`fresh`); print `yes` or `no` |
@@ -701,7 +713,10 @@ case skipped. `try-other-access` is asked by the access case, and `replace-secre
 second round and by the case about a repeat when `switch-off` answered `none`; a driver
 that does not answer them fails the case,
 naming the request. One that answers `none` to `replace-secret` has the second round's
-last sign-in tried with the old secret, and the case about a repeat skipped. `make-admin` is asked by the case of an
+last sign-in tried with the old secret, and the case about a repeat skipped. `lift-flag` is
+asked by the case about a repeat alone, in the off direction, after a new secret was refused
+while the read-back said off; a driver that does not know it, or answers `none`, has the case
+skipped there, naming the request. `make-admin` is asked by the case of an
 administrator's account alone, once for each kind of recipient for which the manifest
 declares a switch; a driver that does not answer it fails the case, naming the request, and
 one that answers `none` has the case left out for that kind, with a note in the report, or skipped
@@ -780,14 +795,14 @@ The program's exit status says what happened:
 | 0 | done |
 | 3 | the program cannot do what was asked: the case fails and says so |
 | 4 | `give-code` only: the connector refused the code before it made any call |
-| 64 | the program does not know the verb: the case fails and names it, except for `try-sign-in`, which it leaves out, and the suite then asks `try-access` with a fresh sign-in |
+| 64 | the program does not know the verb: the case fails and names it, except for `try-sign-in`, which it leaves out, and the suite then asks `try-access` with a fresh sign-in, and for `lift-flag`, which has the case about a repeat skipped where it asks |
 
 Any other status, output that is not what the verb needs, and a request that takes longer
 than `--driver-timeout` (five minutes by default) fail the case. A request that times out
 kills the program and not what the program started, so a command it ran may still finish
 after the case has failed. Only `show-code`, `switch-off`, `count-held`, `try-access`, `try-sign-in`,
-`try-other-access`, `replace-secret`, `make-admin`, `claim-identity`, `make-account`, `give-account`,
-`account-state` and `rename-account` need standard output, and it is read for those thirteen
+`try-other-access`, `replace-secret`, `lift-flag`, `make-admin`, `claim-identity`, `make-account`, `give-account`,
+`account-state` and `rename-account` need standard output, and it is read for those fourteen
 alone, `make-account` and `switch-off` possibly empty. What the program wrote on standard error, the last two
 kilobytes of it, is part of the failure, with every code the suite gave it left out. A
 program that starts the connector must leave it detached, with its output in a file: a
