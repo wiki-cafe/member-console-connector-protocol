@@ -245,7 +245,7 @@ the commit, as the first twelve digits of its hash, in the program's version. `g
 protocol version the connector's manifest announced; the protocol carries no version of
 the connector's own software, so the report names none.
 
-A run takes 18 to 33 minutes on each transport in the runs measured so far, because cases
+A run takes 18 to 39 minutes on each transport in the runs measured so far, because cases
 wait out the delays the specification sets, up to five minutes each. Without `--report`,
 the program prints the report only when the run ends. What it writes on standard error
 while it runs is what it asks of the author, so a run that prints nothing is not stuck.
