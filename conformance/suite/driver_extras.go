@@ -45,8 +45,11 @@ type DirectChanger interface {
 	// recipient, the way a person with access to the application would, and answers
 	// SwitchedOff. It answers SwitchOffNone, having changed nothing, where no act an
 	// administrator could do by hand reads as this connection's switch being off, as where the
-	// connector locks by its own mark in the password's field: the case about a repeat then
-	// runs in the off direction. email is the email address the record for the recipient
+	// connector closes any of the ways in with its own mark in a secret's field, or with a flag
+	// that disables the account and a note of its own that says whether it set the flag: the
+	// case about a repeat then runs in the off direction. Where the application has no place
+	// for such a note, or the switch gives a seat, a role or a group's membership, the
+	// administrator's same act turns the switch off. email is the email address the record for the recipient
 	// carried, empty when it carried none: a person with access finds the account in the
 	// application by it, and not through anything the connector keeps.
 	SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error)
@@ -356,7 +359,7 @@ func (d stdinDriver) AllowEntries(ctx context.Context) error {
 func (d stdinDriver) SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
 	line, err := d.askLine(ctx, fmt.Sprintf("membcons-conformance: the case %s needs you to turn the switch %s off in the application, without a record, for the %s %s%s\n"+
 		"(type a line that starts with skip if the application cannot be made to; the case then fails)\n"+
-		"and type none if no act an administrator could do by hand reads as this connection's switch being off, or nothing when you have turned it off, then press Enter:\n",
+		"and type none if no act an administrator could do by hand reads as this connection's switch being off, as where the connector closes any of the ways in with its own mark, or with a flag and a note of its own (a seat, a role or a group's membership that the switch gives, or a flag with no place for a note, you turn off as the administrator does), or nothing when you have turned it off, then press Enter:\n",
 		d.caseID, key, r.Kind, r.Id, withIdentity(email, ctxOIDC(ctx))))
 	if err != nil {
 		return "", couldNotRun(err)

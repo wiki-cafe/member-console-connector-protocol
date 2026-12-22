@@ -190,12 +190,18 @@ switch-off)
 	# application holds it off, and a read-back that reports the connector's own marker
 	# would pass the case without testing it. Find the account in the application by the
 	# email address, and not through a table the connector keeps. Print nothing, or anything but
-	# none, when the switch is off. Print one line, none, and change nothing, when no act an
-	# administrator could do by hand reads as this connection's switch being off, as for a
-	# connector that locks by its own mark in the password's field and reads the switch off only
-	# while the mark is there, which no administrator writes and you never write either. The case
-	# then runs in the off direction: a record turns the switch off, replace-secret, below, opens
-	# the way in again as an administrator does, and the same record is sent again.
+	# none, when the switch is off. What the answer is depends on what the connector itself
+	# writes in the application (spec/obligations.md, "A switch entry"):
+	#   - any of the ways in closed with a mark in a secret's field, or with a flag that disables
+	#     the account and a note of its own that says whether the connector set the flag: only
+	#     what the mark or the note names
+	#     counts, and an administrator's own lock or flag does not read as off. Print one line,
+	#     none, and change nothing; never write the mark or the note yourself;
+	#   - otherwise a flag, where the application has no place for such a note, or a seat, a role
+	#     or a group's membership that the switch gives: it counts whoever changed it, so the
+	#     administrator's same act is this request, and the answer is not none.
+	# After none the case runs in the off direction: a record turns the switch off, replace-secret,
+	# below, opens a way in again as an administrator does, and the same record is sent again.
 	not_written switch-off
 	;;
 

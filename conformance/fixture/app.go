@@ -756,6 +756,14 @@ func (a *Application) ActWithReader(id, key, secret string) bool {
 	return ac.readerWorks && secret != "" && secret == ac.reader
 }
 
+// closed says whether the mark of the prefix is on the person's own secret and every other way
+// in is closed: the feed client's password, by that mark or ended, and the reading
+// application's password.
+func (ac *access) closed(prefix string) bool {
+	feed := ac.other == "" || !ac.otherWorks || strings.HasPrefix(ac.other, prefix)
+	return strings.HasPrefix(ac.secret, prefix) && feed && !ac.readerWorks
+}
+
 // keepOtherWay lets a feed client's password work through the key again: what a connector
 // does that ends the sign-in and the sessions of a switch that goes off and not this way in.
 func (acc *account) keepOtherWay(key string, works bool) {
@@ -1004,8 +1012,11 @@ func (a *Application) noteLost(connection string) {
 }
 
 type connected struct {
-	a                            *Application
-	connection                   string
+	a          *Application
+	connection string
+	// readsItsWays reads a switch from what closes its ways in. A connector with a fault that
+	// leaves a way open, or with a switch that closes none, reads the entry it keeps.
+	readsItsWays                 bool
 	keepsSessions, keepsPassword bool
 	// replacesSecret replaces the person's own secret when a switch goes off, as a connector
 	// does that ends a sign-in by setting a random password, so that coming back on cannot
@@ -1195,6 +1206,14 @@ func (c connected) Read(_ context.Context, r *v0_1.Recipient, keys []applyloop.K
 		if acc != nil {
 			e := acc.holds[k.Key]
 			counts.Granted, counts.Limit = e.Granted, e.Limit
+			// A switch that closes ways in reads off only while the mark it closes them with is
+			// there and every way in is closed (spec/obligations.md, "A switch entry"): an
+			// administrator who sets a new password opens one, and the switch reads on until a
+			// record with the switch off closes it. An account that was issued no way in has none
+			// for the mark to close, and reads as the application holds it.
+			if ac := acc.access[k.Key]; c.readsItsWays && k.Kind == decode.KindSwitch && !e.Granted && ac != nil {
+				counts.Granted = !ac.closed(markPrefix(c.connection, r))
+			}
 		}
 		out = append(out, counts)
 	}

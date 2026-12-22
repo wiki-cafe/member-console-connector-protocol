@@ -1401,10 +1401,8 @@ func (h heldAlone) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry)
 }
 
 // byMarks is an application whose connector locks the feed client's password by its own mark in
-// the field, as it locks the person's password, and reads a switch off only while its mark is on
-// the person's password and every way in is closed: an administrator who sets a new password
-// opens a way in, the switch reads on, and a record with the switch off puts the mark back. With
-// oneIsEnough it reads off while either password is marked.
+// the field, as it locks the person's password. With oneIsEnough it reads a switch off while
+// either password is marked, where a correct connector reads it on as soon as one is open.
 type byMarks struct {
 	applyloop.Application
 	a           *Application
@@ -1434,7 +1432,7 @@ func (m byMarks) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (
 
 func (m byMarks) Read(ctx context.Context, r *v0_1.Recipient, keys []applyloop.KeyRef) ([]applyloop.EntryCounts, error) {
 	counts, err := m.Application.Read(ctx, r, keys)
-	if err != nil {
+	if err != nil || !m.oneIsEnough {
 		return counts, err
 	}
 	m.a.mu.Lock()
@@ -1446,15 +1444,9 @@ func (m byMarks) Read(ctx context.Context, r *v0_1.Recipient, keys []applyloop.K
 	prefix := markPrefix(m.connection, r)
 	for i := range counts {
 		ac := acc.access[counts[i].Key]
-		if counts[i].Kind != decode.KindSwitch || counts[i].Granted || ac == nil {
-			continue
+		if counts[i].Kind == decode.KindSwitch && ac != nil && !acc.holds[counts[i].Key].Granted {
+			counts[i].Granted = !strings.HasPrefix(ac.secret, prefix) && !strings.HasPrefix(ac.other, prefix)
 		}
-		password, feed := strings.HasPrefix(ac.secret, prefix), strings.HasPrefix(ac.other, prefix)
-		closed := password && (feed || ac.other == "" || !ac.otherWorks) && !ac.readerWorks
-		if m.oneIsEnough {
-			closed = password || feed
-		}
-		counts[i].Granted = !closed
 	}
 	return counts, nil
 }

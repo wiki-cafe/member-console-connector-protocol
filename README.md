@@ -296,8 +296,14 @@ program answer in place of a person. The requests are:
   a setting of the application;
 - turn a switch off in the application, without a record, for a recipient, or say `none`
   when no act an administrator could do by hand reads as this connection's switch being
-  off, as for a connector that locks by its own mark in the password's field and reads the
-  switch off only while the mark is there. The case about a repeat then runs in the off
+  off. Which it is depends on what the connector itself writes in the application
+  (`spec/obligations.md`, "A switch entry"). Where it closes any of the ways in with a mark
+  in a secret's field, or with a flag that disables the account and a note of its own that says
+  whether the connector set the flag, only what the mark or the note names counts, an
+  administrator's own lock or flag does not read as off, and you say `none`. Otherwise,
+  where the application has no place for such a note, or where the switch gives a seat, a
+  role or a group's membership, what the application holds counts whoever changed it, the
+  administrator's same act is this request, and the answer is not `none`. After `none` the case about a repeat runs in the off
   direction, on a new recipient with the kind's other switches on: it opens access, sends a
   record that turns the switch off, after which a fresh sign-in must fail, asks you to
   replace the account's own secret, after which a new secret that signs in must go with a

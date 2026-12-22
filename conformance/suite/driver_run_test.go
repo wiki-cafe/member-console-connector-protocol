@@ -333,12 +333,14 @@ func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
 			// The case of a renamed account opens access for a member and a stranger in each round, and
 			// tries both ways for each before and after the names change, and both once the member's
 			// switch is off.
-			if n := len(ctl.calls("open-access")); n != 17 {
-				t.Errorf("open-access was sent %d times, want 17", n)
+			// The case of a repeat runs in the off direction against the reference connector: it opens
+			// access once, tries a fresh sign-in four times and replaces the secret once.
+			if n := len(ctl.calls("open-access")); n != 18 {
+				t.Errorf("open-access was sent %d times, want 18", n)
 			}
 			tries := ctl.calls("try-access")
-			if len(tries) != 69 {
-				t.Errorf("try-access was sent %d times, want 69", len(tries))
+			if len(tries) != 73 {
+				t.Errorf("try-access was sent %d times, want 73", len(tries))
 			}
 			if got := caseOf("make-admin"); got != administratorCase {
 				t.Errorf("make-admin came for %q", got)
@@ -371,8 +373,8 @@ func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
 			if n := len(ctl.calls("try-sign-in")); n != 7 {
 				t.Errorf("try-sign-in was sent %d times, want 7", n)
 			}
-			if n := len(ctl.calls("replace-secret")); n != 2 {
-				t.Errorf("replace-secret was sent %d times, want 2", n)
+			if n := len(ctl.calls("replace-secret")); n != 3 {
+				t.Errorf("replace-secret was sent %d times, want 3", n)
 			}
 			for _, c := range tries {
 				if len(c.Values) != 5 || (c.Values[4] != "kept" && c.Values[4] != "fresh") {
@@ -436,8 +438,8 @@ func TestTheProgramSendsEveryRequestToTheDriver(t *testing.T) {
 				}
 			}
 			kept := conn.KeptSecrets()
-			if len(kept) != 34 {
-				t.Errorf("the driver kept %d credentials, want a secret and a session for each of seventeen recipients", len(kept))
+			if len(kept) != 36 {
+				t.Errorf("the driver kept %d credentials, want a secret and a session for each of eighteen recipients", len(kept))
 			}
 			for _, secret := range kept {
 				if strings.Contains(text, strings.ToLower(secret)) {

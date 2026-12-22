@@ -6,6 +6,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"membcons.dev/connector/conformance/fixture"
 	"membcons.dev/connector/protocol/v0_1"
@@ -13,10 +14,27 @@ import (
 
 const repeatCase = "connector-obligations/repeat-carried-out-again-restores-the-record"
 
-// A connector that locks by its own marks, and reads its switch back from them, fails no case of
-// its obligations: no act by hand reads as its switch being off, so the case about a repeat runs
-// in the off direction, and the report says so.
-func TestAConnectorThatLocksByItsMarksPassesTheObligations(t *testing.T) {
+// membership makes the reference connector one whose switch closes no way in and gates the act,
+// as a group's membership does: the administrator's same act is switch-off.
+func membership(o *fixture.Options) { o.SwitchEndsNoWayIn, o.SwitchGatesTheAct = true, true }
+
+// switchesOffLater is a driver that waits before it turns a switch off. A case run alone starts
+// while the connector still reads every record after pairing, and that read, met later, would
+// turn the switch on again before the case reads it back.
+type switchesOffLater struct{ *fixture.Connector }
+
+func (d switchesOffLater) SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	time.Sleep(time.Second)
+	return d.Connector.SwitchOffDirectly(ctx, r, email, key)
+}
+
+func later(c *fixture.Connector) Driver { return switchesOffLater{c} }
+
+// The reference connector and the one that locks both passwords by its marks read their switch
+// from what closes the ways in: no act by hand reads as the switch being off, so the case about a
+// repeat runs in the off direction, and the report says so. One whose switch closes no way in
+// runs it in the on direction, and fails it where it answers the repeat from what it stored.
+func TestAConnectorThatLocksByItsMarksRunsTheOffDirection(t *testing.T) {
 	for _, tr := range []string{Push, Pull} {
 		t.Run(tr, func(t *testing.T) {
 			t.Parallel()
@@ -25,13 +43,19 @@ func TestAConnectorThatLocksByItsMarksPassesTheObligations(t *testing.T) {
 				if r.Outcome == Failed {
 					t.Errorf("%s: %s", r.ID, r.Message)
 				}
-				if r.ID == repeatCase && (r.Outcome != Passed || !strings.Contains(r.Note, "ran in the off direction")) {
-					t.Errorf("%s: %s %q %s", r.ID, r.Outcome, r.Note, r.Message)
+			}
+			for _, edits := range [][]func(*fixture.Options){nil, {locksByItsMarks}} {
+				res := runCaseWith(t, tr, repeatCase, fixture.Faults{}, nil, edits...)
+				if res.Outcome != Passed || !strings.Contains(res.Note, "ran in the off direction") {
+					t.Errorf("%s: %q %s", res.Outcome, res.Note, res.Message)
 				}
 			}
-			res := runCaseWith(t, tr, repeatCase, fixture.Faults{}, nil)
+			res := runCaseWith(t, tr, repeatCase, fixture.Faults{}, later, membership)
 			if res.Outcome != Passed || !strings.Contains(res.Note, "ran in the on direction") {
-				t.Errorf("the reference connector: %s %q %s", res.Outcome, res.Note, res.Message)
+				t.Errorf("a switch that closes no way in: %s: %q %s", res.Outcome, res.Note, res.Message)
+			}
+			if res = runCaseWith(t, tr, repeatCase, fixture.Faults{AnswersARepeatFromItsStore: true}, later, membership); res.Outcome != Failed {
+				t.Errorf("a repeat answered from the store in the on direction: %s: %s", res.Outcome, res.Message)
 			}
 		})
 	}

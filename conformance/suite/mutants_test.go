@@ -269,7 +269,7 @@ var mutantRows = []mutantRow{
 	{
 		// The reference connector's driver names both of its other ways in.
 		name: "leaves one named way in open", faults: fixture.Faults{LeavesOneNamedWayOpen: true}, groups: true,
-		push: []string{"connector-obligations/switch-off-ends-the-recipients-access"},
+		push: []string{repeatCase, "connector-obligations/switch-off-ends-the-recipients-access"},
 	},
 	{
 		// The account a stranger renamed to the member's old name is linked and locked in the
@@ -407,8 +407,10 @@ var mutantRows = []mutantRow{
 		},
 	},
 	{
+		// A connector with a fault that leaves a way open reads its switch from the entry it
+		// keeps, so that the case about a repeat fails it too, in the off direction.
 		name: "keeps a marker for a switch that is off", faults: fixture.Faults{KeepsAMarkerForASwitchThatIsOff: true}, groups: true,
-		push: []string{linkStaysCase, "connector-obligations/switch-off-ends-the-recipients-access"},
+		push: []string{linkStaysCase, repeatCase, "connector-obligations/switch-off-ends-the-recipients-access"},
 	},
 	{
 		// The copy is gone once the access case loses the connector's store, so the person
@@ -417,7 +419,7 @@ var mutantRows = []mutantRow{
 		name: "keeps a copy of the password in its own store when a switch goes off", faults: fixture.Faults{KeepsACopyOfThePasswordInItsStore: true}, groups: true,
 		push: []string{
 			"connector-obligations/forget-gives-back-an-account-the-connection-did-not-make",
-			"connector-obligations/switch-off-ends-the-recipients-access",
+			repeatCase, "connector-obligations/switch-off-ends-the-recipients-access",
 		},
 	},
 	{
@@ -446,7 +448,7 @@ var mutantRows = []mutantRow{
 		// The connector answers applied to the second record that turns a switch off and ends
 		// nothing: the try before the secret is replaced still works.
 		name: "answers applied to the second record that turns a switch off and closes nothing", faults: fixture.Faults{ClosesNothingTheSecondTimeASwitchGoesOff: true}, groups: true,
-		push: []string{"connector-obligations/switch-off-ends-the-recipients-access"},
+		push: []string{repeatCase, "connector-obligations/switch-off-ends-the-recipients-access"},
 	},
 	{
 		// The connector marks the secret again only when its store says the switch is off

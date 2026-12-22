@@ -115,10 +115,8 @@ type Options struct {
 	// LeavesWhatIsHeldAlone makes no call to the application for an entry the application holds
 	// already as the record gives it, so that a refusal of its key is not met.
 	LeavesWhatIsHeldAlone bool
-	// LocksByItsMarks makes the connector lock the person's password and the feed client's
-	// password each by its own mark in the field itself, and read a switch off only while its
-	// mark is there and every way in is closed, so that no act an administrator does by hand
-	// reads as the switch being off: the driver answers none to switch-off.
+	// LocksByItsMarks makes the connector lock the feed client's password by its own mark in
+	// the field too, as it locks the person's password, where the reference connector ends it.
 	LocksByItsMarks bool
 	// SwitchEndsNoWayIn makes a switch that goes off end no way into the account, as one does
 	// that ends a membership of a group: the sign-in, the sessions and the feed client's
@@ -1059,12 +1057,14 @@ func (c *Connector) AllowEntries(ctx context.Context) error {
 	return nil
 }
 
-// SwitchOffDirectly turns a switch off in the application for a recipient the
-// connector linked, without a record, and answers done. The application finds the account by
-// the email the record carried, as a person with access would. A connector that locks by its
-// marks answers none: its switch reads off from the marks, which no administrator writes.
+// SwitchOffDirectly answers none for a connector whose switch closes ways in: it closes them
+// with its own mark in the password's field, so that only what the mark names counts, and no act
+// an administrator does by hand reads as the switch being off (spec/obligations.md, "A switch
+// entry"). For one whose switch closes no way in, such as a group's membership, it turns the switch off in the
+// application, without a record, and answers done; the application finds the account by the email
+// the record carried, as a person with access would.
 func (c *Connector) SwitchOffDirectly(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
-	if c.opts.LocksByItsMarks {
+	if !c.opts.SwitchEndsNoWayIn {
 		return "none", nil
 	}
 	return "done", c.app.SwitchOff(c.ConnectionID(), r, email, key)
@@ -2026,6 +2026,12 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 		f.KeepsAMarkerForASwitchThatIsOff || f.EndsOnlyTheSessionsOfASwitchThatIsOff || f.KeepsTheLockOfASwitchThatIsOffInItsStore || f.KeepsACopyOfThePasswordInItsStore || (c.opts.SwitchEndsNoWayIn && !f.EndsOnlyThePasswordOfASwitchThatIsOff),
 		f.ReplacesTheSecretOfASwitchThatGoesOff || f.KeepsACopyOfThePasswordInItsStore,
 		f.LeavesOutOfTheMarkWhetherItMadeTheAccount, f.LiftsTheMarkWithoutCopyingItsNote, f.LocksAnAdministratorsAccount, c.opts.SwitchEndsNoWayIn)
+	marked := app.(connected)
+	marked.readsItsWays = !c.opts.SwitchEndsNoWayIn && !(f.KeepsAMarkerForASwitchThatIsOff || f.EndsOnlyThePasswordOfASwitchThatIsOff ||
+		f.EndsOnlyTheSessionsOfASwitchThatIsOff || f.KeepsTheLockOfASwitchThatIsOffInItsStore || f.KeepsACopyOfThePasswordInItsStore ||
+		f.ReplacesTheSecretOfASwitchThatGoesOff || f.KeepsTheFeedClientPasswordOfASwitchThatIsOff || f.LeavesOneNamedWayOpen ||
+		f.ClosesNothingTheSecondTimeASwitchGoesOff)
+	app = marked
 	if c.opts.LocksByItsMarks {
 		app = byMarks{Application: app, a: c.app, connection: connection, oneIsEnough: f.ReadsOffWhileOneOfTwoWaysIsClosed}
 	}
