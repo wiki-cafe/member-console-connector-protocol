@@ -159,6 +159,11 @@ func (s *Stub) Handler() http.Handler {
 }
 
 func read(w http.ResponseWriter, r *http.Request, into any) bool {
+	// Every call names the connection, which a mark the code puts on an account names.
+	if r.Header.Get("Membcons-Connection-Id") == "" {
+		http.Error(w, "no connection identifier", http.StatusBadRequest)
+		return false
+	}
 	raw, _ := io.ReadAll(r.Body)
 	if err := json.Unmarshal(raw, into); err != nil {
 		http.Error(w, "not JSON", http.StatusBadRequest)

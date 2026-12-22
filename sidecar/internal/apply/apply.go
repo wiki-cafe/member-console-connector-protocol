@@ -80,6 +80,11 @@ type Applier struct {
 
 // New returns an Applier.
 func New(cfg Config) *Applier {
+	// The sidecar's one client serves whichever connection it is paired to, so each Applier
+	// calls through a copy that names its own.
+	client := *cfg.Connector
+	client.ConnectionID = cfg.ConnectionID
+	cfg.Connector = &client
 	a := &Applier{cfg: cfg}
 	m := cfg.Manifest()
 	a.loop = applyloop.New(applyloop.Config{

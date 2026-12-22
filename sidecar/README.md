@@ -40,7 +40,7 @@ A record reaches the code whole, one recipient at a time, in one call. The same 
 is posted again whenever the console sends the record again: when it pushes it again, after
 the code answered `failed`, and in every full read, which follows each pairing (the one
 after a lost store included) and, under pull, a `position_lost`. The code must make nothing
-twice. No field of the signed envelope reaches it, and the sidecar stores a generation as
+twice. No field of the signed envelope reaches it in the body, and the sidecar stores a generation as
 carried out only when the code answered `applied`. A record for one of the two recipients
 the specification reserves for tests, a person and a workspace (`spec/reservations.md`), is
 carried out in the sidecar's own store and never posted. The sidecar never asks for an
@@ -74,8 +74,12 @@ of calls fits in the push timeout. Each body is a message of the protocol, writt
 `spec/json-spelling.md` says: snake_case names, every 64-bit integer (a `generation`, a
 `limit`, a count) a JSON string, a time as `"2027-03-01T00:00:00Z"`, a duration as
 `"2592000s"`, and a `granted` written `false` and a count written `"0"` whenever they
-apply. The sidecar sends none of the signed envelope (`protocol_version`,
-`connection_id`, `op`, `in_reply_to`) and reads none of it back, so the code writes none.
+apply. The body holds none of the signed envelope (`protocol_version`, `connection_id`,
+`op`, `in_reply_to`), and the sidecar reads none of it back, so the code writes none. Every
+call names the connection in the request header `Membcons-Connection-Id`, the identifier the
+sidecar was paired to; a mark that locks a password names the connection by it
+(`spec/obligations.md`, "A switch entry"), and never by a name the code made up, which would
+be lost with its store, after which the code could lift none of its marks.
 The definitions are in `proto/membcons/connector/v0_1/`.
 
 ### `POST /records`
