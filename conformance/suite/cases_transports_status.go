@@ -3,11 +3,13 @@
 package suite
 
 import (
+	"bytes"
 	"fmt"
 	"mime"
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"membcons.dev/connector/protocol/v0_1"
@@ -136,11 +138,28 @@ func otherStatusSentAgain(t *T) error {
 			}
 			// The full read comes with a feed position the console says it lost. A poll of the feed
 			// is refused once the read has asked for a page.
+			// The page the console refuses is the first one of the read that follows the lost
+			// position. A connector restarted before its full read ended reads every record again
+			// at once, and the lost position ends that read, whose requests it rightly never sends
+			// again.
+			var lost atomic.Bool
 			mu.Lock()
+			refused[1].once = func() bool {
+				pages := eventsOn(t.Console.Events(), v0_1.PathRecords)
+				if !lost.Load() || len(pages) == 0 {
+					return false
+				}
+				cursor, _ := bodyMember(pages[len(pages)-1].Body, "cursor")
+				return cursor == ""
+			}
 			// The page's identifier is noted before the console looks at the next poll.
 			refused = append(refused, &refusedTwice{what: "poll of the feed", path: v0_1.PathFeed, once: func() bool { return refused[1].id != "" }})
 			mu.Unlock()
-			t.Console.SetScript(Script{Intercept: intercept, FeedLost: 1})
+			t.Console.SetScript(Script{Intercept: intercept, FeedLost: 1, Rewrite: func(path string, a *Answer) {
+				if strings.HasSuffix(path, v0_1.PathFeed) && bytes.Contains(a.Body, []byte(decode.OpPositionLost)) {
+					lost.Store(true)
+				}
+			}})
 		} else {
 			if _, err := readAgainUnder(t, refuse); err != nil {
 				return err
