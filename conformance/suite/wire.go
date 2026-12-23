@@ -13,9 +13,11 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"membcons.dev/connector/protocol/v0_1"
@@ -350,11 +352,15 @@ var paths = map[string]string{
 }
 
 func (t *T) sendPush(op, id string, body []byte) (*Reply, error) {
-	resp, err := t.Push.SendRaw(t.Ctx, paths[op], id, body)
+	// reached is set once a connection to the connector stands, so that a timeout before it
+	// is not read as the connector's silence.
+	var reached atomic.Bool
+	ctx := httptrace.WithClientTrace(t.Ctx, &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { reached.Store(true) }})
+	resp, err := t.Push.SendRaw(ctx, paths[op], id, body)
 	rep := &Reply{Status: resp.Status, Exchange: resp.Exchange}
 	if err != nil {
 		var timeout net.Error
-		if errors.As(err, &timeout) && timeout.Timeout() {
+		if errors.As(err, &timeout) && timeout.Timeout() && reached.Load() {
 			return rep, t.fail(rep, "the connector gave no answer within %v to the %s call: %v", t.Push.client.Timeout, op, err)
 		}
 		return rep, t.fail(rep, "the connector could not be reached: %v", err)

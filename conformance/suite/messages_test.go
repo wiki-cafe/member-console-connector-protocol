@@ -4,6 +4,7 @@ package suite
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -47,7 +48,8 @@ func TestAnAnswerThatDidNotComeSaysWhatWasAskedAndHowLongTheSuiteWaited(t *testi
 }
 
 // What came in place of an answer is named: a refusal is not called no answer, under pull an
-// answer the console refused and an item never fetched are not called silence.
+// answer the console refused and an item never fetched are not called silence, and an address
+// that was never reached is not a connector that gave no answer.
 func TestWhatCameInPlaceOfAnAnswerIsNamed(t *testing.T) {
 	tc := &T{Console: &Console{}}
 	for _, row := range []struct {
@@ -66,4 +68,19 @@ func TestWhatCameInPlaceOfAnAnswerIsNamed(t *testing.T) {
 			t.Errorf("%v, want %q", err, row.want)
 		}
 	}
+	t.Run("never reached", func(t *testing.T) {
+		console := newPullPeer(t).c
+		push, err := NewPusher(console, "https://192.0.2.1", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		push.client = &http.Client{Timeout: time.Second, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			<-ctx.Done()
+			return nil, &net.OpError{Op: "dial", Net: "tcp", Err: ctx.Err()}
+		}}}
+		tc := &T{Ctx: context.Background(), Console: console, Push: push, Config: Config{Transport: Push}}
+		if _, err = tc.ReadBack("", 20); err == nil || !strings.Contains(err.Error(), "could not be reached") {
+			t.Errorf("%v", err)
+		}
+	})
 }
