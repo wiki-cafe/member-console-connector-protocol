@@ -6,7 +6,6 @@ import (
 	"bufio"
 	"context"
 	"errors"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -189,18 +188,24 @@ func TestAConnectorThatDeclaresUnlinkMustMakeNoAccount(t *testing.T) {
 	}
 }
 
-// Where the manifest's identity names no email, the suite makes no account by hand, and the
-// case of a person with no account is skipped and says why.
-func TestTheCaseOfAPersonWithNoAccountIsSkippedWhereTheIdentityNamesNoEmail(t *testing.T) {
-	noEmail := func(o *fixture.Options) {
-		m := proto.Clone(fixture.Manifest()).(*v0_1.Manifest)
-		m.OnForget.Value = "unlink"
-		m.Identity = slices.DeleteFunc(slices.Clone(m.Identity), func(s string) bool { return s == "email" })
-		o.Manifest = m
-	}
-	res := runCaseWith(t, Push, unlinkMakesNoAccountCase, fixture.Faults{}, nil, noEmail, func(o *fixture.Options) { o.MakesNoAccountForAPerson = true })
-	if res.Outcome != Skipped || !strings.Contains(res.Message, "identity names no email") {
-		t.Errorf("%s: %s", res.Outcome, res.Message)
+// The case of a person with no account runs whatever the identity names, none included, since
+// the suite knows for whom it asked the driver for an account: a correct connector passes it,
+// and one that answers `applied` for a person it has no account of fails it.
+func TestTheCaseOfAPersonWithNoAccountRunsForEveryIdentity(t *testing.T) {
+	for _, identity := range [][]string{{}, {"email"}, {"oidc_subject"}, {"email", "oidc_subject"}} {
+		for _, tr := range []string{Push, Pull} {
+			t.Run(strings.Join(identity, "+")+" "+tr, func(t *testing.T) {
+				t.Parallel()
+				res := runCaseWith(t, tr, unlinkMakesNoAccountCase, fixture.Faults{}, nil, personOnlyUnlink(identity...))
+				if res.Outcome != Passed {
+					t.Errorf("a connector that makes no account: %s: %s", res.Outcome, res.Message)
+				}
+				res = runCaseWith(t, tr, unlinkMakesNoAccountCase, fixture.Faults{AnswersAppliedWithoutAnAccount: true}, nil, personOnlyUnlink(identity...))
+				if res.Outcome != Failed || !strings.Contains(res.Message, "was answered \"applied\", not \"unlinked\"") {
+					t.Errorf("a connector that answers applied without an account: %s: %s", res.Outcome, res.Message)
+				}
+			})
+		}
 	}
 }
 

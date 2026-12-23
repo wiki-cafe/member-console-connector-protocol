@@ -1293,6 +1293,29 @@ func (i invitingAndAnsweringUnlinked) Link(ctx context.Context, r *v0_1.Recipien
 	return applyloop.LinkResult{Link: applyloop.Unlinked}, nil
 }
 
+// appliedWithoutAnAccount is an application whose connector answers `applied` for a person it
+// links no account to, and carries nothing out for them.
+type appliedWithoutAnAccount struct {
+	applyloop.Application
+	none map[string]bool
+}
+
+func (a *appliedWithoutAnAccount) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
+	res, err := a.Application.Link(ctx, r, id, entries)
+	a.none[r.GetId()] = err == nil && res.Link == applyloop.Unlinked && r.GetKind() == decode.RecipientPerson
+	if a.none[r.GetId()] {
+		return applyloop.LinkResult{Link: applyloop.Linked}, nil
+	}
+	return res, err
+}
+
+func (a *appliedWithoutAnAccount) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
+	if a.none[r.GetId()] {
+		return 0, nil
+	}
+	return a.Application.Carry(ctx, r, e)
+}
+
 // answeringSignIn is an application whose connector sends the next action `sign_in` with every
 // answer `unlinked`.
 type answeringSignIn struct{ applyloop.Application }

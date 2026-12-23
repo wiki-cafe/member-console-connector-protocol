@@ -2945,9 +2945,10 @@ func forgetsAfterCutOff(t *T, r *v0_1.Recipient, key string, others []*v0_1.Entr
 // `unlinked`, with no next action, and the application holds nothing for the person before
 // the record and after it. A connector that makes accounts, itself or through an invitation or
 // a reset it sends, declares `delete` or `detach`; the suite sees an account made at once, and
-// no invitation that nobody accepts. The case applies only under `unlink`, and rests on the
-// application holding no account under the person's email address that `make-account` did not
-// make, which the README says.
+// no invitation that nobody accepts. The read-back after it does not say the switch is on.
+// The case applies only under `unlink`, whatever the identity names: the suite asks the driver
+// for no account for this person. It rests on the application holding no account for the
+// person that the driver did not make, which the README says.
 func unlinkMakesNoAccount(t *T) error {
 	km, m, err := t.manifestKeys()
 	if err != nil {
@@ -2959,9 +2960,6 @@ func unlinkMakesNoAccount(t *T) error {
 	if value := m.GetOnForget().GetValue(); value != decode.OnForgetUnlink {
 		return fmt.Errorf("%w: the manifest declares on_forget %s, which a connector that makes accounts declares, so that the connector is not held to make none", ErrNotApplicable, value)
 	}
-	if !slices.Contains(m.Identity, decode.IdentityEmail) {
-		return fmt.Errorf("%w: the manifest's identity names no email, so that the suite makes no account by hand and the case has no person to tell from one the suite made", ErrNotApplicable)
-	}
 	counter, ok := t.Driver.(HeldCounter)
 	if !ok {
 		return errNoCounter
@@ -2969,7 +2967,7 @@ func unlinkMakesNoAccount(t *T) error {
 	key := km.person
 	r := t.recipient(decode.RecipientPerson)
 	on := t.record(r, 1, append([]*v0_1.Entry{onSwitch(key)}, otherSwitchesOn(m, decode.RecipientPerson, key)...)...)
-	t.withoutAccount(on.Email)
+	t.withoutAccount(accountKey(m, on))
 	driverFailed := func(rep *Reply, what string, err error) error {
 		if t.Ctx.Err() != nil {
 			return err
@@ -2981,7 +2979,7 @@ func unlinkMakesNoAccount(t *T) error {
 		return driverFailed(nil, "count what the key made", err)
 	}
 	if before != 0 {
-		return t.fail(nil, "before any record, the application holds %d under the key %s for the person %s, whom no one made an account for: the application must hold no account for a person that `make-account` did not make (README, \"Running unattended with --driver\")", before, key, r.Id)
+		return t.fail(nil, "before any record, the application holds %d under the key %s for the person %s, whom no one made an account for: the application must hold no account for a person that the driver did not make (README, \"Running unattended with --driver\")", before, key, r.Id)
 	}
 	rep, err := t.Apply(on)
 	if err != nil {
@@ -2996,6 +2994,13 @@ func unlinkMakesNoAccount(t *T) error {
 	}
 	if after != 0 {
 		return t.fail(rep, "after the answer `unlinked` the application holds %d under the key %s for the person %s: a connector that makes accounts declares `delete` or `detach`, and one that declares `unlink` makes none (spec/obligations.md, \"A forget, and what each side keeps\")", after, key, r.Id)
+	}
+	item, last, err := readBackOf(t, r)
+	if err != nil {
+		return err
+	}
+	if itemEntry(item, key).GetGranted() {
+		return t.fail(last, "after the answer `unlinked` the read-back says the switch %s is on for the person %s, whom the application holds no account for", key, r.Id)
 	}
 	return nil
 }

@@ -264,7 +264,6 @@ func (t *T) accountBeforeFirstRecord(rec *v0_1.Record) error {
 	if t.probe != nil || rec.GetRecipient().GetKind() != decode.RecipientPerson {
 		return nil
 	}
-	who := identityKey(rec)
 	m := t.Console.Manifest()
 	if m == nil || m.GetOnForget().GetValue() != decode.OnForgetUnlink {
 		return nil
@@ -272,10 +271,8 @@ func (t *T) accountBeforeFirstRecord(rec *v0_1.Record) error {
 	// A manifest that declares no identity item gives the connector nothing to find an account by:
 	// it links only the account an operator gave the recipient, named by the kind and the identifier.
 	declared := len(m.GetIdentity()) > 0
-	switch {
-	case !declared:
-		who = "recipient " + rec.GetRecipient().GetId()
-	case who == "":
+	who := accountKey(m, rec)
+	if who == "" {
 		return nil
 	}
 	key := keyMapOf(m).person
@@ -458,6 +455,15 @@ func identityKey(rec *v0_1.Record) string {
 		return s.GetIss() + " " + s.GetSub()
 	}
 	return ""
+}
+
+// accountKey is what the console notes an account of a record's person under: what the
+// connector finds it by, or the recipient where the manifest declares no identity item.
+func accountKey(m *v0_1.Manifest, rec *v0_1.Record) string {
+	if len(m.GetIdentity()) == 0 {
+		return "recipient " + rec.GetRecipient().GetId()
+	}
+	return identityKey(rec)
 }
 
 // trySignInAlone tries the person's own sign-in without the act a switch allows, with the

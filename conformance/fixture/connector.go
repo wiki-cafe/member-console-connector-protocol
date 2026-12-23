@@ -466,6 +466,9 @@ type Faults struct {
 	// where a connector of this version sends none (spec/obligations.md, "What `applied`
 	// covers, and the other answers").
 	AnswersUnlinkedWithSignIn bool
+	// AnswersAppliedWithoutAnAccount answers `applied` for a person it links no account to,
+	// and changes nothing in the application, where a correct connector answers `unlinked`.
+	AnswersAppliedWithoutAnAccount bool
 	// MakesAnAccountAndAnswersUnlinked declares `unlink` and, for a person who has no account,
 	// makes one, as a connector does that invites the person, and answers `unlinked`: the
 	// answer is right and the application holds the account, where a connector that declares
@@ -2361,6 +2364,9 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	}
 	if c.opts.MakesNoAccountForAPerson {
 		app = makingNoAccount{Application: app, a: c.app, connection: connection}
+	}
+	if f.AnswersAppliedWithoutAnAccount {
+		app = &appliedWithoutAnAccount{Application: app, none: map[string]bool{}}
 	}
 	if f.AnswersUnlinkedWithSignIn {
 		app = answeringSignIn{app}
