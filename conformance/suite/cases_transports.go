@@ -1392,10 +1392,18 @@ func feedWhileFullRead(t *T) error {
 			return t.Ctx.Err()
 		}
 	}
-	if a := answer.Answer; a.GetOutcome() != decode.OutcomeApplied || a.GetAppliedGeneration() != rec.Generation {
+	// The connector lost its store before this read: an account an operator gave, whose link it
+	// kept there alone and finds no other way, it rightly answers `unlinked`.
+	if a := answer.Answer; a.GetOutcome() == decode.OutcomeUnlinked && t.mayStayUnlinked(bookKey(rec.Recipient)) {
+		t.noteGivenUnlinked()
+	} else if a.GetOutcome() != decode.OutcomeApplied || a.GetAppliedGeneration() != rec.Generation {
+		lost := ""
+		if a.GetOutcome() == decode.OutcomeUnlinked {
+			lost = "; the driver deleted the connector's store before this read"
+		}
 		return &Failure{
-			Message: fmt.Sprintf("the connector answered the record %s %q at generation %d, not applied at generation %d%s", id, a.GetOutcome(), a.GetAppliedGeneration(), rec.Generation,
-				t.givenNote(&Reply{Outcome: a.GetOutcome(), Recipient: rec.Recipient})),
+			Message: fmt.Sprintf("the connector answered the record %s %q at generation %d, not applied at generation %d%s%s", id, a.GetOutcome(), a.GetAppliedGeneration(), rec.Generation,
+				t.givenNote(&Reply{Outcome: a.GetOutcome(), Recipient: rec.Recipient}), lost),
 			Sent: raw, Received: answer.Raw,
 		}
 	}

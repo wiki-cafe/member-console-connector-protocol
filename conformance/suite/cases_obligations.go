@@ -222,7 +222,7 @@ func (t *T) givenNote(rep *Reply) string {
 	if rep.Outcome != decode.OutcomeUnlinked || rep.Recipient == nil || !t.Console.Given(bookKey(rep.Recipient)) {
 		return ""
 	}
-	return "; the driver answered given to give-account for this person before the record, so the connector lost the link or never had it"
+	return "; the driver answered given to give-account for this person before the record, so either it gave no account, or the connector never had the link or lost it"
 }
 
 // noNextAction fails an `unlinked` answer that carries a next action: a connector of this

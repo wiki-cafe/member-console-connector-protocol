@@ -48,3 +48,22 @@ func TestTheItemOfferedWhileTheFullReadRunsHoldsASwitchThatIsOn(t *testing.T) {
 		}
 	}
 }
+
+// A connector that makes no account, was given one by an operator and keeps the link in its
+// store alone rightly answers the record `unlinked` once the case has deleted that store.
+func TestAGivenAccountWhoseLinkWentWithTheStoreMayStayUnlinkedWhileTheReadRuns(t *testing.T) {
+	const id = "protocol-transports/feed-read-while-the-full-read-runs"
+	for name, edits := range map[string][]func(*fixture.Options){
+		"no identity item": {personOnlyUnlink(), func(o *fixture.Options) { o.LosesItsLinksWithItsStore = true }},
+		"email, found by nothing": {personOnlyUnlink("email"), func(o *fixture.Options) {
+			o.FindsNoAccountByIdentity, o.LosesItsLinksWithItsStore = true, true
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if res := runCaseWith(t, Pull, id, fixture.Faults{}, nil, edits...); res.Outcome != Passed {
+				t.Errorf("%s: %s", res.Outcome, res.Message)
+			}
+		})
+	}
+}
