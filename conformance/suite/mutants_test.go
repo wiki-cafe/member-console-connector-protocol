@@ -684,6 +684,12 @@ var mutantRows = []mutantRow{
 	},
 	{
 		// The case is about the feed under pull: a push connector reads none.
+		name: "reads no feed while its full read is answered 400", faults: fixture.Faults{ReadsNoFeedWhileItsReadIsAnswered400: true}, groups: true,
+		push: []string{},
+		pull: []string{readsTheFeedWhileAnswered400},
+	},
+	{
+		// The case is about the feed under pull: a push connector reads none.
 		name: "reads no feed while it reads every record again after position_lost", faults: fixture.Faults{ReadsNoFeedWhileItReadsAgain: true}, groups: true,
 		push: []string{},
 		pull: []string{readsTheFeedWhileReadingAgain},

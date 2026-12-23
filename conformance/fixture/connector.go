@@ -391,6 +391,10 @@ type Faults struct {
 	// that polls the feed, where a correct connector reads the feed from `feed_position`
 	// while it reads the pages.
 	ReadsNoFeedWhileItReadsAgain bool
+	// ReadsNoFeedWhileItsReadIsAnswered400, under pull, reads no feed while the first request
+	// of a full read is answered 400, as a connector does that starts its feed on the statuses
+	// it reads as no answer alone, where a correct connector's other requests go on.
+	ReadsNoFeedWhileItsReadIsAnswered400 bool
 	// ForgetsTheKeyOfACodeOnRestart, under pull, keeps no key for the codes it has proved
 	// when it restarts, so that a code given to it again after a restart is proved under a
 	// new key, where a correct connector proves it under the key it first proved it under.
@@ -2161,6 +2165,10 @@ func (c *Connector) fullRead(rt *runtime, base, connection string, keys func() s
 					// Every status that leaves the read waiting is met as a 503 is.
 					switch status {
 					case 0, http.StatusOK, http.StatusUnauthorized, http.StatusRequestEntityTooLarge, http.StatusTooManyRequests:
+					case http.StatusBadRequest:
+						if !c.opts.Faults.ReadsNoFeedWhileItsReadIsAnswered400 {
+							onRefused()
+						}
 					default:
 						onRefused()
 					}

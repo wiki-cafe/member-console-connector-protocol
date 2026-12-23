@@ -153,6 +153,8 @@ const (
 	restartsDuringTheFirstRead = "protocol-transports/pull-restart-during-the-first-read-reads-every-record-again"
 	// readsTheFeedWhileRefused makes the console refuse a pull connector's first full read with 503.
 	readsTheFeedWhileRefused = "protocol-transports/pull-feed-read-while-the-first-page-of-the-full-read-is-refused"
+	// readsTheFeedWhileAnswered400 answers a pull connector's first full read 400.
+	readsTheFeedWhileAnswered400 = "protocol-transports/pull-feed-read-while-the-first-page-of-the-full-read-is-answered-400"
 	// readsTheFeedWhileReadingAgain answers a pull connector's feed position_lost and refuses its read with 503.
 	readsTheFeedWhileReadingAgain = "protocol-transports/pull-feed-read-while-every-record-is-read-again-after-position-lost"
 	// keepsAPollsIdentifier answers a pull connector's poll of the feed 401 and then 503.
@@ -274,6 +276,8 @@ var breakRows = []struct {
 		readsTheFeedWhileRefused, fixture.Faults{WaitsForTheFirstPageBeforeTheFeed: true}},
 	{"polls from the first page's feed position after its feed was read while the read was refused", Pull,
 		readsTheFeedWhileRefused, fixture.Faults{JumpsToTheFirstPagesFeedPosition: true}},
+	{"reads no feed while its full read is answered 400", Pull,
+		readsTheFeedWhileAnswered400, fixture.Faults{ReadsNoFeedWhileItsReadIsAnswered400: true}},
 	{"reads no feed while it reads every record again after position_lost", Pull,
 		readsTheFeedWhileReadingAgain, fixture.Faults{ReadsNoFeedWhileItReadsAgain: true}},
 	{"gives up a poll of the feed after one attempt that got no answer", Pull,
