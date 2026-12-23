@@ -342,11 +342,13 @@ func TestAReadThatPositionLostEndedWritesNothingToTheStore(t *testing.T) {
 // firstPollAfterARestart stops the sidecar, starts one on the same store and returns the
 // position its first poll names. The restarted sidecar announces its manifest before any
 // other request, so its first poll is the first one the console took after that
-// announcement: a poll of the stopped sidecar that was in flight reaches the console
-// before it.
+// announcement, once the console has served what the stopped sidecar had sent.
 func (r *rig) firstPollAfterARestart(sc *sidecar.Sidecar, cd *code) string {
 	r.t.Helper()
 	sc.Close()
+	if !r.console.Drain(5 * time.Second) {
+		r.t.Fatal("the console still holds a connection of the stopped sidecar")
+	}
 	announced := len(r.console.AnnouncedAt())
 	r.start(r.args(flags.Pull, "--connector", cd.address())...)
 	eventually(r.t, "the announcement after the restart", func() bool { return len(r.console.AnnouncedAt()) > announced })
