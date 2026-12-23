@@ -466,9 +466,7 @@ are:
   - under `on_forget` `unlink`, for a person that no `make-account` made an account for,
     before and after a record that turns a switch on, which must be answered `unlinked`
     with no next action, and fails any count above 0, since a connector that makes
-    accounts declares `delete` or `detach` and one that declares `unlink` makes none; the
-    case is skipped when the manifest's identity names no `email`, because the suite then
-    makes no account by hand to tell from one a connector made;
+    accounts declares `delete` or `detach` and one that declares `unlink` makes none;
   - after a restart with the store deleted, while the connector's first request for its
     records waits;
   - for an account made by hand, before and after the record that holds only a switch that
