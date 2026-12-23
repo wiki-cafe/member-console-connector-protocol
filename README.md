@@ -287,16 +287,24 @@ answered with HTTP status 400 came after those runs and adds more than five minu
 the program prints the report only when the run ends. What it writes on standard error
 while it runs is what it asks of the author, so a run that prints nothing is not stuck.
 
+The suite plays the console and listens at `--public-url`. It starts neither the
+connector nor the sidecar: you, or your driver program, do.
+
 Under pull, the connector calls the console:
 
 ```
-membcons-conformance --transport pull --public-url https://localhost:8443 --report report.json
+membcons-conformance --transport pull --public-url https://localhost:8443 \
+  --driver ./driver.sh --report report.json
 ```
 
-When the run begins, the suite prints the pull code on standard error, under "the pull
-code, for the connector's author to give it", and waits for the connector to pair for
-`--pair-timeout` (ten minutes by default). Give that code to the connector as its pull
-code (`spec/pairing.md`; for the sidecar, "Running under pull" in `sidecar/README.md`).
+With `--driver` the suite gives the pull code to the program's `give-code` and prints
+none, and the program answers what else the suite asks ([Running unattended with
+--driver](#running-unattended-with---driver)). Without it, a person answers at the
+keyboard: when the run begins, the suite prints the pull code on standard error, under
+"the pull code, for the connector's author to give it". Give that code to the connector
+as its pull code (`spec/pairing.md`; for the sidecar, "Running under pull" in
+`sidecar/README.md`). Either way the suite waits for the connector to pair for
+`--pair-timeout` (ten minutes by default).
 A case that gives the feed an item the connector must not read serves it once and answers
 the next poll with no items. A connector that waits longer after each answer it cannot
 read should go back to its shortest wait after one it can: a case with many such items
@@ -312,7 +320,8 @@ first, read the push code it shows (`spec/pairing.md`; for the sidecar,
 ```
 SSL_CERT_FILE="$HOME/.local/share/membcons-conformance/trust.pem" \
 membcons-conformance --transport push --public-url https://localhost:8443 \
-  --address https://localhost:9443 --code '<the code the connector shows>' --report report.json
+  --address https://localhost:9443 --code '<the code the connector shows>' \
+  --driver ./driver.sh --report report.json
 ```
 
 `SSL_CERT_FILE` names the authorities the suite trusts for the connector's certificate. The
@@ -320,8 +329,8 @@ line above names the suite's `trust.pem`, at its path on Linux, for a certificat
 `membcons-conformance cert` issued ("Trusting the suite's certificates", below); for a
 certificate of another authority, name a file that holds that authority.
 
-A case that needs a new code names itself on standard error, and the suite reads the
-code from standard input; with `--driver` (see below) the driver's `show-code` gives it.
+A case that needs a new code gets it from the driver's `show-code`; without `--driver`,
+it names itself on standard error and the suite reads the code from standard input.
 `membcons-conformance --help` lists the other flags.
 
 ### What the suite asks of the author
