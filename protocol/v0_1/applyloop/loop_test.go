@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -39,6 +40,8 @@ type app struct {
 	gate    map[string]chan struct{}
 	entered chan string
 	moved   int64
+	// unread are the keys Read leaves out.
+	unread map[string]bool
 }
 
 func newApp() *app {
@@ -93,6 +96,9 @@ func (a *app) Read(_ context.Context, r *v0_1.Recipient, keys []applyloop.KeyRef
 	a.reads++
 	var out []applyloop.EntryCounts
 	for _, k := range keys {
+		if a.unread[k.Key] {
+			continue
+		}
 		e := a.holds[r.GetId()][k.Key]
 		out = append(out, applyloop.EntryCounts{Key: k.Key, Kind: k.Kind, Granted: e.Granted, Limit: e.Limit})
 	}
@@ -221,6 +227,34 @@ func TestACountTheApplicationLeftOutStaysOutOfTheAnswerAndTheReadBackItem(t *tes
 	}
 }
 
+// A key the application cannot read is reported with no count: never a 0 or a false.
+func TestAKeyTheApplicationDidNotReportCarriesNoCount(t *testing.T) {
+	a := newApp()
+	a.unread = map[string]bool{"a": true, "sites": true}
+	l := newLoop(a, applyloop.NewMemoryStore())
+	got := mustApply(t, l, record(person("p1"), 1, "h", on("a"), limit("sites", 1), on("b")))
+	items, _, err := l.ReadBack(context.Background(), "", 10)
+	if err != nil || len(items) != 1 || got.Outcome != "applied" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	for where, entries := range map[string][]*v0_1.ReportedEntry{"answer": got.Entries, "item": items[0].Entitlements} {
+		if len(entries) != 3 {
+			t.Fatalf("%s: %+v", where, entries)
+		}
+		for _, e := range entries {
+			if e.Key == "b" {
+				if e.Granted == nil || !*e.Granted {
+					t.Errorf("%s: %+v", where, e)
+				}
+				continue
+			}
+			if e.Granted != nil || e.Limit != nil || e.Held != nil || e.Restricted != nil || e.Locked != nil || e.BeforeDelete != nil || e.Moved != nil {
+				t.Errorf("%s: a key that was not read carries a value: %+v", where, e)
+			}
+		}
+	}
+}
+
 func TestAMovedCountIsCarriedIntoTheAnswer(t *testing.T) {
 	a := newApp()
 	a.moved = 2
@@ -281,7 +315,10 @@ func TestAFailedAnswerNeverNamesThePushedGenerationEvenWhenItWasCarriedOutBefore
 	}
 }
 
-func TestATransientLinkErrorOnARepeatChangesNothingTheStoreKnows(t *testing.T) {
+// A record carried out whole and sent again, of which nothing is carried out this time,
+// is not applied any more: the answer and the read-back both say so, and what was begun
+// stays.
+func TestALinkErrorOnARepeatLowersWhatIsApplied(t *testing.T) {
 	a := newApp()
 	st := applyloop.NewMemoryStore()
 	l := newLoop(a, st)
@@ -289,12 +326,21 @@ func TestATransientLinkErrorOnARepeatChangesNothingTheStoreKnows(t *testing.T) {
 	mustApply(t, l, rec)
 	a.linkErr = errors.New("down")
 	got := mustApply(t, l, rec)
-	if got.Outcome != "failed" || got.AppliedGeneration >= 6 {
+	if got.Outcome != "failed" || got.AppliedGeneration != 0 || got.AppliedContentHash != "" || got.BegunGeneration != 6 {
 		t.Fatalf("%+v", got)
 	}
-	s, _ := st.Load(context.Background(), applyloop.Key{Kind: "person", ID: "p1"})
-	if s.Whole != 6 || s.WholeHash != "h6" {
-		t.Fatalf("a Link error that carried nothing out rewrote the store: %+v", s)
+	a.linkErr = nil
+	items, _, err := l.ReadBack(context.Background(), "", 10)
+	if err != nil || len(items) != 1 || items[0].AppliedGeneration != 0 || items[0].AppliedContentHash != "" || items[0].BegunGeneration != 6 {
+		t.Fatalf("the read-back disagrees with the answer: %v %v", items, err)
+	}
+	// A higher generation that cannot be looked up takes nothing from the one carried out.
+	a.linkErr = nil
+	mustApply(t, l, rec)
+	a.linkErr = errors.New("down")
+	mustApply(t, l, record(person("p1"), 7, "h7", on("a")))
+	if s, _ := st.Load(context.Background(), applyloop.Key{Kind: "person", ID: "p1"}); s.Whole != 6 || s.WholeHash != "h6" {
+		t.Fatalf("a record that was never carried out lowered the one before it: %+v", s)
 	}
 }
 
@@ -320,12 +366,12 @@ func TestAnAccountThatWentAwayAfterAGenerationIsAnsweredBelowThePushedGeneration
 	}
 }
 
-func TestALinkedElsewhereAnswerCarriesTheCountsOfEveryKeyAsNothingHeld(t *testing.T) {
+func TestALinkedElsewhereAnswerCarriesNoEntry(t *testing.T) {
 	a := newApp()
 	a.link["p2"] = applyloop.LinkResult{Link: applyloop.LinkedElsewhere}
 	l := newLoop(a, applyloop.NewMemoryStore())
 	got := mustApply(t, l, record(person("p2"), 3, "h", on("a"), limit("sites", 2)))
-	if len(got.Entries) != 2 || got.Entries[0].Granted == nil || *got.Entries[0].Granted || got.Entries[1].Held == nil || *got.Entries[1].Held != 0 {
+	if len(got.Entries) != 0 {
 		t.Fatalf("%+v", got.Entries)
 	}
 	if a.reads != 0 {
@@ -1025,8 +1071,8 @@ func TestEveryOutcomeNamesABegunGenerationAtOrAboveItsAppliedGeneration(t *testi
 	if got := answers["stale"]; got.BegunGeneration <= 4 {
 		t.Errorf("stale: begun %d, not above the pushed 4", got.BegunGeneration)
 	}
-	if got := answers["unlinked"]; got.BegunGeneration != 0 {
-		t.Errorf("unlinked: begun %d, and nothing was begun", got.BegunGeneration)
+	if got := answers["unlinked"]; got.BegunGeneration != 3 {
+		t.Errorf("unlinked: begun %d, not the 3 it answered", got.BegunGeneration)
 	}
 }
 
@@ -1062,5 +1108,90 @@ func TestTheServiceWritesTheBegunGenerationOnTheAnswer(t *testing.T) {
 	res, err := svc.Apply(context.Background(), connect.NewRequest(&v0_1.Apply{Record: record(person("p1"), 3, "h", on("a"))}))
 	if err != nil || res.Msg.GetBegunGeneration() != 3 {
 		t.Fatalf("%v %v", res, err)
+	}
+}
+
+// A value the application refused leaves every entry carried out and the record failed.
+func TestAnUnwrittenIdentityCarriesTheEntriesOutAndAnswersFailed(t *testing.T) {
+	a := newApp()
+	a.link["p1"] = applyloop.LinkResult{Link: applyloop.Linked, Unwritten: true}
+	l := newLoop(a, applyloop.NewMemoryStore())
+	got := mustApply(t, l, record(person("p1"), 3, "h", on("a")))
+	if got.Outcome != "failed" || got.AppliedGeneration != 0 || got.BegunGeneration != 3 || len(a.carried) != 1 {
+		t.Fatalf("%+v %v", got, a.carried)
+	}
+}
+
+// A key the connector does not know fails the record that lists it, and no later one.
+func TestAnUnknownKeyIsNotCountedAsDeclared(t *testing.T) {
+	a := newApp()
+	a.failKeys["unknown"] = true
+	l := applyloop.New(applyloop.Config{Store: applyloop.NewMemoryStore(), App: a,
+		Known: func(_, key string) bool { return key != "unknown" }})
+	if got := mustApply(t, l, record(person("p1"), 1, "h", on("a"), on("unknown"))); got.Outcome != "failed" {
+		t.Fatalf("%+v", got)
+	}
+	if got := mustApply(t, l, record(person("p2"), 1, "h", on("a"))); got.Outcome != "applied" || len(got.Entries) != 1 {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestTheReadBackListsARecipientWithNoLinkedAccount(t *testing.T) {
+	a := newApp()
+	l := newLoop(a, applyloop.NewMemoryStore())
+	a.link["p1"] = applyloop.LinkResult{Link: applyloop.Unlinked}
+	a.link["p2"] = applyloop.LinkResult{Link: applyloop.LinkedElsewhere}
+	mustApply(t, l, record(person("p1"), 1, "h1", on("a")))
+	mustApply(t, l, record(person("p2"), 1, "h2", on("a")))
+	items, _, err := l.ReadBack(context.Background(), "", 0)
+	if err != nil || len(items) != 2 {
+		t.Fatalf("%v %v", items, err)
+	}
+	for _, it := range items {
+		if it.BegunGeneration != 1 || it.AppliedGeneration != 0 || len(it.Entitlements) != 1 || it.Entitlements[0].Key != "a" {
+			t.Errorf("%v", it)
+		}
+	}
+}
+
+// group is an application where two switch keys give membership of one group.
+type group struct {
+	*app
+	member bool
+}
+
+func (g *group) Carry(_ context.Context, _ *v0_1.Recipient, e decode.Entry) (int64, error) {
+	if e.Granted || !e.Omitted || !slices.ContainsFunc(e.On, func(k string) bool { return k != e.Key }) {
+		g.member = e.Granted
+	}
+	return 0, nil
+}
+
+func (g *group) Read(_ context.Context, _ *v0_1.Recipient, keys []applyloop.KeyRef) ([]applyloop.EntryCounts, error) {
+	out := make([]applyloop.EntryCounts, len(keys))
+	for i, k := range keys {
+		out[i] = applyloop.EntryCounts{Key: k.Key, Kind: k.Kind, Granted: g.member && k.On}
+	}
+	return out, nil
+}
+
+func TestAnOmittedKeyLeavesWhatAnotherKeyThatIsOnGivesAndReadsOff(t *testing.T) {
+	g := &group{app: newApp()}
+	l := applyloop.New(applyloop.Config{Store: applyloop.NewMemoryStore(), App: g})
+	mustApply(t, l, record(person("p1"), 1, "h1", on("old")))
+	got := mustApply(t, l, record(person("p1"), 2, "h2", on("new")))
+	if got.Outcome != "applied" || !g.member {
+		t.Fatalf("%+v, member %v", got, g.member)
+	}
+	items, _, err := l.ReadBack(context.Background(), "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entries := range [][]*v0_1.ReportedEntry{got.Entries, items[0].Entitlements} {
+		for _, e := range entries {
+			if e.GetGranted() != (e.Key == "new") {
+				t.Errorf("%v", e)
+			}
+		}
 	}
 }

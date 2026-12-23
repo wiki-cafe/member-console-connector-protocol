@@ -18,17 +18,17 @@ const (
 	MaxWait = 5 * time.Minute
 )
 
-// NoAnswer reports whether a request has no answer: the status is 429 or 503, or
-// err is not nil because the sender's deadline passed or the request did not reach
-// the other side, or because the answer was refused by the checks every answer
-// passes (a signature that does not verify, an `in_reply_to` that names another
-// request: Answers.Verify's error). A refused answer counts as not done, so a caller
-// that got a status of 200 and a refusal passes the refusal as err. Any other
-// status, with no err, is an answer, whatever it says. A console never stores what
-// it answers this way as the result of an idempotency key, so the request is sent
-// again and not given up.
+// NoAnswer reports whether a request has no answer: the status is not 200, or err is
+// not nil because the sender's deadline passed or the request did not reach the other
+// side, or because the answer was refused by the checks every answer passes (a
+// signature that does not verify, an `in_reply_to` that names another request:
+// Answers.Verify's error). A refused answer counts as not done, so a caller that got a
+// status of 200 and a refusal passes the refusal as err. Only a status of 200 with no
+// err is an answer, whatever it says; an answer with another status is no message,
+// read for its status and never for a signature. The sender keeps its key and its
+// state and sends the request again, at the time Next gives.
 func NoAnswer(status int, err error) bool {
-	return err != nil || status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable
+	return err != nil || status != http.StatusOK
 }
 
 // Refused reports whether a request was refused at the signature layer, HTTP status
@@ -143,6 +143,10 @@ type Request struct {
 	Body         []byte
 	// Attempts counts the attempts already sent.
 	Attempts int
+	// EndsOn400 is set for the two requests that are not sent again after HTTP status
+	// 400: a `pair`, which is then a malformed call, and an answer to a feed item,
+	// which the console offers again.
+	EndsOn400 bool
 }
 
 // Sign signs the next attempt afresh, with the timestamp now, and counts it. The
@@ -157,17 +161,27 @@ func (r *Request) Sign(keys []ed25519.PrivateKey, now time.Time) (sign.Headers, 
 	return h, nil
 }
 
+// atCap is the time of an attempt that waits the backoff's cap.
+func atCap(now time.Time, schedule NextRun) time.Time {
+	at := now.Add(MaxWait)
+	if schedule != nil {
+		at = schedule(at)
+	}
+	return at
+}
+
 // Next is the time of the attempt after the answer the request just got, and false
 // when the request is not sent again. status is the answer's status, err the failure
 // when there was none, retryAfter the Retry-After header's value as received, jitter a
 // number in [0, 1) and schedule the connector's runs. A caller whose answer was refused
 // by Answers.Verify passes that error as err.
 //
-// A request with no answer, and one refused with HTTP status 401, is sent again after
-// Wait. One refused with 413 is sent again at MaxWait when its body is within
-// sign.MaxBodyBytes, since only something in front of the receiver whose limit is set
-// lower refuses such a body, and never when the body is above the bound. Any other
-// answer is not sent again.
+// Only an answer of status 200 with no err ends a request. One answered 413 is sent
+// again at MaxWait when its body is within sign.MaxBodyBytes, since only something in
+// front of the receiver whose limit is set lower refuses such a body, and never when
+// the body is above the bound. One answered 400 is sent again at MaxWait, unless
+// EndsOn400; the sender's other requests go on meanwhile. Every other, a 401, a 404, a
+// 500, a 502 or no answer at all, is sent again after Wait, as after a 503.
 func (r *Request) Next(now time.Time, status int, err error, retryAfter string, jitter float64, schedule NextRun) (time.Time, bool) {
 	// A refusal's status counts whether or not its body could be read.
 	switch {
@@ -175,12 +189,13 @@ func (r *Request) Next(now time.Time, status int, err error, retryAfter string, 
 		if len(r.Body) > sign.MaxBodyBytes {
 			return time.Time{}, false
 		}
-		at := now.Add(MaxWait)
-		if schedule != nil {
-			at = schedule(at)
+		return atCap(now, schedule), true
+	case status == http.StatusBadRequest:
+		if r.EndsOn400 {
+			return time.Time{}, false
 		}
-		return at, true
-	case NoAnswer(status, err) || Refused(status):
+		return atCap(now, schedule), true
+	case NoAnswer(status, err):
 		ra, _ := ParseRetryAfter(retryAfter, now)
 		return At(now, max(r.Attempts, 1), ra, jitter, schedule), true
 	}

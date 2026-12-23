@@ -49,7 +49,8 @@ type Pairing struct {
 	ConnectionID string `json:"connection_id,omitempty"`
 	// ConsoleBase is the `console_base` of that call.
 	ConsoleBase string `json:"console_base,omitempty"`
-	// Pinned are the console keys whose proof verified and whose messages are accepted.
+	// Pinned are the console keys whose proof verified and whose messages are accepted:
+	// the key of the latest pairing, and no key of an earlier one.
 	Pinned [][]byte `json:"pinned,omitempty"`
 	// Dropped are console keys dropped after a second key proved a code. A message
 	// signed by one is answered `code_proved_twice` until the connector is paired
@@ -68,14 +69,17 @@ type Reply struct {
 	AnswerProof     string
 	IncludeManifest bool
 	// Pin is the console key to pin, ConnectionID and ConsoleBase what to keep with
-	// it. They are set the first time a proof verifies, not on a repeat.
+	// it. They are set the first time a proof verifies, not on a repeat: a caller that
+	// could not keep them keeps what Pairing() shows when a repeat is answered `paired`
+	// and its store does not hold it, and drops its keys in the same way when a repeat is
+	// answered `code_proved_twice`.
 	Pin          ed25519.PublicKey
 	ConnectionID string
 	ConsoleBase  string
 	// Replaced is true when the proof verified under a connection identifier other
 	// than the one the connector kept: Pairing() then holds the new identifier and
 	// only the new key, and the caller starts a new store and applies nothing of the
-	// first connection (spec/pairing.md, "Recipient identifiers are stable").
+	// first connection (spec/pairing.md, "The identifiers a connector keeps for good").
 	Replaced bool
 	// Dropped is true when this answer dropped pinned keys: a second key proved the
 	// code. Pairing() already shows it.
@@ -306,10 +310,12 @@ func (v *Verifier) handle(now time.Time, connectionID, callerKey, proof, console
 	}
 }
 
-// pair pins the first valid key of a code. Pairing again under the identifier kept
-// keeps the keys pinned before and forgets the dropped ones: the connector is paired
-// again. A proof under another identifier replaces the whole pairing, and replaced
-// is true: a connector applies nothing from the first connection.
+// pair pins the first valid key of a code, alone. Every console key pinned before is
+// forgotten, so that pairing again ends a key someone else may hold: a message it
+// signed is refused as any whose signature does not verify. The dropped keys are
+// forgotten too: the connector is paired again. A proof under another identifier
+// replaces the whole pairing, and replaced is true: a connector applies nothing from
+// the first connection.
 func (v *Verifier) pair(call Call, consoleBase string) (replaced bool) {
 	if v.pairing.ConnectionID != "" && v.pairing.ConnectionID != call.ConnectionID {
 		v.pairing, replaced = Pairing{}, true
@@ -319,12 +325,7 @@ func (v *Verifier) pair(call Call, consoleBase string) (replaced bool) {
 	}
 	v.pairing.ConsoleBase = consoleBase
 	v.pairing.Dropped = nil
-	for _, k := range v.pairing.Pinned {
-		if bytes.Equal(k, call.CallerKey) {
-			return replaced
-		}
-	}
-	v.pairing.Pinned = append(v.pairing.Pinned, append([]byte(nil), call.CallerKey...))
+	v.pairing.Pinned = [][]byte{append([]byte(nil), call.CallerKey...)}
 	return replaced
 }
 

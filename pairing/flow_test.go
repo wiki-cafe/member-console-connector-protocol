@@ -504,6 +504,24 @@ func TestA400IsNotPairedAndNotSentAgain(t *testing.T) {
 	}
 }
 
+// Any other status than 200 and 400 ends no pairing: the same call is sent again.
+func TestAnotherStatusIsShownAndTheSameCallSentAgain(t *testing.T) {
+	r := newPullRig(t)
+	first, err := r.puller.Call()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []int{302, 403, 404, 500, 502} {
+		g := r.puller.ReceiveStatus(s, nil)
+		if !g.Retry || !g.Show || g.NoFurtherCalls || !r.puller.CanCall() {
+			t.Errorf("%d: %+v", s, g)
+		}
+		if again, err := r.puller.Call(); err != nil || again != first {
+			t.Errorf("%d: the call sent again is %+v, not %+v: %v", s, again, first, err)
+		}
+	}
+}
+
 // A 401 and a 413 end no pairing: the same call is shown and sent again, under the same
 // message identifier, key and proof, a 401 as one that got no answer is and a 413 at the
 // backoff's cap, whether or not the refusal's body could be read.
@@ -753,5 +771,44 @@ func TestHandlePullChecksNoConsoleBaseAndKeepsNone(t *testing.T) {
 	// It still refuses what makes a pair malformed.
 	if r := v.HandlePull(t0, strings.ToUpper(id), key, good); !r.Malformed {
 		t.Errorf("an upper-case identifier: %+v", r)
+	}
+}
+
+// Pairing again ends the console's old key: a message it signed is refused as any whose
+// signature does not verify.
+func TestPairingAgainEndsTheConsolesOldKey(t *testing.T) {
+	v, secret, _ := newVerifier(t)
+	old, oldPriv := newKey(t)
+	id, key, proof := callOf(t, secret, old)
+	if r := v.Handle(t0, id, key, proof, "https://one.example"); r.Outcome != pairing.OutcomePaired {
+		t.Fatalf("%+v", r)
+	}
+	later := t0.Add(2 * time.Hour)
+	shown, err := v.NewCode(later, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s2, _ := pairing.NormaliseSecret(shown)
+	renewed, renewedPriv := newKey(t)
+	_, key2, proof2 := callOf(t, s2, renewed)
+	if r := v.Handle(later, id, key2, proof2, "https://one.example"); r.Outcome != pairing.OutcomePaired || r.Replaced {
+		t.Fatalf("%+v", r)
+	}
+	if p := v.Pairing(); len(p.Pinned) != 1 || string(p.Pinned[0]) != string(renewed) || len(p.Dropped) != 0 {
+		t.Errorf("kept %+v", p)
+	}
+	body := []byte(`{"op":"forget"}`)
+	for name, c := range map[string]struct {
+		priv ed25519.PrivateKey
+		want pairing.Gate
+	}{"old": {oldPriv, pairing.GateUnknown}, "new": {renewedPriv, pairing.GateAccept}} {
+		h, err := sign.SignMessage([]ed25519.PrivateKey{c.priv}, id, "push_"+name, later, body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := sign.Message{ConnectionID: id, WebhookID: h.ID, Timestamp: h.Timestamp, Signature: h.Signature, Body: body}
+		if g, _ := v.Classify(m, later); g != c.want {
+			t.Errorf("%s key: %v", name, g)
+		}
 	}
 }

@@ -192,6 +192,13 @@ type Entry struct {
 	// DeleteAfter is the length before destruction a reclaim carries.
 	DeleteAfter time.Duration
 	Coming      []ComingStep
+	// Omitted and On are what ReadRecord leaves unset and the apply loop sets on an
+	// entry it has carried out: Omitted on the entry of a key the record does not list,
+	// which is a switch that is off or a limit of 0, and On, the keys the record lists as
+	// a switch that is on or a limit above 0. Of what an omitted key gave, the connector
+	// leaves what a key in On gives as well.
+	Omitted bool
+	On      []string
 }
 
 // Record is a record as a connector acts on it.
