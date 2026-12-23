@@ -140,13 +140,12 @@ func (c personCase) forgetCutOff(r *v0_1.Recipient, generation int64) (*Reply, e
 // forgetLeavesAGivenAccount checks that a forget deletes and detaches only what the
 // connection made: an account an operator gave is the person's own, whatever the manifest's
 // on_forget value, so that it stays with its identity and what it holds, and opens again.
+// Where the identity names no item, the suite cannot say what identity the account carries,
+// so that an account that is not gone passes.
 func forgetLeavesAGivenAccount(t *T) error {
 	c, err := personCaseOf(t)
 	if err != nil {
 		return err
-	}
-	if len(c.m.GetIdentity()) == 0 {
-		return fmt.Errorf("%w: the manifest's identity names no item, so that the driver cannot say whether an account still carries the person's", ErrNotApplicable)
 	}
 	inspector, ok := t.Driver.(AccountInspector)
 	if !ok {
@@ -158,7 +157,7 @@ func forgetLeavesAGivenAccount(t *T) error {
 	}
 	r, other := t.recipient(decode.RecipientPerson), t.recipient(decode.RecipientPerson)
 	on := c.record(r, 1, true)
-	t.Console.NoteAccount(identityKey(on))
+	t.Console.NoteAccount(accountKey(c.m, on))
 	got, err := t.giveAccountOrNone(on)
 	if err != nil {
 		return c.driverFailed(nil, r, "give the account", err)
@@ -189,7 +188,8 @@ func forgetLeavesAGivenAccount(t *T) error {
 	if err != nil {
 		return c.driverFailed(rep, r, "say what the application holds of the account", err)
 	}
-	if state != AccountIdentified {
+	anonymous := state == AccountAnonymous && len(c.m.GetIdentity()) == 0
+	if state != AccountIdentified && !anonymous {
 		return t.fail(rep, "an operator gave the person %s an account, and after a forget under on_forget %s the application's account is %s: a forget deletes and detaches only what the connection made, and an account an operator gave is the person's own", r.Id, value, state)
 	}
 	worked, err := t.signInOrSeat(c.checker, r, on.Email, c.key)

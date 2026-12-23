@@ -705,7 +705,8 @@ are:
   deleted; and an account an operator gave,
   forgotten under any value, keeps its identity, what it holds and its sign-in, since a
   forget deletes and detaches only what the connection made. The second needs
-  `account-state`, and is skipped where the manifest declares no identity item;
+  `account-state`; where the manifest declares no identity item, `anonymous` passes it as
+  `identified` does, and `gone` fails it;
 - sign up as a stranger, by every way the application offers, and say `yes` where that gave
   an account that no administrator approved and that may do what the switch allows, `no`,
   or `none` where there is no sign-up or the switch is not sign-in to the account itself;
