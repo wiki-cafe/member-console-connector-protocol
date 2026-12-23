@@ -4,6 +4,7 @@ package suite
 
 import (
 	"context"
+	"crypto/ed25519"
 	"net/http"
 	"strings"
 	"sync"
@@ -12,6 +13,7 @@ import (
 
 	"membcons.dev/connector/conformance/fixture"
 	"membcons.dev/connector/protocol/v0_1"
+	"membcons.dev/connector/sign"
 )
 
 // slowDriver is a driver that takes a while before it stops the connector, as a driver program
@@ -94,5 +96,36 @@ func TestAnAnnouncementNotYetSentIsNotTheOneACaseRefuses(t *testing.T) {
 	}
 	if got := rep.Results[0]; got.Outcome != Passed {
 		t.Errorf("%s: %s", got.Outcome, got.Message)
+	}
+}
+
+// An announcement answered 401 that is signed with a key the connector has since replaced is
+// never sent again: no case waits for it. One signed with the key the console holds now is
+// sent again, and so is one answered otherwise.
+func TestAnAnnouncementUnderAReplacedKeyIsNotWaitedFor(t *testing.T) {
+	old, held := newPullPeer(t).key(), newPullPeer(t).key()
+	for _, tc := range []struct {
+		name   string
+		status int
+		key    ed25519.PrivateKey
+		taken  bool
+	}{
+		{"401 under the replaced key", http.StatusUnauthorized, old, true},
+		{"401 under the key held", http.StatusUnauthorized, held, false},
+		{"503 under the replaced key", http.StatusServiceUnavailable, old, false},
+	} {
+		c := newPullPeer(t).c
+		c.mu.Lock()
+		c.connectorKey = held.Public().(ed25519.PublicKey)
+		c.mu.Unlock()
+		body := []byte(`{}`)
+		h, err := sign.SignMessage([]ed25519.PrivateKey{tc.key}, c.ConnectionID(), "msg_announcement", time.Now(), body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.answered(v0_1.PathManifest, tc.status, &sign.Message{ConnectionID: c.ConnectionID(), WebhookID: h.ID, Timestamp: h.Timestamp, Signature: h.Signature, Body: body})
+		if got := c.AwaitAnnouncementTaken(context.Background(), 100*time.Millisecond); got != tc.taken {
+			t.Errorf("%s: taken = %v", tc.name, got)
+		}
 	}
 }

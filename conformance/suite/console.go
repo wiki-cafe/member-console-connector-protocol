@@ -66,8 +66,13 @@ type Console struct {
 	// announceRefused is set while the last announcement the console answered was not
 	// answered 200, which its sender has still to send again.
 	announceRefused bool
-	feed            feedState
-	book            map[string]*v0_1.Record
+	// announceUnverified is that announcement where it was answered 401, with when it
+	// arrived, nil otherwise: one signed with a key the connector has since replaced is never
+	// sent again.
+	announceUnverified *sign.Message
+	announceReceived   time.Time
+	feed               feedState
+	book               map[string]*v0_1.Record
 	// PageSize is how many records a page of the full read holds; it defaults to 200,
 	// the most the specification allows.
 	PageSize int
