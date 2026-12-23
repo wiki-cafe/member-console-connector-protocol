@@ -382,7 +382,7 @@ var mutantRows = []mutantRow{
 		// The case is about the feed under pull: a push connector reads none.
 		name: "reads no feed between the first page of its full read and the last", faults: fixture.Faults{StopsReadingTheFeedDuringARead: true}, groups: true,
 		push: []string{},
-		pull: []string{"protocol-transports/feed-read-while-the-full-read-runs"},
+		pull: []string{"protocol-transports/feed-read-while-the-full-read-runs", readsTheFeedWhileAnswered400},
 	},
 	{
 		// The case is about the feed under pull: a push connector reads none. The two cases
@@ -675,7 +675,7 @@ var mutantRows = []mutantRow{
 		// The case is about the feed under pull: a push connector reads none.
 		name: "reads the feed only once the first page of its full read has arrived", faults: fixture.Faults{WaitsForTheFirstPageBeforeTheFeed: true}, groups: true,
 		push: []string{},
-		pull: []string{readsTheFeedWhileAnswered400, readsTheFeedWhileRefused},
+		pull: []string{readsTheFeedWhileRefused},
 	},
 	{
 		// The case is about the feed under pull: a push connector reads none.
@@ -685,7 +685,7 @@ var mutantRows = []mutantRow{
 	},
 	{
 		// The case is about the feed under pull: a push connector reads none.
-		name: "reads no feed while its full read is answered 400", faults: fixture.Faults{ReadsNoFeedWhileItsReadIsAnswered400: true}, groups: true,
+		name: "stops its feed while a page of its full read is answered 400", faults: fixture.Faults{StopsItsFeedWhileAPageIsAnswered400: true}, groups: true,
 		push: []string{},
 		pull: []string{readsTheFeedWhileAnswered400},
 	},

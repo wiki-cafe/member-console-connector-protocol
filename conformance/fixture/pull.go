@@ -382,6 +382,9 @@ func (c *Connector) pullRun(rt *runtime, pc pairing.PullCode, paired bool) {
 			c.saveFeedPosition(pc.ConnectionID, items.Position)
 		}
 		for _, item := range items.Items {
+			if c.pageRefused.Load() {
+				continue
+			}
 			if c.opts.Faults.NeverAnswersAnItemServedDuringARead && item.GetOp() == decode.OpApply && reader != nil && !reader.over() {
 				continue
 			}

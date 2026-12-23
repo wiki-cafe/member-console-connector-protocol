@@ -24,6 +24,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect"
@@ -394,10 +395,10 @@ type Faults struct {
 	// that polls the feed, where a correct connector reads the feed from `feed_position`
 	// while it reads the pages.
 	ReadsNoFeedWhileItReadsAgain bool
-	// ReadsNoFeedWhileItsReadIsAnswered400, under pull, reads no feed while the first request
-	// of a full read is answered 400, as a connector does that starts its feed on the statuses
-	// it reads as no answer alone, where a correct connector's other requests go on.
-	ReadsNoFeedWhileItsReadIsAnswered400 bool
+	// StopsItsFeedWhileAPageIsAnswered400, under pull, takes no item from its feed while a
+	// request of its full read is answered 400, as a connector does that holds its other
+	// requests behind a refused one.
+	StopsItsFeedWhileAPageIsAnswered400 bool
 	// HoldsItsRequestsBehindARefusedAnnouncement sends nothing else while its announcement,
 	// answered 400, waits to be sent again, where a correct connector's other requests go on.
 	HoldsItsRequestsBehindARefusedAnnouncement bool
@@ -978,6 +979,9 @@ type Connector struct {
 	// oldConsoleKeys are the console keys of earlier pairings, which a connector at fault
 	// goes on accepting.
 	oldConsoleKeys sign.Keys
+	// pageRefused is set while the last request of a full read was answered 400, for the fault
+	// that stops its feed meanwhile.
+	pageRefused atomic.Bool
 
 	mu             sync.Mutex
 	restarts       int
@@ -2165,6 +2169,7 @@ func (c *Connector) fullRead(rt *runtime, base, connection string, keys func() s
 	if c.opts.Faults.TakesOutUncoveredAccounts && lost {
 		c.app.TakeOutAll(connection)
 	}
+	c.pageRefused.Store(false)
 	for restarts := 0; restarts < 3; restarts++ {
 		cursor, first, lost := "", true, false
 		for rt.ctx.Err() == nil {
@@ -2174,12 +2179,17 @@ func (c *Connector) fullRead(rt *runtime, base, connection string, keys func() s
 					// Every status that leaves the read waiting is met as a 503 is.
 					switch status {
 					case 0, http.StatusOK, http.StatusUnauthorized, http.StatusRequestEntityTooLarge, http.StatusTooManyRequests:
-					case http.StatusBadRequest:
-						if !c.opts.Faults.ReadsNoFeedWhileItsReadIsAnswered400 {
-							onRefused()
-						}
 					default:
 						onRefused()
+					}
+				}
+			}
+			if c.opts.Faults.StopsItsFeedWhileAPageIsAnswered400 {
+				then := seen
+				seen = func(status int) {
+					c.pageRefused.Store(status == http.StatusBadRequest)
+					if then != nil {
+						then(status)
 					}
 				}
 			}

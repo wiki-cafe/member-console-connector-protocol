@@ -34,7 +34,7 @@ func init() {
 		{ID: "protocol-transports/pull-first-poll-after-a-restart-does-not-skip-an-item-the-connector-refused", Group: ProtocolTransports, Run: pullRefusedItemIsNotSkipped},
 		{ID: "protocol-transports/pull-first-poll-after-a-restart-passes-an-item-with-an-unknown-op", Group: ProtocolTransports, Run: pullUnknownOpIsPassed},
 		{ID: "protocol-transports/pull-first-poll-after-a-restart-passes-an-item-a-later-item-of-its-record-settled", Group: ProtocolTransports, Run: pullSettledItemIsPassed},
-		{ID: "protocol-transports/pull-feed-read-while-the-first-page-of-the-full-read-is-answered-400", Group: ProtocolTransports, Run: pullFeedWhileFirstPageAnswered400},
+		{ID: "protocol-transports/pull-feed-read-while-a-later-page-of-the-full-read-is-answered-400", Group: ProtocolTransports, Run: pullFeedWhileALaterPageAnswered400},
 		{ID: "protocol-transports/pull-feed-read-while-the-first-page-of-the-full-read-is-refused", Group: ProtocolTransports, Run: pullFeedWhileFirstPageRefused},
 		{ID: "protocol-transports/pull-feed-read-while-every-record-is-read-again-after-position-lost", Group: ProtocolTransports, Run: pullFeedWhileReadingAgain},
 		// The case of the restart during the first read comes after every case that checks a
@@ -737,18 +737,27 @@ func pullFeedWhileFirstPageRefused(t *T) error {
 	return nil
 }
 
-// pullFeedWhileFirstPageAnswered400 makes the connector read every record after it pairs
-// again, and has the console answer every request of that read with 400 while the feed holds
-// an item for the connector. A request answered 400 is sent again only at the backoff's cap,
-// while the sender's other requests go on (spec/transports.md, "A refused request, and what a
-// sender does"), so that the connector must poll the feed and answer the item meanwhile. The
-// case does not wait the five minutes: the connector then loses its store and pairs again, and
-// must read every record. A status read as no answer, such as 404 or 500, is not tried: the
-// text requires the feed beside a read it refuses that way only for 503.
-func pullFeedWhileFirstPageAnswered400(t *T) error {
+// pullFeedWhileALaterPageAnswered400 makes the connector read every record after it pairs
+// again, in pages of one record, and has the console answer 400 to every request of that read
+// but the first, while the feed holds an item for the connector. The first page came with the
+// position the connector reads the feed from, and it reads the feed while it reads the pages
+// (spec/transports.md, "The paged full read"). A request answered 400 is sent again only at the
+// backoff's cap, while the sender's other requests go on ("A refused request, and what a sender
+// does"), so that the connector must poll the feed and answer the item meanwhile. The case does
+// not wait the five minutes: the connector then loses its store and pairs again, and must read
+// every record. A first page answered 400 is not tried: the connector has no feed_position
+// then, and the text does not require it to have begun its feed. A status read as no answer,
+// such as 404 or 500, is not tried either: the text requires the feed beside a read it refuses
+// that way only for 503.
+func pullFeedWhileALaterPageAnswered400(t *T) error {
 	if err := only(t, Pull); err != nil {
 		return err
 	}
+	if err := bookRecipients(t, 2); err != nil {
+		return err
+	}
+	restore := withPageSize(t, 1)
+	defer restore()
 	rec, body, err := freshApply(t)
 	if err != nil {
 		return err
@@ -757,23 +766,41 @@ func pullFeedWhileFirstPageAnswered400(t *T) error {
 	if err != nil {
 		return err
 	}
-	defer t.Console.SetScript(Script{})
-	t.Console.SetScript(Script{Intercept: func(path, _ string) *Canned {
-		if strings.HasSuffix(path, v0_1.PathRecords) {
-			return &Canned{Status: http.StatusBadRequest, Code: "invalid_argument", Message: "the request is refused"}
-		}
-		return nil
-	}})
+	var (
+		mu      sync.Mutex
+		pages   int
+		refused bool
+	)
 	err = func() error {
-		n, err := readAgain(t)
+		n, err := readAgainUnder(t, func() {
+			t.Console.SetScript(Script{Intercept: func(path, _ string) *Canned {
+				if !strings.HasSuffix(path, v0_1.PathRecords) {
+					return nil
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				if pages++; pages == 1 {
+					return nil
+				}
+				refused = true
+				return &Canned{Status: http.StatusBadRequest, Code: "invalid_argument", Message: "the request is refused"}
+			}})
+		})
 		if err != nil {
 			return err
 		}
-		if !t.Console.Await(t.Ctx, t.patienceForArrival(), func(events []Event) bool {
-			return len(eventsOn(events[min(n, len(events)):], v0_1.PathRecords)) > 0
+		if !t.Console.Await(t.Ctx, t.patienceForArrival(), func([]Event) bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return refused
 		}) {
-			return fmt.Errorf("the connector did not ask for the records after it paired again")
+			if len(eventsOn(t.Console.EventsFrom(n), v0_1.PathRecords)) == 0 {
+				return fmt.Errorf("the connector did not ask for the records after it paired again")
+			}
+			return fmt.Errorf("the connector did not ask for the second page of its full read")
 		}
+		// The connector reads the console's answer before the item is offered.
+		t.Console.Settle(t.Ctx, time.Second)
 		reply := t.Console.Offer(&v0_1.FeedItem{Id: recordID(rec), Op: decode.OpApply}, raw, "")
 		defer t.Console.Withdraw(recordID(rec))
 		select {
@@ -782,7 +809,7 @@ func pullFeedWhileFirstPageAnswered400(t *T) error {
 			t.Console.Book(rec)
 			return nil
 		case <-time.After(t.patienceForArrival()):
-			return &Failure{Message: fmt.Sprintf("the console answered the connector's full read with HTTP status 400, and the connector did not answer the item %s the feed held for it: its other requests go on while a request answered 400 waits to be sent again", recordID(rec)), Sent: raw}
+			return &Failure{Message: fmt.Sprintf("the console answered a later page of the connector's full read with HTTP status 400, and the connector did not answer the item %s the feed held for it: its other requests go on while a request answered 400 waits to be sent again", recordID(rec)), Sent: raw}
 		case <-t.Ctx.Done():
 			return t.Ctx.Err()
 		}
