@@ -19,6 +19,9 @@ type Key struct {
 type KeyRef struct {
 	Kind string `json:"kind"`
 	Key  string `json:"key"`
+	// On is set in the keys of a recipient where the latest record lists the key as a
+	// switch that is on or a limit above 0.
+	On bool `json:"on,omitempty"`
 }
 
 // ReservedEntry is what a reserved recipient's record would carry out, kept in the
@@ -33,7 +36,8 @@ type ReservedEntry struct {
 // State is what the loop keeps for one recipient. It holds no identity and no data
 // item the console sent about the person: after a forget it holds only Forgotten.
 type State struct {
-	// Begun is the highest generation the connector began to carry out.
+	// Begun is the highest generation the connector began to carry out, or answered
+	// having carried nothing out: an older record is then `stale`.
 	Begun int64 `json:"begun,omitempty"`
 	// Whole is the highest generation carried out whole, and WholeHash its content
 	// hash. They are 0 and empty until one is.
@@ -47,7 +51,7 @@ type State struct {
 	OrganizationID string `json:"organization_id,omitempty"`
 	// Keys are the keys this recipient's read-back reads from the application: those
 	// its highest record begun listed, and every key declared for its kind of holder
-	// that the record omitted. The keys declared for a kind are kept apart from any
+	// that the record omitted, where the record was carried out or only answered. The keys declared for a kind are kept apart from any
 	// recipient (Store.AddDeclared).
 	Keys []KeyRef `json:"keys,omitempty"`
 	// Reserved holds what a reserved recipient's record would carry out.
@@ -56,7 +60,7 @@ type State struct {
 
 // Store is where the loop keeps its state, and it is what makes one recipient's
 // records carried out one at a time across every process that shares it
-// (design.md, ruling 60). A store that several processes share locks across them,
+// (spec/obligations.md, "One connector per connection"). A store that several processes share locks across them,
 // for instance with a conditional write or a row lock; MemoryStore locks one
 // process.
 type Store interface {

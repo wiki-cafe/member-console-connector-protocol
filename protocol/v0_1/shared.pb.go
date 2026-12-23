@@ -33,11 +33,14 @@ type Recipient struct {
 	// A receiver that meets a kind it does not know, or an absent, empty or
 	// `null` one, applies nothing of the record and answers with an error.
 	Kind string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
-	// id is the identifier the console gave the recipient on this connection. It
-	// means nothing outside the connection.
+	// id is the identifier the console gave the recipient on this connection: 1 to
+	// 64 characters from `A-Z`, `a-z`, `0-9`, `-` and `_`. It never changes, no
+	// other recipient of the connection is ever given it, and it means nothing
+	// outside the connection.
 	Id string `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
 	// organization_id is, for a workspace, the identifier the console gave the
-	// workspace's organization on the same connection. A person has none.
+	// workspace's organization on the same connection, in the form of `id`. A person
+	// has none.
 	OrganizationId string `protobuf:"bytes,3,opt,name=organization_id,json=organizationId,proto3" json:"organization_id,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
@@ -192,8 +195,9 @@ type Entry struct {
 	Step string `protobuf:"bytes,6,opt,name=step,proto3" json:"step,omitempty"`
 	// delete_after, on every limit entry of a key whose steps end in a `reclaim`
 	// and under any word, is the length before destruction the console holds, at
-	// least 30 days. A connector reads an absent value, or one not above 0, as no
-	// step and destroys nothing on that account.
+	// least 30 days. Under a step that does `reclaim`, a connector that reads it as
+	// absent, or as not above 0, applies no step and destroys nothing. A step that
+	// does `restrict` does not depend on it.
 	DeleteAfter *durationpb.Duration `protobuf:"bytes,7,opt,name=delete_after,json=deleteAfter,proto3" json:"delete_after,omitempty"`
 	// coming_steps, on a limit entry while its holder's clock counts or is paused,
 	// lists each step still to come in the order of the key's declared steps.
@@ -448,10 +452,13 @@ func (x *Record) GetOidcSubject() *OidcSubject {
 // `granted` is not reported.
 type ReportedEntry struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// key is the key's name as the manifest declares it.
+	// key is the key's name as an approved manifest of the connection declares or
+	// declared it.
 	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
-	// granted is, for a switch, whether the connector's application gives the
-	// recipient the key.
+	// granted is, for a switch, whether it reads on (spec/obligations.md, "A switch
+	// entry"). A switch of a recipient with no linked account reads off. Where the
+	// connector can tell its own lock from another's, another's alone does not make
+	// the switch read off.
 	Granted *bool `protobuf:"varint,2,opt,name=granted,proto3,oneof" json:"granted,omitempty"`
 	// limit is, for a limit, the limit the application holds for the recipient.
 	Limit *int64 `protobuf:"varint,3,opt,name=limit,proto3,oneof" json:"limit,omitempty"`
@@ -459,7 +466,8 @@ type ReportedEntry struct {
 	Held *int64 `protobuf:"varint,4,opt,name=held,proto3,oneof" json:"held,omitempty"`
 	// restricted counts what the connector restricted.
 	Restricted *int64 `protobuf:"varint,5,opt,name=restricted,proto3,oneof" json:"restricted,omitempty"`
-	// locked counts what the recipient's use locks.
+	// locked counts what the recipient holds and cannot reach because the access is
+	// off.
 	Locked *int64 `protobuf:"varint,6,opt,name=locked,proto3,oneof" json:"locked,omitempty"`
 	// before_delete counts what waits in the manifest's before_delete state.
 	BeforeDelete *int64 `protobuf:"varint,7,opt,name=before_delete,json=beforeDelete,proto3,oneof" json:"before_delete,omitempty"`

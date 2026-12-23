@@ -24,7 +24,8 @@ var unknownMeaning = regexp.MustCompile(`(?i)\b(does not know|do not know|outsid
 // the last element of the package is `v` and a number, as in `v1`.
 var publishedMajor = regexp.MustCompile(`(^|\.)v[1-9][0-9]*$`)
 
-// CheckClosedLists is the check `closed-lists` (design.md, ruling 62). baseline is
+// CheckClosedLists is the check `closed-lists` (spec/json-spelling.md, "Values from a closed list").
+// baseline is
 // the last published version's repository root, or nil: from 1.0 a list that has
 // lost a value against it fails.
 func CheckClosedLists(root, baseline fs.FS) ([]Finding, error) {

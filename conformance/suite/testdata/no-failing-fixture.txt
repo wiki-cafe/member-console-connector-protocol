@@ -1,7 +1,6 @@
 connector-manifest/announces-again-after-a-restart
 connector-obligations/applied-names-the-pushed-generation
 connector-obligations/repeat-of-a-record-moves-nothing
-connector-obligations/switch-off-ends-use-and-on-restores-it
 connector-pairing/answer-proves-the-code
 connector-pairing/code-forms-pair
 protocol-signatures/key-replaced-shown-and-not-retried

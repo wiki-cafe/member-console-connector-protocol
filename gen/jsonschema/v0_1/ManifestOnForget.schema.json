@@ -5,7 +5,7 @@
   "type": "object",
   "properties": {
     "value": {
-      "description": "value is `delete`, `detach` or `unlink`. It governs the accounts the connection\nmade and those an operator gave it, and a connector that makes accounts declares\n`delete` or `detach`, not `unlink`.\n\nThe console refuses a manifest whose value is outside the list.",
+      "description": "value is `delete`, `detach` or `unlink`. It governs the accounts the connection\nmade and no other, and a connector that makes accounts declares `delete` or\n`detach`, not `unlink`.\n\nThe console refuses a manifest whose value is outside the list.",
       "type": "string",
       "x-membcons-values": [
         "delete",

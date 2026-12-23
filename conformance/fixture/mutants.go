@@ -655,15 +655,32 @@ func (c *Connector) withRaisedGeneration(connection string, rec *v0_1.Record) *v
 	return rec
 }
 
-// lenient is an application that says it carried out an entry it refused to hold.
-type lenient struct{ applyloop.Application }
+// lenient is an application that says it carried out an entry it refused to hold, and,
+// where asOff is set, reads a switch it could not turn off as off.
+type lenient struct {
+	applyloop.Application
+	asOff map[string]bool
+}
 
 func (l lenient) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
 	n, err := l.Application.Carry(ctx, r, e)
+	if l.asOff != nil {
+		l.asOff[e.Key] = err != nil && e.Kind == decode.KindSwitch && !e.Granted
+	}
 	if err != nil {
 		return 0, nil
 	}
 	return n, nil
+}
+
+func (l lenient) Read(ctx context.Context, r *v0_1.Recipient, keys []applyloop.KeyRef) ([]applyloop.EntryCounts, error) {
+	counts, err := l.Application.Read(ctx, r, keys)
+	for i := range counts {
+		if l.asOff[counts[i].Key] {
+			counts[i].Granted = false
+		}
+	}
+	return counts, err
 }
 
 // stopped is an application that fails the call that looks up or makes an account, and the
@@ -1763,7 +1780,7 @@ func (c *Connector) forget(ctx context.Context, connection string, loop *applylo
 	if err != nil {
 		return err
 	}
-	if f.RefusesForgetOfUnknown && before.Begun == 0 && !before.Forgotten {
+	if f.RefusesForgetOfUnknown && before.Whole == 0 && !before.Forgotten {
 		return &decode.Refusal{Reason: "the connector never held this identifier"}
 	}
 	var item *v0_1.ReadBackItem
@@ -1781,8 +1798,9 @@ func (c *Connector) forget(ctx context.Context, connection string, loop *applylo
 		c.forgotten[connection] = append(c.forgotten[connection], item)
 		c.mu.Unlock()
 	}
-	if (f.ForgetsAccountButNotItsIdentifier && before.Begun > 0) ||
-		(f.ForgetsPendingLinkWithoutItsIdentifier && before.Begun == 0 && !before.Forgotten) {
+	// Nothing carried out for a recipient is what a pending link leaves.
+	if (f.ForgetsAccountButNotItsIdentifier && before.Whole > 0) ||
+		(f.ForgetsPendingLinkWithoutItsIdentifier && before.Whole == 0 && !before.Forgotten) {
 		unlock, err := store.Lock(ctx, k)
 		if err != nil {
 			return err
@@ -1828,6 +1846,9 @@ func (c *Connector) readBack(ctx context.Context, connection string, loop *apply
 		if c.opts.Faults.ReadsAppliedAsBegun {
 			it.AppliedGeneration = it.BegunGeneration
 		}
+	}
+	if c.opts.Faults.LeavesSwitchedOffOutOfTheReadBack {
+		items = withoutSwitchedOff(items)
 	}
 	if next != "" || !c.opts.Faults.ListsForgottenInReadBack {
 		return items, next, nil
@@ -1981,4 +2002,115 @@ func pastTheBound(r *http.Request, body []byte, connection string, keys sign.Key
 		}
 	}
 	return nil, false
+}
+
+// otherContentType is a content type no message of the protocol has.
+const otherContentType = "application/vnd.reference+json"
+
+// contentType is the content type of a request the connector sends.
+func (f Faults) contentType() string {
+	if f.SaysAnotherContentType {
+		return otherContentType
+	}
+	return "application/json"
+}
+
+// retyped writes an answer under another content type.
+type retyped struct{ http.ResponseWriter }
+
+func (w retyped) WriteHeader(status int) {
+	w.Header().Set("Content-Type", otherContentType)
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w retyped) Write(p []byte) (int, error) {
+	w.Header().Set("Content-Type", otherContentType)
+	return w.ResponseWriter.Write(p)
+}
+
+// Unwrap gives a response controller the writer underneath.
+func (w retyped) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+// withoutSwitchedOff leaves out of a read-back page every item whose switches are all off.
+func withoutSwitchedOff(items []*v0_1.ReadBackItem) []*v0_1.ReadBackItem {
+	return slices.DeleteFunc(items, func(it *v0_1.ReadBackItem) bool {
+		switches, on := 0, 0
+		for _, e := range it.Entitlements {
+			if e.Granted != nil {
+				switches++
+				if *e.Granted {
+					on++
+				}
+			}
+		}
+		return switches > 0 && on == 0
+	})
+}
+
+// cutIdentifiers is a store that keeps only the first 40 characters of an identifier.
+type cutIdentifiers struct{ applyloop.Store }
+
+func cut(k applyloop.Key) applyloop.Key {
+	k.ID = k.ID[:min(len(k.ID), 40)]
+	return k
+}
+
+func (s cutIdentifiers) Lock(ctx context.Context, k applyloop.Key) (func(), error) {
+	return s.Store.Lock(ctx, cut(k))
+}
+
+func (s cutIdentifiers) Load(ctx context.Context, k applyloop.Key) (applyloop.State, error) {
+	return s.Store.Load(ctx, cut(k))
+}
+
+func (s cutIdentifiers) Save(ctx context.Context, k applyloop.Key, st applyloop.State) error {
+	return s.Store.Save(ctx, cut(k), st)
+}
+
+// keepingWhatWasApplied is a store that goes on holding a generation as carried out whole
+// once it was, whatever the loop saves after it.
+type keepingWhatWasApplied struct{ applyloop.Store }
+
+func (s keepingWhatWasApplied) Save(ctx context.Context, k applyloop.Key, st applyloop.State) error {
+	if !st.Forgotten && st.Whole == 0 {
+		had, err := s.Store.Load(ctx, k)
+		if err != nil {
+			return err
+		}
+		st.Whole, st.WholeHash = had.Whole, had.WholeHash
+	}
+	return s.Store.Save(ctx, k, st)
+}
+
+// unlinkedAsNothing carries out a record that links no account as a connector does that
+// keeps nothing of it: with drop it keeps no state of the recipient, and otherwise it
+// keeps the state but no generation begun. It is both the application and the store of one
+// loop, which holds a recipient's lock from the look for the account to the save.
+type unlinkedAsNothing struct {
+	applyloop.Application
+	applyloop.Store
+	drop bool
+	mu   *sync.Mutex
+	none map[applyloop.Key]bool
+}
+
+func (u unlinkedAsNothing) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
+	got, err := u.Application.Link(ctx, r, id, entries)
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.none[applyloop.Key{Kind: r.GetKind(), ID: r.GetId()}] = err == nil && got.Link == applyloop.Unlinked
+	return got, err
+}
+
+func (u unlinkedAsNothing) Save(ctx context.Context, k applyloop.Key, st applyloop.State) error {
+	u.mu.Lock()
+	none := u.none[k] && !st.Forgotten
+	u.mu.Unlock()
+	if none {
+		if u.drop {
+			return nil
+		}
+		st.Begun = st.Whole
+	}
+	return u.Store.Save(ctx, k, st)
 }

@@ -31,8 +31,11 @@
 // feed or the full read, every record is read again from the first page.
 //
 // Every request goes through console.Client.Exchange, which sends a request that got no
-// answer (429, 503, no reply) again under its first identifier, signed afresh, after
-// the wait the specification gives.
+// answer, any status but 200 included, again under its first identifier, signed afresh,
+// after the wait the specification gives. The one request it gives up on is an answer to
+// a feed item refused with 400: the item stays owed and the console offers it again.
+// What is said above of a 503 to the first request of the full read holds for a 400 and
+// for every other status but 401, 413 and 429 too, so that the feed is read meanwhile.
 package stream
 
 import (
@@ -82,7 +85,9 @@ type Runner struct {
 	// it, which the feed and the end of a full read both make.
 	owedMu sync.Mutex
 	// owed holds the feed items served and not answered, by owedKey, across polls.
-	owed map[string]struct{}
+	owed map[string]int
+	// served counts the items served, so that an answer taken late settles no later item.
+	served int
 	// reached is the last feed position the feed has reached with every item before it
 	// settled, "" when it has reached none: the position a full read that began after
 	// a 503 saves when it ends. It is guarded by owedMu.
@@ -120,6 +125,17 @@ func (r *Runner) Run(ctx context.Context) {
 	if r.Pull {
 		r.feed(ctx, position)
 	}
+}
+
+// notServed says that the status of the first request of a full read leaves the read
+// waiting while the console's other requests go on: a 503, any status read as one, and a
+// 400, which is sent again only after five minutes.
+func notServed(status int) bool {
+	switch status {
+	case 0, http.StatusOK, http.StatusUnauthorized, http.StatusRequestEntityTooLarge, http.StatusTooManyRequests:
+		return false
+	}
+	return true
 }
 
 // startRead begins a full read in the background, ending the one in progress, and
@@ -261,12 +277,12 @@ func (r *Runner) fullRead(ctx context.Context, onFirst func(position string), on
 // again.
 func (r *Runner) readPages(ctx context.Context, onFirst func(string), onRefused func()) (done, lost bool) {
 	var held []*v0_1.Record
-	cursor, first := "", true
+	cursor, first, bad := "", true, 0
 	for ctx.Err() == nil {
 		var seen func(int)
 		if cursor == "" {
 			seen = func(status int) {
-				if status == http.StatusServiceUnavailable {
+				if notServed(status) {
 					onRefused()
 				}
 			}
@@ -283,9 +299,18 @@ func (r *Runner) readPages(ctx context.Context, onFirst func(string), onRefused 
 		}
 		var page v0_1.FullReadPage
 		if err := decode.Unmarshal(body, &page); err != nil {
-			r.Show("a page of the full read does not decode")
-			return false, false
+			// A refused answer counts as not done: the page is asked for again.
+			r.Show("a page of the full read does not decode; it is asked for again")
+			// Until a first page decodes the feed is read all the same: a cut-off must
+			// not wait for the pages.
+			if first {
+				onRefused()
+			}
+			bad++
+			console.Sleep(ctx, r.Client.WaitFor(bad, 0))
+			continue
 		}
+		bad = 0
 		if first {
 			first = false
 			onFirst(page.FeedPosition)
@@ -349,7 +374,7 @@ func (r *Runner) fail(ctx context.Context, what string, err error) {
 
 // feed polls the feed from position and answers each item, until ctx ends.
 func (r *Runner) feed(ctx context.Context, position string) {
-	failures := 0
+	failures, undecoded := 0, 0
 	for ctx.Err() == nil {
 		body, op, err := r.exchange(ctx, v0_1.PathFeed, decode.OpFeed, &v0_1.Feed{
 			ProtocolVersion: v0_1.Version, ConnectionId: r.ConnectionID, Op: decode.OpFeed, Position: position,
@@ -379,11 +404,21 @@ func (r *Runner) feed(ctx context.Context, position string) {
 		var items v0_1.FeedItems
 		if err := decode.Unmarshal(body, &items); err != nil {
 			r.Show("a feed answer does not decode")
-			console.Sleep(ctx, r.idle())
+			undecoded++
+			console.Sleep(ctx, r.Client.WaitFor(undecoded, 0))
 			continue
 		}
+		undecoded = 0
 		for _, item := range items.Items {
-			r.settle(item, r.answerItem(ctx, item))
+			r.owedMu.Lock()
+			r.served++
+			seq := r.served
+			r.owedMu.Unlock()
+			// Owed until its answer is taken, by this call or beside the feed.
+			r.settle(item, seq, false)
+			if r.answerItem(ctx, item, seq) {
+				r.settle(item, seq, true)
+			}
 		}
 		position = items.Position
 		if ctx.Err() == nil {
@@ -413,7 +448,7 @@ func owedKey(item *v0_1.FeedItem) (key string, known bool) {
 
 // settle records the outcome of one item: an item answered settles what its key names,
 // and an item not answered is owed. An item whose `op` is outside the list is never owed.
-func (r *Runner) settle(item *v0_1.FeedItem, answered bool) {
+func (r *Runner) settle(item *v0_1.FeedItem, seq int, answered bool) {
 	key, known := owedKey(item)
 	if !known {
 		return
@@ -421,13 +456,15 @@ func (r *Runner) settle(item *v0_1.FeedItem, answered bool) {
 	r.owedMu.Lock()
 	defer r.owedMu.Unlock()
 	if answered {
-		delete(r.owed, key)
+		if r.owed[key] <= seq {
+			delete(r.owed, key)
+		}
 		return
 	}
 	if r.owed == nil {
-		r.owed = map[string]struct{}{}
+		r.owed = map[string]int{}
 	}
-	r.owed[key] = struct{}{}
+	r.owed[key] = max(r.owed[key], seq)
 }
 
 // keepUnlessOwed notes the feed position the sidecar has reached when no item is owed,
@@ -455,7 +492,7 @@ func (r *Runner) keepUnlessOwed(position string) {
 // answer the console refused, or one that ended with the sidecar or a replaced key, is
 // not taken either. The caller owes every item this returns false for, except an item
 // whose operation this version does not define (owedKey).
-func (r *Runner) answerItem(ctx context.Context, item *v0_1.FeedItem) bool {
+func (r *Runner) answerItem(ctx context.Context, item *v0_1.FeedItem, seq int) bool {
 	if _, known := owedKey(item); !known {
 		r.Show("the feed item %s names an operation this version does not define", item.Id)
 		return false
@@ -496,11 +533,37 @@ func (r *Runner) answerItem(ctx context.Context, item *v0_1.FeedItem) bool {
 		}
 		ans.Outcome = decode.OutcomeForgotten
 	}
-	if _, _, err := r.exchange(ctx, v0_1.PathFeedAnswers, decode.OpFeedAnswer, ans, console.NewMessageID("ans_")); err != nil {
-		r.fail(ctx, "the answer to a feed item", err)
+	// An answer that is not taken at once is sent again beside the feed, which goes on: the
+	// item is owed until the answer is taken.
+	done, waits := make(chan bool, 1), make(chan struct{}, 1)
+	r.wg.Add(1)
+	go func() {
+		defer r.wg.Done()
+		_, _, err := r.exchangeSeen(ctx, v0_1.PathFeedAnswers, decode.OpFeedAnswer, ans, console.NewMessageID("ans_"), func(status int) {
+			if status != http.StatusOK && status != http.StatusBadRequest {
+				select {
+				case waits <- struct{}{}:
+				default:
+				}
+			}
+		})
+		if err != nil {
+			r.fail(ctx, "the answer to a feed item", err)
+		}
+		select {
+		case done <- err == nil:
+		default:
+		}
+		if err == nil {
+			r.settle(item, seq, true)
+		}
+	}()
+	select {
+	case ok := <-done:
+		return ok
+	case <-waits:
 		return false
 	}
-	return true
 }
 
 func (r *Runner) itemFailed(ctx context.Context, item *v0_1.FeedItem, err error) {

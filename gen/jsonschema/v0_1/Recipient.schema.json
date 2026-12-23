@@ -16,18 +16,20 @@
       ]
     },
     "id": {
-      "description": "id is the identifier the console gave the recipient on this connection. It\nmeans nothing outside the connection.",
+      "description": "id is the identifier the console gave the recipient on this connection: 1 to\n64 characters from `A-Z`, `a-z`, `0-9`, `-` and `_`. It never changes, no\nother recipient of the connection is ever given it, and it means nothing\noutside the connection.",
       "type": [
         "string",
         "null"
-      ]
+      ],
+      "pattern": "^[A-Za-z0-9_-]{1,64}$"
     },
     "organization_id": {
-      "description": "organization_id is, for a workspace, the identifier the console gave the\nworkspace's organization on the same connection. A person has none.",
+      "description": "organization_id is, for a workspace, the identifier the console gave the\nworkspace's organization on the same connection, in the form of `id`. A person\nhas none.",
       "type": [
         "string",
         "null"
-      ]
+      ],
+      "pattern": "^[A-Za-z0-9_-]{1,64}$"
     }
   },
   "additionalProperties": true,

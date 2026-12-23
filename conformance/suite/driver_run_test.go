@@ -193,6 +193,29 @@ func (c *controlled) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if got, err = c.conn.MakeAdmin(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3]); err == nil {
 			ans.Out = got + "\n"
 		}
+	case "share-things", "look-at-things":
+		r, other := &v0_1.Recipient{Kind: v[0], Id: v[1]}, &v0_1.Recipient{Kind: v[0], Id: v[4]}
+		if req.Verb == "share-things" {
+			var got string
+			if got, err = c.conn.ShareThings(ctx, r, v[2], v[3], other, v[5]); err == nil {
+				ans.Out = got + "\n"
+			}
+			break
+		}
+		var private, shared, linked string
+		if private, shared, linked, err = c.conn.LookAtThings(ctx, r, v[2], v[3], other, v[5]); err == nil {
+			ans.Out = "private " + private + "\nshared " + shared + "\nlinked " + linked + "\n"
+		}
+	case "sign-up":
+		var got string
+		if got, err = c.conn.SignUp(ctx, v[0], v[1]); err == nil {
+			ans.Out = got + "\n"
+		}
+	case "try-notice":
+		var got string
+		if got, err = c.conn.TryNotice(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3]); err == nil {
+			ans.Out = got + "\n"
+		}
 	case "open-access":
 		err = c.conn.OpenAccess(ctx, &v0_1.Recipient{Kind: v[0], Id: v[1]}, v[2], v[3])
 	case "try-access":

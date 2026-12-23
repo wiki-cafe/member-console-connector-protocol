@@ -288,15 +288,23 @@ func (t *T) sendPull(op, id string, body []byte, wait time.Duration) (*Reply, er
 
 // offerPull offers a feed item as it is written and waits for the connector's answer.
 func (t *T) offerPull(id, op string, raw json.RawMessage, version string, wait time.Duration) (*Reply, error) {
-	reply := t.Console.Offer(&v0_1.FeedItem{Id: id, Op: op}, raw, version)
+	offer := t.Console.Offer
+	if wait <= refusing {
+		offer = t.Console.OfferUnreadable
+	}
+	reply := offer(&v0_1.FeedItem{Id: id, Op: op}, raw, version)
 	rep := &Reply{Exchange: Exchange{Sent: []byte(raw)}}
 	if wait <= refusing {
 		// The case expects the connector to answer nothing, which means a refusal only
 		// when the connector has read the item: it polled again after it was served.
-		read := t.Console.Await(t.Ctx, patience, func([]Event) bool { return len(reply) > 0 || t.Console.PolledAfterServing(id) })
+		// A connector may wait longer after each answer it cannot read, and need not
+		// shorten that wait after one it can: it may be in such a wait when the item is
+		// offered, and begins another once it was served it.
+		arrival := max(patience, 2*t.patienceForArrival())
+		read := t.Console.Await(t.Ctx, arrival, func([]Event) bool { return len(reply) > 0 || t.Console.PolledAfterServing(id) })
 		if !read {
 			t.Console.Withdraw(id)
-			return rep, t.fail(rep, "the connector did not poll the feed again within %v of being offered the item, so what it does with the item is not seen", patience)
+			return rep, t.fail(rep, "the connector did not poll the feed again within %v of being offered the item, so what it does with the item is not seen", arrival)
 		}
 	}
 	select {

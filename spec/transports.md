@@ -3,10 +3,10 @@
 # Transports
 
 This page fixes the two transports, the operations and where each goes, the push
-call, the feed, the paged full read, the read-back, and what a sender does when a
-request gets no answer. The key words MUST, MUST NOT, SHOULD and MAY are used as
-RFC 2119 and RFC 8174 use them. `signatures.md` fixes how each message is signed
-and `json-spelling.md` how it is written.
+call, the feed, when a record is delivered, the paged full read, the read-back, and
+what a sender does when a request gets no answer. The key words MUST, MUST NOT, SHOULD
+and MAY are used as RFC 2119 and RFC 8174 use them. `signatures.md` fixes how each
+message is signed and `json-spelling.md` how it is written.
 
 ## Two transports, one set of messages
 
@@ -23,9 +23,11 @@ obligations bind a connector under either: the body of an `apply` is identical u
 push and under pull, and only the way it arrives differs.
 
 The required binding is JSON over HTTPS. A message is an HTTP `POST` whose body is
-JSON, and which carries the headers of `signatures.md`. A request whose content type
-begins with `application/grpc` is answered with HTTP status 415, and no operation is
-carried out for it: this version serves no gRPC and no gRPC-Web. A connector needs
+JSON, or the answer to one, and carries the headers of `signatures.md` and the content
+type `application/json`, with or without `charset=utf-8`. Every signed answer goes out
+with HTTP status 200, `key_replaced` and `refused` included. A request whose content
+type begins with `application/grpc` is answered with HTTP status 415, and no operation
+is carried out for it: this version serves no gRPC and no gRPC-Web. A connector needs
 HTTPS, JSON and its keys, and no software or credential of the console's: the
 console's own processes that relay, retry and read back run inside the console and
 are invisible on the wire.
@@ -96,7 +98,7 @@ such as `targets`, is refused with nothing applied (`signatures.md`).
   `applied_generation` and `begun_generation`, written on every one
   (`obligations.md`). The console MAY answer any request a connector sends with
   `key_replaced` (`signatures.md`), and `code_proved_twice` answers a message signed by
-  a dropped console key (`pairing.md`).
+  a console key that was dropped because two keys proved its code (`pairing.md`).
 
 ## Under push, the console calls a path per operation
 
@@ -171,22 +173,36 @@ The console gives the answer the effect on its stored state that the same answer
 under push. A console MAY refuse an answer whose `in_reply_to` names an id it did not
 serve the connection, and then treats the item as unanswered.
 
-### A record offered again
+## When a record is delivered
 
-Under pull the console offers a record again as a new feed item when the record is not
-delivered and the connection's cooldown and resend wait have passed, by the rule under
-which it would push the record again under push. A connector treats a repeated offer
-of a generation as a record to carry out again. A delivered record is not offered.
+Under either transport, a record is delivered while the last answer to its generation
+is `applied` or `forgotten`, or `unlinked` or `linked_elsewhere` where the record
+holds nothing: no switch that is on and no limit above 0. The console sends any other
+record again on its own schedule, at least once a day. After `stale` or `conflict` it
+first raises the record above the answer's `begun_generation`.
+
+A read-back asked for after the answer ends a delivery when it shows a switch on that
+the record turns off. For a record answered `applied` it also does when it shows an
+`applied_generation` below the record's, or reaches its last page with no item for the
+recipient, as after a restore of the connector's store from a backup. A switch that
+reads off though the record has it on is no reason for the console to send by itself:
+it shows the switch to the operator, since an administrator may have closed the
+account.
+
+Under pull the console offers the record as a new feed item, unless an item for it
+still lies after the position the connector's last poll named. A connector carries a
+repeated offer of a generation out again.
 
 ## A position the console does not serve
 
 When a connector's `position`, or a full read's `cursor`, names something the console
 does not serve, the console answers with `op` `position_lost`, `in_reply_to` and no
 items, and a connector that receives it reads every record again from the first page.
-Examples are a position older than the oldest item the console keeps for the
-connection, and a cursor that names no recipient identifier of the connection. The
-console serves no partial feed after a position it has dropped, and never answers a
-cursor it did not give with a page.
+Examples are a position with a later item the console no longer keeps, a position
+above any the console has given, as after its restore from a backup, and a cursor that
+names no recipient identifier of the connection. The console serves no partial feed
+after a position it has dropped, and never answers a cursor it did not give with a
+page.
 
 ## The paged full read
 
@@ -207,9 +223,10 @@ operation `full_read`, under either transport.
 - Under pull, the first page also carries `feed_position`, the position of the feed
   taken before the read began. A first page under push carries none.
 
-The read stands for records only: a console gives a `feed_position` before any item of
-another operation that still waits for its answer, such as a read-back page, so that a
-connector that reads the feed from it is served that item.
+The read stands for records only: a console gives a `feed_position` that it serves,
+before any item of another operation that waits for its answer and was not offered
+again since, such as a read-back page, so that a connector that reads the feed from it
+is served that item.
 
 A connector that reads under pull reads the feed from `feed_position` while it reads
 the pages, and not only after its last page, so that a record that lowers after its
@@ -223,9 +240,9 @@ arrives, the connector goes on from the position the feed last gave it, and when
 read ends it saves no position its feed has not reached, since a connector cannot tell
 whether a position is past `feed_position`.
 
-A connector that has lost its store, or restored it from a backup, reads every record,
-and takes out no account because no record covers it until it has read the last page
-(`obligations.md`).
+A connector that has lost its store, restored it from a backup or paired with an empty
+one reads every record, and takes out no account because no record covers it until it
+has read the last page (`obligations.md`).
 
 ### The rate of full reads
 
@@ -240,7 +257,7 @@ request of the connection waits on the full read's rate.
 
 The console asks for the read-back with the operation `read_back`, with a body that
 holds `cursor`, the connector's own or none for the first page, and `limit`, the
-smaller of 200 and the largest page the approved manifest says the connector serves
+smaller of 200 and the largest page the connector's manifest says it serves
 (`max_read_back_page`, `manifest.md`). A manifest that declares 50 is asked for pages
 of 50, and one that declares 500 for pages of 200. Under push the console sends it to
 `/connectors/read_back`, and under pull it is a feed item.
@@ -249,6 +266,9 @@ The connector's answer holds `op` `read_back_result`, `in_reply_to`, the `items`
 `next_cursor` that is absent on the last page. A read-back cursor is a token of at most
 4,096 characters from `A-Z`, `a-z`, `0-9`, `-` and `_`, and names no account in any
 encoding (`json-spelling.md`).
+
+The read-back lists every recipient the connector has had a record for, one with no
+linked account included, whose switches read off, and no forgotten one.
 
 A page holds at most `limit` items, and fewer when `limit` items would pass the bound
 of a body (see "The size of a body"): the connector then sends as many as fit, with a
@@ -261,13 +281,15 @@ page's identifier.
 
 ## No answer, and what a sender does
 
-A request is unanswered when the receiver, or anything in front of it, answers HTTP
-429 or 503, or does not answer within the sender's deadline, or the request fails to
+A request is unanswered when the receiver, or anything in front of it, answers with an
+HTTP status other than 200, 400, 401 and 413, such as 404, 429, 502 or 503, or does
+not answer within the sender's deadline, or the request fails to
 carry. HTTP 429 is defined by RFC 6585:
 
 > "The 429 status code indicates that the user has sent too many requests in a given amount of time ("rate limiting")." (RFC 6585, section 4)
 
-The sender sends the request again under the same message identifier, signed afresh
+The sender keeps its key and its state, shows a status other than 429 and 503, and
+sends the request again under the same message identifier, signed afresh
 with a new timestamp, no sooner than the longer of
 
 - half its own wait, and
@@ -277,7 +299,8 @@ and at its first run after that, for a connector that runs on a schedule rather 
 continuously.
 
 - The sender's own wait starts at one second and doubles on each attempt up to five
-  minutes, and the sender spreads its attempts.
+  minutes, and the sender spreads its attempts. A console sends a record by its own
+  schedule instead ("When a record is delivered"), after a refusal too.
 - A `Retry-After` above five minutes counts as five minutes. One that is neither a
   whole number of seconds nor an HTTP date counts as absent. RFC 9110 defines the
   field's value:
@@ -313,8 +336,9 @@ attempted again after 120 seconds.
 A request answered HTTP 401 was not accepted (`signatures.md`). A refusal never ends a
 key, so the sender keeps its key and its state, its store, its feed's position and its
 full read's cursor included, and sends the request again as it sends one that got no
-answer (above), under the same message identifier and signed afresh. It shows the
-refusal, with the answer's `message`, to whoever runs it. A request refused for good,
+answer (above), under the same message identifier and signed afresh. A connector shows
+the refusal, with the answer's `message`, to whoever runs it. A console shows the
+status and its own class (`personal-data.md`). A request refused for good,
 such as one for a retired connection, is therefore sent again every five minutes until
 whoever runs the connector acts, and a suspended connection's connector is heard again
 within five minutes of the resume.
@@ -325,6 +349,13 @@ none (see "The size of a body"). A 413 for a body within the bound can only come
 something in front of the receiver whose own limit is set below the bound: the sender
 shows the refusal, with the body's size, and sends the body again at the backoff's cap,
 five minutes, so that the connection heals once that limit is raised, with no restart.
+
+A request answered HTTP 400 was refused for what it holds (`json-spelling.md`,
+"Errors"), and an update of either side may heal that. The sender keeps its key and
+its state, shows the refusal as after a 401, and sends the request again at the
+backoff's cap, five minutes, while its other requests go on. Two are not sent again: a
+`pair` (`pairing.md`, "A malformed call"), and an answer to a feed item, because the
+console offers the item again.
 
 Every answer of a console carries the console's clock in its `Date` header (RFC 9110,
 section 6.6.1). A connector MAY compare it with its own clock to tell whoever runs it

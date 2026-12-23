@@ -402,7 +402,7 @@
         "type": "object",
         "properties": {
           "value": {
-            "description": "value is `delete`, `detach` or `unlink`. It governs the accounts the connection\nmade and those an operator gave it, and a connector that makes accounts declares\n`delete` or `detach`, not `unlink`.\n\nThe console refuses a manifest whose value is outside the list.",
+            "description": "value is `delete`, `detach` or `unlink`. It governs the accounts the connection\nmade and no other, and a connector that makes accounts declares `delete` or\n`detach`, not `unlink`.\n\nThe console refuses a manifest whose value is outside the list.",
             "type": "string",
             "x-membcons-values": [
               "delete",
@@ -522,18 +522,20 @@
             ]
           },
           "id": {
-            "description": "id is the identifier the console gave the recipient on this connection. It\nmeans nothing outside the connection.",
+            "description": "id is the identifier the console gave the recipient on this connection: 1 to\n64 characters from `A-Z`, `a-z`, `0-9`, `-` and `_`. It never changes, no\nother recipient of the connection is ever given it, and it means nothing\noutside the connection.",
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "pattern": "^[A-Za-z0-9_-]{1,64}$"
           },
           "organization_id": {
-            "description": "organization_id is, for a workspace, the identifier the console gave the\nworkspace's organization on the same connection. A person has none.",
+            "description": "organization_id is, for a workspace, the identifier the console gave the\nworkspace's organization on the same connection, in the form of `id`. A person\nhas none.",
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "pattern": "^[A-Za-z0-9_-]{1,64}$"
           }
         },
         "additionalProperties": true,
@@ -628,7 +630,7 @@
             ]
           },
           "delete_after": {
-            "description": "delete_after, on every limit entry of a key whose steps end in a `reclaim`\nand under any word, is the length before destruction the console holds, at\nleast 30 days. A connector reads an absent value, or one not above 0, as no\nstep and destroys nothing on that account.",
+            "description": "delete_after, on every limit entry of a key whose steps end in a `reclaim`\nand under any word, is the length before destruction the console holds, at\nleast 30 days. Under a step that does `reclaim`, a connector that reads it as\nabsent, or as not above 0, applies no step and destroys nothing. A step that\ndoes `restrict` does not depend on it.",
             "type": [
               "string",
               "null"
@@ -744,14 +746,14 @@
         "type": "object",
         "properties": {
           "key": {
-            "description": "key is the key's name as the manifest declares it.",
+            "description": "key is the key's name as an approved manifest of the connection declares or\ndeclared it.",
             "type": [
               "string",
               "null"
             ]
           },
           "granted": {
-            "description": "granted is, for a switch, whether the connector's application gives the\nrecipient the key.",
+            "description": "granted is, for a switch, whether it reads on (spec/obligations.md, \"A switch\nentry\"). A switch of a recipient with no linked account reads off. Where the\nconnector can tell its own lock from another's, another's alone does not make\nthe switch read off.",
             "type": [
               "boolean",
               "null"
@@ -782,7 +784,7 @@
             "pattern": "^(0|[1-9][0-9]{0,17}|(?:[1-8][0-9]{18}|9(?:[0-1][0-9]{17}|2(?:[0-1][0-9]{16}|2(?:[0-2][0-9]{15}|3(?:[0-2][0-9]{14}|3(?:[0-6][0-9]{13}|7(?:[0-1][0-9]{12}|2(?:0(?:[0-2][0-9]{10}|3(?:[0-5][0-9]{9}|6(?:[0-7][0-9]{8}|8(?:[0-4][0-9]{7}|5(?:[0-3][0-9]{6}|4(?:[0-6][0-9]{5}|7(?:[0-6][0-9]{4}|7(?:[0-4][0-9]{3}|5(?:[0-7][0-9]{2}|8(?:0[0-7]))))))))))))))))))|-[1-9][0-9]{0,17}|-(?:[1-8][0-9]{18}|9(?:[0-1][0-9]{17}|2(?:[0-1][0-9]{16}|2(?:[0-2][0-9]{15}|3(?:[0-2][0-9]{14}|3(?:[0-6][0-9]{13}|7(?:[0-1][0-9]{12}|2(?:0(?:[0-2][0-9]{10}|3(?:[0-5][0-9]{9}|6(?:[0-7][0-9]{8}|8(?:[0-4][0-9]{7}|5(?:[0-3][0-9]{6}|4(?:[0-6][0-9]{5}|7(?:[0-6][0-9]{4}|7(?:[0-4][0-9]{3}|5(?:[0-7][0-9]{2}|8(?:0[0-8])))))))))))))))))))$"
           },
           "locked": {
-            "description": "locked counts what the recipient's use locks.",
+            "description": "locked counts what the recipient holds and cannot reach because the access is\noff.",
             "type": [
               "string",
               "null"
@@ -819,7 +821,7 @@
         "type": "object",
         "properties": {
           "protocol_version": {
-            "description": "protocol_version is the version the connection speaks, as \"major.minor\",\ninside the signed body. A receiver refuses a message of another major and\napplies nothing of it. (Of a manifest, it is the version the declarations\nare written in.)",
+            "description": "protocol_version is the version the connection speaks, as \"major.minor\",\ninside the signed body. A receiver refuses a message of another major and\napplies nothing of it, but a console goes by the version the manifest names.\n(Of a manifest, it is the version the declarations are written in.)",
             "type": [
               "string",
               "null"
@@ -1033,7 +1035,7 @@
         "type": "object",
         "properties": {
           "protocol_version": {
-            "description": "protocol_version is the version the connection speaks, as \"major.minor\",\ninside the signed body. A receiver refuses a message of another major and\napplies nothing of it. (Of a manifest, it is the version the declarations\nare written in.)",
+            "description": "protocol_version is the version the connection speaks, as \"major.minor\",\ninside the signed body. A receiver refuses a message of another major and\napplies nothing of it, but a console goes by the version the manifest names.\n(Of a manifest, it is the version the declarations are written in.)",
             "type": [
               "string",
               "null"
@@ -1144,7 +1146,7 @@
             ]
           },
           "outcome": {
-            "description": "outcome is `staged`, `unchanged` or `refused`.\n\nA connector reads an outcome it does not know, or an absent, empty or `null`\none, as a refusal it cannot correct by itself.",
+            "description": "outcome is `staged` for a manifest that waits for approval, `unchanged` for one\nequal to the approved manifest, or `refused`.\n\nA connector reads an outcome it does not know, or an absent, empty or `null`\none, as a refusal it cannot correct by itself.",
             "type": [
               "string",
               "null"
@@ -1310,7 +1312,7 @@
             ]
           },
           "outcome": {
-            "description": "outcome is what the connector did with the record: `applied`, `failed`,\n`unlinked`, `linked_elsewhere`, `stale` or `conflict`, and `key_replaced` or\n`code_proved_twice` where those rules give them. `failed` carries no reason\nand no text. A refusal for a wrong connection, operation or version carries\nno outcome.\n\nA console reads an outcome it does not know, or an absent, empty or `null`\none, as not done: it sends the record again and shows it.",
+            "description": "outcome is what the connector did with the record: `applied`, `failed`,\n`unlinked`, `linked_elsewhere`, `stale`, `conflict` or `forgotten`. A push\nconnector answers `code_proved_twice` to a message signed by a console key it\ndropped because two keys proved its code (spec/pairing.md, \"A code proved under\na second key\"). No connector sends `key_replaced`, which is the console's answer\n(KeyReplaced). `failed` carries no reason and no text. A refusal for a wrong\nconnection, operation or version carries no outcome.\n\nA console reads an outcome it does not know, or an absent, empty or `null`\none, as not done: it sends the record again and shows it.",
             "type": [
               "string",
               "null"
@@ -1349,7 +1351,7 @@
             ]
           },
           "applied_generation": {
-            "description": "applied_generation is the highest generation the connector carried out\nwhole, 0 where it has carried out none.",
+            "description": "applied_generation is the highest generation the connector carried out\nwhole, 0 where it has carried out none or where a repeat of that record was\nnot carried out whole.",
             "type": [
               "string",
               "null"
@@ -1472,7 +1474,7 @@
             ]
           },
           "applied_generation": {
-            "description": "applied_generation is the highest generation the connector carried out\nwhole, 0 where it has carried out none.",
+            "description": "applied_generation is as in ApplyResult.",
             "type": [
               "string",
               "null"
@@ -1562,7 +1564,7 @@
             ]
           },
           "outcome": {
-            "description": "outcome is absent on a page. A push connector that dropped a console key\nanswers `code_proved_twice`. A value outside the list reads as not done.",
+            "description": "outcome is absent on a page, and `code_proved_twice` as in ApplyResult. A value\noutside the list reads as not done.",
             "type": [
               "string",
               "null"
@@ -1718,7 +1720,7 @@
             ]
           },
           "outcome": {
-            "description": "outcome is `forgotten`, answered only once what the manifest's on_forget\nvalue requires is done. A push connector that dropped a console key answers\n`code_proved_twice`. A value outside the list reads as not done.",
+            "description": "outcome is `forgotten`, answered only once what the manifest's on_forget\nvalue requires is done, or `code_proved_twice` as in ApplyResult. A value\noutside the list reads as not done.",
             "type": [
               "string",
               "null"
@@ -1995,7 +1997,7 @@
             ]
           },
           "outcome": {
-            "description": "outcome is as in ApplyResult and ForgetResult, and absent on the answer to a\nread-back page.\n\nA console reads an outcome it does not know, or an absent, empty or `null`\none, as not done, as it does in ApplyResult.",
+            "description": "outcome is as in ApplyResult and ForgetResult, and absent on a page of the\nread-back.\n\nA console reads an outcome it does not know as not done, and an absent, empty\nor `null` one on any answer but a page of the read-back, as in ApplyResult.",
             "type": [
               "string",
               "null"
@@ -2313,7 +2315,7 @@
             ]
           },
           "op": {
-            "description": "op is the answer name that belongs to the request this body answers, such as `apply_result`. A receiver refuses a body whose op is any other value, or a\nvalue outside the list, and applies nothing of it.",
+            "description": "op is the answer name that belongs to the request this body answers, such as `feed_items`. A receiver refuses a body whose op is any other value, or a\nvalue outside the list, and applies nothing of it.",
             "type": [
               "string",
               "null"

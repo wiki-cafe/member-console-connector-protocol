@@ -4,7 +4,7 @@
 // version does: it discards a field it does not know, reads an absent value as the
 // specification says, and refuses what the specification has a receiver refuse.
 // The package exists once per protocol version, under the version's package, and
-// takes the version constant it needs from that package (design.md, ruling 44).
+// takes the version constant it needs from that package (spec/versions.md).
 package decode
 
 import (
@@ -25,18 +25,18 @@ const Version = v0_1.Version
 
 // Marshal returns the canonical bytes of a message: the one writer of the
 // protocol's JSON spelling, for a module outside this one that may not import
-// a package under internal/ (design.md, ruling 61). See canonical.Marshal.
+// a package under internal/. See canonical.Marshal.
 func Marshal(m proto.Message) ([]byte, error) { return canonical.Marshal(m) }
 
 // Unmarshal reads body into m. It first checks the raw body for every spelling
-// design.md, ruling 83, refuses (CheckSpelling), since protojson accepts each of
+// spec/json-spelling.md has a receiver refuse (CheckSpelling), since protojson accepts each of
 // them, and returns that *Refusal. It then discards a field it does not know at any
 // depth and refuses a JSON value of the wrong type, such as a number where a
 // closed-list string stands.
 //
 // The one place a receiver does not discard an unknown field is a manifest the
 // console reads; see Manifest. An `announce`, a `pair` and a `pair_result`, which
-// under push carries the connector's manifest (design.md, ruling 82), are therefore
+// under push carries the connector's manifest (spec/manifest.md), are therefore
 // read without their `manifest` member, left nil: the console reads that member
 // from the raw body with Manifest, so that a fault in it is answered with its
 // `problem` and `field` and not as a refused message (spec/json-spelling.md).
@@ -192,6 +192,13 @@ type Entry struct {
 	// DeleteAfter is the length before destruction a reclaim carries.
 	DeleteAfter time.Duration
 	Coming      []ComingStep
+	// Omitted and On are what ReadRecord leaves unset and the apply loop sets on an
+	// entry it has carried out: Omitted on the entry of a key the record does not list,
+	// which is a switch that is off or a limit of 0, and On, the keys the record lists as
+	// a switch that is on or a limit above 0. Of what an omitted key gave, the connector
+	// leaves what a key in On gives as well.
+	Omitted bool
+	On      []string
 }
 
 // Record is a record as a connector acts on it.

@@ -146,7 +146,7 @@ func TestARefusedAnnouncementIsSentAgainAndA413AtTheCap(t *testing.T) {
 			eventually(t, "the first announcement", func() bool { return len(r.console.Announces()) == 1 })
 			sc.Close()
 			key := r.ownKey()
-			r.console.RefuseFirst, r.console.RefuseStatus = 3, status
+			r.console.Refuse(3, status)
 			r.start(r.args(flags.Push)...)
 			eventually(t, "the announcement after the refusals", func() bool { return len(r.console.Announces()) == 2 })
 			if !bytes.Equal(r.ownKey(), key) {

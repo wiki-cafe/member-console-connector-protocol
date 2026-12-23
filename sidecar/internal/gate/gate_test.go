@@ -378,11 +378,8 @@ func (s *sidecarRun) control(stub *Stub) http.Handler {
 				ans.Exit, ans.Err = exitCannot, "the stub holds an account under the email already\n"
 			}
 		case "give-account":
-			// The stub finds an account by the email it was made under, so that giving it to the
-			// recipient is making it; the stub answers made to make-account, so the suite asks
-			// for this only if that changes.
 			if want(4) {
-				if stub.MakeAccount(v[2], v[3]) {
+				if stub.GiveAccount(v[0], v[1], v[2], v[3]) {
 					ans.Out = "given\n"
 				} else {
 					ans.Exit, ans.Err = exitCannot, "the stub holds an account under the email already\n"
@@ -479,7 +476,29 @@ func (s *sidecarRun) control(stub *Stub) http.Handler {
 					ans.Exit, ans.Err = exitCannot, "no access was opened for the recipient\n"
 					break
 				}
-				ans.Out = stub.AccountState(k.accountID) + "\n"
+				ans.Out = stub.AccountState(k.accountID, v[2]) + "\n"
+			}
+		case "share-things":
+			if want(6) {
+				if !stub.ShareThings(v[0], v[1], v[2], v[4], v[5]) {
+					ans.Exit, ans.Err = exitCannot, "the stub holds no such accounts\n"
+					break
+				}
+				ans.Out = "shared\n"
+			}
+		case "look-at-things":
+			if want(6) {
+				private, shared := stub.LookAtThings(v[0], v[1])
+				ans.Out = "private " + private + "\nshared " + shared + "\nlinked none\n"
+			}
+		case "sign-up":
+			// The stub has no sign-up.
+			if want(2) {
+				ans.Out = "no\n"
+			}
+		case "try-notice":
+			if want(4) {
+				ans.Out = map[bool]string{true: "yes\n", false: "no\n"}[stub.Notices(v[0], v[1], v[2], v[3])]
 			}
 		case "try-access":
 			if want(5) {

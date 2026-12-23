@@ -118,8 +118,8 @@ message ManifestKey {
 // ManifestOnForget declares what a forget does, once.
 message ManifestOnForget {
   // value is `delete`, `detach` or `unlink`. It governs the accounts the connection
-  // made and those an operator gave it, and a connector that makes accounts declares
-  // `delete` or `detach`, not `unlink`.
+  // made and no other, and a connector that makes accounts declares `delete` or
+  // `detach`, not `unlink`.
   //
   // The console refuses a manifest whose value is outside the list.
   string value = 1 [(membcons.connector.closed_list) = {values: ["delete", "detach", "unlink"]}];

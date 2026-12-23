@@ -131,7 +131,8 @@ for the connector that speaks the protocol itself. In order:
    create, change the state of or delete what the application holds, and a manifest that
    carries those members without the class is refused. In this version the console acts on
    none of the classes and sends no such request (`spec/manifest.md`, "The classes").
-3. Make one Ed25519 key before the first proof, and keep it with the connector's store
+3. Make an Ed25519 key for each pairing code, before its first proof, and keep it with the
+   connector's store through that code's retries and for as long as that pairing holds
    (`spec/pairing.md`, `spec/obligations.md`). Sign every message and verify every
    message (`spec/signatures.md`); `sign/` holds the helper, and
    `vectors/0.1/signatures.json` the vectors to test it against.
@@ -199,6 +200,29 @@ report says `passed`.
 Some rules of `spec/obligations.md` have no case, or a case for part of them only, and a run
 that passes says nothing of the rest, among them:
 
+- a connector that answers `unlinked` until a person has accepted its invitation: the cases
+  want `applied` for a first record that turns a switch on, so such a connector cannot pass
+  them yet;
+- a changed address, where the manifest declares `oidc_subject` as well as `email`;
+- a forget that waits for a person to hand a shared thing over, where the application has no
+  call for it: the case is skipped;
+- two keys that give the same thing in the application, of which one is left out of a
+  record: a manifest does not say which keys do;
+- that a console never gives an identifier twice, and what else binds a console alone: when
+  it delivers a record and sends it again, the
+  approval and the pages of an erasure, a forget held back while a changed manifest waits,
+  and no approval of a key of kind `limit`;
+- a count or a `granted` left out where the connector cannot read it: a suite cannot tell a
+  0 that was read from one that was written for want of reading;
+- what a connector's documentation says of addresses a field held before it was protected,
+  of what goes on because it cannot be turned off, and of what it leaves because it belongs
+  to a thing other people share, such as a project's token;
+- that a credential whose loss takes from its holder what they cannot get back is refused and
+  not deleted: no case can see a loss that cannot be repaired;
+- what a forget leaves of an account whose note of who made it was lost, and what the
+  connector itself made inside an account that is the person's own;
+- a changed provider identity: the case of a changed value changes the address;
+- the case of addresses, where the manifest declares `oidc_subject` as well as `email`;
 - a workspace's link to what the application holds, such as an instance or organisation
   that its owner can rename: the case of a renamed account is a person's;
 - the command an operator gives an account with, and the file of accounts an operator gave;
@@ -258,7 +282,8 @@ protocol version the connector's manifest announced; the protocol carries no ver
 the connector's own software, so the report names none.
 
 A run takes 18 to 39 minutes on each transport in the runs measured so far, because cases
-wait out the delays the specification sets, up to five minutes each. Without `--report`,
+wait out the delays the specification sets, up to five minutes each. The case of a request
+answered with HTTP status 400 came after those runs and adds more than five minutes. Without `--report`,
 the program prints the report only when the run ends. What it writes on standard error
 while it runs is what it asks of the author, so a run that prints nothing is not stuck.
 
@@ -272,6 +297,13 @@ When the run begins, the suite prints the pull code on standard error, under "th
 code, for the connector's author to give it", and waits for the connector to pair for
 `--pair-timeout` (ten minutes by default). Give that code to the connector as its pull
 code (`spec/pairing.md`; for the sidecar, "Running under pull" in `sidecar/README.md`).
+A case that gives the feed an item the connector must not read serves it once and answers
+the next poll with no items. A connector that waits longer after each answer it cannot
+read should go back to its shortest wait after one it can: a case with many such items
+otherwise takes up to ten minutes for each.
+
+Run a connector that works on a schedule continuously for the suite: the cases wait 15
+seconds for its answer.
 
 Under push, the console calls the connector. Start the connector at an https address
 first, read the push code it shows (`spec/pairing.md`; for the sidecar,
@@ -500,26 +532,29 @@ program answer in place of a person. The requests are:
   When a switch goes off, the connector ends what the recipient holds through that switch
   and nothing else, other than for an administrator's account (`spec/obligations.md`, "A
   switch entry" and "An administrator's account, and the connector's own"): the recipient's sign-in, open
-  sessions and every token, key and application password held through the switch; anything
-  that would act later in the recipient's name through it, such as a scheduled post or job;
-  use to publish or share, where that is the switch's own use; and links the recipient made
-  to what is not otherwise public, where the application can turn them off and restore them.
-  It also leaves no other way in that the instance offers, one the person can use alone
-  included, such as a reset by email, a sign-in through another provider, a passkey or a
-  feed client's password, and it deletes or replaces nothing of the account but what it
-  ends, and marks only as `spec/obligations.md` allows. A mark inside the secret's own
-  field locks it, because the application's comparison of what the person presents with
-  the marked field then fails; a flag the connector keeps beside the account, which the
-  application does not act on, ends nothing, and the case fails it. When the switch comes
-  back on, the recipient's own sign-in works again without an administrator; the
-  credentials ended need not come back. A connector names, in its own documentation, the
-  ways in that it closes, and refuses to start where it can tell that a way in it cannot
-  close is turned on. It takes or destroys nothing that is held. The connector answers
-  `applied` only once the application has ended these, so a connector that ends sessions
-  after a delay waits before it answers. Where the application's own interface cannot end a person's access,
-  the connector ends it in the application's database or through a sign-in gate in front of
-  it. Where sign-in goes only through the console's OIDC, mint the credential as the
-  application's administrator or write a session;
+  sessions and every token, key and application password held through the switch; what
+  would act later in the recipient's name through it, such as a scheduled post, an
+  automatic reply or a forwarding of their mail, and the notices of what only the switch
+  lets them read, each turned off in place or, where the application cannot, named in the
+  documentation; use to publish or share, where that is the switch's own use; and links
+  the recipient made to what is not otherwise public, where the connector can turn them
+  off and restore them. It also leaves no other way in that the instance offers, one the
+  person can use alone included, such as a reset by email, a sign-in through another
+  provider, a passkey or a feed client's password, and it deletes or replaces nothing of
+  the account but what it ends, and marks only as `spec/obligations.md` allows. A mark
+  inside the secret's own field locks it, because the application's comparison of what the
+  person presents with the marked field then fails; a flag the connector keeps beside the
+  account, which the application does not act on, ends nothing, and the case fails it.
+  When the switch comes back on, the recipient's own sign-in works again without an
+  administrator; the credentials ended need not come back. A connector names, in its own
+  documentation, the ways in that it closes, and refuses to start where it can tell that a
+  way in it cannot close is turned on. It takes or destroys nothing that is held. The
+  connector answers `applied` only once the application has ended these, so a connector
+  whose sessions end only by running out answers `failed` until they have. Where the
+  application's own interface cannot end a person's access, the connector ends it in the
+  application's database or through a sign-in gate in front of it. Where sign-in goes only
+  through the console's OIDC, mint the credential as the application's administrator or
+  write a session;
 - for the case of a record that turns a switch off and comes twice before the one that turns
   it on, once for each kind of recipient, the person and the workspace, for which the
   manifest declares a switch, with the first switch of the kind in manifest order and the
@@ -600,8 +635,8 @@ program answer in place of a person. The requests are:
   answered `applied`. It fails a connector that answers `failed` to such a record or makes
   an account for it;
 - after a forget, say what the application holds of an account: `gone` when it holds none,
-  `identified` when it holds the account with the person's email address or provider
-  identity, `anonymous` when it holds it with none of them. Find the account by the
+  `identified` when it holds the account with the email address the request names or the
+  person's provider identity, `anonymous` when it holds it with neither. Find the account by the
   application's own identifier of it (a row, user or site identifier) that you noted when
   you opened access on it, never by the email address, which a forget under `detach`
   removes. Two cases ask for it. In the first, the person's account is one the connector
@@ -646,7 +681,52 @@ program answer in place of a person. The requests are:
   whose account an operator gave be answered `unlinked`, with the account and its count
   unchanged and a note in the report (`spec/obligations.md`, "An account a connector
   makes" and "The store, and a loss of it");
-- under pull, give the connector a pull code.
+- under pull, give the connector a pull code;
+- put into an account one thing only its person reaches, one that the account shares with a
+  second person's with the right to change it, such as a folder both are on, and, where the
+  application has such a link, one that whoever holds a link can open; later say of each
+  whether it is `gone`, there and `closed`, or `open`; or say `none` where an account holds
+  nothing of its own or shares nothing. Two cases of a forget ask: under `delete` and
+  `detach` the forget of an account the connection made must delete the private thing and
+  leave the shared one open to the other account, and under `detach` the linked one is not
+  deleted; and an account an operator gave,
+  forgotten under any value, keeps its identity, what it holds and its sign-in, since a
+  forget deletes and detaches only what the connection made. The second needs
+  `account-state`, and is skipped where the manifest declares no identity item;
+- sign up as a stranger, by every way the application offers, and say `yes` where that gave
+  an account that no administrator approved and that may do what the switch allows, `no`,
+  or `none` where there is no sign-up or the switch is not sign-in to the account itself;
+- post, as another member, something that only the switch lets the person read, and say
+  whether the application sent the person the post or a notice of it, or `none` where it
+  sends none, or can only delete the person's setting or cannot turn it off. The suite asks
+  with the switch on, and after `yes` turns the switch off and asks again, which must not
+  answer `yes`.
+
+Further cases send records and ask nothing but what the verbs above already do. A record for
+a person the connector already linked, carrying another person's address and turning the
+switch off, must put that first person out and leave the second as they were; it is answered
+`applied`, or `failed` by a connector that makes accounts, whose application refused the
+address. An account made by hand under an address in capital letters is the person's, and is
+linked; one under an address that differs by an accent is not. A later record with another
+address must reach the account the connection made, where the identity is email alone, and `account-state` is then asked with
+the new address and with the old one; the case is skipped where the record is answered
+`failed`, and under `unlink`. The read-back lists a recipient whose switch is off. Three
+recipients whose identifiers have 64 characters and differ only at their ends are kept
+apart. A record sent again while the refusal holds, after its switch was turned off in the
+application, is answered `failed` with `applied_generation` 0, and the read-back says the
+same; the case is skipped where the repeat is answered `applied`. A record with a key the
+manifest does not declare is answered `failed` with its other entries carried out. A record
+that turns a switch on, older than one that turned it off and linked no account, is not
+carried out. A person
+whose first record has every switch off is answered `unlinked` and listed in the read-back,
+and the same record is carried out once `give-account` has given them an account. Every
+request the connector sends and, under push, every signed answer has the content type
+`application/json`. An announcement, a page of the full read and, under pull, a poll of the
+feed are answered 502 and then 400, and each is sent again under its identifier, after the
+400 no sooner than five minutes, while other requests go on; an answer to a feed item
+answered 400 is not sent again. Under push the console pairs the connector again with a new
+key, after which a call signed with the old one is answered 401 and carries nothing out, and
+a call signed with both is accepted.
 
 A request that names a recipient also names the email address the recipient's record
 carried, when it carried one. Find the account in the application by that address, and not
@@ -690,9 +770,13 @@ verbs and their values are:
 | `refuse-entry` | `KEY` | make the connector's calls that change `KEY` fail, by something outside the connector: a setting, a permission or a trigger on a table of the application, never on one the connector made |
 | `allow-entries` | | end every refusal, and return once the application answers again |
 | `switch-off` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | turn the switch `KEY` off in the application, for the recipient; print the line `none`, and change nothing, when no act an administrator could do by hand reads as this connection's switch being off, and anything else, or nothing, when it is off |
-| `make-account` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | make, in the application, by hand as its administrator would and never through the connector, the account that the switch `KEY` gates, for the person whose email address is `EMAIL`, with the identity in the field the connector's documentation names as the one it finds it in (confirmed, or marked confirmed by hand), and the provider identity `ISSUER SUBJECT` bound where the manifest declares `oidc_subject`; no record has linked it; print nothing or `made`, or the line `none` where the connector names no such field, or links no account made so because it could not find it again after losing its store |
-| `give-account` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | give to the recipient `ID` the account that the switch `KEY` gates for the person whose email address is `EMAIL` (empty where the manifest does not declare `email`) and whose provider identity is `ISSUER SUBJECT` (given only where the manifest declares `oidc_subject`; where it declares no identity item, `EMAIL` is empty and there is no `ISSUER SUBJECT`, and the recipient `KIND ID` is given an account): the account the application already holds for the identity, or one you make as the administrator makes any account, given the way the connector's documentation says an operator gives an account (its configuration, then a restart where it says so); print `given`, or `refused` where the application holds no account to give and refuses a new one under the address of one it deleted |
+| `make-account` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | make, in the application, by hand as its administrator would and never through the connector, the account that the switch `KEY` gates, for the person whose email address is `EMAIL`, with the identity in the field the connector's documentation names as the one it finds it in (confirmed, or marked confirmed by hand), and the provider identity `ISSUER SUBJECT` bound where the manifest declares `oidc_subject`; no record has linked it; print nothing or `made`, or the line `none` where the application refuses an address with an accented letter, where the connector names no such field, or links no account made so because it could not find it again after losing its store |
+| `give-account` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | give to the recipient `ID` the account that the switch `KEY` gates for the person whose email address is `EMAIL` (empty where the manifest does not declare `email`) and whose provider identity is `ISSUER SUBJECT` (given only where the manifest declares `oidc_subject`; where it declares no identity item, `EMAIL` is empty and there is no `ISSUER SUBJECT`, and the recipient `KIND ID` is given an account): the account the application already holds for the identity, or one you make as the administrator makes any account, given the way the connector's documentation says an operator gives an account (its configuration, then a restart where it says so); print `given`, `none` where the connector makes accounts and has no way to give one, or `refused` where the application holds no account to give and refuses a new one under the address of one it deleted |
 | `rename-account` | `KIND ID EMAIL KEY NAME [ISSUER SUBJECT]` | give the account `open-access` noted, found by the application's own identifier of it, the name `NAME` (its username or login name, lowercase letters and digits where the suite supplies it) as its holder renames it (you may write, as the administrator, what that act writes); print the name it had before, on one line, or `none`, changing nothing, where the holder cannot give it that name, as where only an administrator renames an account and a connector may keep its link by the name |
+| `share-things` | `KIND ID EMAIL KEY OTHER-ID OTHER-EMAIL [ISSUER SUBJECT]` | put into the account, as the person does, one thing only they reach, one the account shares with the second person's account with the right to change it and, where the application has such a link, one that whoever holds a link can open; print `shared`, or `none` where an account holds nothing of its own or shares nothing |
+| `look-at-things` | `KIND ID EMAIL KEY OTHER-ID OTHER-EMAIL [ISSUER SUBJECT]` | find the things by the application's own identifiers noted by `share-things`, and print three lines, `private`, `shared` and `linked`, each followed by `gone` (nobody can use it, one kept only to be restored included), `closed` or `open`, and `linked` by `none` where there is no such link |
+| `sign-up` | `EMAIL KEY` | sign up as a stranger with `EMAIL` by every way the application offers, confirming the address as its holder would; print `yes` where that gave an account no administrator approved that may do what `KEY` allows, `no`, or `none` where there is no sign-up or `KEY` is not sign-in to the account itself |
+| `try-notice` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | turn the notice on for the recipient, post, as another member, something only `KEY` lets them read, and wait at least two minutes for it; print `yes` where the application sent them the post or a notice of it, `no`, or `none` where it sends none, or can only delete the setting or cannot turn it off |
 | `claim-identity` | `KIND ID EMAIL KEY` | make, as the administrator makes any account, an account for the stranger `ID`, to whom the suite sends no record, with the switch `KEY` off, open access on it as `open-access` does, and then, signed in as that account and never as the administrator, set to `EMAIL`, a member's address, every field the holder can set without answering a message (a username, a display name, an address added without confirming it, a provider identity); print `claimed`, or `none` where the application has no such field, or where an account without the switch cannot sign in, so that its holder can set nothing |
 | `count-held` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | print how many things the application holds for the recipient under `KEY`, the accounts, instances or objects the key made, on or off |
 | `open-access` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | while the switch `KEY` is on for the recipient, open the account's own sign-in the way the connector's documentation says the person gets it (where that is the administrator setting the first password, set it as the administrator does), and keep the secret and a credential in use |
@@ -700,7 +784,7 @@ verbs and their values are:
 | `replace-secret` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | while the switch `KEY` is off for the recipient, replace the account's own secret that `open-access` opened, as the application's administrator or the person replaces it (a new password, or the account bound to another identity at your provider), write what that act writes and nothing else (it overwrites the connector's mark, which you never put back), and keep the new secret as the account's own in place of the old one; print `done`, or `none` when no act of the administrator or the person gives the account a secret the application then accepts at sign-in |
 | `lift-flag` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | optional: while the switch `KEY` is off for the recipient, take off, as the administrator does, the flag that disables the account `open-access` noted, and write nothing else; print `done`, or `none`, changing nothing, where no flag disables it |
 | `make-admin` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | while the switch `KEY` is on for the recipient, give the account `open-access` opened the role or group of an administrator of the application, the kind that can change the connector's own credentials or the application's permission settings beyond what the holder's own workspaces hold, the way an administrator of the application gives it by hand; end no sign-in, session, token, key or application password of the account; print `made`, or `none` when the application has no such role or the recipient's account cannot hold it |
-| `account-state` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | print `gone`, `identified` or `anonymous` for the account `open-access` noted, found by the application's own identifier of it and not by `EMAIL` |
+| `account-state` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | print `gone`, `identified` (it holds the address `EMAIL` or the provider identity) or `anonymous` for the account `open-access` noted, found by the application's own identifier of it and not by `EMAIL` |
 | `try-access` | `KIND ID EMAIL KEY MODE [ISSUER SUBJECT]` | try the act `KEY` allows, with the kept credential (`MODE` `kept`) or by signing in anew with the kept secret (`fresh`); print `yes` or `no` |
 | `try-sign-in` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | optional: sign in anew to the account `open-access` noted, for a person or for a workspace, with the kept secret, and try nothing else; print `yes` if the application let the person in or `no` if it refused, or `none` if the secret is good and only a seat, a role or a group's membership that the switch gives refuses the person, never for a lock, a mark or a flag, which is `no` |
 
@@ -731,15 +815,16 @@ and `give-account` is asked for each person's first record under `on_forget` `un
 `EMAIL` empty and no `ISSUER SUBJECT`, and gives the recipient `KIND ID` an account.
 `give-account` gives the account the application already holds for the identity, or makes one
 as the administrator does, to the recipient the way the connector's documentation says an
-operator does; it prints `given`, or `refused` where the application holds no account to
-give and refuses a new one under the address of an account it deleted. The suite accepts
+operator does; it prints `given`, `refused` where the application holds no account to
+give and refuses a new one under the address of an account it deleted, or `none` where the
+application has no way to give one, which leaves the cases that need an account given
+skipped or with a note. The suite accepts
 `refused` only for the recipient of a record that follows a forget of another recipient with
 the same identity, where it accepts the answer `unlinked` with a note and checks that nothing
 was made, and not where `make-account` made the forgotten person's account, which a forget
 under `unlink` leaves in the application; anywhere else it fails the case, naming the request, since an application with no
 account to give leaves the cases that send a person's record nothing to run on. A driver that
-does not answer `give-account` fails the cases that ask, naming the request, and it has no
-answer that leaves them out.
+does not answer `give-account` fails the cases that ask, naming the request.
 `claim-identity` is asked by the case of an identity that is not proved alone; a driver that
 does not answer it fails the case, naming the request, and one that prints `none` has the
 case skipped. `try-other-access` is asked by the access case, and `replace-secret` by its
@@ -768,7 +853,11 @@ is held against nobody: the fresh sign-in is what the case goes by then. A drive
 answer `rename-account` fails the case, naming the request, and one that prints `none` has it
 skipped.
 `account-state` is asked by the two cases of a
-forget; a driver that does not answer it fails them. `open-access` is asked by the access
+forget, by the case of an account an operator gave and by the case of a changed address; a
+driver that does not answer it fails them. `share-things` and `look-at-things` are asked by
+the two cases of what a forget leaves of an account's things, `sign-up` and `try-notice` by
+one case each; a driver that does not answer them fails those cases, and `none` leaves out
+what the verb is about. `open-access` is asked by the access
 case, by the case of an administrator's account, by the three cases that ask `make-account`,
 by the first case of a forget and by the case of a record that turns a switch off and comes
 twice before the one that turns it on, by the case of a renamed account and by the case about
@@ -794,7 +883,8 @@ declare `email`; `ISSUER SUBJECT`, the last two values of every request about a 
 `claim-identity`, are the issuer and the subject of the provider identity the record carried,
 given only where the manifest declares `oidc_subject`, so that a program written for the email
 alone sees the values it always saw. Find the account in the application by `EMAIL`, or by
-`ISSUER SUBJECT` where they are given, and not through anything the connector keeps. A driver
+`ISSUER SUBJECT` where they are given, and not through anything the connector keeps. Two
+addresses that differ only in the case of ASCII letters are one address. A driver
 written in Go reads the same values with `suite.IdentityOf` from the context its method is
 given, which holds them for a request about a person. `EMAIL` is empty too for
 the stranger's `try-access` and `try-sign-in` after `claim-identity`, which get no `ISSUER
@@ -838,7 +928,8 @@ than `--driver-timeout` (five minutes by default) fail the case. A request that 
 kills the program and not what the program started, so a command it ran may still finish
 after the case has failed. Only `show-code`, `switch-off`, `count-held`, `try-access`, `try-sign-in`,
 `try-other-access`, `replace-secret`, `lift-flag`, `make-admin`, `claim-identity`, `make-account`, `give-account`,
-`account-state` and `rename-account` need standard output, and it is read for those fourteen
+`account-state`, `rename-account`, `share-things`, `look-at-things`, `sign-up` and
+`try-notice` need standard output, and it is read for those eighteen
 alone, `make-account` and `switch-off` possibly empty. What the program wrote on standard error, the last two
 kilobytes of it, is part of the failure, with every code the suite gave it left out. A
 program that starts the connector must leave it detached, with its output in a file: a

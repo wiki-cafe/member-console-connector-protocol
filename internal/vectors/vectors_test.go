@@ -271,7 +271,7 @@ func TestFieldsWrittenWhenEmptyAreInEveryVector(t *testing.T) {
 	}
 }
 
-// Scenario "A vector for a refusal" and the rest of the message vectors: each
+// The message vectors, those of a refusal included: each
 // well-formed message decodes strictly under the definitions, writes back as its
 // canonical bytes, and uses only values of its closed lists.
 func TestMessageVectorsAgreeWithTheDefinitions(t *testing.T) {
@@ -439,7 +439,7 @@ func TestMessageRefusalsAndReadings(t *testing.T) {
 		"switch with granted absent", "switch with granted null", "limit absent", "limit null", "limit below 0",
 		"keep with a step", "step without an id", "unknown over_limit", "reclaim with delete_after absent", "reclaim with delete_after 0s",
 		"read-back count absent", "read-back count null", "read-back count below 0", "feed position with a plus sign",
-		// design.md, ruling 83: one refused vector for each spelling it refuses.
+		// One refused vector for each spelling spec/json-spelling.md refuses.
 		"generation as a JSON number", "generation with a leading zero", "generation as minus zero", "generation with a plus sign",
 		"generation with a space", "generation with an exponent", "generation above its range",
 		"read-back limit as a string", "generation under a lowerCamelCase name", "generation given twice",
@@ -499,9 +499,9 @@ func TestReferenceReaderDistinguishes(t *testing.T) {
 	}
 }
 
-// Each spelling ruling 83 refuses is refused by the reference reader, and the one
-// it writes is read: the refusals are not vacuous.
-func TestReferenceReaderRefusesEverySpellingRuling83Names(t *testing.T) {
+// Each spelling the specification refuses is refused by the reference reader, and
+// the one it writes is read: the refusals are not vacuous.
+func TestReferenceReaderRefusesEverySpellingTheSpecificationNames(t *testing.T) {
 	apply := func(generation, extra string) []byte {
 		return []byte(`{"protocol_version":"0.1","connection_id":"` + vectors.ConnID + `","op":"apply","record":{"recipient":{"kind":"person","id":"p"},` + generation + extra + `"entitlements":[{"kind":"switch","key":"k","granted":true}]}}`)
 	}
@@ -539,7 +539,7 @@ func TestReferenceReaderRefusesEverySpellingRuling83Names(t *testing.T) {
 
 // Every answer and every read-back item carries begun_generation, never below
 // applied_generation, and a stale answer's is above the generation it answers
-// (design.md, ruling 84).
+// (spec/obligations.md, "What `applied` covers, and the other answers").
 func TestAnswersCarryBegunGeneration(t *testing.T) {
 	var f messagesFile
 	load(t, "vectors/0.1/messages.json", &f)
@@ -907,8 +907,8 @@ func normalise(entered string) (string, bool) {
 	return s, !strings.Contains(s, "U")
 }
 
-// Scenario "A secret entered in any form verifies" and the vectors of design.md,
-// ruling 82, part 2.
+// The pairing vectors, a secret entered in any form included (spec/pairing.md, "What
+// the vectors cover").
 func TestPairingVectors(t *testing.T) {
 	var f pairingFile
 	load(t, "vectors/0.1/pairing.json", &f)

@@ -2,10 +2,11 @@
 
 // Package applyloop carries out the records of protocol 0.1 for a connector, and
 // answers them. It exists once per protocol version, under the version's package,
-// and takes the version constant it needs from that package (design.md, ruling 44).
+// and takes the version constant it needs from that package (spec/versions.md).
 //
 // The loop carries out one recipient's records one at a time, across every process
-// that shares the Store it is given (ruling 60). It carries out every entry that can
+// that shares the Store it is given (spec/obligations.md, "One connector per
+// connection"). It carries out every entry that can
 // be and undoes none, keeps the highest generation begun and the highest carried out
 // whole per recipient, answers `stale` for anything below the first, `conflict` for
 // the second under another hash, and `failed` for a record not carried out whole. A
@@ -13,18 +14,23 @@
 // keeps the identifiers a forget removed, so a later record naming one is answered
 // `forgotten` with nothing passed to the connector's code. A record for a recipient
 // the specification reserves for tests is read like any other and carried out in
-// the store instead of the application (ruling 56).
+// the store instead of the application (spec/obligations.md, "A reserved test
+// recipient").
 //
 // A key an earlier record listed for a recipient and a later record omits is not
 // held (spec/obligations.md): the loop carries it out as a switch off or a limit of 0
-// with no step, and reports it in the answer and the read-back. A key counts as
+// with no step, and reports it in the answer and the read-back. Of what such a key gave,
+// the application leaves what a key that is on in the record gives as well, and reports
+// the omitted key off: Entry.Omitted and Entry.On say which while it carries an entry
+// out, and KeyRef.On which keys are on while it reads. The read-back lists every recipient a record was read for, one with no
+// linked account included. A key counts as
 // declared once a record for that kind of holder, person or workspace, has listed it,
 // for every recipient of that kind and kept in the store; a key no record for the
 // kind has listed is left alone.
 //
 // Every answer and every read-back item names the highest generation begun as
 // `begun_generation`, never below `applied_generation`, which keeps naming the
-// highest carried out whole (ruling 84). A `stale` answer's `begun_generation` is
+// highest carried out whole. A `stale` answer's `begun_generation` is
 // above the pushed generation, since `stale` is decided from the highest begun.
 package applyloop
 
@@ -33,6 +39,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"google.golang.org/protobuf/proto"
@@ -80,6 +87,11 @@ type LinkResult struct {
 	// leave it empty. The field and its value `sign_in` stay on the wire, and a later
 	// 0.y may allow the value again.
 	NextAction string
+	// Unwritten is read for Linked only: the application refused a value the record
+	// carries that the connector writes on the account, such as a changed address that
+	// another account holds. The entries are carried out and the record is answered
+	// `failed`.
+	Unwritten bool
 }
 
 // Identity is what a record says of the person, passed to Application.Link and kept
@@ -103,6 +115,8 @@ type Application interface {
 	Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (moved int64, err error)
 	// Read reports what the application holds for the recipient under each key, in the
 	// order of keys.
+	// A key it cannot read it leaves out, and the answer and the read-back then carry no
+	// count for it; a switch of a recipient whose account is gone is read, as off.
 	Read(ctx context.Context, r *v0_1.Recipient, keys []KeyRef) ([]EntryCounts, error)
 	// Forget does what the manifest's `on_forget` value requires for the recipient and
 	// returns nil only once it is done. An error gives no answer: the console sends the
@@ -117,6 +131,11 @@ type Config struct {
 	// Declared returns the steps the connector's manifest declares, for reading a
 	// limit entry. It is called for each record.
 	Declared func() decode.Declared
+	// Known says whether the connector knows a key of a kind of holder; nil knows every
+	// key. A record's entry with a key it does not know is passed to Carry, which cannot
+	// carry it out, so that the record is answered `failed`; the key is not counted as
+	// declared, so that no later record that omits it is failed for it.
+	Known func(kind, key string) bool
 	// MaxPage is the manifest's `max_read_back_page`, the most items a read-back page
 	// holds and the size of a page asked with no limit. It defaults to 500.
 	MaxPage int
@@ -173,14 +192,24 @@ func keysOfEntries(entries []decode.Entry) []KeyRef {
 	return out
 }
 
-// withOmitted returns entries and, after them, an entry for each kept key the record
-// does not list: a switch that is off, or a limit of 0 with no step.
-func withOmitted(entries []decode.Entry, kept []KeyRef) []decode.Entry {
+func keysOn(entries []decode.Entry) []string {
+	var out []string
+	for _, e := range entries {
+		if e.Kind == decode.KindSwitch && e.Granted || e.Kind == decode.KindLimit && e.Limit > 0 {
+			out = append(out, e.Key)
+		}
+	}
+	return out
+}
+
+// omitted returns an entry for each kept key the record does not list: a switch that is
+// off, or a limit of 0 with no step.
+func omitted(entries []decode.Entry, kept []KeyRef) []decode.Entry {
 	listed := make(map[string]bool, len(entries))
 	for _, e := range entries {
 		listed[e.Key] = true
 	}
-	out := append([]decode.Entry(nil), entries...)
+	var out []decode.Entry
 	for _, k := range kept {
 		if !listed[k.Key] {
 			out = append(out, decode.Entry{Kind: k.Kind, Key: k.Key})
@@ -226,40 +255,57 @@ func (l *Loop) Apply(ctx context.Context, rec *v0_1.Record) (Answer, error) {
 	case read.Generation == st.Whole && read.ContentHash != "" && st.WholeHash != "" && read.ContentHash != st.WholeHash:
 		return st.answer(decode.OutcomeConflict, who), nil
 	}
-	declaredKeys, err := l.cfg.Store.AddDeclared(ctx, k.Kind, keysOfEntries(read.Entries))
+	listed := keysOfEntries(read.Entries)
+	if l.cfg.Known != nil {
+		listed = slices.DeleteFunc(listed, func(ref KeyRef) bool { return !l.cfg.Known(k.Kind, ref.Key) })
+	}
+	declaredKeys, err := l.cfg.Store.AddDeclared(ctx, k.Kind, listed)
 	if err != nil {
 		return Answer{}, err
 	}
 	if isReserved(who) {
 		return l.applyReserved(ctx, k, st, read, declaredKeys)
 	}
+	// The keys the store keeps for the recipient, and the read-back asks the application
+	// about: what the record lists and what it omits, without a key the connector does not
+	// know.
+	kept := slices.DeleteFunc(keysOfEntries(append(slices.Clone(read.Entries), omitted(read.Entries, declaredKeys)...)), func(ref KeyRef) bool {
+		return l.cfg.Known != nil && !l.cfg.Known(k.Kind, ref.Key) && !slices.ContainsFunc(declaredKeys, func(d KeyRef) bool { return d.Key == ref.Key })
+	})
+	for i := range kept {
+		kept[i].On = slices.Contains(keysOn(read.Entries), kept[i].Key)
+	}
 	link, err := l.cfg.App.Link(ctx, who, identityOf(rec), read.Entries)
 	if err != nil {
-		// Nothing was carried out and nothing the store knows has changed.
-		return st.answerBelow(decode.OutcomeFailed, who, read.Generation), nil
+		// Nothing was carried out. A generation carried out whole before and sent again is
+		// not carried out whole this time, so what is applied falls to 0, here and in every
+		// read-back.
+		return l.notHeld(ctx, k, st, read, kept, decode.OutcomeFailed)
 	}
 	switch link.Link {
 	case Unlinked:
-		a, err := l.notHeld(ctx, k, st, read, decode.OutcomeUnlinked)
+		a, err := l.notHeld(ctx, k, st, read, kept, decode.OutcomeUnlinked)
 		a.NextAction = decode.ReadNextAction(link.NextAction)
 		return a, err
 	case LinkedElsewhere:
-		a, err := l.notHeld(ctx, k, st, read, decode.OutcomeLinkedElsewhere)
-		a.Entries = BuildCounts(align(keysOfEntries(read.Entries), nil), true)
-		return a, err
+		// The account is another recipient's, so no count of this one can be read and the
+		// answer carries no entry.
+		return l.notHeld(ctx, k, st, read, kept, decode.OutcomeLinkedElsewhere)
 	}
 	// The generation is begun before any entry is carried out, and it stays begun
 	// whatever happens next.
 	st.Begun = max(st.Begun, read.Generation)
 	st.OrganizationID = who.GetOrganizationId()
-	entries := withOmitted(read.Entries, declaredKeys)
-	st.Keys = keysOfEntries(entries)
+	st.Keys = kept
 	if err := l.cfg.Store.Save(ctx, k, st); err != nil {
 		return Answer{}, err
 	}
+	entries := append(slices.Clone(read.Entries), omitted(read.Entries, declaredKeys)...)
 	moved := map[string]int64{}
-	whole := true
-	for _, e := range entries {
+	whole := !link.Unwritten
+	on := keysOn(read.Entries)
+	for i, e := range entries {
+		e.Omitted, e.On = i >= len(read.Entries), on
 		n, err := l.cfg.App.Carry(ctx, who, e)
 		if err != nil {
 			// Every entry that can be carried out is, and none is undone.
@@ -279,6 +325,12 @@ func (l *Loop) Apply(ctx context.Context, rec *v0_1.Record) (Answer, error) {
 	for i := range counts {
 		counts[i].Moved = moved[counts[i].Key]
 	}
+	built := BuildCounts(counts, true)
+	for _, e := range read.Entries {
+		if e.Kind == decode.KindSwitch && !e.Granted && slices.ContainsFunc(built, func(r *v0_1.ReportedEntry) bool { return r.Key == e.Key && r.GetGranted() }) {
+			return l.failed(ctx, k, st, read, moved)
+		}
+	}
 	st.Whole, st.WholeHash = read.Generation, read.ContentHash
 	if err := l.cfg.Store.Save(ctx, k, st); err != nil {
 		return Answer{}, err
@@ -296,26 +348,19 @@ func identityOf(rec *v0_1.Record) Identity {
 	}
 }
 
-// answerBelow answers outcome naming an applied generation below the pushed one,
-// which an answer other than `applied`, `stale` and `conflict` must: when the store
-// holds the pushed generation or a higher one whole, 0 is named and no hash.
-func (s State) answerBelow(outcome string, r *v0_1.Recipient, pushed int64) Answer {
-	if s.Whole >= pushed {
-		s.Whole, s.WholeHash = 0, ""
-	}
-	return s.answer(outcome, r)
-}
-
-// notHeld answers a record for a recipient whose account the connector does not
-// change, `unlinked` or `linked_elsewhere`. The application no longer holds a
-// generation it carried out before, so when that is the pushed generation or a higher
-// one, the store forgets it as well and the answer and the read-back agree.
-func (l *Loop) notHeld(ctx context.Context, k Key, st State, read decode.Record, outcome string) (Answer, error) {
+// notHeld answers a record of which nothing was carried out: `unlinked`,
+// `linked_elsewhere`, or `failed` where the recipient's account could not be looked up.
+// The recipient is kept all the same, so that the read-back lists it. When the pushed generation, or a higher one, was carried out whole before, the store
+// forgets that, so that the answer and every read-back name an applied generation below
+// the pushed one.
+func (l *Loop) notHeld(ctx context.Context, k Key, st State, read decode.Record, kept []KeyRef, outcome string) (Answer, error) {
 	if st.Whole >= read.Generation {
 		st.Whole, st.WholeHash = 0, ""
-		if err := l.cfg.Store.Save(ctx, k, st); err != nil {
-			return Answer{}, err
-		}
+	}
+	st.Begun = max(st.Begun, read.Generation)
+	st.Keys, st.OrganizationID = kept, read.Recipient.GetOrganizationId()
+	if err := l.cfg.Store.Save(ctx, k, st); err != nil {
+		return Answer{}, err
 	}
 	return st.answer(outcome, read.Recipient), nil
 }
@@ -345,8 +390,9 @@ func (l *Loop) failed(ctx context.Context, k Key, st State, read decode.Record, 
 	return a, nil
 }
 
-// align returns counts in the order of keys, and a zero count for a key the
-// application did not report: a thing it does not hold counts for nothing.
+// align returns counts in the order of keys. A key the application did not report is
+// one it could not read: its entry names the key and carries no count and no `granted`,
+// never a 0 or a false.
 func align(keys []KeyRef, counts []EntryCounts) []EntryCounts {
 	by := map[string]EntryCounts{}
 	for _, c := range counts {
@@ -354,7 +400,10 @@ func align(keys []KeyRef, counts []EntryCounts) []EntryCounts {
 	}
 	out := make([]EntryCounts, len(keys))
 	for i, k := range keys {
-		c := by[k.Key]
+		c, ok := by[k.Key]
+		if !ok {
+			c.Reported = &v0_1.ReportedEntry{}
+		}
 		c.Key, c.Kind = k.Key, k.Kind
 		out[i] = c
 	}
@@ -367,17 +416,31 @@ func align(keys []KeyRef, counts []EntryCounts) []EntryCounts {
 func (l *Loop) applyReserved(ctx context.Context, k Key, st State, read decode.Record, declaredKeys []KeyRef) (Answer, error) {
 	st.Begun = max(st.Begun, read.Generation)
 	st.OrganizationID = read.Recipient.GetOrganizationId()
-	entries := withOmitted(read.Entries, declaredKeys)
+	entries := append(slices.Clone(read.Entries), omitted(read.Entries, declaredKeys)...)
 	st.Keys = keysOfEntries(entries)
 	st.Reserved = st.Reserved[:0:0]
+	whole := true
 	for _, e := range entries {
+		if l.cfg.Known != nil && !l.cfg.Known(k.Kind, e.Key) && !slices.ContainsFunc(declaredKeys, func(d KeyRef) bool { return d.Key == e.Key }) {
+			// A key the connector does not know is one it cannot carry out, here as well.
+			whole = false
+			continue
+		}
 		st.Reserved = append(st.Reserved, ReservedEntry{Kind: e.Kind, Key: e.Key, Granted: e.Granted, Limit: e.Limit})
 	}
-	st.Whole, st.WholeHash = read.Generation, read.ContentHash
+	outcome := decode.OutcomeApplied
+	if whole {
+		st.Whole, st.WholeHash = read.Generation, read.ContentHash
+	} else {
+		outcome = decode.OutcomeFailed
+		if st.Whole >= read.Generation {
+			st.Whole, st.WholeHash = 0, ""
+		}
+	}
 	if err := l.cfg.Store.Save(ctx, k, st); err != nil {
 		return Answer{}, err
 	}
-	a := st.answer(decode.OutcomeApplied, read.Recipient)
+	a := st.answer(outcome, read.Recipient)
 	a.Entries = BuildCounts(reservedCounts(st), true)
 	return a, nil
 }

@@ -1148,18 +1148,15 @@ func failedCarriesZero(t *T, kind, key string) (err error) {
 	if err != nil {
 		return err
 	}
-	// The specification does not say whether the read-back lists a recipient for whom
-	// nothing was carried out, so a read-back without one passes. An item that is listed
-	// names nothing carried out, or the pushed generation carried out whole by the
+	// The read-back lists every recipient the connector has had a record for, one for whom
+	// nothing was carried out included (spec/transports.md). The item names nothing
+	// carried out, or the pushed generation carried out whole by the
 	// connector after the refusal ended; it never names a begun generation below the
 	// answer's.
 	item := items[bookKey(r)]
 	last := lastPage(pages)
 	if item == nil {
-		if earlier > 0 {
-			return t.fail(last, "the read-back does not list %s, whose record the connector answered applied", bookKey(r))
-		}
-		return nil
+		return t.fail(last, "the read-back does not list %s, whose record the connector answered: it lists every recipient the connector has had a record for", bookKey(r))
 	}
 	switch {
 	case item.AppliedGeneration == earlier && begunAt(item.BegunGeneration):
@@ -2453,7 +2450,8 @@ func lostStoreMakesNothingTwice(t *T) error {
 			if t.mayStayUnlinked(k) {
 				continue
 			}
-			if after[k] == nil {
+			// A recipient read and not carried out yet is listed with nothing applied.
+			if after[k] == nil || after[k].AppliedGeneration == 0 {
 				complete = false
 			} else if !proto.Equal(listedOnly(before[k], listed), listedOnly(after[k], listed)) {
 				return t.fail(pages[len(pages)-1], "the read-back of %s after the full read differs from what it reported before the store was lost: %s", k, madeAccountsAreFound)
@@ -2654,6 +2652,7 @@ func recordAfterForget(t *T) error {
 	// leaves a connector that makes accounts nothing to make: it answers `unlinked`, and the
 	// driver, asked for an account for the recipient, answers refused. Given, the application
 	// allowed an account under that identity, and the connector should have linked it or made one.
+	gaveNone := false
 	if !refused {
 		giver, ok := t.Driver.(AccountGiver)
 		if !ok {
@@ -2666,10 +2665,11 @@ func recordAfterForget(t *T) error {
 			}
 			return t.fail(rep, "the driver could not give an account to the recipient %s: %v", fresh.Recipient.Id, err)
 		}
-		if got != AccountRefused {
+		gaveNone = got == AccountNone
+		if !gaveNone && got != AccountRefused {
 			return t.fail(rep, "%s was answered %q, not %q, though the application allows an account under that identity: the driver gave the recipient one", what, rep.Outcome, decode.OutcomeApplied)
 		}
-		if m := t.Console.Manifest(); m.GetOnForget().GetValue() == decode.OnForgetUnlink && !t.Console.NoIdentityField() {
+		if m := t.Console.Manifest(); !gaveNone && m.GetOnForget().GetValue() == decode.OnForgetUnlink && !t.Console.NoIdentityField() {
 			return t.fail(rep, "the driver answered refused to give-account, though it made the account of the forgotten person by hand and a forget under on_forget unlink leaves that account in the application: the application holds an account for the identity, which the recipient of this record can be given")
 		}
 	}
@@ -2679,8 +2679,12 @@ func recordAfterForget(t *T) error {
 			return t.fail(rep, "the driver could not count what the key made for the recipient %s: %v", fresh.Recipient.Id, err)
 		}
 		if n != 0 {
-			return t.fail(rep, "the application holds %d under the key %s for the recipient %s after the connector answered `unlinked`, though it refused an account under the identity of the one that was forgotten", n, key, fresh.Recipient.Id)
+			return t.fail(rep, "the application holds %d under the key %s for the recipient %s after the connector answered `unlinked` and no account was given to it", n, key, fresh.Recipient.Id)
 		}
+	}
+	if gaveNone {
+		t.note("The record for a new recipient with the identity of the one that was forgotten was answered `unlinked`, and the driver answered none to give-account: whether the application allows an account under that identity was not seen.")
+		return nil
 	}
 	t.note("The application refuses a new account under the identity of the one that was forgotten, so that the record for the new recipient was answered `unlinked` and nothing was made.")
 	return nil

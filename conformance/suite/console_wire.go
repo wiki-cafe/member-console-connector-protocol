@@ -120,6 +120,8 @@ type Event struct {
 	// Timestamp and Signature are the request's `webhook-timestamp` and
 	// `webhook-signature`.
 	Timestamp, Signature string
+	// ContentType is the request's `Content-Type`.
+	ContentType string
 }
 
 // Events returns every request received so far.
@@ -225,6 +227,7 @@ func (c *Console) observe(next http.Handler) http.Handler {
 			c.events = append(c.events, Event{
 				At: time.Now(), Began: began, Path: r.URL.Path, ID: r.Header.Get("webhook-id"),
 				Timestamp: r.Header.Get("webhook-timestamp"), Signature: r.Header.Get("webhook-signature"),
+				ContentType: r.Header.Get("Content-Type"),
 			})
 			c.poke()
 			c.mu.Unlock()
@@ -250,7 +253,11 @@ func (c *Console) observe(next http.Handler) http.Handler {
 		c.events = append(c.events, Event{
 			At: time.Now(), Began: began, Path: r.URL.Path, ID: r.Header.Get("webhook-id"), Body: body,
 			Timestamp: r.Header.Get("webhook-timestamp"), Signature: r.Header.Get("webhook-signature"),
+			ContentType: r.Header.Get("Content-Type"),
 		})
+		// The content type is judged by the case about it and no other: the request is read
+		// as the protocol's whatever it says.
+		r.Header.Set("Content-Type", "application/json")
 		c.poke()
 		if c.transport == Pull && strings.Contains(r.URL.Path, v0_1.PathPair) {
 			c.pairMark = len(c.events) - 1
@@ -471,6 +478,9 @@ type feedEntry struct {
 	answered bool
 	// servedAt is when the console first put the item into an answer to a poll.
 	servedAt time.Time
+	// once is set for an item the connector is expected not to read: it is served in one
+	// answer, and the next poll is answered at once with no items (OfferUnreadable).
+	once bool
 }
 
 // FeedReply is a connector's answer to a feed item.
@@ -483,33 +493,59 @@ type FeedReply struct {
 type feedState struct {
 	seq     int
 	entries []*feedEntry
+	// emptyNext is set when an item offered with OfferUnreadable was served.
+	emptyNext bool
 }
 
-func (f *feedState) init() { f.seq, f.entries = 0, nil }
+func (f *feedState) init() { f.seq, f.entries, f.emptyNext = 0, nil, false }
 
 // positionBeforeTheRead is the `feed_position` of the first page of a full read under pull
 // (spec/transports.md, "The paged full read"): the head of the feed, or the position before
 // the first item of another operation than `apply` that still waits for its answer, since
 // the read stands for records only and a connector that reads the feed from the position
 // is served that item. An item of an operation the specification does not define holds
-// nothing back: no connector answers one.
+// nothing back: no connector answers one. Neither does a forget that was offered again as
+// a later item.
 func (f *feedState) positionBeforeTheRead() int {
-	for _, e := range f.entries {
-		if !e.answered && (e.item.Op == decode.OpReadBack || e.item.Op == decode.OpForget) {
+	for i, e := range f.entries {
+		if !e.answered && (e.item.Op == decode.OpReadBack || e.item.Op == decode.OpForget && !forgetOfferedAgain(e, f.entries[i+1:])) {
 			return e.seq - 1
 		}
 	}
 	return f.seq
 }
 
+// forgetOfferedAgain says whether a later item of the feed offers the forget again.
+func forgetOfferedAgain(e *feedEntry, later []*feedEntry) bool {
+	who := e.item.GetRecipient()
+	for _, l := range later {
+		if l.item.Op == decode.OpForget && who != nil && l.item.GetRecipient().GetKind() == who.GetKind() && l.item.GetRecipient().GetId() == who.GetId() {
+			return true
+		}
+	}
+	return false
+}
+
 // Offer adds an item to the feed and returns the channel its answer comes on. A raw
 // item is served in the bytes given, and a version names the answer's
 // `protocol_version` when it is not the console's own.
 func (c *Console) Offer(item *v0_1.FeedItem, raw json.RawMessage, version string) <-chan FeedReply {
+	return c.offer(item, raw, version, false)
+}
+
+// OfferUnreadable is Offer for an item the connector is expected to make nothing of. It
+// is served in one answer only, and the poll after that answer is answered at once with
+// no items: a connector that waits longer after each answer it cannot read is given one
+// it can between two such items, and its wait does not grow from item to item.
+func (c *Console) OfferUnreadable(item *v0_1.FeedItem, raw json.RawMessage, version string) <-chan FeedReply {
+	return c.offer(item, raw, version, true)
+}
+
+func (c *Console) offer(item *v0_1.FeedItem, raw json.RawMessage, version string, once bool) <-chan FeedReply {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.feed.seq++
-	e := &feedEntry{seq: c.feed.seq, id: item.Id, item: item, raw: raw, version: version, reply: make(chan FeedReply, 1)}
+	e := &feedEntry{seq: c.feed.seq, id: item.Id, item: item, raw: raw, version: version, once: once, reply: make(chan FeedReply, 1)}
 	c.feed.entries = append(c.feed.entries, e)
 	c.poke()
 	return e.reply
@@ -588,7 +624,7 @@ func (c *Console) FeedHead() string {
 func (c *Console) feedDue(after int) []*feedEntry {
 	var out []*feedEntry
 	for _, e := range c.feed.entries {
-		if e.seq > after && !e.answered {
+		if e.seq > after && !e.answered && !(e.once && !e.servedAt.IsZero()) {
 			out = append(out, e)
 		}
 	}
@@ -620,6 +656,15 @@ func (s consoleService) Feed(ctx context.Context, req *connect.Request[v0_1.Feed
 		}
 		after = n
 	}
+	// Taken before anything is due is looked at, so that an item offered once this poll
+	// arrived waits for the next one.
+	c.mu.Lock()
+	empty := c.feed.emptyNext
+	c.feed.emptyNext = false
+	c.mu.Unlock()
+	if empty {
+		return connect.NewResponse(&v0_1.FeedItems{Position: strconv.Itoa(after)}), nil
+	}
 	deadline := time.NewTimer(c.FeedWait)
 	defer deadline.Stop()
 	for {
@@ -635,6 +680,7 @@ func (s consoleService) Feed(ctx context.Context, req *connect.Request[v0_1.Feed
 			c.mu.Lock()
 			for _, e := range due {
 				out.Items = append(out.Items, e.item)
+				c.feed.emptyNext = c.feed.emptyNext || e.once
 				if e.servedAt.IsZero() {
 					e.servedAt = time.Now()
 					// What waits for the item to be served is woken.
@@ -1045,7 +1091,7 @@ func (c *Console) Reconnect() error {
 	defer c.mu.Unlock()
 	c.retired = append(c.retired, c.key)
 	c.ID, c.key = newUUID(), priv
-	c.connectorKey, c.manifest, c.manifestRaw = nil, nil, nil
+	c.connectorKey, c.manifest, c.approved, c.manifestRaw = nil, nil, nil, nil
 	c.noManifest = ""
 	c.keysHad, c.keysPinned = nil, nil
 	c.announces = 0

@@ -79,7 +79,7 @@ func TestARecordThatChangesNothingIsAcceptedAndTheOffRecordMustFail(t *testing.T
 					t.Errorf("%s: %s %s", r.ID, r.Outcome, r.Message)
 				}
 			}
-			rep = runWith(t, tr, func(got string) bool { return got == zeroCase }, fixture.Faults{AppliesHalfARecord: true}, given)
+			rep = runWith(t, tr, func(got string) bool { return got == zeroCase }, fixture.Faults{AppliesHalfARecord: true, ReadsAsOffWhatItCouldNotTurnOff: true}, given)
 			if len(rep.Results) != 1 || rep.Results[0].Outcome != Failed || !strings.Contains(rep.Results[0].Message, "off while the refusal holds") {
 				t.Errorf("a connector that ignores refusals: %+v", rep.Results)
 			}

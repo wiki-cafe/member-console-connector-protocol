@@ -44,11 +44,11 @@
           ],
           "on_forget": {
             "value": "detach",
-            "sentence": "The account stays without the person's name and email address."
+            "sentence": "The account and what other people can reach in it stay without the person's name and email address, and what only the person could reach is deleted."
           }
         }
       },
-      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"pair\",\"caller_key\":\"ibG_6IMT3P7t9W9PKLHVCpHivt4wUF12VQEgxqTmwmk\",\"proof\":\"waGzmOpGIzUFPrO0QlvaYAMZKxIqPWPT7lVHyd4Q9ks\",\"manifest\":{\"protocol_version\":\"0.1\",\"provider\":\"wikifarm\",\"display_name\":\"Wiki farm\",\"classes\":[],\"max_read_back_page\":500,\"identity\":[\"email\"],\"keys\":[{\"key\":\"wikifarm_editing\",\"display_name\":\"Editing\",\"recipient\":\"person\",\"kind\":\"switch\",\"while_off\":\"The person's sites stay online and read-only.\"}],\"on_forget\":{\"value\":\"detach\",\"sentence\":\"The account stays without the person's name and email address.\"}}}"
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"pair\",\"caller_key\":\"ibG_6IMT3P7t9W9PKLHVCpHivt4wUF12VQEgxqTmwmk\",\"proof\":\"waGzmOpGIzUFPrO0QlvaYAMZKxIqPWPT7lVHyd4Q9ks\",\"manifest\":{\"protocol_version\":\"0.1\",\"provider\":\"wikifarm\",\"display_name\":\"Wiki farm\",\"classes\":[],\"max_read_back_page\":500,\"identity\":[\"email\"],\"keys\":[{\"key\":\"wikifarm_editing\",\"display_name\":\"Editing\",\"recipient\":\"person\",\"kind\":\"switch\",\"while_off\":\"The person's sites stay online and read-only.\"}],\"on_forget\":{\"value\":\"detach\",\"sentence\":\"The account and what other people can reach in it stay without the person's name and email address, and what only the person could reach is deleted.\"}}}"
     },
     {
       "name": "pair_result paired push",
@@ -81,11 +81,11 @@
           ],
           "on_forget": {
             "value": "detach",
-            "sentence": "The account stays without the person's name and email address."
+            "sentence": "The account and what other people can reach in it stay without the person's name and email address, and what only the person could reach is deleted."
           }
         }
       },
-      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"pair_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"paired\",\"answer_proof\":\"XPLok7iK6rEYnMfABUlGTZnXWzo5_G_yofesci35L6g\",\"answer_key\":\"rM_XH7hamhrrdyHDGdCTkv0-POLBakYW-BiaCA6tGxA\",\"manifest\":{\"protocol_version\":\"0.1\",\"provider\":\"wikifarm\",\"display_name\":\"Wiki farm\",\"classes\":[],\"max_read_back_page\":500,\"identity\":[\"email\"],\"keys\":[{\"key\":\"wikifarm_editing\",\"display_name\":\"Editing\",\"recipient\":\"person\",\"kind\":\"switch\",\"while_off\":\"The person's sites stay online and read-only.\"}],\"on_forget\":{\"value\":\"detach\",\"sentence\":\"The account stays without the person's name and email address.\"}}}"
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"pair_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"paired\",\"answer_proof\":\"XPLok7iK6rEYnMfABUlGTZnXWzo5_G_yofesci35L6g\",\"answer_key\":\"rM_XH7hamhrrdyHDGdCTkv0-POLBakYW-BiaCA6tGxA\",\"manifest\":{\"protocol_version\":\"0.1\",\"provider\":\"wikifarm\",\"display_name\":\"Wiki farm\",\"classes\":[],\"max_read_back_page\":500,\"identity\":[\"email\"],\"keys\":[{\"key\":\"wikifarm_editing\",\"display_name\":\"Editing\",\"recipient\":\"person\",\"kind\":\"switch\",\"while_off\":\"The person's sites stay online and read-only.\"}],\"on_forget\":{\"value\":\"detach\",\"sentence\":\"The account and what other people can reach in it stay without the person's name and email address, and what only the person could reach is deleted.\"}}}"
     },
     {
       "name": "pair_result paired pull",
@@ -177,11 +177,11 @@
           ],
           "on_forget": {
             "value": "detach",
-            "sentence": "The account stays without the person's name and email address."
+            "sentence": "The account and what other people can reach in it stay without the person's name and email address, and what only the person could reach is deleted."
           }
         }
       },
-      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"announce\",\"manifest\":{\"protocol_version\":\"0.1\",\"provider\":\"wikifarm\",\"display_name\":\"Wiki farm\",\"classes\":[],\"max_read_back_page\":500,\"identity\":[\"email\"],\"keys\":[{\"key\":\"wikifarm_editing\",\"display_name\":\"Editing\",\"recipient\":\"person\",\"kind\":\"switch\",\"while_off\":\"The person's sites stay online and read-only.\"}],\"on_forget\":{\"value\":\"detach\",\"sentence\":\"The account stays without the person's name and email address.\"}}}"
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"announce\",\"manifest\":{\"protocol_version\":\"0.1\",\"provider\":\"wikifarm\",\"display_name\":\"Wiki farm\",\"classes\":[],\"max_read_back_page\":500,\"identity\":[\"email\"],\"keys\":[{\"key\":\"wikifarm_editing\",\"display_name\":\"Editing\",\"recipient\":\"person\",\"kind\":\"switch\",\"while_off\":\"The person's sites stay online and read-only.\"}],\"on_forget\":{\"value\":\"detach\",\"sentence\":\"The account and what other people can reach in it stay without the person's name and email address, and what only the person could reach is deleted.\"}}}"
     },
     {
       "name": "announce_result staged",
@@ -509,9 +509,9 @@
           "id": "person-7f3a"
         },
         "applied_generation": "0",
-        "begun_generation": "0"
+        "begun_generation": "5"
       },
-      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"unlinked\",\"next_action\":\"sign_in\",\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"applied_generation\":\"0\",\"begun_generation\":\"0\"}"
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"unlinked\",\"next_action\":\"sign_in\",\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"applied_generation\":\"0\",\"begun_generation\":\"5\"}"
     },
     {
       "name": "apply_result failed",
@@ -545,9 +545,9 @@
           "id": "person-7f3a"
         },
         "applied_generation": "0",
-        "begun_generation": "0"
+        "begun_generation": "5"
       },
-      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"linked_elsewhere\",\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"applied_generation\":\"0\",\"begun_generation\":\"0\"}"
+      "canonical": "{\"protocol_version\":\"0.1\",\"connection_id\":\"0b8c7a14-5d3e-4f60-9a1b-2c4d6e8f0a12\",\"op\":\"apply_result\",\"in_reply_to\":\"msg_2f9Lk3\",\"outcome\":\"linked_elsewhere\",\"recipient\":{\"kind\":\"person\",\"id\":\"person-7f3a\"},\"applied_generation\":\"0\",\"begun_generation\":\"5\"}"
     },
     {
       "name": "apply_result stale",

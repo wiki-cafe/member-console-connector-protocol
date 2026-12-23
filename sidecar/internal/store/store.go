@@ -12,7 +12,8 @@
 // reached only through Recipients(id), which touches no other connection's section.
 //
 // Open takes an exclusive lock on a file beside the store, held until Close, so that a
-// second sidecar on the same store refuses to start (design.md, ruling 60). The lock is
+// second sidecar on the same store refuses to start (spec/obligations.md, "One
+// connector per connection"). The lock is
 // on a file of its own because the store file is replaced by a rename at every save.
 package store
 
@@ -39,7 +40,8 @@ const formatVersion = 1
 
 // Refusal is the latest refused announcement of a connection: the console refused the
 // manifest whose bytes hash to ManifestHash, for Problem at Field. The sidecar
-// announces again only when the manifest file's hash differs, a restart included.
+// announces the file again only when its hash differs, but for the first announcement
+// after a restart.
 type Refusal struct {
 	ManifestHash string `json:"manifest_hash"`
 	Problem      string `json:"problem"`

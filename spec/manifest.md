@@ -48,7 +48,7 @@ announced on is refused.
   "keys": [
     {"key": "wikifarm_editing", "display_name": "Editing", "recipient": "person", "kind": "switch", "while_off": "The person's sites stay online and read-only."}
   ],
-  "on_forget": {"value": "detach", "sentence": "The account stays without the person's name and email address."},
+  "on_forget": {"value": "detach", "sentence": "The account and what other people can reach in it stay without the person's name and email address, and what only the person could reach is deleted."},
   "operations": ["create", "delete"],
   "states": []
 }
@@ -127,9 +127,10 @@ Each entry of `keys` carries `key`, `display_name`, `recipient` and `kind`.
 - `key` is prefixed `<provider>_`, holds only the characters given under "Lengths",
   and is unique in the manifest. A key outside the provider's prefix is refused.
 - `recipient` is the holder the key is delivered to through the connection: `person`
-  or `workspace`.
+  or `workspace`. A workspace's record names none of its people: who may enter what a
+  workspace holds is managed in the application.
 - `kind` is `switch`, a key that is on or off, or `limit`, a whole number of zero or
-  more.
+  more, which no console approves at 0.1 ("Staging and approval").
 - A `limit` carries `unit`, a short word the console shows beside its numbers, and a
   `switch` carries none.
 - A `switch` carries `while_off`, one sentence saying what the recipient made public or
@@ -233,44 +234,43 @@ entries, each with `kind` and `required`.
 ## The forget
 
 `on_forget` carries `value` and `sentence`. The value governs the accounts the connection
-made and those an operator gave it (`obligations.md`, "Linking an account to a
-recipient"), and each value reads:
+made (`obligations.md`, "Linking an account to a recipient"):
 
 - `delete`: the connector deletes each such account and what the application holds in
   the person's name, whichever limit counts it;
-- `detach`: each such account and those holdings stay, with the person's identity and
-  personal data removed, and the connector closes every way into the account;
-- `unlink`: the account is the person's own, and the connector ends every membership,
-  seat and role the connection gave, deletes what the application holds for the
-  cooperative in the person's name, and changes nothing else but lifting the
-  connection's locks.
+- `detach`: each such account stays, with every way into it closed, without the
+  person's identity and personal data, and with what other people can reach in it or
+  could before the connection closed it to them. What only the person reached, such as
+  files, a mailbox or private repositories, is deleted;
+- `unlink`: the connection makes no account, as where its switch gives a group's
+  membership.
 
-Under every value, any other account, one whose note of who made it was lost with the
-store included, is the person's own, and no value deletes it: it is handled as under
-`unlink`. Under every value, the connector lifts the connection's locks on an account that
-stays with the person and ends every membership, seat and role the connection gave, and
-what the application holds for the cooperative in a space only that person reaches, such
-as files, a mailbox, repositories or a licence, is deleted. Under every value, what the
+Under every value, any other account, one an operator gave and one whose note of who
+made it was lost included, is the person's own. The connector lifts the connection's
+locks on it, ends every membership, seat and role the connection gave, deletes what the
+connector itself made there, and leaves the rest, except as the paragraph on an
+administrator's account, below, says.
+
+A forget deletes nothing that is shared with other accounts that can change it, such as
+a committee's folder or a team's wiki, whichever limit counts it: where the application
+would delete it with the account, the connector first gives it to one of them. What the
 person wrote into a space other people share stays without the person, unless the
-sentence says otherwise. An administrator's account the connection made or an operator
-gave it, and one that is the person's own, are the exceptions in the next paragraph.
+sentence says otherwise.
 
-An account the connection made or an operator gave it that is an administrator's
-(`obligations.md`, "An administrator's account, and the connector's own") is changed by
-no value until a person has taken the role off it or deleted it, and the forget is
+An account the connection made that is an administrator's (`obligations.md`, "An
+administrator's account, and the connector's own") is changed by no value until a
+person has taken the role off it or deleted it, and the forget is
 answered then. An administrator's account that is the person's own keeps anything the
 connection gave it whose end would close a way into it until a person has taken the role
 off it, ended that thing or deleted the account, and the forget is answered then.
 
-A connector that makes accounts, itself or through an invitation or a reset it sends,
-declares `delete` or `detach`, not `unlink`. A connector that makes no account, such as
-one whose switch ends a group's membership, keeps `unlink`.
-
 `sentence` is one sentence saying what the application keeps and what it deletes, and
 naming any time during which the application can still restore what was deleted. A
 missing or empty sentence is refused. The declaration is shown at approval and to the
-operator who confirms an erasure; under `unlink` both also say "Accounts stay with the
-person."
+operator who confirms an erasure. Both also say that accounts this connection did not
+make stay with the person, which under `unlink` is every account. The page that
+confirms the erasure adds that such an account opens again where this connection had
+closed it.
 
 ## The identity items
 
@@ -358,13 +358,17 @@ A console holds, for each connection, the approved manifest and at most one stag
 manifest.
 
 - A manifest the console reads whole and that differs from the approved one is staged
-  and replaces any staged one. One equal to the approved manifest stages nothing, and
-  one equal to the staged manifest changes nothing.
+  and replaces any staged one. One equal to the approved manifest withdraws a staged
+  one and is answered `unchanged`. One that waits for approval, staged now or before,
+  is answered `staged`.
 - The connection keeps acting on the approved manifest until an operator approves the
   staged one: the records it sends list the keys of the approved manifest's key list for
   the holder's kind, and no other. A connection with no approved manifest has no key
   list and receives no record. A first manifest on a paired connection waits for
   approval.
+- While a staged manifest changes `on_forget`, value or sentence, the console neither
+  pushes nor serves that connection a forget, and shows the operator that forgets wait
+  for the approval.
 - A console never judges an approved manifest again, so a console that later speaks
   fewer versions keeps the connection on what was approved.
 - An operator's approval makes the staged manifest the approved one and registers the
@@ -377,12 +381,11 @@ manifest.
   holder, kind or `while_off` changed, `on_forget` where its value or sentence changed,
   and, for each key left out, the number of recipients whose record at the connection
   holds it.
-- Until a console builds limits, it refuses approval of a manifest that declares a key of
-  kind `limit`. The manifest stays staged and the page names each such key, and every
-  record an outside connector receives carries entries of kind `switch` only. The
-  specification still defines a limited key, its steps and the limit entry in full.
-- A person's limit the application enforces is read and staged like any limited key, and
-  its approval is refused in this version.
+- On a connection that speaks 0.1, a console refuses approval of a manifest that
+  declares a key of kind `limit`, because no console has run the rules on limits
+  (`versions.md`, "Below 1.0"). The manifest stays staged and the page names each such
+  key, and every record an outside connector receives carries entries of kind `switch`
+  only.
 
 ## The probe
 
@@ -399,8 +402,8 @@ The cases for a switch key are:
    present;
 3. a record that carries the reserved test field is applied with the field discarded.
 
-The probe's cases for a limited key come with a console's limits; until then no
-manifest that declares one is approved. The probe runs again at each approval, and each
-probe sends generations above the highest an earlier run sent the reserved recipients on
-the connection, so the connector does not answer it `stale`. A connector that keeps an
-old grant, or that refuses the reserved field, fails.
+The probe's cases for a limited key come with the version whose consoles first approve
+one. The probe runs again at each approval, and each probe sends generations above the
+highest an earlier run sent the reserved recipients on the connection, so the connector
+does not answer it `stale`. A connector that keeps an old grant, or that refuses the
+reserved field, fails.

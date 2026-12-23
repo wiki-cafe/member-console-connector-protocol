@@ -27,7 +27,7 @@
         ],
         "max_read_back_page": 500,
         "on_forget": {
-          "sentence": "The account stays without the person's name and email address.",
+          "sentence": "The account and what other people can reach in it stay without the person's name and email address, and what only the person could reach is deleted.",
           "value": "detach"
         },
         "operations": [
@@ -57,7 +57,7 @@
         ],
         "max_read_back_page": 500,
         "on_forget": {
-          "sentence": "The account stays without the person's name and email address.",
+          "sentence": "The account and what other people can reach in it stay without the person's name and email address, and what only the person could reach is deleted.",
           "value": "detach"
         },
         "protocol_version": "0.1",
@@ -108,7 +108,7 @@
         ],
         "max_read_back_page": 500,
         "on_forget": {
-          "sentence": "The account stays without the person's name and email address.",
+          "sentence": "The account and what other people can reach in it stay without the person's name and email address, and what only the person could reach is deleted.",
           "value": "detach"
         },
         "protocol_version": "0.1",
@@ -138,7 +138,7 @@
         ],
         "max_read_back_page": 500,
         "on_forget": {
-          "sentence": "The account stays without the person's name and email address.",
+          "sentence": "The account and what other people can reach in it stay without the person's name and email address, and what only the person could reach is deleted.",
           "value": "detach"
         },
         "operations": [
@@ -211,7 +211,7 @@
         ],
         "max_read_back_page": 500,
         "on_forget": {
-          "sentence": "The account stays without the person's name and email address.",
+          "sentence": "The account and what other people can reach in it stay without the person's name and email address, and what only the person could reach is deleted.",
           "value": "detach"
         },
         "operations": [
@@ -253,7 +253,7 @@
         ],
         "max_read_back_page": 500,
         "on_forget": {
-          "sentence": "The account stays without the person's name and email address.",
+          "sentence": "The account and what other people can reach in it stay without the person's name and email address, and what only the person could reach is deleted.",
           "value": "detach"
         },
         "protocol_version": "0.1",
@@ -291,7 +291,7 @@
         ],
         "max_read_back_page": 500,
         "on_forget": {
-          "sentence": "The account stays without the person's name and email address.",
+          "sentence": "The account and what other people can reach in it stay without the person's name and email address, and what only the person could reach is deleted.",
           "value": "detach"
         },
         "protocol_version": "0.1",
@@ -334,7 +334,7 @@
         ],
         "max_read_back_page": 500,
         "on_forget": {
-          "sentence": "The account stays without the person's name and email address.",
+          "sentence": "The account and what other people can reach in it stay without the person's name and email address, and what only the person could reach is deleted.",
           "value": "detach"
         },
         "protocol_version": "0.1",
@@ -410,7 +410,7 @@
         ],
         "max_read_back_page": 500,
         "on_forget": {
-          "sentence": "The account stays without the person's name and email address.",
+          "sentence": "The account and what other people can reach in it stay without the person's name and email address, and what only the person could reach is deleted.",
           "value": "detach"
         },
         "protocol_version": "0.1",
@@ -461,7 +461,7 @@
         ],
         "max_read_back_page": 500,
         "on_forget": {
-          "sentence": "The account stays without the person's name and email address.",
+          "sentence": "The account and what other people can reach in it stay without the person's name and email address, and what only the person could reach is deleted.",
           "value": "detach"
         },
         "protocol_version": "0.1",

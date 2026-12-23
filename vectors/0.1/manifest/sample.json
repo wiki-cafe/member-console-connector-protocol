@@ -8,7 +8,7 @@
   "keys": [
     {"key": "wikifarm_editing", "display_name": "Editing", "recipient": "person", "kind": "switch", "while_off": "The person's sites stay online and read-only."}
   ],
-  "on_forget": {"value": "detach", "sentence": "The account stays without the person's name and email address."},
+  "on_forget": {"value": "detach", "sentence": "The account and what other people can reach in it stay without the person's name and email address, and what only the person could reach is deleted."},
   "operations": ["create", "delete"],
   "states": []
 }

@@ -27,6 +27,7 @@
 # SUBJECT, the provider identity the record carried (after MODE for try-access). EMAIL is empty
 # where the manifest does not declare email. Find the account by EMAIL, or by ISSUER SUBJECT
 # where they are given. A program written for the email alone sees the values it always saw.
+# Two addresses that differ only in the case of ASCII letters are one address.
 #
 # EVERY REQUEST IS CARRIED OUT IN THE REAL APPLICATION. The cases check the connector
 # through what the application holds and refuses, so a branch that answers from a
@@ -47,8 +48,9 @@
 # program writes on standard error is part of the failure, so say there what went wrong;
 # never write a code, a secret or a credential there. Only show-code, switch-off, count-held,
 # try-access, try-sign-in, try-other-access, replace-secret, make-admin, claim-identity,
-# make-account, give-account, account-state and rename-account write on standard output; make-account may
-# print nothing, and prints none only as a line that is exactly none.
+# make-account, give-account, account-state, rename-account, share-things, look-at-things,
+# sign-up and try-notice write on standard output; make-account may print nothing, and prints
+# none only as a line that is exactly none.
 #
 # MEMBCONS_CASE is the identifier of the case that asks; for the first pull code, which
 # the suite gives before any case runs, it is "pairing".
@@ -262,6 +264,8 @@ make-account)
 	# the case where nothing is left, and asks give-account, below, for each person whose
 	# first record turns a switch on under on_forget unlink.
 	# Exit 3 when you cannot make the account by hand.
+	# Print none, too, where the application refuses an address with a letter that has an
+	# accent, which one case asks for.
 	not_written make-account
 	;;
 
@@ -287,6 +291,8 @@ give-account)
 	# suite may ask again for an account it asked for before: give the same one. Exit 3 when the
 	# connector's documentation has no way to give an account to a recipient, which fails
 	# the case.
+	# Print none where the connector makes accounts and its documentation has no way to give
+	# one; the cases about an account an operator gave are then skipped, or end early.
 	not_written give-account
 	;;
 
@@ -531,9 +537,10 @@ account-state)
 	# the application's own identifier of it that open-access kept and never by the email
 	# address $3, which a forget under detach removes:
 	#   gone        the application no longer holds the account;
-	#   identified  it holds the account with the person's email address or provider
+	#   identified  it holds the account with the email address $3 or the person's provider
 	#               identity;
-	#   anonymous   it holds the account with none of them.
+	#   anonymous   it holds the account with neither, one that holds another address
+	#               included.
 	# Read it in the application, as its administrator would, and never from the
 	# connector's store or a table the connector made. The suite asks after a forget, in
 	# two cases. In the first, the account is one the connector made: the switch went off,
@@ -574,6 +581,61 @@ try-access)
 	# so that the loss of what the connector made leaves the person locked out while the
 	# switch is off and able to sign in once it is on.
 	not_written try-access
+	;;
+
+share-things)
+	# $1 to $4 are as for open-access, $5 is the identifier of a second person and $6 their
+	# email address; the provider identity of the first, ISSUER and SUBJECT, comes after
+	# them. Put into the account of $1 $2, as the person does, one thing that only the person
+	# reaches, such as a private file or page, and one that the account shares with the
+	# account of the second person with the right to change it, such as a folder or a page
+	# both are on, and, where the application has such a link, one that whoever holds a link
+	# can open. Note each by the application's own identifiers in a file only this program
+	# reads. Print one line:
+	# shared, or none where an account holds nothing of its own or shares nothing, which has
+	# the cases about them skipped. Exit 3 when you cannot, which fails the case.
+	not_written share-things
+	;;
+
+look-at-things)
+	# The values are those of share-things. Find the three things by the identifiers noted
+	# then, never by the person's address, and print three lines and nothing else:
+	#   private gone|closed|open
+	#   shared gone|closed|open
+	#   linked gone|closed|open|none
+	# gone where the application no longer holds the thing for anyone's use, one it keeps
+	# only so that it can be restored included, closed where it holds it and the
+	# account of the second person cannot open it, open where that account can, asked as
+	# that person. The suite asks before a forget and after one: a forget deletes what only
+	# the person reached of an account the connection made, deletes nothing that others
+	# share, and leaves everything of any other account.
+	# The third line is a thing shared by a link, asked as someone with no account who
+	# holds the link: none where the application has no such link. Under detach it is not
+	# gone after the forget.
+	not_written look-at-things
+	;;
+
+sign-up)
+	# $1 is an address no one holds and $2 a key of the manifest that names a switch of a
+	# person. Sign up as a stranger with the address, by every way the application offers: a
+	# form, a link open to whoever holds it, a first sign-in at the identity provider. Print
+	# one line: yes where that gave an account that no administrator approved and that may do
+	# what the switch $2 allows, after confirming the address as its holder would where the
+	# application asks, no where none did, or none where the application has no
+	# sign-up or the switch is not sign-in to the account itself.
+	not_written sign-up
+	;;
+
+try-notice)
+	# $1 to $4 are as for open-access. Turn the notice on for the person first. Then post,
+	# as another member, something that only the
+	# switch $4 lets the person read, and see whether the application sends the person the
+	# post or a notice of it, such as an email, waiting at least two minutes, or as long as the
+	# application takes to send one. Print one line: yes, no, or none where the
+	# application sends none, or can only delete the person's setting or cannot turn it off,
+	# which the connector's documentation then names. The suite asks with the switch on, and
+	# after yes asks again with the switch off.
+	not_written try-notice
 	;;
 
 *)

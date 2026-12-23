@@ -267,6 +267,18 @@ func (p *Push) Pair(_ context.Context, req *connect.Request[v0_1.Pair]) (*connec
 			out.Manifest = p.Manifest()
 		}
 	}
+	if r.Outcome == pairing.OutcomePaired && r.Pin == nil {
+		// A repeat of a proof whose pairing the store could not keep: it is kept now.
+		if kept := v.Pairing(); !p.keptInStore(kept) {
+			r.Pin, r.ConnectionID, r.ConsoleBase = kept.Pinned[0], kept.ConnectionID, kept.ConsoleBase
+		}
+	}
+	if r.Outcome == pairing.OutcomeCodeProvedTwice && !r.Dropped {
+		// A repeat after a drop the store could not keep: it is kept now.
+		kept := v.Pairing()
+		c, ok := p.Store.Connection(kept.ConnectionID)
+		r.Dropped = ok && len(kept.Pinned) == 0 && len(c.ConsoleKeys) > 0
+	}
 	switch {
 	case r.Pin != nil:
 		kept := v.Pairing()
@@ -293,6 +305,11 @@ func (p *Push) Pair(_ context.Context, req *connect.Request[v0_1.Pair]) (*connec
 		}
 	}
 	return connect.NewResponse(out), nil
+}
+
+func (p *Push) keptInStore(kept pairing.Pairing) bool {
+	c, ok := p.Store.Connection(kept.ConnectionID)
+	return ok && len(c.ConsoleKeys) == 1 && len(kept.Pinned) == 1 && string(c.ConsoleKeys[0]) == string(kept.Pinned[0])
 }
 
 // newCodeKeyLocked gives the verifier a new key for the next code: the code's pairing

@@ -523,7 +523,7 @@ func TestPullConsoleRefusesAnAnnouncedManifestWithAnUnknownField(t *testing.T) {
 
 // A manifest of another spelling reaches the console as a manifest to refuse with its
 // class and field, never as a message the codec refuses with HTTP status 400
-// (design.md, ruling 83).
+// (spec/json-spelling.md, "A receiver refuses any other spelling").
 func TestPullConsoleAnswersAnAnnouncedManifestOfAnotherSpellingWithItsClass(t *testing.T) {
 	p := newPullPeer(t)
 	key := p.key()

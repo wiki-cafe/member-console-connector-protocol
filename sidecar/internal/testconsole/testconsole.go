@@ -163,6 +163,21 @@ func (c *Console) Requests() int {
 	return c.hits
 }
 
+// Refuse sets RefuseFirst and RefuseStatus while the console is serving.
+func (c *Console) Refuse(n, status int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.RefuseFirst, c.RefuseStatus = n, status
+}
+
+// RefuseAnnouncements sets RefuseAnnouncementsFirst and AnnouncementStatus while the
+// console is serving.
+func (c *Console) RefuseAnnouncements(n, status int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.RefuseAnnouncementsFirst, c.AnnouncementStatus = n, status
+}
+
 func (c *Console) serve(w http.ResponseWriter, r *http.Request) {
 	c.mu.Lock()
 	c.hits++

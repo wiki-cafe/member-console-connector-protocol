@@ -3,13 +3,14 @@
 // Package envelope makes, for protocol 0.1, the checks every endpoint makes before
 // any handler runs, and signs every answer when it is sent. It exists once per
 // protocol version, under the version's package, and takes the version constant it
-// sends from the generated package of its own version (design.md, ruling 44).
+// sends from the generated package of its own version (spec/versions.md).
 //
 // A receiver wraps the routes of connectapi with Routes. For each request, before
 // the handler runs, it refuses:
 //
 //   - a request whose content type begins with `application/grpc`, with HTTP status
-//     415, because connect-go's handlers also serve gRPC and gRPC-Web (ruling 45);
+//     415, because connect-go's handlers also serve gRPC and gRPC-Web
+//     (spec/transports.md);
 //
 // and then, in the order of spec/signatures.md:
 //
@@ -554,7 +555,7 @@ func parseEnvelope(body []byte) (map[string]json.RawMessage, error) {
 }
 
 // stringField reads the member under its snake_case name, the only name a receiver
-// reads (design.md, ruling 83).
+// reads (spec/json-spelling.md, "Names").
 func stringField(fields map[string]json.RawMessage, name string) (string, bool) {
 	var s string
 	if err := json.Unmarshal(fields[name], &s); err != nil {

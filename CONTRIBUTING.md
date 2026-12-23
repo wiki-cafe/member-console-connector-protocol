@@ -89,9 +89,11 @@ A new case comes with a fault that fails it, or with a line in that list.
   depends on a Temporal SDK. A new singular scalar field without `optional` fails `scalar-presence`
   until `spec/scalar-presence.txt` lists it in a reviewed change.
 - Run `go test ./...` in the root module, with `GOWORK=off` so that it builds on
-  its own requirements, and in `cmd/membcons-check/`. Run `go test -timeout 150m ./...`
-  in `conformance/`, whose suite takes about 90 minutes and whose release test about
-  16, and `go test -timeout 75m ./...` in `sidecar/`, whose gate takes about 30 minutes
-  and runs every time: the default timeout of 10 minutes ends both runs.
+  its own requirements, and in `cmd/membcons-check/`. Run `go test -timeout 180m ./...`
+  in `conformance/`, whose suite takes more than two hours and whose release test about
+  20 minutes, and `go test -timeout 75m ./...` in `sidecar/`, whose gate takes about 40
+  minutes and runs every time: the default timeout of 10 minutes ends both runs.
+  `.woodpecker/ci.yaml` runs the suite in three parts side by side, in about an hour,
+  and the same commands work on a contributor's machine.
 - Do not report a vulnerability in a public issue or pull request: see
   `SECURITY.md`.

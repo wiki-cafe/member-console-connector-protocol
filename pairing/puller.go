@@ -89,9 +89,9 @@ type Reading struct {
 	// as not done and sent again. An answer signed by another key is not Rejected: it
 	// is shown, and no further call is sent.
 	Rejected bool
-	// Retry is true when the request got 429, 503 or no answer, or was refused with 401
-	// or 413: the same call is sent again, under the same message identifier, key and
-	// proof, signed afresh.
+	// Retry is true when the request got no answer or any status but 200 and 400: the
+	// same call is sent again, under the same message identifier, key and proof, signed
+	// afresh.
 	Retry bool
 	// Refused is true for a 401: the call was not accepted. It is shown and sent again
 	// as one that got no answer is (spec/transports.md, "A refused request, and what a
@@ -181,23 +181,25 @@ func (p *Puller) ManifestChanged() {
 	}
 }
 
-// ReceiveStatus reads an HTTP answer that carries no message. A 400 is read as not
-// paired and the call is not sent again; a 429, a 503 and a failure to answer are
-// retried (package retry); a 401 is shown and retried as they are, since a refusal
-// never ends a key; a 413 is shown and retried at the backoff's cap; any other status
-// is shown as not paired and ends the call. A refusal's status counts whether or not
-// its body could be read.
+// ReceiveStatus reads an HTTP answer that carries no message. A 400 says the call is
+// malformed: it is read as not paired and the call is not sent again. A 429, a 503 and
+// a failure to answer are retried (package retry); a 401 is shown and retried as they
+// are, since a refusal never ends a key; a 413 is shown and retried at the backoff's
+// cap; any other status, such as 404 or 502, is shown and retried as a 503 is. A
+// status counts whether or not the answer's body could be read.
 func (p *Puller) ReceiveStatus(status int, err error) Reading {
 	switch {
 	case status == http.StatusUnauthorized:
 		return Reading{Retry: true, Refused: true, Show: true}
 	case status == http.StatusRequestEntityTooLarge:
 		return Reading{Retry: true, TooLarge: true, Show: true}
+	case status == http.StatusBadRequest:
+		p.state = pullStopped
+		return Reading{Outcome: OutcomeUnknown, Show: true, NoFurtherCalls: true}
 	case err != nil || status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable:
 		return Reading{Retry: true}
 	}
-	p.state = pullStopped
-	return Reading{Outcome: OutcomeUnknown, Show: true, NoFurtherCalls: true}
+	return Reading{Retry: true, Show: true}
 }
 
 // Receive reads a `pair_result`. msg is the answer as received: its headers and its

@@ -130,8 +130,9 @@ func personOnlyUnlink(identity ...string) func(*fixture.Options) {
 }
 
 var needsAnAccountFoundByIdentity = map[string]bool{
-	"connector-obligations/off-only-record-links-no-account":                         true,
-	"connector-obligations/forget-gives-back-an-account-the-connection-did-not-make": true,
+	"connector-obligations/off-only-record-links-no-account":                                true,
+	"connector-obligations/forget-gives-back-an-account-the-connection-did-not-make":        true,
+	"connector-obligations/addresses-are-the-same-whatever-the-case-of-their-ascii-letters": true,
 }
 
 // A connector with a switch for a person alone, which keeps `unlink`, makes no account and finds
@@ -153,7 +154,7 @@ func TestAPersonOnlyConnectorThatFindsNoAccountByIdentityRunsThePersonCases(t *t
 				case Passed:
 					passed[r.ID] = true
 				case Skipped:
-					// The two cases that need an account the connector finds by the identity cannot run.
+					// The cases that need an account the connector finds by the identity cannot run.
 					if (strings.Contains(r.Message, "make-account") || strings.Contains(r.Message, "give-account")) && !needsAnAccountFoundByIdentity[r.ID] {
 						t.Errorf("%s was skipped for want of an account: %s", r.ID, r.Message)
 					}
@@ -266,6 +267,13 @@ func (givesWhatItIsAsked) GiveAccount(context.Context, *v0_1.Recipient, string, 
 	return AccountGiven, nil
 }
 
+// givesNone is a driver whose application has no way to give an account.
+type givesNone struct{ *fixture.Connector }
+
+func (givesNone) GiveAccount(context.Context, *v0_1.Recipient, string, string, *v0_1.OidcSubject) (string, error) {
+	return AccountNone, nil
+}
+
 // refusesWhatItIsAsked is a driver whose application refuses every account it is asked to give.
 type refusesWhatItIsAsked struct{ *fixture.Connector }
 
@@ -304,6 +312,11 @@ func TestTheCaseOfARecordAfterAForgetPassesOnEveryAllowedPath(t *testing.T) {
 			if res.Outcome != Failed || !strings.Contains(res.Message, "though the application allows an account under that identity") {
 				t.Errorf("a driver that gives the account: %s: %s", res.Outcome, res.Message)
 			}
+			// One with no way to give an account says none, which says nothing of the application.
+			res = runCaseWith(t, tr, recordAfterForgetCase, fixture.Faults{}, func(c *fixture.Connector) Driver { return givesNone{c} }, personOnly("delete", "email"), keeps)
+			if res.Outcome != Passed || !strings.Contains(res.Note, "answered none to give-account") {
+				t.Errorf("a driver that gives none: %s: %s, note %q", res.Outcome, res.Message, res.Note)
+			}
 		})
 	}
 }
@@ -333,7 +346,7 @@ func TestAConnectorThatFindsAnAccountByTheProviderIdentityPassesThePersonCases(t
 		case Passed:
 			passed[r.ID] = true
 		case Skipped:
-			if !strings.Contains(r.Message, "identity does not name email") && !strings.Contains(r.Message, "identity names no email") && !strings.Contains(r.Message, "on_forget unlink") && !strings.Contains(r.Message, "the manifest declares") {
+			if !strings.Contains(r.Message, "identity does not name email") && !strings.Contains(r.Message, "identity names no email") && !strings.Contains(r.Message, "on_forget unlink") && !strings.Contains(r.Message, "the manifest declares") && !strings.Contains(r.Message, "identity is not email alone") {
 				t.Errorf("%s was skipped: %s", r.ID, r.Message)
 			}
 		}

@@ -91,7 +91,7 @@ func manifestOf(keys ...obj) obj {
 	}
 	return obj{"protocol_version": "0.1", "provider": "wikifarm", "display_name": "Wiki farm", "classes": []any{},
 		"max_read_back_page": 500, "identity": []any{"email"}, "keys": ks,
-		"on_forget": obj{"value": "detach", "sentence": "The account stays without the person's name and email address."}}
+		"on_forget": obj{"value": "detach", "sentence": "The account and what other people can reach in it stay without the person's name and email address, and what only the person could reach is deleted."}}
 }
 
 // base is the manifest each refused vector starts from: a person's switch, then a

@@ -30,7 +30,9 @@ Every message of the protocol carries the three headers of Standard Webhooks
 connector's requests and reports to the console, and every answer in either
 direction. A message without all three headers, or whose `webhook-signature` holds
 no `v2a` entry that verifies, MUST be refused. A refused message is applied, stored
-and logged no further than the fact of its refusal. The one exception is a
+and logged no further than the fact of its refusal. An answer with another HTTP
+status than 200 is no message: the sender reads its status, its `Retry-After` and its
+`message`, signed or not (`transports.md`). The one message read unsigned is a
 `pair_result` under push whose outcome is not `paired` (`pairing.md`).
 
 ### The message identifier
@@ -127,7 +129,10 @@ A receiver holds a list of keys for the connection and accepts a message when an
 
 > "Consumers (and libraries) should therefore support verifying against a list of trusted public keys, and accept the webhook if any signature in the header verifies with any of them." (Standard Webhooks, "Verifying signatures")
 
-During an overlap of its keys a sender sends one `v2a` entry for each of its two
+A connector's list holds one key, the console key it pinned last (`pairing.md`, "Pairing
+again").
+
+During an overlap of its keys a sender MAY send one `v2a` entry for each of its two
 keys, separated by a space. A receiver holding either key accepts the message, and a
 receiver holding neither refuses it.
 
@@ -169,10 +174,14 @@ before any handler runs, and acts on nothing of a message that fails one.
    is the operation of the endpoint the message arrived at. A body of operation
    `apply` posted to the forget endpoint fails here.
 7. The body's `protocol_version` names the major that the receiver speaks for the
-   connection (`versions.md`).
+   connection (`versions.md`). A console judges a `pair` and an `announce` by the
+   version their manifest names instead, and refuses one it does not speak with
+   `unsupported_version` (`manifest.md`).
 
 A `pair` is checked in the same order: its headers and timestamp before its body, and
-its signature under the key it carries (see "The pairing messages").
+its signature under the key it carries (see "The pairing messages"). Check 4 asks of
+a `pair` only that its body is one JSON object: under pull, an identifier the console
+does not know is answered `no_code`, signed with any key, and the connector stops.
 
 A refusal carries no outcome from the answer vocabulary of `transports.md`: it is a
 Connect error answer, which carries `code` and `message` and no `details`
@@ -280,8 +289,8 @@ again once the connector is paired again.
 
 ## An answer that is not an answer
 
-A request that the console, or anything in front of it, answers with HTTP 429 or 503,
-or does not answer within the sender's deadline, has no answer. A console MUST NOT
+`transports.md` says when a request has no answer ("No answer, and what a sender
+does"), such as one answered with HTTP 429 or 503. A console MUST NOT
 store such an answer as the result of an idempotency key, so a repeat of the request
 is answered with its stored result, if one exists, before any rate limit applies.
 

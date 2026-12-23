@@ -170,7 +170,7 @@ func TestAnswerSpellingAndUnknownFieldDiscarded(t *testing.T) {
 	}
 }
 
-// Scenario "A number is not a value" at the decoder: a number in a closed-list
+// A number is not a value of a closed list, at the decoder: a number in a closed-list
 // field refuses the message.
 func TestANumberInAClosedListFieldIsRefused(t *testing.T) {
 	srv := serve(t, stub{})
@@ -180,7 +180,7 @@ func TestANumberInAClosedListFieldIsRefused(t *testing.T) {
 	}
 }
 
-// Scenario "An error answer carries no package name".
+// An error answer carries no package name.
 func TestAnErrorAnswerCarriesCodeAndMessageOnly(t *testing.T) {
 	srv := serve(t, stub{apply: func(context.Context, *connect.Request[v0_1.Apply]) (*connect.Response[v0_1.ApplyResult], error) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("unknown kind"))
@@ -229,7 +229,7 @@ func TestOnlyJSONOverHTTPIsServed(t *testing.T) {
 	}
 }
 
-// Scenario "The last-page mark is always written" and the manifest's empty lists,
+// The last-page mark is always written, and so are the manifest's empty lists,
 // through the exported codec every handler uses.
 func TestFieldsTheSpellingRequiresAreWritten(t *testing.T) {
 	b, err := connectapi.Codec().Marshal(&v0_1.FullReadPage{Op: "full_read_page", NextCursor: "p2"})
@@ -246,7 +246,7 @@ func TestFieldsTheSpellingRequiresAreWritten(t *testing.T) {
 	}
 }
 
-// Scenario "No answer carries Connect error details": a detail a service attached
+// No answer carries Connect error details: a detail a service attached
 // does not reach the wire.
 func TestAnErrorDetailDoesNotReachTheWire(t *testing.T) {
 	srv := serve(t, stub{apply: func(context.Context, *connect.Request[v0_1.Apply]) (*connect.Response[v0_1.ApplyResult], error) {
@@ -295,7 +295,7 @@ func TestUnservedProcedureAndPath(t *testing.T) {
 	}
 }
 
-// Scenario "A receiver refuses any other spelling": the handler answers
+// A receiver refuses any other spelling (spec/json-spelling.md): the handler answers
 // invalid_argument and the stub never sees the record.
 func TestARequestInAnotherSpellingIsRefusedWithStatus400(t *testing.T) {
 	srv := serve(t, stub{})
@@ -315,7 +315,7 @@ func TestARequestInAnotherSpellingIsRefusedWithStatus400(t *testing.T) {
 
 // A fault in the manifest of an `announce` or a `pair` is the console's to answer as
 // a refused manifest, so the codec does not refuse the message before the handler
-// (design.md, ruling 83): the handler runs and finds no manifest in the message.
+// (spec/json-spelling.md): the handler runs and finds no manifest in the message.
 func TestAManifestOfAnotherSpellingReachesTheHandlerAsAMessage(t *testing.T) {
 	srv := serve(t, stub{})
 	for _, manifest := range []string{

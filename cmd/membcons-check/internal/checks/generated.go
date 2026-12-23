@@ -34,7 +34,7 @@ func isGenerated(root fs.FS, rel string) bool {
 	return bytes.Contains(head, []byte(generatedMarker))
 }
 
-// Generated is the drift check of task 3.5 end to end: generate writes what
+// Generated is the drift check of the generated files end to end: generate writes what
 // `buf generate` produces into the empty directory it is given, and the files
 // under root are compared with it.
 func Generated(root string, generate func(out string) error) ([]Finding, error) {
@@ -49,7 +49,7 @@ func Generated(root string, generate func(out string) error) ([]Finding, error) 
 	return CompareGenerated(os.DirFS(root), os.DirFS(tmp))
 }
 
-// CompareGenerated is the generation drift check of task 3.5: committed holds the
+// CompareGenerated is the generation drift check: committed holds the
 // repository root, fresh holds what `buf generate` produced into an empty
 // directory. A generated file that differs, is missing from the repository or is
 // no longer produced is a finding.

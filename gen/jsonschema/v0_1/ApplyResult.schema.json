@@ -52,7 +52,7 @@
       ]
     },
     "outcome": {
-      "description": "outcome is what the connector did with the record: `applied`, `failed`,\n`unlinked`, `linked_elsewhere`, `stale` or `conflict`, and `key_replaced` or\n`code_proved_twice` where those rules give them. `failed` carries no reason\nand no text. A refusal for a wrong connection, operation or version carries\nno outcome.\n\nA console reads an outcome it does not know, or an absent, empty or `null`\none, as not done: it sends the record again and shows it.",
+      "description": "outcome is what the connector did with the record: `applied`, `failed`,\n`unlinked`, `linked_elsewhere`, `stale`, `conflict` or `forgotten`. A push\nconnector answers `code_proved_twice` to a message signed by a console key it\ndropped because two keys proved its code (spec/pairing.md, \"A code proved under\na second key\"). No connector sends `key_replaced`, which is the console's answer\n(KeyReplaced). `failed` carries no reason and no text. A refusal for a wrong\nconnection, operation or version carries no outcome.\n\nA console reads an outcome it does not know, or an absent, empty or `null`\none, as not done: it sends the record again and shows it.",
       "type": [
         "string",
         "null"
@@ -91,7 +91,7 @@
       ]
     },
     "applied_generation": {
-      "description": "applied_generation is the highest generation the connector carried out\nwhole, 0 where it has carried out none.",
+      "description": "applied_generation is the highest generation the connector carried out\nwhole, 0 where it has carried out none or where a repeat of that record was\nnot carried out whole.",
       "type": [
         "string",
         "null"

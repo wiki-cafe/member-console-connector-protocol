@@ -189,7 +189,7 @@ func TestARefusedAnswerIsShownAndTheCallIsMadeAgainWhenTheManifestFileChanges(t 
 
 func TestA429IsNoAnswerAndTheCallIsSentAgain(t *testing.T) {
 	r := newRig(t)
-	r.console.RefuseFirst = 2
+	r.console.Refuse(2, 0)
 	r.pullStart()
 	eventually(t, "the pairing", func() bool { _, ok := r.storeOpen().Active(); return ok })
 	pairs := r.console.Pairs()
@@ -258,7 +258,7 @@ func TestANewCodeIsProvedUnderANewKey(t *testing.T) {
 		t.Fatalf("%d calls with the first code", len(first))
 	}
 	r.console.PullStatus = 0
-	r.console.RefuseFirst = 2
+	r.console.Refuse(2, 0)
 	r.secret = "B1CDE2GHJK"
 	r.pullStart()
 	eventually(t, "the pairing", func() bool { _, ok := r.storeOpen().Active(); return ok })

@@ -178,7 +178,7 @@ func TestMomentFieldsEndInAt(t *testing.T) {
 	})
 }
 
-// Scenario "A workspace's record on the wire".
+// A workspace's record on the wire.
 func TestWorkspaceRecordSpelling(t *testing.T) {
 	rec := &v0_1.Record{
 		Recipient:   &v0_1.Recipient{Kind: "workspace", Id: "w1", OrganizationId: "o1"},
@@ -191,7 +191,7 @@ func TestWorkspaceRecordSpelling(t *testing.T) {
 	equalJSON(t, mustJSON(t, rec), `{"recipient": {"kind": "workspace", "id": "w1", "organization_id": "o1"}, "generation": "18", "content_hash": "ab12", "entitlements": [{"kind": "switch", "key": "wikifarm_editing", "granted": false}]}`)
 }
 
-// Scenario "A limit of zero is written", "A limit entry under a step".
+// A limit of zero is written, and so is a limit entry under a step.
 func TestLimitEntrySpelling(t *testing.T) {
 	equalJSON(t, mustJSON(t, &v0_1.Entry{Kind: "limit", Key: "sites", Limit: proto.Int64(0), OverLimit: "keep"}),
 		`{"kind": "limit", "key": "sites", "limit": "0", "over_limit": "keep"}`)
@@ -199,8 +199,8 @@ func TestLimitEntrySpelling(t *testing.T) {
 		`{"kind": "limit", "key": "sites", "limit": "1", "over_limit": "step", "step": "read_only"}`)
 }
 
-// Scenario "Coming steps while the clock counts and while it is paused", and the
-// reclaim's length on an entry.
+// The coming steps while the clock counts and while it is paused, and the reclaim's
+// length on an entry.
 func TestComingStepsAndLengthSpelling(t *testing.T) {
 	counting := parse(t, &v0_1.Entry{}, `{"kind": "limit", "key": "sites", "limit": "1", "over_limit": "step", "step": "read_only", "delete_after": "2592000s", "coming_steps": [{"id": "archived", "starts_at": "2027-03-01T00:00:00Z"}]}`)
 	equalJSON(t, mustJSON(t, counting), `{"kind": "limit", "key": "sites", "limit": "1", "over_limit": "step", "step": "read_only", "delete_after": "2592000s", "coming_steps": [{"id": "archived", "starts_at": "2027-03-01T00:00:00Z"}]}`)
@@ -215,7 +215,7 @@ func TestComingStepsAndLengthSpelling(t *testing.T) {
 	}
 }
 
-// Scenario "A read-back reports every count".
+// A read-back reports every count.
 func TestReadBackCountsAreWritten(t *testing.T) {
 	zero := proto.Int64(0)
 	item := &v0_1.ReadBackItem{
@@ -228,7 +228,7 @@ func TestReadBackCountsAreWritten(t *testing.T) {
 	equalJSON(t, mustJSON(t, item), `{"recipient": {"kind": "person", "id": "p1"}, "applied_generation": "0", "begun_generation": "0", "entitlements": [{"key": "sites", "limit": "3", "held": "0", "restricted": "0", "locked": "0", "before_delete": "0"}]}`)
 }
 
-// Scenario "Every answer names the highest generation begun": the field is written
+// Every answer names the highest generation begun: the field is written
 // on every apply answer, read-back item and feed answer, 0 included, beside
 // applied_generation, and carries a generation above it where one was begun.
 func TestBegunGenerationIsWrittenOnEveryAnswer(t *testing.T) {
@@ -243,7 +243,7 @@ func TestBegunGenerationIsWrittenOnEveryAnswer(t *testing.T) {
 		`{"outcome": "applied", "recipient": {"kind": "person", "id": "p1"}, "applied_generation": "7", "begun_generation": "7"}`)
 }
 
-// Scenario "An absent count changes nothing": absence stays absent.
+// An absent count changes nothing: absence stays absent.
 func TestAbsentCountStaysAbsent(t *testing.T) {
 	e := parse(t, &v0_1.ReportedEntry{}, `{"key": "sites", "held": "2", "restricted": null}`)
 	if e.Locked != nil || e.Restricted != nil || e.GetHeld() != 2 {
@@ -254,7 +254,7 @@ func TestAbsentCountStaysAbsent(t *testing.T) {
 	}
 }
 
-// Scenario "A number is not a value" and "Case is part of the value".
+// A number is not a value of a closed list, and case is part of the value.
 func TestClosedListValueIsAStringCompareByteForByte(t *testing.T) {
 	var r v0_1.ApplyResult
 	if err := protojson.Unmarshal([]byte(`{"outcome": 1}`), &r); err == nil {
@@ -270,7 +270,7 @@ func TestClosedListValueIsAStringCompareByteForByte(t *testing.T) {
 	}
 }
 
-// Scenario "A generation is a string": a sender writes a 64-bit integer as a
+// A generation is a string: a sender writes a 64-bit integer as a
 // string, and a receiver refuses the JSON number 18 (decode.Unmarshal).
 func TestSixtyFourBitIntegersAreWrittenAsStrings(t *testing.T) {
 	b, err := wire.Marshal(&v0_1.Record{Generation: 18})
@@ -283,7 +283,7 @@ func TestSixtyFourBitIntegersAreWrittenAsStrings(t *testing.T) {
 }
 
 // A receiver reads the snake_case name only and refuses a lowerCamelCase one
-// (design.md, ruling 83), and a sender writes snake_case.
+// (spec/json-spelling.md, "Names"), and a sender writes snake_case.
 func TestOnlySnakeCaseIsReadAndWritten(t *testing.T) {
 	err := decodepkg.Unmarshal([]byte(`{"record": {"contentHash": "ab", "generation": "1"}}`), &v0_1.Apply{})
 	var ref *decodepkg.Refusal
@@ -299,7 +299,7 @@ func TestOnlySnakeCaseIsReadAndWritten(t *testing.T) {
 	}
 }
 
-// Scenario "A minimal manifest" and the sample manifest of spec/ and the vectors.
+// A minimal manifest, and the sample manifest of spec/ and the vectors.
 func TestSampleManifestIsStrictlyReadAndTheCopiesAgree(t *testing.T) {
 	spec, err := os.ReadFile("../../spec/sample-manifest.json")
 	if err != nil {
@@ -330,7 +330,7 @@ func TestSampleManifestIsStrictlyReadAndTheCopiesAgree(t *testing.T) {
 	}
 }
 
-// Scenario "A valid list is read": a key with steps, names and rename.
+// A valid list of steps is read: a key with steps, names and rename.
 func TestLimitedKeyManifestSpelling(t *testing.T) {
 	const key = `{"key": "wikifarm_sites", "display_name": "Sites", "recipient": "workspace", "kind": "limit", "unit": "sites", "enforced_by": "application", "order": "least_recently_used", "through": "wikifarm_editing", "steps": [{"id": "read_only", "does": "restrict", "sentence": "A site stays online and can no longer be edited."}, {"id": "archived", "does": "reclaim", "after": "2592000s", "delete_after": "2592000s", "sentence": "A site goes offline and is deleted after the delay unless the holder restores it."}], "names": [{"kind": "host", "required": true}, {"kind": "domain", "required": false}], "rename": true}`
 	k := parse(t, &v0_1.ManifestKey{}, key)
@@ -346,7 +346,7 @@ func TestLimitedKeyManifestSpelling(t *testing.T) {
 	}
 }
 
-// Scenario "A switch entry": a switch entry carries kind, key and granted only.
+// A switch entry carries kind, key and granted only.
 func TestSwitchEntryCarriesNoLimitFields(t *testing.T) {
 	got := mustJSON(t, &v0_1.Entry{Kind: "switch", Key: "gpu", Granted: proto.Bool(true)})
 	equalJSON(t, got, `{"kind": "switch", "key": "gpu", "granted": true}`)

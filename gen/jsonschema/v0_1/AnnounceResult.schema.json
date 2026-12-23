@@ -52,7 +52,7 @@
       ]
     },
     "outcome": {
-      "description": "outcome is `staged`, `unchanged` or `refused`.\n\nA connector reads an outcome it does not know, or an absent, empty or `null`\none, as a refusal it cannot correct by itself.",
+      "description": "outcome is `staged` for a manifest that waits for approval, `unchanged` for one\nequal to the approved manifest, or `refused`.\n\nA connector reads an outcome it does not know, or an absent, empty or `null`\none, as a refusal it cannot correct by itself.",
       "type": [
         "string",
         "null"

@@ -213,6 +213,10 @@ func comment(c protogen.Comments) string {
 	return strings.TrimSpace(strings.Join(lines, "\n"))
 }
 
+// identifierPattern is the form of the identifiers a console gives a recipient and a
+// workspace's organization (spec/pairing.md).
+const identifierPattern = "^[A-Za-z0-9_-]{1,64}$"
+
 // messageSchema is the JSON Schema of one message, with $ref members written by
 // ref. An unknown field is allowed in every message but those of the manifest.
 func messageSchema(m *protogen.Message, ref func(*protogen.Message) string, strict map[protoreflect.FullName]bool) (obj, error) {
@@ -228,6 +232,9 @@ func messageSchema(m *protogen.Message, ref func(*protogen.Message) string, stri
 		fs, err := fieldSchema(f, ref, inManifest)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", f.Desc.FullName(), err)
+		}
+		if m.Desc.Name() == "Recipient" && (f.Desc.Name() == "id" || f.Desc.Name() == "organization_id") {
+			fs.set("pattern", identifierPattern)
 		}
 		props.set(string(f.Desc.Name()), fs)
 	}
@@ -296,7 +303,7 @@ func scalarSchema(f *protogen.Field) (obj, string, error) {
 	case protoreflect.Int64Kind, protoreflect.Sint64Kind, protoreflect.Sfixed64Kind:
 		// A 64-bit integer travels as a JSON string of one form, with no leading
 		// zero, no "-0", no "+", no space, no exponent and no fraction
-		// (spec/json-spelling.md, design.md ruling 83).
+		// (spec/json-spelling.md, "Numbers").
 		return obj{{"type", "string"}, {"pattern", int64Pattern}}, "string", nil
 	case protoreflect.Uint64Kind, protoreflect.Fixed64Kind:
 		return obj{{"type", "string"}, {"pattern", uint64Pattern}}, "string", nil
@@ -332,7 +339,7 @@ func fieldSchema(f *protogen.Field, ref func(*protogen.Message) string, inManife
 		return nil, fmt.Errorf("carries closed_list but is not a string")
 	}
 	// A message that holds another sender's null reads it as not set, except in
-	// the manifest, where the console refuses it (design.md, ruling 80). Every
+	// the manifest, where the console refuses it (spec/json-spelling.md, "Presence"). Every
 	// singular field reads null so, a message or a time included.
 	if !inManifest && !f.Desc.IsList() {
 		elem = withNull(elem)

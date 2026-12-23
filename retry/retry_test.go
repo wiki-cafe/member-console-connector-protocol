@@ -23,7 +23,8 @@ func TestNoAnswer(t *testing.T) {
 		want   bool
 	}{
 		{429, nil, true}, {503, nil, true}, {0, errors.New("deadline exceeded"), true},
-		{200, nil, false}, {400, nil, false}, {401, nil, false}, {500, nil, false}, {502, nil, false},
+		{200, nil, false}, {204, nil, true}, {302, nil, true}, {400, nil, true}, {401, nil, true},
+		{404, nil, true}, {500, nil, true}, {502, nil, true},
 	} {
 		if got := retry.NoAnswer(c.status, c.err); got != c.want {
 			t.Errorf("status %d err %v: %v", c.status, c.err, got)
@@ -148,18 +149,34 @@ func TestNoAnswerForAScheduledConnector(t *testing.T) {
 	}
 }
 
-func TestAnAnswerIsNotSentAgain(t *testing.T) {
+func TestOnlyAnAnswerOf200EndsARequest(t *testing.T) {
 	r := &retry.Request{ConnectionID: "c", WebhookID: "msg_1", Attempts: 1}
-	for _, s := range []int{200, 400, 404, 500} {
-		if _, again := r.Next(t0, s, nil, "2", 0, nil); again {
-			t.Errorf("status %d sent again", s)
+	if _, again := r.Next(t0, 200, nil, "2", 0, nil); again {
+		t.Error("200 sent again")
+	}
+	for _, s := range []int{204, 302, 403, 404, 429, 500, 502, 503} {
+		at, again := r.Next(t0, s, nil, "2", 0, nil)
+		if !again || at.Sub(t0) != 2*time.Second {
+			t.Errorf("status %d: again %v after %v, want the Retry-After", s, again, at.Sub(t0))
 		}
 	}
-	if _, again := r.Next(t0, http.StatusTooManyRequests, nil, "2", 0, nil); !again {
-		t.Error("429 not sent again")
+}
+
+// A 400 waits the backoff's cap, whatever the attempt and the Retry-After, and ends
+// only a request that says so.
+func TestA400IsSentAgainAtTheCap(t *testing.T) {
+	r := &retry.Request{ConnectionID: "c", WebhookID: "msg_1", Attempts: 1}
+	for _, ra := range []string{"", "2"} {
+		if at, again := r.Next(t0, http.StatusBadRequest, nil, ra, 0, nil); !again || at.Sub(t0) != retry.MaxWait {
+			t.Errorf("Retry-After %q: again %v after %v", ra, again, at.Sub(t0))
+		}
 	}
-	if _, again := r.Next(t0, http.StatusServiceUnavailable, nil, "", 0, nil); !again {
-		t.Error("503 not sent again")
+	if at, again := r.Next(t0, http.StatusBadRequest, nil, "", 0, retry.Every(7*time.Minute, t0)); !again || at.Sub(t0) != 7*time.Minute {
+		t.Errorf("on a schedule: again %v after %v", again, at.Sub(t0))
+	}
+	r.EndsOn400 = true
+	if _, again := r.Next(t0, http.StatusBadRequest, nil, "", 0, nil); again {
+		t.Error("a request that ends on 400 is sent again")
 	}
 }
 

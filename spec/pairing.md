@@ -118,7 +118,7 @@ a space, a tab, a no-break space or a trailing newline, or with `O` for `0`.
 The field in which an operator types a code SHOULD turn off automatic correction,
 automatic capitals and spell checking.
 
-A code lapses one hour after it is shown. Five failed proofs end a code that no proof
+A code lapses one hour after it is made. Five failed proofs end a code that no proof
 has verified; a proved code is checked until it lapses.
 
 ## The pull code
@@ -204,7 +204,7 @@ on a proof that verifies, and answers `pair_result` with an `outcome`:
 | `paired` | the proof verified and the caller's key is bound; carries `answer_proof`, and under push also `answer_key`, the connector's public key, and `manifest` |
 | `proof_failed` | the proof did not verify; spends one attempt; carries no `answer_key`, no `answer_proof` and no `manifest` |
 | `no_code` | the code has lapsed, five failed proofs ended it, or the answerer does not hold it |
-| `code_proved_twice` | a second key proved the code, or a later message was signed by a console key the connector dropped |
+| `code_proved_twice` | a second key proved the code, or a later message was signed by a console key the connector dropped for that reason |
 | `refused` | under pull only: the proof verified and the console refused the manifest; carries `problem` and `field` (`manifest.md`) |
 
 The answer is signed by the answerer's key. Only a `paired` answer carries
@@ -230,8 +230,8 @@ The answer is signed by the answerer's key. Only a `paired` answer carries
 - A `refused` answer binds nothing and spends no attempt. The connector calls again
   under the same key and proof with a corrected manifest once its manifest changes,
   and the same call is then answered `paired`. A connector that reads a `problem` it
-  does not know shows `problem` and `field` and calls again only after its manifest
-  changes (`versions.md`).
+  does not know shows `problem` and `field` and calls again, under the same key and
+  proof, only after its manifest changes or after it restarts (`versions.md`).
 - A first call repeated after a lost answer, with the same key and proof, is answered
   again and spends no attempt. A connector keeps one key across the retries of one
   code, and across every process that runs it (`obligations.md`).
@@ -348,8 +348,7 @@ second public key as a code seen by another party:
 - it ends the code, with the console's `end_reason` `second_key`;
 - it pins neither key;
 - it answers that proof and every later proof of that code `code_proved_twice`;
-- it spends no attempt on the second key's proof, and a repeat under the first key is a
-  retry.
+- it spends no attempt on the second key's proof.
 
 The key that proved a code is kept until the code lapses. A key whose proof verified
 and was answered `refused` is kept as well, without binding, so a later valid proof
@@ -384,7 +383,9 @@ logs keep the address the connection came from.
 A first pairing an operator declines retires the pending connection and ends its code
 with `end_reason` `declined`. A pairing again an operator declines, and a code that
 ended before confirmation, change nothing on the connection, its keys, its records or
-its status. A code ended by confirming carries `end_reason` `confirmed`. Under push
+its status. The connector may by then sign under its new key alone, which the console
+refuses, and the operator then pairs the connection again with a new code. A code
+ended by confirming carries `end_reason` `confirmed`. Under push
 each of these holds for the record the console keeps for the code it submitted. Until
 a first pairing is confirmed, under either transport, the console verifies the
 connector's messages for that connection under the key the code bound.
@@ -406,6 +407,10 @@ change (`manifest.md`).
   address only at the confirmation, so records go to the old connector until then.
 - From the confirmation the console refuses the old key and answers a message it
   signs `key_replaced` (`signatures.md`).
+- A connector that pins the console's key in a pairing holds no other console key for
+  that connection from then on, and refuses a message that only an earlier one signed
+  as any whose signature does not verify. A console can take a new key for a
+  connection, so that a pairing again ends a key that someone else may hold.
 - A retired connection accepts no message and returns only by pairing again.
 - The console records each pairing again with who made it, when and the address where
   known.
@@ -439,11 +444,18 @@ connection was suspended.
 
 ## The identifiers a connector keeps for good
 
-The identifier the console gives a recipient on a connection never changes. No key
-rotation, no pairing again and no restore of the console from a backup changes an
-identifier already given. A connector keeps its store under the connection
-identifier it was paired to and uses it for no other connection, and a connector
-paired to a second connection identifier applies nothing from the first.
+The identifier the console gives a recipient on a connection never changes, and no
+other recipient of the connection, person or workspace, is ever given it, not even
+after a forget or a restore of the console from a backup. A console therefore does not
+number them in turn: it makes each from at least 120 random bits, or as a keyed hash
+of an identifier of its own that it never gives twice. No key rotation and no pairing
+again changes one, and a restored console keeps those its backup holds. An identifier,
+and a workspace's `organization_id`, is 1 to 64 characters from `A-Z`, `a-z`, `0-9`,
+`-` and `_`.
+
+A connector keeps its store under the connection identifier it was paired to and uses
+it for no other connection, and a connector paired to a second connection identifier
+applies nothing from the first.
 
 A connector that has lost its store finds each thing it made, and its holder, by the
 identifiers the console sent, and makes nothing twice (`obligations.md`).

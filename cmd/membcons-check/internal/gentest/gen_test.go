@@ -150,7 +150,7 @@ func typeOf(s map[string]any) (string, bool) {
 
 var snake = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
 
-// The files of the real definitions follow the rules of task 3.5.
+// The files of the real definitions follow the rules of the generator.
 func TestGeneratedSchemasOfTheDefinitions(t *testing.T) {
 	out := generate(t, realDefs(t))
 	set, err := defs.Load(realDefs(t))
@@ -258,7 +258,7 @@ func TestOptionalFieldsAreNotRequiredAndAcceptNull(t *testing.T) {
 	manifest := asJSON(t, out["gen/jsonschema/v0_1/ManifestName.schema.json"])
 	req := manifest["properties"].(map[string]any)["required"].(map[string]any)
 	if _, null := typeOf(req); null {
-		t.Errorf("a manifest's optional field accepts null; the console refuses it (ruling 80): %v", req)
+		t.Errorf("a manifest's optional field accepts null; the console refuses it: %v", req)
 	}
 	if _, has := manifest["required"]; has {
 		t.Errorf("an optional field is listed as required")
@@ -364,6 +364,17 @@ func fixtureDefs(t *testing.T, body string) fstest.MapFS {
 	}
 }
 
+// The schemas state the form of a recipient's identifiers.
+func TestSchemasStateTheFormOfARecipientsIdentifiers(t *testing.T) {
+	out := generate(t, realDefs(t))
+	props := asJSON(t, out["gen/jsonschema/v0_1/Recipient.schema.json"])["properties"].(map[string]any)
+	for _, name := range []string{"id", "organization_id"} {
+		if got := props[name].(map[string]any)["pattern"]; got != "^[A-Za-z0-9_-]{1,64}$" {
+			t.Errorf("%s has the pattern %v", name, got)
+		}
+	}
+}
+
 func TestFixtureSchemaRules(t *testing.T) {
 	out := generate(t, fixtureDefs(t, `
 message Manifest { string a = 1; Inner inner = 2; }
@@ -409,7 +420,7 @@ func TestAnEnumStopsTheGeneration(t *testing.T) {
 }
 
 // checkInt64Pattern holds a 64-bit integer's pattern to the one spelling of
-// design.md, ruling 83: decimal digits with an optional leading minus, no leading
+// spec/json-spelling.md, "Numbers": decimal digits with an optional leading minus, no leading
 // zero except in "0", no "-0", no other sign, no space, no exponent, no fraction.
 func checkInt64Pattern(t *testing.T, field, pattern string, unsigned bool) {
 	t.Helper()
@@ -470,7 +481,7 @@ func checkInt64Pattern(t *testing.T, field, pattern string, unsigned bool) {
 	}
 }
 
-// The one spelling of design.md, ruling 83, as far as a schema states it: a 64-bit
+// The one spelling of spec/json-spelling.md, as far as a schema states it: a 64-bit
 // integer's pattern holds its range, and a lowerCamelCase name is no property of a
 // message that discards unknown fields. The OpenAPI components state the same.
 func TestSchemasStateTheSixtyFourBitRangeAndRefuseTheCamelCaseNames(t *testing.T) {

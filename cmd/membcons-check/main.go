@@ -184,7 +184,7 @@ func baselineFS(root, ref string) (fs.FS, error) {
 }
 
 // generated runs `buf generate` into an empty directory and compares it with the
-// committed generated files (task 3.5).
+// committed generated files.
 func generated(root string) error {
 	return reportRun(checks.Generated(root, func(out string) error {
 		cmd := exec.Command("go", "tool", "-modfile=tools.mod", "buf", "generate", "--output", out)
