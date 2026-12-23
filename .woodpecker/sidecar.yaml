@@ -2,8 +2,8 @@
 #
 # The sidecar's tests, run by Woodpecker on every push to main and every pull request.
 # They are a workflow of their own, apart from .woodpecker/ci.yaml, because the
-# conformance suite's tests alone take about an hour and a half, and the two in one
-# workflow pass the repository's time limit on the forge. Woodpecker gives each
+# conformance suite's tests alone take more than an hour, and the two in one workflow
+# pass the repository's time limit on the forge. Woodpecker gives each
 # workflow its own limit and its own status, ci/woodpecker/pr/sidecar on a pull request.
 when:
   - event: push

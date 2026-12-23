@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -62,7 +63,9 @@ func TestStepProblemsFindsAStepThatCannotFail(t *testing.T) {
 // The workflows ci.yaml and sidecar.yaml run the repository's checks and fail
 // the build on each: every step is a plain command, none is allowed to fail, and
 // none is conditional. The sidecar's tests are a workflow of their own only to
-// stay inside the forge's time limit, so that workflow runs on the same events.
+// stay inside the forge's time limit, so that workflow runs on the same events. The
+// conformance suite's own tests run in three parts for the same reason, and the third
+// part skips exactly what the first two run, so that every test is in one of them.
 func TestWorkflowRunsEveryCheck(t *testing.T) {
 	type workflow struct {
 		When  any `yaml:"when"`
@@ -115,8 +118,19 @@ func TestWorkflowRunsEveryCheck(t *testing.T) {
 	for _, p := range stepProblems(all, commands) {
 		t.Error(p)
 	}
-	if len(tests) != 4 {
-		t.Errorf("go test ./... runs in %v, want the four modules", tests)
+	if len(tests) != 3 {
+		t.Errorf("go test ./... runs in %v, want the three modules without conformance", tests)
+	}
+	for _, want := range []string{
+		"go test $(go list ./... | grep -v '/suite$')",
+		"go test -c -o ../dist/suite.test ./suite",
+		"../../dist/suite.test -test.timeout=110m -test.run='^TestA'",
+		"../../dist/suite.test -test.timeout=110m -test.run='^TestEachMutant'",
+		"../../dist/suite.test -test.timeout=110m -test.skip='^Test(A|EachMutant)'",
+	} {
+		if !slices.Contains(runs, want) {
+			t.Errorf("no step of the workflows runs %q alone", want)
+		}
 	}
 	// The root module's tests build on its own requirements, the ones a connector
 	// that imports it gets.
@@ -127,7 +141,7 @@ func TestWorkflowRunsEveryCheck(t *testing.T) {
 	for _, d := range tests {
 		have[d] = true
 	}
-	for _, d := range []string{"", "conformance", "sidecar", "cmd/membcons-check"} {
+	for _, d := range []string{"", "sidecar", "cmd/membcons-check"} {
 		if !have[d] {
 			t.Errorf("go test ./... does not run in module %q", d)
 		}

@@ -8,6 +8,9 @@
 # the image needs Go and nothing else. GOWORK=off because -modfile does not work
 # in workspace mode. The image is Go 1.27 because the conformance program names a
 # setting that earlier releases do not know (.woodpecker/release.yaml).
+#
+# Each step waits for the one that `depends_on` names. Only the three runs of the
+# conformance suite's tests go side by side.
 when:
   - event: push
     branch: main
@@ -30,33 +33,39 @@ steps:
 
   generated:
     image: golang:1.27.1
+    depends_on: lint
     commands:
       - go run ./cmd/membcons-check generated
 
   vectors:
     image: golang:1.27.1
+    depends_on: generated
     commands:
       - go run ./cmd/membcons-vectors -check
 
   definitions:
     image: golang:1.27.1
+    depends_on: vectors
     commands:
       - tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)
       - go run ./cmd/membcons-check -against "$tag" all
 
   breaking:
     image: golang:1.27.1
+    depends_on: definitions
     commands:
       - tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)
       - go run ./cmd/membcons-check -against "$tag" breaking
 
   dependencies:
     image: golang:1.27.1
+    depends_on: breaking
     commands:
       - go run ./cmd/membcons-check dependencies
 
   test-root:
     image: golang:1.27.1
+    depends_on: dependencies
     environment:
       # The root module is tested on its own requirements, the ones a connector that
       # imports it gets, and not on the workspace's.
@@ -66,19 +75,53 @@ steps:
 
   test-check:
     image: golang:1.27.1
+    depends_on: test-root
     commands:
       - cd cmd/membcons-check
       - go test ./...
 
   test-conformance:
     image: golang:1.27.1
+    depends_on: test-check
     environment:
-      # The suite's tests take about an hour and a half on a contributor's machine and
-      # at least as long on the runner, far past the ten minutes a test binary has by
-      # default, so the step passes the timeout CONTRIBUTING.md names. The sidecar's
-      # tests run in a workflow of their own (.woodpecker/sidecar.yaml), so that this
-      # workflow stays inside the repository's time limit on the forge.
-      GOFLAGS: "-timeout=150m"
+      # The release tests build the programs for every platform, which takes longer than
+      # the ten minutes a test binary has by default.
+      GOFLAGS: "-timeout=75m"
     commands:
       - cd conformance
-      - go test ./...
+      - go test $(go list ./... | grep -v '/suite$')
+
+  # The suite's own tests take more than two hours in one run, past the repository's
+  # time limit on the forge, and most of that is waiting. So they are built once, since
+  # building takes most of their memory, and run in three parts side by side. The third
+  # part skips what the first two run, so a new test is always in one of them.
+  # The sidecar's tests run in a workflow of their own (.woodpecker/sidecar.yaml).
+  build-suite:
+    image: golang:1.27.1
+    depends_on: test-conformance
+    commands:
+      - mkdir -p dist
+      - cd conformance
+      - go vet ./suite
+      - go test -c -o ../dist/suite.test ./suite
+
+  suite-a:
+    image: golang:1.27.1
+    depends_on: build-suite
+    commands:
+      - cd conformance/suite
+      - ../../dist/suite.test -test.timeout=110m -test.run='^TestA'
+
+  suite-mutants:
+    image: golang:1.27.1
+    depends_on: build-suite
+    commands:
+      - cd conformance/suite
+      - ../../dist/suite.test -test.timeout=110m -test.run='^TestEachMutant'
+
+  suite-rest:
+    image: golang:1.27.1
+    depends_on: build-suite
+    commands:
+      - cd conformance/suite
+      - ../../dist/suite.test -test.timeout=110m -test.skip='^Test(A|EachMutant)'
