@@ -650,7 +650,8 @@ sidecar with no pairing and no code refuses to start: it writes `the sidecar is 
 on standard error and exits with status 2. A store holds no pairing after `lose-store`, and
 after a pairing call that ended without a pairing, as above. Under pull `lose-store`
 therefore stops the sidecar and the connector's code and deletes the store, and the next
-`give-code` starts the sidecar. A `restart` request under pull that finds the store without a pairing stops the
+`give-code` starts both again: the connector's code first, so that it answers when the
+sidecar calls it, and then the sidecar. A `restart` request under pull that finds the store without a pairing stops the
 programs and starts the sidecar, which exits 2 at once, as above, because it is not paired.
 The request itself exits 0, not 3, although the sidecar exits 2: the connector was started
 as asked, it sends nothing while it holds no pairing, and the case reads from the console
