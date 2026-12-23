@@ -279,18 +279,18 @@ func (t *T) fail(rep *Reply, format string, args ...any) error {
 }
 
 // noAnswer is the failure of a message of the console that came back with no answer: what was
-// asked, what came back and the bound that passed.
+// asked, what came back and the bound that passed. A pull connector's answer has no HTTP
+// status of its own, so that a silence is named by how long the suite waited.
 func (t *T) noAnswer(rep *Reply, asked string, wait time.Duration) error {
-	return t.fail(rep, "the connector %s to %s", cameBack(rep, wait), asked)
-}
-
-// cameBack says what came in place of an answer. A pull connector's answer has no HTTP status
-// of its own, so that a silence is named by how long the suite waited.
-func cameBack(rep *Reply, wait time.Duration) string {
-	if rep != nil && rep.Status != 0 && rep.Status != http.StatusOK {
-		return fmt.Sprintf("answered with HTTP status %d, which is no answer,", rep.Status)
+	switch {
+	case rep == nil:
+	// 400, 401 and 413 are answers: the request was refused.
+	case rep.Status == http.StatusBadRequest || rep.Status == http.StatusUnauthorized || rep.Status == http.StatusRequestEntityTooLarge:
+		return t.fail(rep, "the connector refused %s with HTTP status %d", asked, rep.Status)
+	case rep.Status != 0 && rep.Status != http.StatusOK:
+		return t.fail(rep, "the connector answered with HTTP status %d, which is no answer, to %s", rep.Status, asked)
 	}
-	return fmt.Sprintf("gave no answer within %v", wait)
+	return t.fail(rep, "the connector gave no answer within %v to %s", wait, asked)
 }
 
 // patience is how long a case waits for a pull connector's answer to an item it

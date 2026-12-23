@@ -44,3 +44,22 @@ func TestAnAnswerThatDidNotComeSaysWhatWasAskedAndHowLongTheSuiteWaited(t *testi
 		}
 	})
 }
+
+// What came in place of an answer is named: a refusal is not called no answer.
+func TestWhatCameInPlaceOfAnAnswerIsNamed(t *testing.T) {
+	tc := &T{Console: &Console{}}
+	for _, row := range []struct {
+		rep  Reply
+		want string
+	}{
+		{Reply{Status: http.StatusBadRequest}, "refused a record with HTTP status 400"},
+		{Reply{Status: http.StatusUnauthorized}, "refused a record with HTTP status 401"},
+		{Reply{Status: http.StatusRequestEntityTooLarge}, "refused a record with HTTP status 413"},
+		{Reply{Status: http.StatusServiceUnavailable}, "HTTP status 503, which is no answer"},
+		{Reply{}, "gave no answer within 15s to a record"},
+	} {
+		if err := tc.noAnswer(&row.rep, "a record", patience); !strings.Contains(err.Error(), row.want) {
+			t.Errorf("%v, want %q", err, row.want)
+		}
+	}
+}
