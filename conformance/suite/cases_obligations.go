@@ -2864,8 +2864,9 @@ const (
 	// forgetAfterComingBackOn: the switch goes off, the connector loses its store, the switch
 	// comes back on, goes off again as the erasure's cut-off, and the person is forgotten.
 	forgetAfterComingBackOn
-	// forgetWithTheSwitchOnAtTheLoss: the connector loses its store while the switch is on, the
-	// erasure's cut-off turns it off, and the person is forgotten.
+	// forgetWithTheSwitchOnAtTheLoss: the connector loses its store while the switch is on, is
+	// sent the record that turns it on again, the erasure's cut-off turns it off, and the
+	// person is forgotten.
 	forgetWithTheSwitchOnAtTheLoss
 )
 
@@ -2903,6 +2904,14 @@ func forgetsAfterCutOff(t *T, r *v0_1.Recipient, key string, others []*v0_1.Entr
 	}
 	if path == forgetWithTheSwitchOnAtTheLoss {
 		if err := readAgainWhole(t); err != nil {
+			return rep, err
+		}
+		// The connector may still be carrying out the records of the read, and a connector that
+		// holds no link yet rightly answers `unlinked` to the record that turns the switch off.
+		// The record that turned it on is sent again at its own generation, which is carried
+		// out again, so that the link is there before the cut-off.
+		generation = firstGeneration - 1
+		if err := apply(onSwitch(key), "the record that turns the switch "+key+" on for the person, sent again after the connector lost its store"); err != nil {
 			return rep, err
 		}
 	}

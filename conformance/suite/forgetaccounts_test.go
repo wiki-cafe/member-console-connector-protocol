@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -334,5 +335,25 @@ func TestAConnectorThatKeepsItsNotesOnlyInItsStoreAndLosesThemFailsTheCaseOfTheA
 				}
 			})
 		}
+	}
+}
+
+// A connector may still be carrying out the records of its full read when the console has
+// served the last page, and it reads the feed and answers what is pushed meanwhile. A record
+// that holds only switches that are off and reaches it then, from a connector that keeps its
+// link only in the store it lost, finds no link and is rightly answered `unlinked`. The case of
+// a switch that was on at the loss therefore sends the record that turned it on again first.
+func TestASlowFullReadPassesTheCaseOfAnAccountTheConnectionDidNotMake(t *testing.T) {
+	slow := func(o *fixture.Options) {
+		o.KeepsTheLinkOnlyInItsStore = true
+		o.SlowPages = 3 * time.Second
+	}
+	for _, tr := range []string{Push, Pull} {
+		t.Run(tr, func(t *testing.T) {
+			t.Parallel()
+			if res := runCaseWith(t, tr, forgetHandmadeCase, fixture.Faults{}, nil, onForget("unlink"), slow); res.Outcome != Passed {
+				t.Errorf("%s: %s", res.Outcome, res.Message)
+			}
+		})
 	}
 }
