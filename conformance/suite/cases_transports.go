@@ -1864,6 +1864,12 @@ func refusedFullReadPage(t *T) error {
 	if err := awaitNothingInFlight(t, "refuse the second page of its full read"); err != nil {
 		return err
 	}
+	// Under pull the read the case asks for leaves the process running, and a read begun
+	// before it may be carrying out a page, with nothing in flight meanwhile. Under push the
+	// case stops the process.
+	if t.Config.Transport == Pull && !t.Console.AwaitFullReadEnd(t.Ctx, 30*time.Second) {
+		return fmt.Errorf("the connector's full read, begun before the case, did not reach its last page within 30 seconds, so that the case could refuse the second page of its full read")
+	}
 	restore := withPageSize(t, max(t.Console.BookSize()-1, 1))
 	defer restore()
 	return afterRefusals(t, func() error {

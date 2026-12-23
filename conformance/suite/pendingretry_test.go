@@ -129,3 +129,44 @@ func TestAnAnnouncementUnderAReplacedKeyIsNotWaitedFor(t *testing.T) {
 		}
 	}
 }
+
+// A full read begun before the case that refuses the second page, still carrying out its
+// records, is waited for to its last page: its next page is otherwise the request the case
+// takes for the second one of its own read.
+func TestAReadBegunBeforeTheRefusedPageCaseIsWaitedFor(t *testing.T) {
+	unfinished := Case{ID: "connector-pairing/leaves-a-read-unfinished", Group: ConnectorPairing, Run: func(c *T) error {
+		if err := bookRecipients(c, 6); err != nil {
+			return err
+		}
+		if err := c.Driver.Restart(c.Ctx); err != nil {
+			return err
+		}
+		c.Console.Await(c.Ctx, 20*time.Second, func([]Event) bool { return len(announcesAfter(c, 0)) > 0 })
+		c.Console.Settle(c.Ctx, 4*time.Second)
+		defer withPageSize(c, 1)()
+		n, err := readAgain(c)
+		if err != nil {
+			return err
+		}
+		c.Console.Await(c.Ctx, 20*time.Second, func(e []Event) bool {
+			return len(eventsOn(e[min(n, len(e)):], v0_1.PathRecords)) > 1
+		})
+		return nil
+	}}
+	c, ok := Default.Lookup(refusedFullReadCase)
+	if !ok {
+		t.Fatalf("%s is not registered", refusedFullReadCase)
+	}
+	cfg, o, _ := startReference(t, Pull, func(string) bool { return false }, fixture.Faults{},
+		func(o *fixture.Options) { o.SlowPages = 1500 * time.Millisecond })
+	o.Registry = registryOf(t, unfinished, c)
+	rep, err := Run(context.Background(), cfg, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, got := range outcomes(rep) {
+		if got.Outcome != Passed {
+			t.Errorf("%s: %s: %s", id, got.Outcome, got.Message)
+		}
+	}
+}
