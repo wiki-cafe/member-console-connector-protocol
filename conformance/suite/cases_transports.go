@@ -1800,13 +1800,16 @@ func afterRefusals(t *T, err error) error {
 // ended, so that a request of a pairing or of a case before, still sent or sent again, is not
 // taken for the request the case refuses, which the case counts from the script it sets next.
 // An announcement answered otherwise than 200 is waited for until it was sent again and taken,
-// and so is the first one of a connector that has sent none yet: what a process has still to
+// and so, under push, is the first one of a connector that has sent none yet: what a process has still to
 // send when a case ends it may reach the console after the case set its script.
 // The poll of the feed is left out: it is held open and never ends.
 func awaitNothingInFlight(t *T, what string) error {
-	// A connector that announces only after a restart is waited for in vain, and one that never
-	// sends a refused announcement again fails the case about that and no other.
-	t.Console.Await(t.Ctx, restartPatience, func([]Event) bool { return len(announcesAfter(t, 0)) > 0 })
+	// Only under push does an announcement follow a pairing. A connector that announces only
+	// after a restart is waited for in vain, and one that never sends a refused announcement
+	// again fails the case about that and no other.
+	if t.Config.Transport == Push {
+		t.Console.Await(t.Ctx, restartPatience, func([]Event) bool { return len(announcesAfter(t, 0)) > 0 })
+	}
 	t.Console.AwaitAnnouncementTaken(t.Ctx, t.patienceForRetry())
 	if !t.Console.AwaitQuiet(t.Ctx, 30*time.Second, 500*time.Millisecond, v0_1.PathFeed) {
 		return fmt.Errorf("the connector's requests did not end within 30 seconds, so that the case could %s with nothing else in flight", what)
