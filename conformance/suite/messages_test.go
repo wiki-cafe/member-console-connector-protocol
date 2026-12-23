@@ -18,7 +18,8 @@ func TestAnAnswerThatDidNotComeSaysWhatWasAskedAndHowLongTheSuiteWaited(t *testi
 		t.Parallel()
 		tc := &T{Ctx: context.Background(), Console: newPullPeer(t).c, Config: Config{Transport: Pull}}
 		_, err := tc.ReadBack("", 20)
-		const want = "no answer within 15s to a read-back page of up to 20 recipients"
+		// The console's peer polls no feed, so that the item is never fetched.
+		const want = "did not fetch from the feed, within 15s, the item that carries a read-back page of up to 20 recipients"
 		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "status 0") {
 			t.Errorf("%v, want %q", err, want)
 		}
@@ -45,7 +46,8 @@ func TestAnAnswerThatDidNotComeSaysWhatWasAskedAndHowLongTheSuiteWaited(t *testi
 	})
 }
 
-// What came in place of an answer is named: a refusal is not called no answer.
+// What came in place of an answer is named: a refusal is not called no answer, under pull an
+// answer the console refused and an item never fetched are not called silence.
 func TestWhatCameInPlaceOfAnAnswerIsNamed(t *testing.T) {
 	tc := &T{Console: &Console{}}
 	for _, row := range []struct {
@@ -56,6 +58,8 @@ func TestWhatCameInPlaceOfAnAnswerIsNamed(t *testing.T) {
 		{Reply{Status: http.StatusUnauthorized}, "refused a record with HTTP status 401"},
 		{Reply{Status: http.StatusRequestEntityTooLarge}, "refused a record with HTTP status 413"},
 		{Reply{Status: http.StatusServiceUnavailable}, "HTTP status 503, which is no answer"},
+		{Reply{refusedAnswer: http.StatusBadRequest}, "the console refused the connector's answer to a record with HTTP status 400"},
+		{Reply{unfetched: true}, "did not fetch from the feed"},
 		{Reply{}, "gave no answer within 15s to a record"},
 	} {
 		if err := tc.noAnswer(&row.rep, "a record", patience); !strings.Contains(err.Error(), row.want) {

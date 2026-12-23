@@ -325,6 +325,7 @@ func (c *Console) observe(next http.Handler) http.Handler {
 		}
 		w.Header().Set("Content-Length", strconv.Itoa(len(a.Body)))
 		c.answered(r.URL.Path, a.Status, c.message(r, body))
+		c.answerRefused(r.URL.Path, a.Status, body)
 		a.Writing = time.Now()
 		w.WriteHeader(a.Status)
 		_, _ = w.Write(a.Body)
@@ -333,6 +334,31 @@ func (c *Console) observe(next http.Handler) http.Handler {
 			script.Delivered(r.URL.Path, a)
 		}
 	})
+}
+
+// answerRefused notes the status with which an answer to a feed item was refused.
+func (c *Console) answerRefused(path string, status int, body []byte) {
+	if status == http.StatusOK || !strings.HasSuffix(path, v0_1.PathFeedAnswers) {
+		return
+	}
+	id, ok := bodyMember(body, "in_reply_to")
+	if !ok {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.refusedAnswers == nil {
+		c.refusedAnswers = map[string]int{}
+	}
+	c.refusedAnswers[id] = status
+}
+
+// RefusedAnswer is the status with which the console last refused an answer to the item,
+// 0 when it refused none.
+func (c *Console) RefusedAnswer(id string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.refusedAnswers[id]
 }
 
 // message is a request as its signature is checked.

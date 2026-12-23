@@ -71,8 +71,11 @@ type Console struct {
 	// sent again.
 	announceUnverified *sign.Message
 	announceReceived   time.Time
-	feed               feedState
-	book               map[string]*v0_1.Record
+	// refusedAnswers holds, by the item it answered, the status with which the console last
+	// refused an answer to a feed item.
+	refusedAnswers map[string]int
+	feed           feedState
+	book           map[string]*v0_1.Record
 	// PageSize is how many records a page of the full read holds; it defaults to 200,
 	// the most the specification allows.
 	PageSize int

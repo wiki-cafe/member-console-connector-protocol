@@ -260,6 +260,10 @@ type Reply struct {
 	NextCursor         string
 	// Exchange is the message sent and the answer received.
 	Exchange Exchange
+	// Under pull, where no answer came: unfetched is set when the item was put into no answer
+	// to a poll, and refusedAnswer is the status with which the console refused an answer to it.
+	unfetched     bool
+	refusedAnswer int
 }
 
 func newID() string {
@@ -280,7 +284,8 @@ func (t *T) fail(rep *Reply, format string, args ...any) error {
 
 // noAnswer is the failure of a message of the console that came back with no answer: what was
 // asked, what came back and the bound that passed. A pull connector's answer has no HTTP
-// status of its own, so that a silence is named by how long the suite waited.
+// status of its own, so that a silence is named by how long the suite waited, and by whether
+// the connector fetched the item and whether the console refused what it answered.
 func (t *T) noAnswer(rep *Reply, asked string, wait time.Duration) error {
 	switch {
 	case rep == nil:
@@ -289,6 +294,10 @@ func (t *T) noAnswer(rep *Reply, asked string, wait time.Duration) error {
 		return t.fail(rep, "the connector refused %s with HTTP status %d", asked, rep.Status)
 	case rep.Status != 0 && rep.Status != http.StatusOK:
 		return t.fail(rep, "the connector answered with HTTP status %d, which is no answer, to %s", rep.Status, asked)
+	case rep.refusedAnswer != 0:
+		return t.fail(rep, "the console refused the connector's answer to %s with HTTP status %d, and no other came within %v", asked, rep.refusedAnswer, wait)
+	case rep.unfetched:
+		return t.fail(rep, "the connector did not fetch from the feed, within %v, the item that carries %s", wait, asked)
 	}
 	return t.fail(rep, "the connector gave no answer within %v to %s", wait, asked)
 }
@@ -457,6 +466,7 @@ func (t *T) offerPull(id, op string, raw json.RawMessage, version string, wait t
 		rep.AppliedGeneration, rep.BegunGeneration, rep.AppliedContentHash = a.AppliedGeneration, a.BegunGeneration, a.AppliedContentHash
 		rep.Entitlements, rep.Items, rep.NextCursor = a.Entitlements, a.Items, a.NextCursor
 	case <-time.After(wait):
+		rep.unfetched, rep.refusedAnswer = t.Console.ServedAt(id).IsZero(), t.Console.RefusedAnswer(id)
 		t.Console.Withdraw(id)
 	case <-t.Ctx.Done():
 		t.Console.Withdraw(id)
