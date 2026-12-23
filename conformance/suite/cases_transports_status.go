@@ -91,6 +91,16 @@ func otherStatusSentAgain(t *T) error {
 			}
 			return nil
 		}
+		// held names, in the failure of a request that did not come, the refusal of the
+		// announcement that a connector may be holding it behind.
+		held := func() string {
+			mu.Lock()
+			defer mu.Unlock()
+			if refused[0].path != v0_1.PathManifest || refused[0].seen < 2 {
+				return ""
+			}
+			return "; its announcement had been answered with HTTP status 400 and waited to be sent again, and a 400 holds up no other request"
+		}
 		var start int
 		refuse := func() {
 			t.Console.SetScript(Script{Intercept: intercept})
@@ -128,13 +138,13 @@ func otherStatusSentAgain(t *T) error {
 			})
 			t.Console.Withdraw(recordID(fresh))
 			if !answered {
-				return fmt.Errorf("the connector sent no answer to a feed item for the console to refuse")
+				return fmt.Errorf("the connector sent no answer to a feed item for the console to refuse%s", held())
 			}
 			after := t.Console.EventCount()
 			if !t.Console.Await(t.Ctx, t.patienceForArrival(), func([]Event) bool {
 				return len(eventsOn(t.Console.EventsFrom(after), v0_1.PathFeed)) > 0
 			}) {
-				return fmt.Errorf("the connector did not poll the feed again after its answer to a feed item was answered with HTTP status 400: the refusal stops nothing else")
+				return fmt.Errorf("the connector did not poll the feed again after its answer to a feed item was answered with HTTP status 400: the refusal stops nothing else%s", held())
 			}
 			// The full read comes with a feed position the console says it lost. A poll of the feed
 			// is refused once the read has asked for a page.
@@ -200,7 +210,7 @@ func otherStatusSentAgain(t *T) error {
 				if !t.Console.Await(t.Ctx, patience, func([]Event) bool { return len(attempts(r)) >= n }) {
 					got := attempts(r)
 					if len(got) == 0 {
-						return fmt.Errorf("the connector sent no %s for the console to refuse", r.what)
+						return fmt.Errorf("the connector sent no %s for the console to refuse%s", r.what, held())
 					}
 					return &Failure{Message: fmt.Sprintf("the connector sent its %s %d times under its identifier and not again within %v of an answer of HTTP status %d: an answer with another status than 200 is no answer, and the request is sent again", r.what, len(got), patience, []int{http.StatusBadGateway, http.StatusBadRequest}[len(got)-1]), Sent: got[len(got)-1].Body}
 				}

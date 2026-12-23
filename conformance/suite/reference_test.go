@@ -497,6 +497,12 @@ func TestARefusalCasePassesAConnectorWhoseClockIsSetRightBetweenAttempts(t *test
 	}
 }
 
+// breakWords are what the failure of a row of breakRows says, by the row's name, where the
+// failure must name the cause.
+var breakWords = map[string]string{
+	"holds its other requests behind a refused announcement": "answered with HTTP status 400",
+}
+
 // A connector that breaks a rule fails the case that checks it, and only that case.
 func TestACaseFailsAConnectorThatBreaksItsRule(t *testing.T) {
 	only := func(id string) func(string) bool { return func(got string) bool { return got == id } }
@@ -507,6 +513,9 @@ func TestACaseFailsAConnectorThatBreaksItsRule(t *testing.T) {
 			rep := runWith(t, tc.transport, only(tc.id), tc.faults)
 			if len(rep.Results) != 1 || rep.Results[0].Outcome != Failed {
 				t.Fatalf("results = %+v, want the one case failed", rep.Results)
+			}
+			if want := breakWords[tc.name]; !strings.Contains(rep.Results[0].Message, want) {
+				t.Errorf("the failure says %q, want %q in it", rep.Results[0].Message, want)
 			}
 			if longCases[tc.id] {
 				// Five minutes a run: a correct connector passes it in TestTheProgramExitsZeroAgainstTheReferenceConnector.
