@@ -187,7 +187,7 @@ func (d stdinDriver) readLine(ctx context.Context, prompt string, special bool) 
 		err = nil
 	}
 	if special && err == nil && strings.HasPrefix(line, "refused") {
-		err = refusedLine{}
+		err = &RefusedCodeError{}
 	}
 	if err == nil && strings.HasPrefix(line, "skip") {
 		err = errors.New("the author skipped what the case asked")
@@ -213,12 +213,25 @@ func isCodeRefusal(err error) bool {
 	return errors.As(err, &r) && r.CodeRefused()
 }
 
-// refusedLine is the error of an author who answered a request with a line that starts with
-// refused.
-type refusedLine struct{}
+// RefusedCodeError is the error a driver returns from GivePullCode when the connector
+// refused the code before it made any call, as a driver program says with exit status 4.
+type RefusedCodeError struct {
+	// Reason is what the connector said, nil where the driver was told nothing more.
+	Reason error
+}
 
-func (refusedLine) Error() string     { return "the connector refused the code" }
-func (refusedLine) CodeRefused() bool { return true }
+func (e *RefusedCodeError) Error() string {
+	if e.Reason == nil {
+		return "the connector refused the code"
+	}
+	return "the connector refused the code: " + e.Reason.Error()
+}
+
+// Unwrap returns the reason.
+func (e *RefusedCodeError) Unwrap() error { return e.Reason }
+
+// CodeRefused says that the connector refused the code.
+func (e *RefusedCodeError) CodeRefused() bool { return true }
 
 // giveCode gives a pull connector the code, and words a failure as the connector's refusal
 // only where the driver says it was one. which, when it is not empty, says which code.

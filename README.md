@@ -938,6 +938,9 @@ The program's exit status says what happened:
 | 4 | `give-code` only: the connector refused the code before it made any call |
 | 64 | the program does not know the verb: the case fails and names it, except for `try-sign-in`, which it leaves out, and the suite then asks `try-access` with a fresh sign-in, and for `lift-flag`, which has the case about a repeat skipped where it asks |
 
+A Go program that runs the suite with a `suite.Driver` of its own says the same with a
+`*suite.RefusedCodeError` from `GivePullCode`; any other error is the driver's failure.
+
 Any other status, output that is not what the verb needs, and a request that takes longer
 than `--driver-timeout` (five minutes by default) fail the case. A request that times out
 kills the program and not what the program started, so a command it ran may still finish

@@ -74,3 +74,23 @@ func TestTheReferenceConnectorsRefusalOfACodeItCannotReadPasses(t *testing.T) {
 		t.Errorf("results = %+v", rep.Results)
 	}
 }
+
+// plainGoDriver is a Go program's own driver that refuses a code with the suite's error.
+type plainGoDriver struct{ *fixture.Connector }
+
+func (d plainGoDriver) GivePullCode(ctx context.Context, code string) error {
+	if err := d.Connector.GivePullCode(ctx, code); err != nil {
+		return &RefusedCodeError{Reason: errors.New(err.Error())}
+	}
+	return nil
+}
+
+// A Go driver says that the connector refused a code with the exported error, and a case that
+// gives a code the connector cannot read passes.
+func TestAGoDriverSaysARefusalWithTheExportedError(t *testing.T) {
+	const id = "connector-pairing/short-code-or-u-sends-no-proof"
+	res := runCaseWith(t, Pull, id, fixture.Faults{}, func(c *fixture.Connector) Driver { return plainGoDriver{c} })
+	if res.Outcome != Passed {
+		t.Errorf("%s: %s", res.Outcome, res.Message)
+	}
+}
