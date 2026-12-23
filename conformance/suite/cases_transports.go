@@ -124,7 +124,7 @@ func appliedRecord(t *T) (*v0_1.Record, *Reply, error) {
 		return rec, rep, t.fail(rep, "the connector gave no answer to a record")
 	}
 	if rep.Outcome != decode.OutcomeApplied {
-		return rec, rep, t.fail(rep, "a record was answered %q, not applied", rep.Outcome)
+		return rec, rep, t.fail(rep, "a record was answered %q, not applied%s", rep.Outcome, t.givenNote(rep))
 	}
 	t.Console.Book(rec)
 	return rec, rep, nil
@@ -1370,8 +1370,9 @@ func feedWhileFullRead(t *T) error {
 	}
 	if a := answer.Answer; a.GetOutcome() != decode.OutcomeApplied || a.GetAppliedGeneration() != rec.Generation {
 		return &Failure{
-			Message: fmt.Sprintf("the connector answered the record %s %q at generation %d, not applied at generation %d", id, a.GetOutcome(), a.GetAppliedGeneration(), rec.Generation),
-			Sent:    raw, Received: answer.Raw,
+			Message: fmt.Sprintf("the connector answered the record %s %q at generation %d, not applied at generation %d%s", id, a.GetOutcome(), a.GetAppliedGeneration(), rec.Generation,
+				t.givenNote(&Reply{Outcome: a.GetOutcome(), Recipient: rec.Recipient})),
+			Sent: raw, Received: answer.Raw,
 		}
 	}
 	// The read ends with its last page, which the console answers once the item was served.

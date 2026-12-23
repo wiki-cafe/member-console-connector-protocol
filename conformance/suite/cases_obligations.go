@@ -208,9 +208,18 @@ func readBackOf(t *T, r *v0_1.Recipient) (*v0_1.ReadBackItem, *Reply, error) {
 // wantOutcome fails when an answer is not the outcome.
 func (t *T) wantOutcome(rep *Reply, want, what string) error {
 	if rep.Outcome != want {
-		return t.fail(rep, "%s was answered %q, not %q", what, rep.Outcome, want)
+		return t.fail(rep, "%s was answered %q, not %q%s", what, rep.Outcome, want, t.givenNote(rep))
 	}
 	return noNextAction(t, rep, what)
+}
+
+// givenNote says, of an answer `unlinked` for a person the driver gave an account to, that it
+// did, so that the failure is not read as an account that was never there.
+func (t *T) givenNote(rep *Reply) string {
+	if rep.Outcome != decode.OutcomeUnlinked || rep.Recipient == nil || !t.Console.Given(bookKey(rep.Recipient)) {
+		return ""
+	}
+	return "; the driver answered given to give-account for this person before the record, so the connector lost the link or never had it"
 }
 
 // noNextAction fails an `unlinked` answer that carries a next action: a connector of this
