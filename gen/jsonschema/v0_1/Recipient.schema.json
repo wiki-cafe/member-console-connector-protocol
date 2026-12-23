@@ -20,14 +20,16 @@
       "type": [
         "string",
         "null"
-      ]
+      ],
+      "pattern": "^[A-Za-z0-9_-]{1,64}$"
     },
     "organization_id": {
       "description": "organization_id is, for a workspace, the identifier the console gave the\nworkspace's organization on the same connection, in the form of `id`. A person\nhas none.",
       "type": [
         "string",
         "null"
-      ]
+      ],
+      "pattern": "^[A-Za-z0-9_-]{1,64}$"
     }
   },
   "additionalProperties": true,

@@ -364,6 +364,17 @@ func fixtureDefs(t *testing.T, body string) fstest.MapFS {
 	}
 }
 
+// The schemas state the form of a recipient's identifiers.
+func TestSchemasStateTheFormOfARecipientsIdentifiers(t *testing.T) {
+	out := generate(t, realDefs(t))
+	props := asJSON(t, out["gen/jsonschema/v0_1/Recipient.schema.json"])["properties"].(map[string]any)
+	for _, name := range []string{"id", "organization_id"} {
+		if got := props[name].(map[string]any)["pattern"]; got != "^[A-Za-z0-9_-]{1,64}$" {
+			t.Errorf("%s has the pattern %v", name, got)
+		}
+	}
+}
+
 func TestFixtureSchemaRules(t *testing.T) {
 	out := generate(t, fixtureDefs(t, `
 message Manifest { string a = 1; Inner inner = 2; }

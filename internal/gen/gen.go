@@ -213,6 +213,10 @@ func comment(c protogen.Comments) string {
 	return strings.TrimSpace(strings.Join(lines, "\n"))
 }
 
+// identifierPattern is the form of the identifiers a console gives a recipient and a
+// workspace's organization (spec/pairing.md).
+const identifierPattern = "^[A-Za-z0-9_-]{1,64}$"
+
 // messageSchema is the JSON Schema of one message, with $ref members written by
 // ref. An unknown field is allowed in every message but those of the manifest.
 func messageSchema(m *protogen.Message, ref func(*protogen.Message) string, strict map[protoreflect.FullName]bool) (obj, error) {
@@ -228,6 +232,9 @@ func messageSchema(m *protogen.Message, ref func(*protogen.Message) string, stri
 		fs, err := fieldSchema(f, ref, inManifest)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", f.Desc.FullName(), err)
+		}
+		if m.Desc.Name() == "Recipient" && (f.Desc.Name() == "id" || f.Desc.Name() == "organization_id") {
+			fs.set("pattern", identifierPattern)
 		}
 		props.set(string(f.Desc.Name()), fs)
 	}
