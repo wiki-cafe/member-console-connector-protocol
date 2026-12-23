@@ -145,7 +145,7 @@ func TestRunStoppedBeforePairingReportsNoPairingFailure(t *testing.T) {
 }
 
 // The file exists when the run begins and after every case, and says incomplete until
-// the last case ends.
+// the last case ends, after a case failed too.
 func TestReportFileExistsMidRunAndSaysIncomplete(t *testing.T) {
 	var file string
 	type seen struct {
@@ -163,7 +163,10 @@ func TestReportFileExistsMidRunAndSaysIncomplete(t *testing.T) {
 		}
 	}
 	reg := registryOf(t,
-		Case{ID: "connector-pairing/first", Group: ConnectorPairing, Run: look("first")},
+		Case{ID: "connector-pairing/first", Group: ConnectorPairing, Run: func(c *T) error {
+			_ = look("first")(c) // the case fails whatever it saw
+			return errors.New("the connector broke a rule")
+		}},
 		Case{ID: "connector-pairing/second", Group: ConnectorPairing, Run: look("second")},
 	)
 	tc := newTestConnector(t, trustedAuthority, sampleManifest(t), "")
@@ -174,7 +177,7 @@ func TestReportFileExistsMidRunAndSaysIncomplete(t *testing.T) {
 		"--transport", "push", "--address", tc.srv.URL, "--code", pairing.ShowSecret(tc.secret),
 		"--public-url", public, "--report", file, "--pair-timeout", "5s",
 	}, Options{Registry: reg, Listener: ln, Stdout: &out, Stderr: &errOut})
-	if code != 0 {
+	if code != ExitFailed {
 		t.Fatalf("exit status %d; stderr: %s", code, errOut.String())
 	}
 	if got := seenBy["first"]; got != (seen{CoreIncomplete, 0, false}) {
@@ -184,7 +187,7 @@ func TestReportFileExistsMidRunAndSaysIncomplete(t *testing.T) {
 		t.Errorf("while the second case ran, the file held %+v", got)
 	}
 	final, raw := readReportFile(t, file)
-	if final.Core != CorePassed || len(final.Results) != 2 {
+	if final.Core != CoreFailed || len(final.Results) != 2 {
 		t.Errorf("the final file = %+v", final)
 	}
 	at, _ := raw["ended_at"].(string)

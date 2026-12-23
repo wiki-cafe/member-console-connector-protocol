@@ -238,6 +238,7 @@ func Run(ctx context.Context, cfg Config, o Options) (Report, error) {
 			held = append(held, keyForms(k)...)
 		}
 		r.Redact(held...)
+		r.running = !rep.ended
 		r.Core = r.Verdict()
 		return r
 	}

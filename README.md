@@ -191,7 +191,7 @@ later needs no exit status beside it:
 | --- | --- | --- |
 | `passed` | every case ran, a case that skipped itself counting as run, none failed, and pairing succeeded | 0 |
 | `failed` | a case failed or pairing failed, even in a run that stopped early | 1 |
-| `incomplete` | the run stopped before every case ran and no case had failed, or no case ran at all | 3 |
+| `incomplete` | the run stopped before every case ran and no case had failed, or no case ran at all; also the file of a run that has not ended | 3 |
 
 The exit status 2 means the run could not begin, or its report could not be written. A
 connector passes the core on a transport when a run on that transport exits 0 and its
@@ -257,8 +257,9 @@ second signal ends the program at once, without writing the report.
 
 With `--report FILE`, the program writes the file when the run begins and again after
 every case, replacing it whole each time, and `core` is `incomplete` until the last case
-ends. A run that is killed, or ended by a second signal, leaves a file that lists the
-cases that ended and claims no pass. A case that passed may carry a `note`, in the suite's
+ends, whatever has failed by then: `results` names each case that has ended with its
+outcome. A file without `ended_at` is of a run that has not ended, or was killed. A run
+that is killed, or ended by a second signal, leaves such a file, which claims no result. A case that passed may carry a `note`, in the suite's
 own fixed words but for the names a driver gives the other ways in. It names a round or a
 try the case left out and why: the second round's replacement of the secret after the driver
 answered `none` to `replace-secret`, the try of the other way in after it answered `none` to
