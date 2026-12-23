@@ -77,6 +77,9 @@ type Console struct {
 	verifier     *pairing.Verifier // pull: checks the proofs of the code, as pairing.md says
 	connectorKey ed25519.PublicKey
 	manifest     *v0_1.Manifest
+	// approved is the manifest the console approved for the connection, the one it was
+	// paired with: only an announcement equal to it is answered `unchanged`.
+	approved *v0_1.Manifest
 	// recordIdentities holds the identity the last record for each person carried.
 	recordIdentities map[string]ctxIdentity
 	manifestRaw      []byte
@@ -96,6 +99,7 @@ type Console struct {
 	givenAccounts map[string]bool
 	secrets       []string             // every secret a code of this run carried, in the forms shown or entered
 	retired       []ed25519.PrivateKey // keys of connections the console played before
+	answerTypes   []answerType         // push: the content type of each signed answer
 	pairings      int                  // pull: how many calls were answered `paired`
 	pairAnswer    *PairAnswer
 	proved        string // push: the secret of the code the last pairing proved
@@ -429,6 +433,35 @@ func (c *Console) LastPairAnswer() *PairAnswer {
 	return c.pairAnswer
 }
 
+// answerType is the content type of one signed answer a push connector gave.
+type answerType struct{ path, contentType string }
+
+func (c *Console) noteAnswerType(path, contentType string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.answerTypes = append(c.answerTypes, answerType{path: path, contentType: contentType})
+}
+
+func (c *Console) signedAnswerTypes() []answerType {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]answerType(nil), c.answerTypes...)
+}
+
+// Rekey gives the console a new key for the connection it plays, as a console may take one
+// when the connection is paired again.
+func (c *Console) Rekey() error {
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.retired = append(c.retired, c.key)
+	c.key = priv
+	return nil
+}
+
 // ConnectionID is the identifier of the connection the console plays now.
 func (c *Console) ConnectionID() string {
 	c.mu.Lock()
@@ -623,7 +656,7 @@ func (c *Console) pin(key ed25519.PublicKey, m *v0_1.Manifest, raw []byte) {
 	c.connectorKey = key
 	c.noteKeyLocked(key)
 	if m != nil {
-		c.manifest, c.manifestRaw = m, raw
+		c.manifest, c.approved, c.manifestRaw = m, m, raw
 	}
 	c.mu.Unlock()
 	c.pairedOnce.Do(func() { close(c.paired) })
@@ -719,7 +752,7 @@ func (s consoleService) pair(ctx context.Context, req *connect.Request[v0_1.Pair
 		}
 		return out, nil
 	}
-	c.connectorKey, c.manifest, c.manifestRaw = key, reading.m, reading.raw
+	c.connectorKey, c.manifest, c.approved, c.manifestRaw = key, reading.m, reading.m, reading.raw
 	c.noteKeyLocked(key)
 	c.pairings++
 	c.poke()
@@ -751,10 +784,14 @@ func (s consoleService) Announce(ctx context.Context, req *connect.Request[v0_1.
 		announced = reading.m
 	}
 	outcome := decode.AnnounceStaged
-	if c.manifest != nil && sameManifest(c.manifest, announced) {
+	if c.approved != nil && sameManifest(c.approved, announced) {
 		outcome = decode.AnnounceUnchanged
 	}
 	if announced != nil {
+		// The first manifest the connection announces is the one approved.
+		if c.approved == nil {
+			c.approved = announced
+		}
 		c.manifest = announced
 		if ok {
 			c.manifestRaw = reading.raw

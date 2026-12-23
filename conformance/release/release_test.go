@@ -542,6 +542,11 @@ var (
 	acctState     = regexp.MustCompile(`^say what the application holds of the account you opened access on for the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))? under the key (\S+),`)
 	tryOther      = regexp.MustCompile(`^try the act the switch (\S+) allows \([^)]*\) for the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))?, with the other way in`)
 	tryAcc        = regexp.MustCompile(`^try the act the switch (\S+) allows \([^)]*\) for the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))?, (with the credential|by signing in anew)`)
+	shareThings   = regexp.MustCompile(`^put into the account of the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))? that the switch (\S+) gates one thing .* with the account of the (\S+) (\S+) \(([^)]*)\) with the right`)
+	lookAtThings  = regexp.MustCompile(`^look at the (private|shared) thing you put into the account of the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))? under the key (\S+), and at what the account of the (\S+) (\S+) \(([^)]*)\) reaches`)
+	lookAtLink    = regexp.MustCompile(`^open, as someone with no account, the link to the thing the (\S+) (\S+) opened by a link`)
+	signUp        = regexp.MustCompile(`(?s)^sign up to the application as a stranger with the address ([^\s,]+),.* what the switch (\S+) allows`)
+	tryNotice     = regexp.MustCompile(`(?s)^turn the notice on for that person .* only the switch (\S+) lets the (\S+) (\S+?)(?: \(email (\S+)\))?(?: \(provider identity \S+ \S+\))? read,`)
 )
 
 // oidcOf is the provider identity a request names, nil where it names none.
@@ -558,6 +563,8 @@ func author(t *testing.T, conn *fixture.Connector, stderr io.Reader, stdin io.Wr
 	var pending strings.Builder
 	rd := bufio.NewReader(stderr)
 	ctx := context.Background()
+	// The question about the link names one person, so it is answered from the look before it.
+	var linked string
 	for {
 		line, err := rd.ReadString('\n')
 		pending.WriteString(line)
@@ -600,7 +607,7 @@ func author(t *testing.T, conn *fixture.Connector, stderr io.Reader, stdin io.Wr
 				m := giveAcc.FindStringSubmatch(what)
 				var got string
 				got, derr = conn.GiveAccount(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3], m[6], oidcOf(m[4], m[5]))
-				if got == "refused" {
+				if got == "refused" || got == "none" {
 					answer = got
 				}
 			case strings.HasPrefix(what, "make an account for the stranger"):
@@ -648,6 +655,22 @@ func author(t *testing.T, conn *fixture.Connector, stderr io.Reader, stdin io.Wr
 				var worked bool
 				worked, derr = conn.TryAccess(ctx, &v0_1.Recipient{Kind: m[2], Id: m[3]}, m[4], m[1], strings.HasPrefix(m[5], "by signing"))
 				answer = map[bool]string{true: "yes", false: "no"}[worked]
+			case strings.HasPrefix(what, "put into the account of the"):
+				m := shareThings.FindStringSubmatch(what)
+				answer, derr = conn.ShareThings(ctx, &v0_1.Recipient{Kind: m[1], Id: m[2]}, m[3], m[4], &v0_1.Recipient{Kind: m[5], Id: m[6]}, m[7])
+			case strings.HasPrefix(what, "look at the"):
+				m := lookAtThings.FindStringSubmatch(what)
+				var private, shared string
+				private, shared, linked, derr = conn.LookAtThings(ctx, &v0_1.Recipient{Kind: m[2], Id: m[3]}, m[4], m[5], &v0_1.Recipient{Kind: m[6], Id: m[7]}, m[8])
+				answer = map[string]string{"private": private, "shared": shared}[m[1]]
+			case lookAtLink.MatchString(what):
+				answer = linked
+			case strings.HasPrefix(what, "sign up to the application"):
+				m := signUp.FindStringSubmatch(what)
+				answer, derr = conn.SignUp(ctx, m[1], m[2])
+			case strings.HasPrefix(what, "turn the notice on"):
+				m := tryNotice.FindStringSubmatch(what)
+				answer, derr = conn.TryNotice(ctx, &v0_1.Recipient{Kind: m[2], Id: m[3]}, m[4], m[1])
 			default:
 				t.Errorf("the program asked for something the test cannot do: %q", what)
 			}
@@ -738,8 +761,8 @@ func TestTheLinuxProgramRunsTheCoreCasesInAContainerWithNoGoToolchain(t *testing
 	}
 	t.Cleanup(func() { _ = conn.Close() })
 
-	// Two cases wait five minutes each, a Retry-After of a day and a 413.
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	// Three cases wait five minutes each, a Retry-After of a day, a 413 and a 400.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "-i", "--network", "host", "--memory", "2g",
 		"--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()),
@@ -880,6 +903,14 @@ func TestEveryPromptTheAuthorIsShownMatchesWhatTheTestAnswers(t *testing.T) {
 			func(d suite.Driver) { _, _ = d.(suite.AccessChecker).TryAccess(ctx, person, email, key, false) }},
 		{"try-access fresh", "try the act", tryAcc, func(m []string) got { return got{m[2], m[3], m[4], m[1]} },
 			func(d suite.Driver) { _, _ = d.(suite.AccessChecker).TryAccess(ctx, person, email, key, true) }},
+		{"share-things", "put into the account of the", shareThings, func(m []string) got { return got{m[1], m[2], m[3], m[4]} },
+			func(d suite.Driver) { _, _ = d.(suite.ThingSharer).ShareThings(ctx, person, email, key, person, email) }},
+		{"look-at-things", "look at the", lookAtThings, func(m []string) got { return got{m[2], m[3], m[4], m[5]} },
+			func(d suite.Driver) {
+				_, _, _, _ = d.(suite.ThingSharer).LookAtThings(ctx, person, email, key, person, email)
+			}},
+		{"try-notice", "turn the notice on", tryNotice, func(m []string) got { return got{m[2], m[3], m[4], m[1]} },
+			func(d suite.Driver) { _, _ = d.(suite.NoticeTrier).TryNotice(ctx, person, email, key) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			what := prompt(tc.ask)
@@ -895,6 +926,12 @@ func TestEveryPromptTheAuthorIsShownMatchesWhatTheTestAnswers(t *testing.T) {
 			}
 		})
 	}
+	t.Run("sign-up", func(t *testing.T) {
+		what := prompt(func(d suite.Driver) { _, _ = d.(suite.SignUpper).SignUp(ctx, email, key) })
+		if m := signUp.FindStringSubmatch(what); m == nil || m[1] != email || m[2] != key {
+			t.Errorf("the pattern reads %q from %q", m, what)
+		}
+	})
 	// A manifest that declares oidc_subject adds the provider identity to the two requests that
 	// make an account, which the patterns read.
 	t.Run("provider identity", func(t *testing.T) {

@@ -417,13 +417,13 @@ func TestClaimIdentityFailsOnAnyOutputButClaimedOrNoneAndMakeAccountReadsNoneFro
 
 // give-account answers given or refused on one line; anything else may be a secret and is left out
 // of the failure.
-func TestAGiveAccountThatPrintsNothingButGivenOrRefusedFailsTheCase(t *testing.T) {
+func TestAGiveAccountThatPrintsNothingButGivenRefusedOrNoneFailsTheCase(t *testing.T) {
 	r := &v0_1.Recipient{Kind: "person", Id: "p"}
 	for _, tc := range []struct {
 		out  string
 		want string
 		ok   bool
-	}{{"given\n", AccountGiven, true}, {"given", AccountGiven, true}, {"refused\n", AccountRefused, true}, {"", "", false}, {"none\n", "", false}, {"hunter2\n", "", false}, {"given\ngiven\n", "", false}} {
+	}{{"given\n", AccountGiven, true}, {"given", AccountGiven, true}, {"refused\n", AccountRefused, true}, {"", "", false}, {"none\n", AccountNone, true}, {"hunter2\n", "", false}, {"given\ngiven\n", "", false}} {
 		d, dir := recorded(t)
 		put(t, dir, "out", tc.out)
 		got, err := d.GiveAccount(context.Background(), r, "e", "k", nil)
@@ -666,6 +666,10 @@ func TestTheTemplateDriverExitsThreeForEveryVerbAndSixtyFourForOthers(t *testing
 		{"make-admin", "--", "person", "p1", "p1@example.invalid", "app_editing"},
 		{"claim-identity", "--", "person", "p1", "p1@example.invalid", "app_editing"},
 		{"rename-account", "--", "person", "p1", "p1@example.invalid", "app_editing", "mc1"},
+		{"share-things", "--", "person", "p1", "p1@example.invalid", "app_editing", "p2", "p2@example.invalid"},
+		{"look-at-things", "--", "person", "p1", "p1@example.invalid", "app_editing", "p2", "p2@example.invalid"},
+		{"sign-up", "--", "s@example.invalid", "app_editing"},
+		{"try-notice", "--", "person", "p1", "p1@example.invalid", "app_editing"},
 		{"try-access", "--", "person", "p1", "p1@example.invalid", "app_editing", "kept"},
 		{"try-access", "--", "workspace", "w1", "", "app_hosting", "fresh"},
 		{"switch-off", "--", "workspace", "w1", "", "app_hosting"},
@@ -697,7 +701,7 @@ func TestTheTemplateNamesEveryVerbTheSuiteSends(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, verb := range []string{"restart", "lose-store", "give-code", "show-code", "refuse-entry", "allow-entries", "switch-off", "make-account", "give-account", "count-held", "open-access", "try-access", "try-sign-in", "try-other-access", "replace-secret", "lift-flag", "make-admin", "claim-identity", "account-state", "rename-account"} {
+	for _, verb := range []string{"restart", "lose-store", "give-code", "show-code", "refuse-entry", "allow-entries", "switch-off", "make-account", "give-account", "count-held", "open-access", "try-access", "try-sign-in", "try-other-access", "replace-secret", "lift-flag", "make-admin", "claim-identity", "account-state", "rename-account", "share-things", "look-at-things", "sign-up", "try-notice"} {
 		if !strings.Contains(string(raw), "\n"+verb+")\n") {
 			t.Errorf("the template has no branch for %s", verb)
 		}

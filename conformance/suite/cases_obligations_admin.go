@@ -193,8 +193,12 @@ func switchOffLeavesAnAdministratorsWayIn(t *T) error {
 			held := true
 			switch rep.Outcome {
 			case decode.OutcomeFailed:
-				if err := t.wantSwitch(rep, reportedEntry(rep, key), key, true, "the `failed` answer to "+what+" (the entry is left as the application holds it)"); err != nil {
-					return false, rep, err
+				// An answer that carried nothing out may leave out every entry; the read-back below
+				// then shows the switch.
+				if len(rep.Entitlements) > 0 {
+					if err := t.wantSwitch(rep, reportedEntry(rep, key), key, true, "the `failed` answer to "+what+" (the entry is left as the application holds it)"); err != nil {
+						return false, rep, err
+					}
 				}
 				if err := t.checkGenerations(rep); err != nil {
 					return false, rep, err

@@ -767,9 +767,21 @@ func storeLostPairedAgain(t *T) error {
 				keys[e.Key] = true
 			}
 		}
-		if want := before[key]; want == nil || !proto.Equal(listedOnly(want, keys), listedOnly(item, keys)) {
+		want := before[key]
+		// A recipient the connector was sent a newer record of than the one the console holds
+		// is not compared: the read serves the older one, so that the two differ whatever the
+		// connector does.
+		if rec := t.Console.Booked(key); rec != nil && want != nil && want.BegunGeneration != rec.GetGeneration() {
+			continue
+		}
+		// Every recipient the connector has had a record for is listed, so one it has read
+		// and not carried out yet is here with nothing applied and its switches off.
+		if item.AppliedGeneration == 0 {
+			continue
+		}
+		if want == nil || !proto.Equal(listedOnly(want, keys), listedOnly(item, keys)) {
 			close(release)
-			return t.fail(pages[len(pages)-1], "before the last page of the full read the read-back of %s differs from what it reported before the store was lost", key)
+			return t.fail(pages[len(pages)-1], "before the last page of the full read the read-back of %s differs from what it reported before the store was lost: nothing is taken out before then, and %s", key, madeAccountsAreFound)
 		}
 	}
 	close(release)
@@ -785,7 +797,7 @@ func storeLostPairedAgain(t *T) error {
 			if given(k) {
 				continue
 			}
-			if after[k] == nil {
+			if after[k] == nil || after[k].AppliedGeneration == 0 {
 				complete = false
 			} else if !proto.Equal(listedOnly(before[k], listed), listedOnly(after[k], listed)) {
 				return t.fail(pages[len(pages)-1], "the read-back of %s after the full read differs from what it reported before the store was lost: %s", k, madeAccountsAreFound)

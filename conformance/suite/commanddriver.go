@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -54,8 +55,8 @@ const DefaultDriverTimeout = 5 * time.Minute
 //
 // The verbs are restart, lose-store, give-code, show-code, refuse-entry, allow-entries,
 // switch-off, make-account, count-held, open-access, try-access, try-sign-in,
-// try-other-access, replace-secret, lift-flag, make-admin, claim-identity, give-account, account-state and
-// rename-account. A code goes to the program on its
+// try-other-access, replace-secret, lift-flag, make-admin, claim-identity, give-account, account-state,
+// rename-account, share-things, look-at-things, sign-up and try-notice. A code goes to the program on its
 // standard input, one line,
 // and never in its arguments, which other processes can read. The program exits 0 when
 // it did what was asked, 3 when it cannot, 4 when the connector refused the code (give-code
@@ -216,10 +217,12 @@ func (w *noneScanner) end() {
 func (d *commandDriver) call(ctx context.Context, stdin, verb string, values ...string) (string, error) {
 	// Only show-code, switch-off, count-held, try-access, try-sign-in, try-other-access,
 	// replace-secret, lift-flag, make-admin, claim-identity, make-account, give-account,
-	// account-state and rename-account, fourteen verbs, print anything the suite reads; for every other verb
+	// account-state, rename-account, share-things, look-at-things, sign-up and try-notice,
+	// eighteen verbs, print anything the suite reads; for every other verb
 	// standard output goes to the null device, so that a program that prints, and a connector
 	// it started that still holds the output, cost nothing.
-	reads := verb == "show-code" || verb == "count-held" || verb == "try-access" || verb == "try-other-access" || verb == "try-sign-in" || verb == "replace-secret" || verb == "lift-flag" || verb == "make-admin" || verb == "claim-identity" || verb == "make-account" || verb == "give-account" || verb == "account-state" || verb == "switch-off" || verb == "rename-account"
+	reads := verb == "show-code" || verb == "count-held" || verb == "try-access" || verb == "try-other-access" || verb == "try-sign-in" || verb == "replace-secret" || verb == "lift-flag" || verb == "make-admin" || verb == "claim-identity" || verb == "make-account" || verb == "give-account" || verb == "account-state" || verb == "switch-off" || verb == "rename-account" ||
+		verb == "share-things" || verb == "look-at-things" || verb == "sign-up" || verb == "try-notice"
 	argv := []string{verb}
 	if len(values) > 0 {
 		argv = append(argv, "--")
@@ -442,7 +445,7 @@ func (d *commandDriver) MakeAccountOrNone(ctx context.Context, r *v0_1.Recipient
 }
 
 // GiveAccount asks the program to give an account to the recipient as the connector's
-// documentation says an operator gives one, and reads one line, given or refused.
+// documentation says an operator gives one, and reads one line, given, refused or none.
 func (d *commandDriver) GiveAccount(ctx context.Context, r *v0_1.Recipient, email, key string, oidc *v0_1.OidcSubject) (string, error) {
 	out, err := d.call(ctx, "", "give-account", identityValues(r, email, key, oidc)...)
 	if err != nil {
@@ -453,12 +456,14 @@ func (d *commandDriver) GiveAccount(ctx context.Context, r *v0_1.Recipient, emai
 		return AccountGiven, nil
 	case AccountRefused:
 		return AccountRefused, nil
+	case AccountNone:
+		return AccountNone, nil
 	}
 	lines := strings.Count(out, "\n")
 	if out != "" && !strings.HasSuffix(out, "\n") {
 		lines++
 	}
-	return "", fmt.Errorf("the case could not be run: the driver program printed %d bytes on %d lines for give-account, which asks for one line, given or refused", len(out), lines)
+	return "", fmt.Errorf("the case could not be run: the driver program printed %d bytes on %d lines for give-account, which asks for one line, given, refused or none", len(out), lines)
 }
 
 // ClaimIdentity asks the program to claim the address of a member as a stranger, and reads one
@@ -678,4 +683,64 @@ func (d *commandDriver) TryAccess(ctx context.Context, r *v0_1.Recipient, email,
 		lines++
 	}
 	return false, fmt.Errorf("the case could not be run: the driver program printed %d bytes on %d lines for try-access, which asks for one line, yes or no", len(out), lines)
+}
+
+// ShareThings asks the program to put a private thing and a shared one into an account, and
+// reads one line, shared or none.
+func (d *commandDriver) ShareThings(ctx context.Context, r *v0_1.Recipient, email, key string, other *v0_1.Recipient, otherEmail string) (string, error) {
+	out, err := d.callAbout(ctx, "share-things", r, email, key, other.GetId(), otherEmail)
+	if err != nil {
+		return "", cannotRun(err)
+	}
+	return oneOf("share-things", out, ThingsShared, ThingsNone)
+}
+
+// LookAtThings asks the program to look at the two things and reads three lines, `private`, `shared` and
+// `shared`, each followed by gone, closed or open.
+func (d *commandDriver) LookAtThings(ctx context.Context, r *v0_1.Recipient, email, key string, other *v0_1.Recipient, otherEmail string) (string, string, string, error) {
+	out, err := d.callAbout(ctx, "look-at-things", r, email, key, other.GetId(), otherEmail)
+	if err != nil {
+		return "", "", "", cannotRun(err)
+	}
+	lines := strings.Split(strings.TrimRight(strings.ReplaceAll(out, "\r\n", "\n"), "\n"), "\n")
+	if len(lines) == 3 {
+		private, okPrivate := strings.CutPrefix(lines[0], "private ")
+		shared, okShared := strings.CutPrefix(lines[1], "shared ")
+		linked, okLinked := strings.CutPrefix(lines[2], "linked ")
+		states := []string{ThingGone, ThingClosed, ThingOpen}
+		if okPrivate && okShared && okLinked && slices.Contains(states, private) && slices.Contains(states, shared) &&
+			(linked == AnswerNone || slices.Contains(states, linked)) {
+			return private, shared, linked, nil
+		}
+	}
+	return "", "", "", fmt.Errorf("the case could not be run: the driver program printed %d bytes for look-at-things, which asks for three lines, private, shared and linked, each followed by gone, closed or open, and linked by none where there is no such link", len(out))
+}
+
+// SignUp asks the program to sign up as a stranger, and reads one line: yes, no or none.
+func (d *commandDriver) SignUp(ctx context.Context, email, key string) (string, error) {
+	out, err := d.call(ctx, "", "sign-up", email, key)
+	if err != nil {
+		return "", cannotRun(err)
+	}
+	return oneOf("sign-up", out, AnswerYes, AnswerNo, AnswerNone)
+}
+
+// TryNotice asks the program whether the application sends a notice, and reads one line: yes,
+// no or none.
+func (d *commandDriver) TryNotice(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	out, err := d.callAbout(ctx, "try-notice", r, email, key)
+	if err != nil {
+		return "", cannotRun(err)
+	}
+	return oneOf("try-notice", out, AnswerYes, AnswerNo, AnswerNone)
+}
+
+// oneOf reads the one line a verb asks for. What the program printed instead may be a secret,
+// so the failure says how much it printed and not what.
+func oneOf(verb, out string, words ...string) (string, error) {
+	got := strings.TrimSuffix(strings.TrimSuffix(out, "\n"), "\r")
+	if slices.Contains(words, got) {
+		return got, nil
+	}
+	return "", fmt.Errorf("the case could not be run: the driver program printed %d bytes for %s, which asks for one line, %s", len(out), verb, strings.Join(words, " or "))
 }

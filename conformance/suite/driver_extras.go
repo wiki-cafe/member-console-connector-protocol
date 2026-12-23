@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -329,7 +330,9 @@ type AccountGiver interface {
 	// AccountGiven, and AccountRefused where the application holds no account it can give for the
 	// identity and refuses a new one under it, as one does that keeps the address of an account
 	// deleted; the suite accepts a refusal only for the recipient of a record that follows a forget
-	// of another recipient with the same identity.
+	// of another recipient with the same identity. It answers AccountNone where the connector
+	// makes accounts and its documentation has no way to give one, which the suite accepts in
+	// the cases that are about an account an operator gave.
 	GiveAccount(ctx context.Context, r *v0_1.Recipient, email, key string, oidc *v0_1.OidcSubject) (string, error)
 }
 
@@ -473,13 +476,13 @@ func (d stdinDriver) MakeAccountOrNone(ctx context.Context, r *v0_1.Recipient, e
 func (d stdinDriver) GiveAccount(ctx context.Context, r *v0_1.Recipient, email, key string, oidc *v0_1.OidcSubject) (string, error) {
 	line, err := d.askLine(ctx, fmt.Sprintf("membcons-conformance: the case %s needs you to give an account to the %s %s%s, as the connector's documentation says an operator gives one (its configuration, then a restart where it says so): give the account the application already holds for the identity, or make, as its administrator makes any account, the account that the switch %s gates, and give it to that recipient; no record has linked it\n"+
 		"(type a line that starts with skip if the application cannot be made to; the case then fails)\n"+
-		"and type refused if the application holds no account it can give for the identity and refuses a new one under it, or nothing when you have given it, then press Enter:\n",
+		"and type refused if the application holds no account it can give for the identity and refuses a new one under it, none if the connector makes accounts and has no way to give one, or nothing when you have given it, then press Enter:\n",
 		d.caseID, r.Kind, r.Id, withIdentityOrNone(email, oidc), key))
 	if err != nil {
 		return "", couldNotRun(err)
 	}
-	if line == AccountRefused {
-		return AccountRefused, nil
+	if line == AccountRefused || line == AccountNone {
+		return line, nil
 	}
 	return AccountGiven, nil
 }
@@ -623,7 +626,7 @@ func (d stdinDriver) AccountState(ctx context.Context, r *v0_1.Recipient, email,
 	prompt := fmt.Sprintf("membcons-conformance: the case %s needs you to say what the application holds of the account you opened access on for the %s %s%s under the key %s,\n"+
 		"found by the application's own identifier of it that you noted then and never by the email address, which a forget may have taken off\n"+
 		"(type a line that starts with skip if the application cannot say; the case then fails)\n"+
-		"and type gone if the application no longer holds it, identified if it holds it with the person's email address or provider identity, or anonymous if it holds it with none of them, then press Enter:\n",
+		"and type gone if the application no longer holds it, identified if it holds it with the email address given here or the person's provider identity, or anonymous if it holds it with none of them, then press Enter:\n",
 		d.caseID, r.Kind, r.Id, withIdentity(email, ctxOIDC(ctx)), key)
 	for {
 		line, err := d.readLine(ctx, prompt, false)
@@ -679,4 +682,124 @@ func couldNotRun(err error) error {
 		return fmt.Errorf("the case could not be run: %w", err)
 	}
 	return err
+}
+
+// ThingSharer is what a Driver offers when it can put things into accounts and look at them
+// again: the protocol carries nothing of what an account holds, so a case about what a forget
+// deletes asks. A Driver that does not offer it fails the case, naming the request
+// `share-things` or `look-at-things`.
+type ThingSharer interface {
+	// ShareThings puts into the account of r that the switch under key gates one thing that
+	// only its person reaches, one that the account shares with the account of other with the
+	// right to change it, such as a folder or a page both are on, and, where the application
+	// has such a link, one that whoever holds a link can open, as the person does. It answers ThingsShared, and
+	// ThingsNone where the application holds nothing of its own in an account or shares
+	// nothing between accounts.
+	ShareThings(ctx context.Context, r *v0_1.Recipient, email, key string, other *v0_1.Recipient, otherEmail string) (string, error)
+	// LookAtThings says of the private and of the shared thing whether it is gone, or there
+	// and closed to the account of other, or open to it, and of the linked thing the same
+	// for whoever holds its link, or AnswerNone where the application has none. It finds them by the application's
+	// own identifiers, noted when ShareThings put them there.
+	LookAtThings(ctx context.Context, r *v0_1.Recipient, email, key string, other *v0_1.Recipient, otherEmail string) (private, shared, linked string, err error)
+}
+
+// The answers ShareThings gives, and the states LookAtThings gives.
+const (
+	ThingsShared = "shared"
+	ThingsNone   = "none"
+
+	ThingGone   = "gone"
+	ThingClosed = "closed"
+	ThingOpen   = "open"
+)
+
+// SignUpper is what a Driver offers when it can sign up to the application as a stranger. A
+// Driver that does not offer it fails the case, naming the request `sign-up`.
+type SignUpper interface {
+	// SignUp signs up, with the address email, by every way the application offers a
+	// stranger, such as a form or a link open to whoever holds it, and answers AnswerYes where
+	// that gave an account that no administrator approved and that may do what the switch
+	// under key allows, AnswerNo where none did, and AnswerNone where the application has no
+	// sign-up or the switch is not sign-in to the account itself.
+	SignUp(ctx context.Context, email, key string) (string, error)
+}
+
+// NoticeTrier is what a Driver offers when it can see what the application goes on sending a
+// person. A Driver that does not offer it fails the case, naming the request `try-notice`.
+type NoticeTrier interface {
+	// TryNotice posts, as another member, something that only the switch under key lets the
+	// person of r read, and answers AnswerYes where the application sent the person the post
+	// or a notice of it, such as an email, AnswerNo where it did not, and AnswerNone where the
+	// application sends none, or can only delete the person's setting or cannot turn it off,
+	// as the connector's documentation then names.
+	TryNotice(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error)
+}
+
+// The answers SignUp and TryNotice give.
+const (
+	AnswerYes  = "yes"
+	AnswerNo   = "no"
+	AnswerNone = "none"
+)
+
+var (
+	errNoThingSharer = errors.New("the case could not be run: the driver cannot answer the requests share-things and look-at-things, which put a private and a shared thing into an account and look at them again")
+	errNoSignUpper   = errors.New("the case could not be run: the driver cannot answer the request sign-up, which signs up to the application as a stranger")
+	errNoNoticeTrier = errors.New("the case could not be run: the driver cannot answer the request try-notice, which says whether the application sends a person a notice of what only a switch lets them read")
+)
+
+func (d stdinDriver) ShareThings(ctx context.Context, r *v0_1.Recipient, email, key string, other *v0_1.Recipient, otherEmail string) (string, error) {
+	return d.askWord(ctx, fmt.Sprintf("membcons-conformance: the case %s needs you to put into the account of the %s %s%s that the switch %s gates one thing only its person reaches, one the account shares with the account of the %s %s (%s) with the right to change it, such as a folder both are on, and, where the application has such a link, one that whoever holds a link can open, as the person does\n"+
+		"(type a line that starts with skip if the application cannot be made to; the case then fails)\n"+
+		"and type shared when both are there, or none if an account holds nothing of its own or shares nothing, then press Enter:\n",
+		d.caseID, r.Kind, r.Id, withIdentity(email, ctxOIDC(ctx)), key, other.Kind, other.Id, otherEmail), ThingsShared, ThingsNone)
+}
+
+func (d stdinDriver) LookAtThings(ctx context.Context, r *v0_1.Recipient, email, key string, other *v0_1.Recipient, otherEmail string) (string, string, string, error) {
+	var states [2]string
+	for i, which := range []string{"private", "shared"} {
+		got, err := d.askWord(ctx, fmt.Sprintf("membcons-conformance: the case %s needs you to look at the %s thing you put into the account of the %s %s%s under the key %s, and at what the account of the %s %s (%s) reaches of it\n"+
+			"(type a line that starts with skip if the application cannot be looked at; the case then fails)\n"+
+			"and type gone if the application no longer holds it, closed if it is there and the other account cannot open it, or open if the other account can, then press Enter:\n",
+			d.caseID, which, r.Kind, r.Id, withIdentity(email, ctxOIDC(ctx)), key, other.Kind, other.Id, otherEmail), ThingGone, ThingClosed, ThingOpen)
+		if err != nil {
+			return "", "", "", err
+		}
+		states[i] = got
+	}
+	linked, err := d.askWord(ctx, fmt.Sprintf("membcons-conformance: the case %s needs you to open, as someone with no account, the link to the thing the %s %s opened by a link\n"+
+		"and type gone if the application no longer holds the thing, closed if the link no longer opens it, open if it does, or none if the application has no such link, then press Enter:\n",
+		d.caseID, r.Kind, r.Id), ThingGone, ThingClosed, ThingOpen, AnswerNone)
+	if err != nil {
+		return "", "", "", err
+	}
+	return states[0], states[1], linked, nil
+}
+
+func (d stdinDriver) SignUp(ctx context.Context, email, key string) (string, error) {
+	return d.askWord(ctx, fmt.Sprintf("membcons-conformance: the case %s needs you to sign up to the application as a stranger with the address %s, by every way the application offers, a form or a link open to whoever holds it, confirming the address as its holder would\n"+
+		"(type a line that starts with skip if the application cannot be tried; the case then fails)\n"+
+		"and type yes if that gave an account no administrator approved that may do what the switch %s allows, no if none did, or none if the application has no sign-up or the switch is not sign-in to the account itself, then press Enter:\n",
+		d.caseID, email, key), AnswerYes, AnswerNo, AnswerNone)
+}
+
+func (d stdinDriver) TryNotice(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	return d.askWord(ctx, fmt.Sprintf("membcons-conformance: the case %s needs you to turn the notice on for that person and then post, as another member, something that only the switch %s lets the %s %s%s read, and to see whether the application sends the person the post or a notice of it, such as an email, waiting at least two minutes or as long as the application takes to send one\n"+
+		"(type a line that starts with skip if the application cannot be tried; the case then fails)\n"+
+		"and type yes if it was sent, no if not, or none if the application sends none, or can only delete the person's setting or cannot turn it off, then press Enter:\n",
+		d.caseID, key, r.Kind, r.Id, withIdentity(email, ctxOIDC(ctx))), AnswerYes, AnswerNo, AnswerNone)
+}
+
+// askWord asks until the answer is one of the words.
+func (d stdinDriver) askWord(ctx context.Context, prompt string, words ...string) (string, error) {
+	for {
+		line, err := d.readLine(ctx, prompt, false)
+		if err != nil {
+			return "", fmt.Errorf("the case could not be run: %w", err)
+		}
+		if got := strings.ToLower(line); slices.Contains(words, got) {
+			return got, nil
+		}
+		prompt = "membcons-conformance: type " + strings.Join(words, " or ") + ", or a line that starts with skip:\n"
+	}
 }

@@ -100,7 +100,12 @@ func (p *Pusher) SendRaw(ctx context.Context, path, reqID string, body []byte) (
 
 // SendRawAs is SendRaw signed under another key than the console's.
 func (p *Pusher) SendRawAs(ctx context.Context, path, reqID string, body []byte, key ed25519.PrivateKey) (Response, error) {
-	h, err := sign.SignMessage([]ed25519.PrivateKey{key}, p.c.ConnectionID(), reqID, p.now(), body)
+	return p.sendSigned(ctx, path, reqID, body, key)
+}
+
+// sendSigned sends the body signed with each of the keys, in their order.
+func (p *Pusher) sendSigned(ctx context.Context, path, reqID string, body []byte, keys ...ed25519.PrivateKey) (Response, error) {
+	h, err := sign.SignMessage(keys, p.c.ConnectionID(), reqID, p.now(), body)
 	if err != nil {
 		return Response{}, err
 	}
@@ -133,6 +138,9 @@ func (p *Pusher) Post(ctx context.Context, path string, h sign.Headers, contentE
 	got, err := sign.ReadBody(resp.Body, resp.Header.Get("Content-Encoding"))
 	if err != nil {
 		return Response{Exchange: Exchange{Sent: sent}, RequestID: reqID}, err
+	}
+	if resp.StatusCode == http.StatusOK && resp.Header.Get("webhook-signature") != "" {
+		p.c.noteAnswerType(path, resp.Header.Get("Content-Type"))
 	}
 	header := resp.Header.Clone()
 	header.Del("Content-Encoding")

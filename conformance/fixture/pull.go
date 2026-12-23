@@ -133,13 +133,14 @@ func (c *Connector) pullPair(rt *runtime, pc pairing.PullCode) {
 			return
 		}
 		var reading pairing.Reading
-		if retry.Refused(r.status) || retry.TooLarge(r.status) {
-			// A refusal's status counts whether or not its body could be read.
+		if r.status != 0 && r.status != http.StatusOK {
+			// A status counts whether or not the answer's body could be read.
 			reading = puller.ReceiveStatus(r.status, r.err)
+			if c.opts.Faults.TakesAnotherStatusAsFinal && reading.Retry && reading.Show && !reading.Refused && !reading.TooLarge {
+				reading = pairing.Reading{Show: true, NoFurtherCalls: true}
+			}
 		} else if retry.NoAnswer(r.status, r.err) {
 			reading = pairing.Reading{Retry: true}
-		} else if r.status != http.StatusOK {
-			reading = puller.ReceiveStatus(r.status, nil)
 		} else {
 			reading = c.readPairAnswer(puller, r)
 		}
@@ -381,7 +382,7 @@ func (c *Connector) pullRun(rt *runtime, pc pairing.PullCode, paired bool) {
 			if afterRead && c.opts.Faults.TakesAForgetItsFirstPollGivesForCarriedOut && item.GetOp() == decode.OpForget {
 				continue
 			}
-			answered := c.answerItem(rt, pc, keys, item, seen)
+			answered := c.answerItem(rt, pc, keys, item, seen, func() { keep.answered(item, true) })
 			keep.answered(item, answered || c.opts.Faults.CountsEveryItemAnswered)
 		}
 		afterRead = false
@@ -485,7 +486,7 @@ func (c *Connector) readBesideTheFeed(rt *runtime, pc pairing.PullCode, keys fun
 				}
 				seen := bytes.Contains(body, reservedMember)
 				for _, item := range items.Items {
-					keep.answered(item, c.answerItem(rrt, pc, keys, item, seen))
+					keep.answered(item, c.answerItem(rrt, pc, keys, item, seen, func() { keep.answered(item, true) }))
 				}
 				at = items.Position
 			}
@@ -616,9 +617,11 @@ func (k *feedKeeper) lost() {
 // answerItem carries out one item of the feed and posts the answer. An item it
 // refuses, or whose operation it does not know, gets no answer and is shown. It
 // returns false when it gave no answer or the answer was not taken: the item was
-// refused or not done, the connector was stopped, or it gave the request up. An item
+// refused or not done, the connector was stopped, or it gave the request up. An answer
+// that is not taken at once is sent again beside the feed, which goes on, and late is
+// called when it is taken. An item
 // whose operation it does not know returns true, since nothing answers it.
-func (c *Connector) answerItem(rt *runtime, pc pairing.PullCode, keys func() sign.Keys, item *v0_1.FeedItem, sawReserved bool) bool {
+func (c *Connector) answerItem(rt *runtime, pc pairing.PullCode, keys func() sign.Keys, item *v0_1.FeedItem, sawReserved bool, late func()) bool {
 	loop := c.loopFor(pc.ConnectionID)
 	ans := &v0_1.FeedAnswer{
 		ProtocolVersion: v0_1.Version, ConnectionId: pc.ConnectionID, Op: decode.OpFeedAnswer, InReplyTo: c.opts.Faults.replyID(item.Id),
@@ -665,8 +668,34 @@ func (c *Connector) answerItem(rt *runtime, pc pairing.PullCode, keys func() sig
 		c.show("the item %s names an operation this version does not define", item.Id)
 		return true
 	}
-	_, _, ok := c.exchange(rt, pc.Base, v0_1.PathFeedAnswers, pc.ConnectionID, c.keyNow, keys, decode.OpFeedAnswer, ans, newMessageID("ans_"))
-	return ok
+	done, waits := make(chan bool, 1), make(chan struct{}, 1)
+	returned := make(chan bool, 1)
+	rt.wg.Add(1)
+	go func() {
+		defer rt.wg.Done()
+		attempts := 0
+		_, _, ok := c.exchangeSeen(rt, pc.Base, v0_1.PathFeedAnswers, pc.ConnectionID, c.keyNow, keys, decode.OpFeedAnswer, ans, newMessageID("ans_"), func(status int) {
+			attempts++
+			if attempts > 1 || status != http.StatusOK && status != http.StatusBadRequest {
+				select {
+				case waits <- struct{}{}:
+				default:
+				}
+			}
+		})
+		done <- ok
+		if waited := <-returned; waited && ok {
+			late()
+		}
+	}()
+	select {
+	case ok := <-done:
+		returned <- false
+		return ok
+	case <-waits:
+		returned <- true
+		return false
+	}
 }
 
 // feedResume says whether the first full read of a connection finished and the feed

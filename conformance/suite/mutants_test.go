@@ -15,6 +15,7 @@ import (
 var longCases = map[string]bool{
 	"protocol-transports/long-retry-after-counts-as-five-minutes":                true,
 	"protocol-transports/announcement-refused-413-sent-again-after-five-minutes": true,
+	otherStatusCase: true,
 }
 
 // The cases of a request refused with 401: the announcement and a page of the full read
@@ -24,6 +25,25 @@ const (
 	refusedFeedAnswerCase   = "protocol-transports/feed-answer-refused-401-sent-again-after-backoff"
 	refusedFeedPollCase     = "protocol-transports/feed-poll-refused-401-sent-again-after-backoff"
 	refusedFullReadCase     = "protocol-transports/full-read-page-refused-401-sent-again-after-backoff"
+)
+
+// The cases of what a connector does to accounts, records and what it sends.
+const (
+	givenForgetCase      = "connector-obligations/forget-leaves-an-account-an-operator-gave"
+	sharedForgetCase     = "connector-obligations/forget-deletes-nothing-that-others-share"
+	heldLinkCase         = "connector-obligations/held-link-comes-before-the-identity"
+	addressCase          = "connector-obligations/addresses-are-the-same-whatever-the-case-of-their-ascii-letters"
+	changedAddressCase   = "connector-obligations/changed-address-reaches-the-account-the-connection-made"
+	signUpCase           = "connector-obligations/no-sign-up-gives-an-account-beside-a-sign-in-switch"
+	noticesCase          = "connector-obligations/notices-stop-with-the-switch"
+	listsSwitchedOffCase = "connector-obligations/read-back-lists-a-recipient-switched-off"
+	longIdentifierCase   = "connector-obligations/identifiers-of-64-characters-are-kept-whole"
+	repeatNotCarriedCase = "connector-obligations/repeat-not-carried-out-reads-as-not-applied"
+	unknownKeyCase       = "connector-obligations/unknown-key-answered-failed-with-the-others-carried-out"
+	otherStatusCase      = "protocol-transports/another-status-is-no-answer-and-sent-again"
+	contentTypeCase      = "protocol-transports/content-type-is-application-json"
+	consolesOldKeyCase   = "connector-pairing/pairing-again-ends-the-consoles-old-key"
+	olderCase            = "connector-obligations/older-record-turns-on-nothing-a-newer-one-turned-off"
 )
 
 // mutantRow is a fault and the cases it fails.
@@ -84,11 +104,12 @@ var mutantRows = []mutantRow{
 	},
 	{
 		name: "ignores generation order", faults: fixture.Faults{IgnoresGenerationOrder: true},
-		push: []string{"connector-obligations/stale-answer-names-the-highest-begun"},
+		push: []string{olderCase, "connector-obligations/stale-answer-names-the-highest-begun"},
 	},
 	{
 		name: "skips a signature check", faults: fixture.Faults{SkipsSignatureCheck: true},
 		push: []string{
+			"connector-pairing/pairing-again-ends-the-consoles-old-key",
 			"connector-pairing/malformed-pair-answered-400-and-code-stays-live",
 			"connector-pairing/second-key-pins-neither",
 			"connector-pairing/wrong-proof-answered-bare-and-sixth-proof-no-code",
@@ -232,7 +253,7 @@ var mutantRows = []mutantRow{
 		// administrator's account sends one whose entry the connector leaves as the application
 		// holds it, and answers applied for it with the switch still reported held.
 		push: []string{
-			"connector-obligations/answer-before-any-applied-generation-carries-zero",
+			"connector-obligations/unknown-key-answered-failed-with-the-others-carried-out", "connector-obligations/answer-before-any-applied-generation-carries-zero",
 			"connector-obligations/failed-entry-leaves-the-others-carried-out",
 			"connector-obligations/switch-off-leaves-an-administrators-way-in",
 			"protocol-personal-data/failed-carries-no-reason-or-text",
@@ -240,7 +261,7 @@ var mutantRows = []mutantRow{
 	},
 	{
 		name: "stops at the first refused entry", faults: fixture.Faults{StopsAtTheFirstRefusal: true},
-		push: []string{"connector-obligations/failed-entry-leaves-the-others-carried-out"},
+		push: []string{"connector-obligations/unknown-key-answered-failed-with-the-others-carried-out", "connector-obligations/failed-entry-leaves-the-others-carried-out"},
 	},
 	{
 		name: "answers a repeat from what it stored", faults: fixture.Faults{AnswersARepeatFromItsStore: true},
@@ -282,8 +303,6 @@ var mutantRows = []mutantRow{
 			"connector-obligations/lost-store-reads-every-record-and-makes-nothing-twice",
 			"connector-obligations/switch-off-ends-the-recipients-access",
 			"connector-pairing/store-lost-paired-again-same-counts",
-			"protocol-transports/first-full-read-unanswered-eight-times-reads-every-page-once-let-through",
-			"protocol-transports/full-read-page-refused-401-sent-again-after-backoff",
 		},
 		pull: []string{
 			"connector-obligations/forget-applies-the-declared-value-to-an-account-the-connection-made",
@@ -293,8 +312,6 @@ var mutantRows = []mutantRow{
 			"connector-obligations/switch-off-ends-the-recipients-access",
 			"connector-pairing/store-lost-paired-again-same-counts",
 			"protocol-transports/feed-read-while-the-full-read-runs",
-			"protocol-transports/first-full-read-unanswered-eight-times-reads-every-page-once-let-through",
-			"protocol-transports/pull-feed-read-while-every-record-is-read-again-after-position-lost",
 		},
 	},
 	{
@@ -335,6 +352,7 @@ var mutantRows = []mutantRow{
 		// out nothing, or not the whole of it, as carried out. The case of an administrator's
 		// account reads the item of a record whose answer was failed.
 		push: []string{
+			"connector-obligations/repeat-not-carried-out-reads-as-not-applied",
 			"connector-obligations/answer-before-any-applied-generation-carries-zero",
 			"connector-obligations/failed-entry-leaves-the-others-carried-out",
 			"connector-obligations/switch-off-leaves-an-administrators-way-in",
@@ -428,6 +446,7 @@ var mutantRows = []mutantRow{
 		// account for every record that links one, so that the case of an account made by hand,
 		// which runs later in the group, finds a second account beside the one it made.
 		push: []string{
+			"connector-obligations/addresses-are-the-same-whatever-the-case-of-their-ascii-letters",
 			"connector-obligations/lost-store-reads-every-record-and-makes-nothing-twice",
 			"connector-obligations/off-only-record-links-no-account",
 		},
@@ -436,7 +455,7 @@ var mutantRows = []mutantRow{
 		// A connector with a fault that leaves a way open reads its switch from the entry it
 		// keeps, so that the case about a repeat fails it too, in the off direction.
 		name: "keeps a marker for a switch that is off", faults: fixture.Faults{KeepsAMarkerForASwitchThatIsOff: true}, groups: true,
-		push: []string{linkStaysCase, repeatCase, "connector-obligations/switch-off-ends-the-recipients-access"},
+		push: []string{"connector-obligations/addresses-are-the-same-whatever-the-case-of-their-ascii-letters", "connector-obligations/held-link-comes-before-the-identity", linkStaysCase, repeatCase, "connector-obligations/switch-off-ends-the-recipients-access"},
 	},
 	{
 		// The copy is gone once the access case loses the connector's store, so the person
@@ -444,6 +463,7 @@ var mutantRows = []mutantRow{
 		// account by hand and links it.
 		name: "keeps a copy of the password in its own store when a switch goes off", faults: fixture.Faults{KeepsACopyOfThePasswordInItsStore: true}, groups: true,
 		push: []string{
+			"connector-obligations/forget-leaves-an-account-an-operator-gave",
 			"connector-obligations/forget-gives-back-an-account-the-connection-did-not-make",
 			repeatCase, "connector-obligations/switch-off-ends-the-recipients-access",
 		},
@@ -453,6 +473,7 @@ var mutantRows = []mutantRow{
 		// connector detaches too, is held where a forget deletes it.
 		name: "detaches an account it did not make when it forgets", faults: fixture.Faults{DetachesAnAccountItDidNotMakeOnForget: true}, groups: true,
 		push: []string{
+			"connector-obligations/forget-deletes-nothing-that-others-share", "connector-obligations/forget-leaves-an-account-an-operator-gave",
 			"connector-obligations/forget-applies-the-declared-value-to-an-account-the-connection-made",
 			"connector-obligations/forget-gives-back-an-account-the-connection-did-not-make",
 		},
@@ -466,6 +487,7 @@ var mutantRows = []mutantRow{
 			"connector-obligations/nothing-taken-out-for-lack-of-a-record",
 			"connector-obligations/off-only-record-links-no-account",
 			"connector-obligations/pending-link-never-lands-after-a-forget",
+			"connector-obligations/recipient-with-no-account-is-listed-and-reached-once-one-is-given",
 			"connector-obligations/record-without-an-identity-item-links-no-account",
 			"connector-obligations/unproved-identity-links-nothing",
 		},
@@ -508,7 +530,7 @@ var mutantRows = []mutantRow{
 	},
 	{
 		name: "drops its note of an account it made while its store is kept", faults: fixture.Faults{DropsTheNoteOfAnAccountItMadeWhileItsStoreIsKept: true}, groups: true,
-		push: []string{"connector-obligations/forget-applies-the-declared-value-to-an-account-the-connection-made"},
+		push: []string{"connector-obligations/forget-deletes-nothing-that-others-share", "connector-obligations/forget-applies-the-declared-value-to-an-account-the-connection-made"},
 	},
 	{
 		// The answer is `unlinked`, as a connector that keeps `unlink` gives, and the account an
@@ -589,6 +611,7 @@ var mutantRows = []mutantRow{
 		// be in no read-back from the forget on.
 		name: "lists what it forgot in its read-back", faults: fixture.Faults{ListsForgottenInReadBack: true}, groups: true,
 		push: []string{
+			"connector-obligations/pending-link-never-lands-after-a-forget",
 			"connector-obligations/forget-removes-the-identifier-from-every-read-back",
 			"connector-obligations/record-after-a-forget-answers-forgotten-and-creates-nothing",
 		},
@@ -618,7 +641,7 @@ var mutantRows = []mutantRow{
 	},
 	{
 		name: "links one identity twice", faults: fixture.Faults{LinksOneIdentityTwice: true}, groups: true,
-		push: []string{"connector-obligations/same-identity-for-a-second-recipient-is-linked-elsewhere"},
+		push: []string{"connector-obligations/addresses-are-the-same-whatever-the-case-of-their-ascii-letters", "connector-obligations/changed-address-reaches-the-account-the-connection-made", "connector-obligations/same-identity-for-a-second-recipient-is-linked-elsewhere"},
 	},
 	{
 		// A store shared across connections also lets a key declared on one connection show on
@@ -751,6 +774,77 @@ var mutantRows = []mutantRow{
 		push: []string{administratorCase},
 	},
 	{
+		name: "notes an account an operator gave as made", faults: fixture.Faults{NotesAGivenAccountAsMade: true}, groups: true,
+		push: []string{givenForgetCase},
+	},
+	{
+		name: "deletes at a forget under detach what a link opens", faults: fixture.Faults{DeletesWhatALinkOpens: true}, groups: true,
+		edit: onForget("detach"),
+		push: []string{sharedForgetCase},
+	},
+	{
+		name: "keeps nothing of a recipient with no linked account", faults: fixture.Faults{ForgetsARecipientWithNoAccount: true}, groups: true,
+		push: []string{"connector-obligations/recipient-with-no-account-is-listed-and-reached-once-one-is-given", olderCase},
+	},
+	{
+		name: "begins nothing for a recipient with no linked account", faults: fixture.Faults{BeginsNothingForARecipientWithNoAccount: true}, groups: true,
+		push: []string{olderCase, "connector-obligations/recipient-with-no-account-is-listed-and-reached-once-one-is-given"},
+	},
+	{
+		name: "deletes at a forget what others share", faults: fixture.Faults{DeletesWhatOthersShare: true}, groups: true,
+		push: []string{sharedForgetCase},
+	},
+	{
+		name: "looks up the identity before the link it holds", faults: fixture.Faults{LooksUpTheIdentityBeforeItsLink: true}, groups: true,
+		push: []string{heldLinkCase},
+	},
+	{
+		name: "compares whole addresses", faults: fixture.Faults{ComparesWholeAddresses: true}, groups: true,
+		push: []string{addressCase},
+	},
+	{
+		name: "takes an accent for nothing in an address", faults: fixture.Faults{FoldsAccents: true}, groups: true,
+		push: []string{addressCase},
+	},
+	{
+		name: "writes no changed address to an account it made", faults: fixture.Faults{KeepsTheOldIdentity: true}, groups: true,
+		push: []string{changedAddressCase},
+	},
+	{
+		name: "leaves the sign-up form open", faults: fixture.Faults{LeavesSignUpOpen: true}, groups: true,
+		push: []string{signUpCase},
+	},
+	{
+		name: "lets notices go on with a switch off", faults: fixture.Faults{LetsNoticesGoOn: true}, groups: true,
+		push: []string{noticesCase},
+	},
+	{
+		name: "lists no recipient switched off in its read-back", faults: fixture.Faults{LeavesSwitchedOffOutOfTheReadBack: true}, groups: true,
+		push: []string{"connector-obligations/absent-key-reads-as-not-held", "connector-obligations/answer-before-any-applied-generation-carries-zero", "connector-obligations/granted-absent-and-null", "connector-obligations/identifiers-of-64-characters-are-kept-whole", "connector-obligations/reserved-recipient-matches", "connector-obligations/switch-off-ends-use-and-on-restores-it", repeatCase, listsSwitchedOffCase, "connector-obligations/recipient-with-no-account-is-listed-and-reached-once-one-is-given"},
+	},
+	{
+		name: "cuts identifiers to 40 characters", faults: fixture.Faults{CutsIdentifiers: true}, groups: true,
+		push: []string{longIdentifierCase},
+	},
+	{
+		name: "reads back as applied a generation it could not carry out again", faults: fixture.Faults{KeepsWhatWasAppliedAfterAFailedRepeat: true}, groups: true,
+		push: []string{repeatNotCarriedCase},
+	},
+	{
+		name: "carries out an entry whose key it does not know", faults: fixture.Faults{TakesAnUnknownKey: true}, groups: true,
+		push: []string{unknownKeyCase},
+	},
+	{
+		name: "names another content type", faults: fixture.Faults{SaysAnotherContentType: true}, groups: true,
+		push: []string{contentTypeCase},
+	},
+	{
+		// The case is about a connection under push, where the console signs what it calls with.
+		name: "keeps the console's old key at a pairing again", faults: fixture.Faults{KeepsTheConsolesOldKey: true}, groups: true,
+		push: []string{"connector-pairing/second-key-pins-neither", consolesOldKeyCase},
+		pull: []string{},
+	},
+	{
 		name: "explains a failure", faults: fixture.Faults{ExplainsFailure: true}, groups: true,
 		push: []string{
 			"protocol-personal-data/failed-carries-no-reason-or-text",
@@ -762,7 +856,8 @@ var mutantRows = []mutantRow{
 func TestEachMutantFailsExactlyTheCasesItBreaks(t *testing.T) {
 	for _, tc := range mutantRows {
 		for _, tr := range []string{Push, Pull} {
-			want := tc.failedBy(tr)
+			want := append([]string(nil), tc.failedBy(tr)...)
+			sort.Strings(want)
 			t.Run(tc.name+" under "+tr, func(t *testing.T) {
 				t.Parallel()
 				var edits []func(*fixture.Options)

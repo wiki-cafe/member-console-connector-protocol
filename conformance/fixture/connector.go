@@ -171,6 +171,19 @@ type Options struct {
 	// CannotBeGivenAnAccount makes the connector's configuration offer no way to give an
 	// account to a recipient, so that the driver's give-account fails.
 	CannotBeGivenAnAccount bool
+	// AnnouncesOnlyAfterARestart sends no announcement after a pairing under push, and
+	// AnnouncesBesideItsRead sends it beside the first page of the read that follows.
+	AnnouncesOnlyAfterARestart, AnnouncesBesideItsRead bool
+	// HandsSharedThingsOverByAPerson gives no answer to a forget under `delete` of an account
+	// that shares a thing: the application has no call to hand it on.
+	HandsSharedThingsOverByAPerson bool
+	// FailsWithStatus500 answers 500, and not 503, under push to a forget it cannot carry
+	// out, as a connector does that crashed on it.
+	FailsWithStatus500 bool
+	// ListsAPageBeforeItLinksIt stores the recipients of a page of the full read before it
+	// carries their records out one by one, so that the read-back lists them meanwhile
+	// with nothing applied.
+	ListsAPageBeforeItLinksIt bool
 	// UsernamesNeedNotBeUnique lets the application give a second account a username another
 	// account holds, so that the connector makes an account for a member whose address a stranger
 	// set as a username.
@@ -222,6 +235,55 @@ type Options struct {
 
 // Faults are rules a connector under test is made to break.
 type Faults struct {
+	// TakesAnotherStatusAsFinal gives a request up that was answered with a status other than
+	// 200, 401, 413, 429 and 503, where a correct connector sends it again: after a 400 at
+	// the backoff's cap, and after any other as after a 503.
+	TakesAnotherStatusAsFinal bool
+	// NotesAGivenAccountAsMade notes an account an operator gave as one the connection made,
+	// so that a forget deletes or detaches it.
+	NotesAGivenAccountAsMade bool
+	// DeletesWhatOthersShare deletes, at a forget, what other accounts share with the account.
+	DeletesWhatOthersShare bool
+	// DeletesWhatALinkOpens deletes, at a forget under `detach`, what others could open by a
+	// link before the switch went off.
+	DeletesWhatALinkOpens bool
+	// ForgetsARecipientWithNoAccount keeps nothing of a recipient whose record linked no
+	// account, so that the read-back does not list them.
+	ForgetsARecipientWithNoAccount bool
+	// BeginsNothingForARecipientWithNoAccount counts no generation as begun where a record
+	// linked no account, so that an older record is carried out after it.
+	BeginsNothingForARecipientWithNoAccount bool
+	// LeavesSwitchedOffOutOfTheReadBack lists no recipient in a read-back whose switches are
+	// all off.
+	LeavesSwitchedOffOutOfTheReadBack bool
+	// LooksUpTheIdentityBeforeItsLink answers `linked_elsewhere` for a recipient it holds a
+	// link for, where the record's address is that of another recipient's account.
+	LooksUpTheIdentityBeforeItsLink bool
+	// CutsIdentifiers keeps only the first 40 characters of a recipient's identifier.
+	CutsIdentifiers bool
+	// ComparesWholeAddresses takes two addresses that differ in the case of an ASCII letter
+	// for two, and FoldsAccents takes two that differ by an accent for one.
+	ComparesWholeAddresses, FoldsAccents bool
+	// KeepsTheOldIdentity writes no changed address or provider identity to an account the
+	// connection made.
+	KeepsTheOldIdentity bool
+	// LeavesSignUpOpen leaves the application's sign-up form open beside the sign-in switch.
+	LeavesSignUpOpen bool
+	// LetsNoticesGoOn goes on sending a person, whose switch is off, notices of what only the
+	// switch let them read.
+	LetsNoticesGoOn bool
+	// KeepsTheConsolesOldKey, under push, goes on accepting the console's key of a pairing
+	// that a pairing again replaced.
+	KeepsTheConsolesOldKey bool
+	// KeepsWhatWasAppliedAfterAFailedRepeat goes on reading back as applied a generation it
+	// carried out whole before and could not carry out whole when it was sent again.
+	KeepsWhatWasAppliedAfterAFailedRepeat bool
+	// SaysAnotherContentType names a content type other than `application/json` on every
+	// request it sends and every answer it gives.
+	SaysAnotherContentType bool
+	// TakesAnUnknownKey carries out an entry whose key its manifest does not declare, and
+	// answers `applied`.
+	TakesAnUnknownKey bool
 	// WritesTheFlagBeforeItsNote, with ClosesByAFlagWithANote, sets the flag and then writes its
 	// note, so that a failure between the two leaves a flag the connector set with no note, which
 	// it takes for one it found set.
@@ -587,6 +649,9 @@ type Faults struct {
 	// AppliesHalfARecord answers `applied` for a record one of whose entries the
 	// application refused to hold.
 	AppliesHalfARecord bool
+	// ReadsAsOffWhatItCouldNotTurnOff makes one that applies half a record report off a
+	// switch the application refused to turn off.
+	ReadsAsOffWhatItCouldNotTurnOff bool
 	// StopsAtTheFirstRefusal leaves undone every entry of a record after the first one
 	// the application refuses, where a correct connector carries out every entry it can.
 	StopsAtTheFirstRefusal bool
@@ -897,6 +962,9 @@ type Connector struct {
 	opts Options
 	app  *Application
 	pool func() *x509.CertPool
+	// oldConsoleKeys are the console keys of earlier pairings, which a connector at fault
+	// goes on accepting.
+	oldConsoleKeys sign.Keys
 
 	mu             sync.Mutex
 	restarts       int
@@ -981,7 +1049,13 @@ func New(o Options) (*Connector, error) {
 		linksOneOfTwo:      o.Faults.LinksOneOfTwoAccounts,
 		countsLooseMatches: o.Faults.CountsAnUnprovedFieldAndLinksNoneOfTwo,
 		failsWithoutEmail:  o.Faults.AnswersFailedForARecordWithoutEmail, makesWithoutEmail: o.Faults.MakesAnAccountForARecordWithoutEmail,
+		comparesWholeAddresses: o.Faults.ComparesWholeAddresses, foldsAccents: o.Faults.FoldsAccents,
+		keepsTheOldIdentity: o.Faults.KeepsTheOldIdentity, looksUpTheIdentityFirst: o.Faults.LooksUpTheIdentityBeforeItsLink,
+		countsAGivenAccountAsMade: o.Faults.NotesAGivenAccountAsMade, deletesSharedThings: o.Faults.DeletesWhatOthersShare,
+		deletesLinkedThings: o.Faults.DeletesWhatALinkOpens, handsOverByAPerson: o.HandsSharedThingsOverByAPerson,
+		noticesGoOn: o.Faults.LetsNoticesGoOn,
 	}
+	c.app.signUpOpen = o.Faults.LeavesSignUpOpen
 	c.app.onForget = o.Manifest.GetOnForget().GetValue()
 	c.app.notesOnlyInStore = o.KeepsItsNotesOnlyInItsStore
 	c.app.mu.Unlock()
@@ -1147,6 +1221,10 @@ func subjectOf(oidc *v0_1.OidcSubject) string {
 // AccountRefused where the application holds none to give and refuses a new one.
 func (c *Connector) GiveAccount(ctx context.Context, r *v0_1.Recipient, email, key string, oidc *v0_1.OidcSubject) (string, error) {
 	if c.opts.CannotBeGivenAnAccount {
+		// One that makes accounts may offer none.
+		if c.opts.Manifest.GetOnForget().GetValue() != decode.OnForgetUnlink && !c.opts.MakesNoAccountForAPerson {
+			return AccountNone, nil
+		}
 		return "", errors.New("the connector's configuration has no way to give an account to a recipient")
 	}
 	given, err := c.app.GiveAccount(c.ConnectionID(), r, email, key, subjectOf(oidc))
@@ -1275,6 +1353,46 @@ func (c *Connector) OpenAccess(ctx context.Context, r *v0_1.Recipient, email, ke
 	return nil
 }
 
+// The answers of the driver's requests that the reference connector gives.
+const (
+	thingsShared = "shared"
+	answerYes    = "yes"
+	answerNo     = "no"
+)
+
+// ShareThings puts into the recipient's account one private thing and one shared with the
+// other recipient's account.
+func (c *Connector) ShareThings(ctx context.Context, r *v0_1.Recipient, email, key string, other *v0_1.Recipient, otherEmail string) (string, error) {
+	return thingsShared, c.app.ShareThings(c.ConnectionID(), r, email, other, otherEmail)
+}
+
+// LookAtThings says of each of the two things whether it is gone, closed to the other
+// account or open to it.
+func (c *Connector) LookAtThings(ctx context.Context, r *v0_1.Recipient, email, key string, other *v0_1.Recipient, otherEmail string) (private, shared, linked string, err error) {
+	return c.app.LookAtThings(c.ConnectionID(), r, other, otherEmail)
+}
+
+// SignUp signs a stranger up by the application's public form.
+func (c *Connector) SignUp(ctx context.Context, email, key string) (string, error) {
+	if c.app.SignUp(c.ConnectionID(), email) {
+		return answerYes, nil
+	}
+	return answerNo, nil
+}
+
+// TryNotice posts, as another member, something only the switch lets the recipient read, and
+// says whether the application sent the recipient a notice of it.
+func (c *Connector) TryNotice(ctx context.Context, r *v0_1.Recipient, email, key string) (string, error) {
+	sent, err := c.app.Notices(c.ConnectionID(), r, email, key)
+	if err != nil {
+		return "", err
+	}
+	if sent {
+		return answerYes, nil
+	}
+	return answerNo, nil
+}
+
 // AccountState says whether the application still holds the account the driver noted when
 // it opened access for the recipient under the key, found by the application's own
 // identifier of it and not by the email: gone, or kept with the person's email address
@@ -1286,7 +1404,7 @@ func (c *Connector) AccountState(ctx context.Context, r *v0_1.Recipient, email, 
 	if !ok {
 		return "", errors.New("the driver holds no access opened for the recipient under the key")
 	}
-	return c.app.AccountState(k.accountID), nil
+	return c.app.AccountStateOf(k.accountID, email), nil
 }
 
 // The names of the reference connector's other ways in.
@@ -1678,7 +1796,7 @@ func (c *Connector) post(ctx context.Context, url string, req *retry.Request, ke
 	if err != nil {
 		return reply{err: err}
 	}
-	hr.Header.Set("Content-Type", "application/json")
+	hr.Header.Set("Content-Type", c.opts.Faults.contentType())
 	hr.Header.Set("webhook-id", h.ID)
 	hr.Header.Set("webhook-timestamp", h.Timestamp)
 	hr.Header.Set("webhook-signature", h.Signature)
@@ -1778,6 +1896,11 @@ func (c *Connector) exchangeSeen(rt *runtime, base, path, connection string, key
 			return nil, "", false
 		}
 		var verr error
+		// A status other than 200 is no answer, and one other than 429 and 503 is shown.
+		// After a 400 the request is sent again only at the backoff's cap, and an answer to
+		// a feed item not at all: the console offers the item again.
+		other := r.status != 0 && r.status != http.StatusOK && r.status != http.StatusTooManyRequests &&
+			r.status != http.StatusServiceUnavailable && !retry.Refused(r.status) && !retry.TooLarge(r.status)
 		refused := retry.Refused(r.status) || retry.TooLarge(r.status)
 		switch {
 		case refused && retry.Refused(r.status):
@@ -1788,48 +1911,47 @@ func (c *Connector) exchangeSeen(rt *runtime, base, path, connection string, key
 			}
 		case refused:
 			c.show("%s was refused with HTTP status 413, for a body of %d bytes", op, len(raw))
-		case !retry.NoAnswer(r.status, r.err):
-			if r.status == http.StatusOK {
-				if c.opts.Faults.AcceptsMoreThanEightEntries {
-					r.header.Set("webhook-signature", firstEntries(r.header.Get("webhook-signature")))
-				}
-				var decoded []byte
-				decoded, answerOp, verr = answers.VerifyAnswer(op, id, r.header, r.body)
-				if verr != nil && c.opts.Faults.SkipsSignatureCheck && errors.Is(verr, sign.ErrSignature) {
-					if d := r.body; d != nil {
-						decoded, answerOp, verr = d, op, nil
-						if got := opOf(d); got != "" {
-							answerOp = got
-						}
-					}
-				}
-				if verr != nil {
-					if d, o, ok := c.relaxedAnswer(answers, op, id, r, verr); ok {
-						decoded, answerOp, verr = d, o, nil
-					}
-				}
-				if verr == nil {
-					decoded = c.opts.Faults.read(decoded)
-					if outcomeOf(decoded) == decode.OutcomeKeyReplaced {
-						// The console took the key this message was signed by for one that
-						// pairing again replaced: the key is ended for the whole connection,
-						// the operator is shown it, and nothing more is sent under it until
-						// the connector is paired again.
-						c.show("%s was answered key_replaced: the connection was paired again with another key, and nothing more is sent under this one", op)
-						if !c.opts.Faults.KeepsAReplacedKey {
-							c.endKey(k)
-						}
-						if c.opts.Faults.SendsUnderAnEndedKeyAfterAWait {
-							continue
-						}
-						return nil, "", false
-					}
-					return decoded, answerOp, true
-				}
-			} else {
-				// Any other answer that is no message is a refusal that is not sent again.
-				c.show("%s was refused with HTTP status %d", op, r.status)
+		case other:
+			c.show("%s was answered with HTTP status %d", op, r.status)
+			if c.opts.Faults.TakesAnotherStatusAsFinal || (r.status == http.StatusBadRequest && op == decode.OpFeedAnswer) {
 				return nil, "", false
+			}
+		case !retry.NoAnswer(r.status, r.err):
+			if c.opts.Faults.AcceptsMoreThanEightEntries {
+				r.header.Set("webhook-signature", firstEntries(r.header.Get("webhook-signature")))
+			}
+			var decoded []byte
+			decoded, answerOp, verr = answers.VerifyAnswer(op, id, r.header, r.body)
+			if verr != nil && c.opts.Faults.SkipsSignatureCheck && errors.Is(verr, sign.ErrSignature) {
+				if d := r.body; d != nil {
+					decoded, answerOp, verr = d, op, nil
+					if got := opOf(d); got != "" {
+						answerOp = got
+					}
+				}
+			}
+			if verr != nil {
+				if d, o, ok := c.relaxedAnswer(answers, op, id, r, verr); ok {
+					decoded, answerOp, verr = d, o, nil
+				}
+			}
+			if verr == nil {
+				decoded = c.opts.Faults.read(decoded)
+				if outcomeOf(decoded) == decode.OutcomeKeyReplaced {
+					// The console took the key this message was signed by for one that
+					// pairing again replaced: the key is ended for the whole connection,
+					// the operator is shown it, and nothing more is sent under it until
+					// the connector is paired again.
+					c.show("%s was answered key_replaced: the connection was paired again with another key, and nothing more is sent under this one", op)
+					if !c.opts.Faults.KeepsAReplacedKey {
+						c.endKey(k)
+					}
+					if c.opts.Faults.SendsUnderAnEndedKeyAfterAWait {
+						continue
+					}
+					return nil, "", false
+				}
+				return decoded, answerOp, true
 			}
 		}
 		if !refused {
@@ -1849,6 +1971,9 @@ func (c *Connector) exchangeSeen(rt *runtime, base, path, connection string, key
 			wait = time.Second
 		case c.opts.Faults.IgnoresOwnBackoff && ra > 0:
 			wait = c.opts.Wait(1, ra)
+		}
+		if r.status == http.StatusBadRequest {
+			wait = retry.MaxWait
 		}
 		select {
 		case <-time.After(wait):
@@ -1943,6 +2068,28 @@ func outcomeOf(body []byte) string {
 // this connector speaks; any other refusal it shows and leaves, until its manifest
 // changes.
 func (c *Connector) announce(rt *runtime, base, connection string, keys func() sign.Keys) {
+	bad := make(chan struct{})
+	var once sync.Once
+	done := make(chan struct{})
+	rt.wg.Add(1)
+	go func() {
+		defer rt.wg.Done()
+		defer close(done)
+		c.sendAnnouncement(rt, base, connection, keys, func(status int) {
+			if status == http.StatusBadRequest {
+				once.Do(func() { close(bad) })
+			}
+		})
+	}()
+	// The other requests wait for the announcement, but not for one answered 400, which is
+	// sent again only after five minutes.
+	select {
+	case <-done:
+	case <-bad:
+	}
+}
+
+func (c *Connector) sendAnnouncement(rt *runtime, base, connection string, keys func() sign.Keys, seen func(status int)) {
 	key := c.keyNow
 	manifest := c.opts.Manifest
 	if c.opts.Faults.ChangesItsManifestOnRestart {
@@ -1957,10 +2104,10 @@ func (c *Connector) announce(rt *runtime, base, connection string, keys func() s
 	for round := 0; round < 3 && rt.ctx.Err() == nil; round++ {
 		// A console that has not yet pinned this connector's key refuses the first
 		// attempts; the request is sent again under its identifier.
-		body, _, ok := c.exchange(rt, base, v0_1.PathManifest, connection, key, keys, decode.OpAnnounce,
+		body, _, ok := c.exchangeSeen(rt, base, v0_1.PathManifest, connection, key, keys, decode.OpAnnounce,
 			&v0_1.Announce{
 				ProtocolVersion: v0_1.Version, ConnectionId: connection, Op: decode.OpAnnounce, Manifest: manifest,
-			}, "")
+			}, "", seen)
 		if !ok {
 			return
 		}
@@ -2011,7 +2158,10 @@ func (c *Connector) fullRead(rt *runtime, base, connection string, keys func() s
 			var seen func(int)
 			if cursor == "" && onRefused != nil {
 				seen = func(status int) {
-					if status == http.StatusServiceUnavailable {
+					// Every status that leaves the read waiting is met as a 503 is.
+					switch status {
+					case 0, http.StatusOK, http.StatusUnauthorized, http.StatusRequestEntityTooLarge, http.StatusTooManyRequests:
+					default:
 						onRefused()
 					}
 				}
@@ -2047,6 +2197,13 @@ func (c *Connector) fullRead(rt *runtime, base, connection string, keys func() s
 				case <-rt.ctx.Done():
 				}
 			}
+			if c.opts.ListsAPageBeforeItLinksIt {
+				c.listPage(rt.ctx, connection, page.Records)
+				select {
+				case <-time.After(500 * time.Millisecond):
+				case <-rt.ctx.Done():
+				}
+			}
 			for _, rec := range page.Records {
 				// A record the connector refuses applies nothing; the others do.
 				if _, err := loop.Apply(rt.ctx, rec); err != nil {
@@ -2072,6 +2229,30 @@ func (c *Connector) fullRead(rt *runtime, base, connection string, keys func() s
 	return feedPosition, false
 }
 
+// listPage begins, in the store, each record of a page whose recipient the store does not
+// hold.
+func (c *Connector) listPage(ctx context.Context, connection string, records []*v0_1.Record) {
+	c.mu.Lock()
+	store := c.storeLocked(connection)
+	c.mu.Unlock()
+	for _, rec := range records {
+		who := rec.GetRecipient()
+		k := applyloop.Key{Kind: who.GetKind(), ID: who.GetId()}
+		unlock, err := store.Lock(ctx, k)
+		if err != nil {
+			return
+		}
+		if st, err := store.Load(ctx, k); err == nil && st.Begun == 0 && !st.Forgotten {
+			st.Begun, st.OrganizationID = rec.GetGeneration(), who.GetOrganizationId()
+			for _, e := range rec.GetEntitlements() {
+				st.Keys = append(st.Keys, applyloop.KeyRef{Kind: e.GetKind(), Key: e.GetKey()})
+			}
+			_ = store.Save(ctx, k, st)
+		}
+		unlock()
+	}
+}
+
 // storeLocked returns the store of a connection, made when it has none. The caller holds
 // c.mu.
 func (c *Connector) storeLocked(connection string) *applyloop.MemoryStore {
@@ -2089,6 +2270,22 @@ func (c *Connector) storeLocked(connection string) *applyloop.MemoryStore {
 		c.st.stores[connection] = store
 	}
 	return store
+}
+
+// knows says of a key of a kind of holder whether the connector's manifest declares it; nil,
+// which a connector at fault has, knows every key.
+func (c *Connector) knows() func(kind, key string) bool {
+	if c.opts.Faults.TakesAnUnknownKey {
+		return nil
+	}
+	return func(kind, key string) bool {
+		for _, k := range c.opts.Manifest.GetKeys() {
+			if k.GetRecipient() == kind && k.GetKey() == key {
+				return true
+			}
+		}
+		return false
+	}
 }
 
 // loopFor returns the apply loop of one connection: its own store, which no other
@@ -2113,6 +2310,7 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 		f.EndsOnlyTheSessionsOfASwitchThatIsOff || f.KeepsTheLockOfASwitchThatIsOffInItsStore || f.KeepsACopyOfThePasswordInItsStore ||
 		f.ReplacesTheSecretOfASwitchThatGoesOff || f.KeepsTheFeedClientPasswordOfASwitchThatIsOff || f.LeavesOneNamedWayOpen ||
 		f.ClosesNothingTheSecondTimeASwitchGoesOff)
+	marked.known = c.knows()
 	app = marked
 	if c.opts.LocksByItsMarks {
 		app = byMarks{Application: app, a: c.app, connection: connection, oneIsEnough: f.ReadsOffWhileOneOfTwoWaysIsClosed}
@@ -2187,7 +2385,11 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 		app = linkingByNothing{Application: app, a: c.app, connection: connection}
 	}
 	if c.opts.Faults.AppliesHalfARecord {
-		app = lenient{app}
+		l := lenient{Application: app}
+		if c.opts.Faults.ReadsAsOffWhatItCouldNotTurnOff {
+			l.asOff = map[string]bool{}
+		}
+		app = l
 	}
 	if (c.opts.KeepsTheLinkOnlyInItsStore || (c.opts.KeepsItsNotesOnlyInItsStore && m.GetOnForget().GetValue() == decode.OnForgetUnlink) || c.opts.Faults.KeepsTheLockOfASwitchThatIsOffInItsStore) && lost {
 		app = identityOnly{Application: app, since: since, connection: connection, byNote: c.app}
@@ -2226,11 +2428,23 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 		app = &remembering{Application: app, carried: carried, connection: connection,
 			skips: f.AnswersARepeatFromItsStore, reads: f.ReadsSwitchesFromItsStore}
 	}
+	var kept applyloop.Store = store
+	if f.ForgetsARecipientWithNoAccount || f.BeginsNothingForARecipientWithNoAccount {
+		u := unlinkedAsNothing{Application: app, Store: kept, drop: f.ForgetsARecipientWithNoAccount, mu: &sync.Mutex{}, none: map[applyloop.Key]bool{}}
+		app, kept = u, u
+	}
+	if f.CutsIdentifiers {
+		kept = cutIdentifiers{kept}
+	}
+	if f.KeepsWhatWasAppliedAfterAFailedRepeat {
+		kept = keepingWhatWasApplied{kept}
+	}
 	return applyloop.New(applyloop.Config{
-		Store:    store,
+		Store:    kept,
 		App:      app,
 		Declared: func() decode.Declared { return decode.DeclaredSteps(m) },
 		MaxPage:  int(m.MaxReadBackPage),
+		Known:    c.knows(),
 	})
 }
 
@@ -2288,6 +2502,35 @@ func (c *Connector) serve() error {
 	return nil
 }
 
+// withOldKeys adds, for a connector at fault, the console keys of earlier pairings to the
+// pinned ones.
+func (c *Connector) withOldKeys(pinned func() sign.Keys) func() sign.Keys {
+	if !c.opts.Faults.KeepsTheConsolesOldKey {
+		return pinned
+	}
+	return func() sign.Keys {
+		keys := pinned()
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return append(keys, c.oldConsoleKeys...)
+	}
+}
+
+func (c *Connector) gateWithOldKeys(v *pairing.Verifier) func(sign.Message, time.Time) (pairing.Gate, error) {
+	if !c.opts.Faults.KeepsTheConsolesOldKey {
+		return v.Classify
+	}
+	return func(m sign.Message, now time.Time) (pairing.Gate, error) {
+		c.mu.Lock()
+		old := append(sign.Keys(nil), c.oldConsoleKeys...)
+		c.mu.Unlock()
+		if old.Verify(m, now) == nil {
+			return pairing.GateAccept, nil
+		}
+		return v.Classify(m, now)
+	}
+}
+
 // pushHandler answers the console's calls with the checks of the envelope package
 // and the apply loop.
 func (c *Connector) pushHandler(w http.ResponseWriter, r *http.Request) {
@@ -2323,13 +2566,16 @@ func (c *Connector) pushHandler(w http.ResponseWriter, r *http.Request) {
 	mux := http.NewServeMux()
 	envelope.Mount(mux, envelope.Config{
 		ConnectionID: v.Pairing().ConnectionID,
-		Keys:         c.trustedKeys(v.PinnedKeys),
-		Gate:         v.Classify,
+		Keys:         c.trustedKeys(c.withOldKeys(v.PinnedKeys)),
+		Gate:         c.gateWithOldKeys(v),
 		SigningKeys:  func() []ed25519.PrivateKey { return []ed25519.PrivateKey{key} },
 		// The connection's key was ended: it signs no answer, so a call whose signature
 		// verifies reaches no handler and is met as a connector that cannot answer is.
 		KeyEnded: func() bool { return !forPair && c.keyEnded(key) },
 	}, pushService{c: c, rt: rt, code: v, codeKey: codeKey})
+	if c.opts.Faults.SaysAnotherContentType {
+		w = retyped{w}
+	}
 	c.faultyRequests(mux, v.Pairing().ConnectionID, v.PinnedKeys).ServeHTTP(w, r)
 }
 
@@ -2360,7 +2606,13 @@ func (s pushService) Pair(_ context.Context, req *connect.Request[v0_1.Pair]) (*
 	if s.c.opts.Faults.EndsAProvedCodeAfterFiveFailures && s.c.provedCodeEnded(v) {
 		return connect.NewResponse(&v0_1.PairResult{Outcome: string(pairing.OutcomeNoCode)}), nil
 	}
+	had := v.PinnedKeys()
 	r := v.Handle(time.Now(), m.ConnectionId, m.CallerKey, m.Proof, m.ConsoleBase)
+	if r.Pin != nil && s.c.opts.Faults.KeepsTheConsolesOldKey {
+		s.c.mu.Lock()
+		s.c.oldConsoleKeys = append(s.c.oldConsoleKeys, had...)
+		s.c.mu.Unlock()
+	}
 	if s.c.opts.Faults.EndsAProvedCodeAfterFiveFailures && r.Outcome == pairing.OutcomeProofFailed && v.Why(time.Now()) == pairing.EndProved {
 		s.c.noteProvedFailure(v)
 	}
@@ -2405,7 +2657,17 @@ func (s pushService) Pair(_ context.Context, req *connect.Request[v0_1.Pair]) (*
 // the code.
 func (c *Connector) afterPush(rt *runtime, base, connection string) {
 	keys := func() sign.Keys { return c.verifier(rt).PinnedKeys() }
-	c.announce(rt, base, connection, keys)
+	switch {
+	case c.opts.AnnouncesOnlyAfterARestart:
+	case c.opts.AnnouncesBesideItsRead:
+		rt.wg.Add(1)
+		go func() {
+			defer rt.wg.Done()
+			c.sendAnnouncement(rt, base, connection, keys, func(int) {})
+		}()
+	default:
+		c.announce(rt, base, connection, keys)
+	}
 	c.readEveryRecord(rt, base, connection, keys)
 }
 
@@ -2461,7 +2723,7 @@ func (s pushService) apply(ctx context.Context, req *connect.Request[v0_1.Apply]
 }
 
 func (s pushService) ReadBack(ctx context.Context, req *connect.Request[v0_1.ReadBack]) (*connect.Response[v0_1.ReadBackResult], error) {
-	if f := s.c.opts.Faults; !f.ListsForgottenInReadBack && !f.LeavesOutZeroCounts && !f.ReadsAppliedAsBegun {
+	if f := s.c.opts.Faults; !f.ListsForgottenInReadBack && !f.LeavesOutZeroCounts && !f.ReadsAppliedAsBegun && !f.LeavesSwitchedOffOutOfTheReadBack {
 		return s.loop().Service().ReadBack(ctx, req)
 	}
 	connection := s.c.verifier(s.rt).Pairing().ConnectionID
@@ -2479,6 +2741,13 @@ func (s pushService) ReadBack(ctx context.Context, req *connect.Request[v0_1.Rea
 }
 
 func (s pushService) Forget(ctx context.Context, req *connect.Request[v0_1.Forget]) (*connect.Response[v0_1.ForgetResult], error) {
+	if s.c.opts.FailsWithStatus500 {
+		res, err := s.loop().Service().Forget(ctx, req)
+		if err != nil {
+			err = connect.NewError(connect.CodeInternal, errors.New("the forget failed"))
+		}
+		return res, err
+	}
 	if !s.c.opts.Faults.touchesForget() {
 		return s.loop().Service().Forget(ctx, req)
 	}

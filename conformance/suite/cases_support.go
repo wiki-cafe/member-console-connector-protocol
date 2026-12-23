@@ -240,12 +240,13 @@ func (t *T) recipient(kind string) *v0_1.Recipient {
 	if t.probe != nil {
 		return t.probe.recipient(kind)
 	}
-	n := t.Console.NextSeq()
+	// A console makes its identifiers at random and numbers no recipient in turn.
+	id := t.Console.Tag() + "-" + t.Console.Token()
 	switch kind {
 	case decode.RecipientWorkspace:
-		return &v0_1.Recipient{Kind: kind, Id: fmt.Sprintf("ws-%s-%d", t.Console.Tag(), n), OrganizationId: "org-" + t.Console.Tag()}
+		return &v0_1.Recipient{Kind: kind, Id: "ws-" + id, OrganizationId: "org-" + t.Console.Tag()}
 	}
-	return &v0_1.Recipient{Kind: kind, Id: fmt.Sprintf("pr-%s-%d", t.Console.Tag(), n)}
+	return &v0_1.Recipient{Kind: kind, Id: "pr-" + id}
 }
 
 // accountBeforeFirstRecord asks the driver, where the manifest declares `on_forget` `unlink`,
@@ -347,6 +348,16 @@ func offEntry(e *v0_1.Entry) *v0_1.Entry {
 
 // giveAccount asks the driver to give the person of a record an account, and returns its answer.
 func (t *T) giveAccount(rec *v0_1.Record) (string, error) {
+	got, err := t.giveAccountOrNone(rec)
+	if err == nil && got == AccountNone {
+		return "", fmt.Errorf("the case could not be run: the driver answered none to give-account for the person %s, and the case has no other way to an account for them", rec.Recipient.GetId())
+	}
+	return got, err
+}
+
+// giveAccountOrNone is giveAccount for a case that runs without the account too, where the
+// connector makes accounts and offers no way to give one.
+func (t *T) giveAccountOrNone(rec *v0_1.Record) (string, error) {
 	m := t.Console.Manifest()
 	giver, ok := t.Driver.(AccountGiver)
 	if !ok || m == nil {
