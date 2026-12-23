@@ -39,7 +39,8 @@ const formatVersion = 1
 
 // Refusal is the latest refused announcement of a connection: the console refused the
 // manifest whose bytes hash to ManifestHash, for Problem at Field. The sidecar
-// announces again only when the manifest file's hash differs, a restart included.
+// announces the file again only when its hash differs, but for the first announcement
+// after a restart.
 type Refusal struct {
 	ManifestHash string `json:"manifest_hash"`
 	Problem      string `json:"problem"`

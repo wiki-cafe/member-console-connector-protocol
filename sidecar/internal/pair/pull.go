@@ -90,13 +90,11 @@ func (p *Pull) Run(ctx context.Context, code pairing.PullCode) error {
 		p.Client.NoteFailure(r)
 		var reading pairing.Reading
 		switch {
-		case retry.Refused(r.Status) || retry.TooLarge(r.Status):
-			// A refusal's status counts whether or not its body could be read.
+		case r.Status != 0 && r.Status != http.StatusOK:
+			// A status counts whether or not the answer's body could be read.
 			reading = puller.ReceiveStatus(r.Status, r.Err)
 		case retry.NoAnswer(r.Status, r.Err):
 			reading = pairing.Reading{Retry: true}
-		case r.Status != http.StatusOK:
-			reading = puller.ReceiveStatus(r.Status, nil)
 		default:
 			reading = p.read(puller, r)
 		}
@@ -117,6 +115,8 @@ func (p *Pull) Run(ctx context.Context, code pairing.PullCode) error {
 			case reading.TooLarge:
 				p.Show("the pairing call was refused with HTTP status 413, for a body of %d bytes; it is sent again in five minutes", len(body))
 				retryAfter = retry.MaxWait
+			case reading.Show:
+				p.Show("the pairing call was answered with HTTP status %d; it is sent again", r.Status)
 			}
 			if !console.Sleep(ctx, p.Client.WaitFor(attempt, retryAfter)) {
 				return ctx.Err()

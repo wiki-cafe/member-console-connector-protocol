@@ -43,8 +43,8 @@ var ErrKeyReplaced = errors.New("the console answered key_replaced: the connecti
 // ErrTooLarge is the refusal to send a body longer than 1 MiB: it is never sent.
 var ErrTooLarge = errors.New("the message is larger than 1 MiB and is not sent")
 
-// RefusedError is an answer that is no message of the protocol and no refusal the
-// request is sent again after, such as HTTP status 400. It is not sent again.
+// RefusedError is HTTP status 400 for an answer to a feed item, which is not sent
+// again: the console offers the item again.
 type RefusedError struct{ Status int }
 
 func (e *RefusedError) Error() string {
@@ -273,18 +273,22 @@ type Peer struct {
 // attempt's identifier and is signed afresh, and the request's state is kept between
 // them (spec/transports.md, "A refused request, and what a sender does"):
 //
-//   - a request that gets no answer (429, 503, no reply, or an answer that fails a check
-//     every answer passes) is sent again after the backoff, until ctx ends;
+//   - a request that gets no answer (no reply, an answer that fails a check every answer
+//     passes, or any status but 200 and those below, such as 429, 502 or 503) is sent
+//     again after the backoff, until ctx ends, and a status other than 429 and 503 is
+//     shown;
+//   - one answered 400 is shown and sent again at the backoff's cap of five minutes,
+//     but for an answer to a feed item, which is then not sent again (*RefusedError);
 //   - one refused with 401 is shown, with the console's `message`, and sent again the
 //     same way, since a refusal never ends a key;
 //   - one refused with 413 is shown with the body's size and sent again at the backoff's
 //     cap of five minutes, since only something in front of the console refuses a body
 //     within the bound.
 //
-// A refusal's status counts whether or not its body could be read. A body longer than
-// 1 MiB is never sent (ErrTooLarge). Any other answer that is no message is a
-// *RefusedError, and `key_replaced` is ErrKeyReplaced, which ends the key: no request is
-// sent under it again. id is the identifier of the request, made when empty.
+// A status counts whether or not the answer's body could be read. A body longer than
+// 1 MiB is never sent (ErrTooLarge), and `key_replaced` is ErrKeyReplaced, which ends
+// the key: no request is sent under it again. id is the identifier of the request, made
+// when empty.
 func (c *Client) Exchange(ctx context.Context, p Peer, path, op string, msg proto.Message, id string) (body []byte, answerOp string, err error) {
 	return c.ExchangeSeen(ctx, p, path, op, msg, id, nil)
 }
@@ -303,7 +307,7 @@ func (c *Client) ExchangeSeen(ctx context.Context, p Peer, path, op string, msg 
 	if id == "" {
 		id = NewMessageID("msg_")
 	}
-	req := &retry.Request{ConnectionID: p.ConnectionID, WebhookID: id, Body: raw}
+	req := &retry.Request{ConnectionID: p.ConnectionID, WebhookID: id, Body: raw, EndsOn400: op == decode.OpFeedAnswer}
 	answers := envelope.Answers{ConnectionID: p.ConnectionID, Keys: p.Keys, Now: c.now}
 	for attempt := 1; ; attempt++ {
 		if c.KeyEnded(p.Key) || (p.Ended != nil && p.Ended()) {
@@ -324,10 +328,16 @@ func (c *Client) ExchangeSeen(ctx context.Context, p Peer, path, op string, msg 
 		case retry.TooLarge(r.Status):
 			c.show("%s was refused with HTTP status 413, for a body of %d bytes; it is sent again in five minutes", op, len(raw))
 			retryAfter = retry.MaxWait
-		case !retry.NoAnswer(r.Status, r.Err):
-			if r.Status != http.StatusOK {
+		case r.Status == http.StatusBadRequest:
+			if req.EndsOn400 {
 				return nil, "", &RefusedError{Status: r.Status}
 			}
+			c.show("%s was answered with HTTP status 400: %s; it is sent again in five minutes", op, refusalMessage(r.Body))
+			retryAfter = retry.MaxWait
+		case r.Status == http.StatusTooManyRequests || r.Status == http.StatusServiceUnavailable:
+		case r.Status != 0 && r.Status != http.StatusOK:
+			c.show("%s was answered with HTTP status %d; it is sent again", op, r.Status)
+		case !retry.NoAnswer(r.Status, r.Err):
 			decoded, got, verr := answers.VerifyAnswer(op, id, r.Header, r.Body)
 			if verr == nil {
 				if outcomeOf(decoded) == decode.OutcomeKeyReplaced {

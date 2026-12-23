@@ -177,11 +177,12 @@ func TestARefusedFileThatReturnsBeforeTheConsoleAnsweredOtherContentIsNotAnnounc
 	eventually(t, "the restart's announcement", func() bool { return len(r.console.Announces()) == 2 })
 	time.Sleep(50 * time.Millisecond)
 
-	// Other content is answered with HTTP status 400, which keeps the store's refusal.
-	r.console.AnnouncementStatus, r.console.RefuseAnnouncementsFirst = http.StatusBadRequest, 1
+	// Other content is answered with HTTP status 400 and waits to be sent again, which
+	// keeps the store's refusal.
+	r.console.RefuseAnnouncements(1, http.StatusBadRequest)
 	r.writeManifest(manifestBody("0.1", "other"))
 	eventually(t, "the announcement of other content shown as not answered", func() bool {
-		return strings.Contains(r.shown.all(), "was not announced")
+		return strings.Contains(r.shown.all(), "answered with HTTP status 400")
 	})
 
 	// The file returns to the refused bytes: the store's refusal holds the announcement back.
@@ -229,7 +230,7 @@ func TestAnAnnouncementThatGetsA429IsSentAgainUnderItsIdentifier(t *testing.T) {
 	r.pairPush(sc)
 	eventually(t, "the first announcement", func() bool { return len(r.console.Announces()) == 1 })
 	sc.Close()
-	r.console.RefuseFirst = 2
+	r.console.Refuse(2, 0)
 	r.start(r.args(flags.Push)...)
 	eventually(t, "the announcement after two 429s", func() bool { return len(r.console.Announces()) == 2 })
 }

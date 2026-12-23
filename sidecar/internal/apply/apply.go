@@ -22,6 +22,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"slices"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -54,6 +55,27 @@ type Config struct {
 	// A step it declares is read as it declares it, and the file's steps are read
 	// beside them.
 	Approved func() decode.Declared
+}
+
+// known says whether the manifest the connector's code is written for declares a key of a
+// kind of holder. The code answers a record that lists another key `failed`, and a key it
+// does not know is not counted as declared, so that the sidecar does not go on posting it
+// as off with every later record of the kind.
+func (cfg Config) known(kind, key string) bool {
+	keys := map[string]bool{}
+	for _, k := range cfg.Manifest().GetKeys() {
+		keys[k.GetKey()] = true
+		if k.GetRecipient() == kind && k.GetKey() == key {
+			return true
+		}
+	}
+	// While the file is not known to be the approved manifest, a record may list a key the
+	// file dropped, and that key is declared.
+	if cfg.Approved == nil {
+		return false
+	}
+	approved := cfg.Approved()
+	return len(approved) != len(keys) || slices.ContainsFunc(slices.Collect(maps.Keys(approved)), func(k string) bool { return !keys[k] })
 }
 
 // declared is the steps a record may name: the file's, with the approved manifest's
@@ -91,6 +113,7 @@ func New(cfg Config) *Applier {
 		Store:    cfg.Ledger,
 		App:      &application{cfg: cfg},
 		Declared: cfg.declared,
+		Known:    cfg.known,
 		MaxPage:  int(m.GetMaxReadBackPage()),
 	})
 	return a

@@ -16,6 +16,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -52,10 +53,15 @@ type Announcer struct {
 	announce int
 	ready    chan struct{}
 	readyOne sync.Once
+	// interrupt ends the announcement being sent again after a 400, so that a changed
+	// file is announced instead of the one the console would not read.
+	interrupt context.CancelFunc
 }
 
-// Ready is closed once the first announcement was answered, refused for good or left
-// unsent because the store holds a refusal of the file.
+// Ready is closed once the first announcement was answered, refused for good, left
+// unsent because the store holds a refusal of the file, or answered with HTTP status
+// 400: it is then sent again only after five minutes, and the other requests go on
+// meanwhile.
 func (a *Announcer) Ready() <-chan struct{} { return a.readyChan() }
 
 func (a *Announcer) readyChan() chan struct{} {
@@ -87,6 +93,9 @@ func (a *Announcer) Changed() {
 		a.changed = make(chan struct{}, 1)
 	}
 	ch := a.changed
+	if a.interrupt != nil {
+		a.interrupt()
+	}
 	a.mu.Unlock()
 	select {
 	case ch <- struct{}{}:
@@ -155,15 +164,33 @@ func (a *Announcer) announceOnce(ctx context.Context, last, ignoreRefusal bool) 
 		a.Show("the manifest cannot be announced: %v", err)
 		return false
 	}
-	body, _, err := a.Client.Exchange(ctx, peer, v0_1.PathManifest, decode.OpAnnounce, &v0_1.Announce{
+	sending, stop := context.WithCancel(ctx)
+	defer stop()
+	seen := func(status int) {
+		if status != http.StatusBadRequest {
+			return
+		}
+		a.markReady()
+		a.mu.Lock()
+		a.interrupt = stop
+		// A file that changed while the request was out is announced at once.
+		if a.Source.Current().Hash != snap.Hash {
+			stop()
+		}
+		a.mu.Unlock()
+	}
+	body, _, err := a.Client.ExchangeSeen(sending, peer, v0_1.PathManifest, decode.OpAnnounce, &v0_1.Announce{
 		ProtocolVersion: v0_1.Version, ConnectionId: peer.ConnectionID, Op: decode.OpAnnounce, Manifest: snap.Manifest,
-	}, "")
+	}, "", seen)
+	a.mu.Lock()
+	a.interrupt = nil
+	a.mu.Unlock()
 	switch {
 	case errors.Is(err, console.ErrKeyReplaced):
 		a.Log.Event(peer.ConnectionID, "announce", "key_replaced", 0)
 		a.Show("the announcement was answered key_replaced: the key it was signed by was replaced, and it is not sent again")
 		return false
-	case ctx.Err() != nil:
+	case sending.Err() != nil:
 		return false
 	case err != nil:
 		a.Show("the manifest was not announced: %v", err)
