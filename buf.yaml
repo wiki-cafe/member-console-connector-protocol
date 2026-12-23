@@ -22,7 +22,7 @@ lint:
 # Run by CI against the last published tag once a version folder v1 or later
 # exists (`go run ./cmd/membcons-check breaking`). FIELD_SAME_CARDINALITY is added
 # to WIRE_JSON because a field that gains or loses `optional` changes what an
-# absent value means (design.md, ruling 62; spec/json-spelling.md).
+# absent value means (spec/json-spelling.md, "Presence").
 breaking:
   use:
     - WIRE_JSON

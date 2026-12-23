@@ -102,7 +102,8 @@ func Manifest(raw []byte) (*v0_1.Manifest, error) {
 // lowerCamelCase name is `unknown_field` at the object that holds it, a member given
 // twice is `duplicate` naming the repeat (or `unknown_field` at the object that holds
 // it, when the name is one the version does not define), and a number of the wrong form or JSON type
-// is `invalid_value` (design.md, rulings 82 and 83).
+// is `invalid_value` (spec/json-spelling.md, "A receiver refuses any other
+// spelling").
 func manifestFault(f *spellingFault) *ManifestError {
 	switch f.kind {
 	case spellingCamelCase:

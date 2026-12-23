@@ -235,7 +235,7 @@ func buildMessages(pd *pairingData) (*messagesFile, error) {
 	refuse("generation 0", "a generation of 0 is invalid", "Apply", apply(rec(pr, `"0"`, sw(`,"granted":true`))))
 	refuse("generation below 0", "", "Apply", apply(rec(pr, `"-1"`, sw(`,"granted":true`))))
 	refuse("generation null", "", "Apply", apply(rec(pr, `null`, sw(`,"granted":true`))))
-	// The spellings design.md, ruling 83 refuses: each is a message a receiver
+	// The spellings spec/json-spelling.md has a receiver refuse: each is a message a receiver
 	// would read under Protobuf's own JSON mapping, and none is read here.
 	genRec := func(generation string) string {
 		return apply(`{"recipient":` + pr + `,"generation":` + generation + `,"content_hash":"` + hashA + `","entitlements":[` + sw(`,"granted":true`) + `]}`)

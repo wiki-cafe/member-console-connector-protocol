@@ -56,8 +56,7 @@ var Messages = map[string]func() proto.Message{
 // Decode reads a body the way every receiver of this version does: it refuses a
 // spelling other than the one the specification writes (a 64-bit integer that is
 // not a string of the pinned form, a 32-bit integer that is not a number of that
-// form, a name other than the snake_case one, a name given twice; design.md,
-// ruling 83), discards a field it does not know, and refuses a JSON value of the
+// form, a name other than the snake_case one, a name given twice), discards a field it does not know, and refuses a JSON value of the
 // wrong type, such as a number where a closed-list string stands
 // (spec/json-spelling.md).
 func Decode(message string, body []byte) (proto.Message, *Refusal) {

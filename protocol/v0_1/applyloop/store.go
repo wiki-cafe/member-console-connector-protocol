@@ -60,7 +60,7 @@ type State struct {
 
 // Store is where the loop keeps its state, and it is what makes one recipient's
 // records carried out one at a time across every process that shares it
-// (design.md, ruling 60). A store that several processes share locks across them,
+// (spec/obligations.md, "One connector per connection"). A store that several processes share locks across them,
 // for instance with a conditional write or a row lock; MemoryStore locks one
 // process.
 type Store interface {

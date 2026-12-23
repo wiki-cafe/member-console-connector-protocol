@@ -18,7 +18,7 @@ import (
 	v0_1 "membcons.dev/connector/protocol/v0_1"
 )
 
-// The spelling a receiver accepts (spec/json-spelling.md, design.md, ruling 83): a
+// The spelling a receiver accepts (spec/json-spelling.md): a
 // 64-bit integer is a JSON string of decimal digits, a 32-bit integer is a JSON
 // number of the same form, a member travels under its snake_case name, and a name
 // appears once in an object. Protobuf's JSON mapping accepts the alternatives, so
@@ -94,7 +94,7 @@ func durationSpelled(lit string) bool {
 	return n < maxDurationSeconds || zeroFraction
 }
 
-// CheckSpelling refuses the first spelling in body that design.md, ruling 83, has a
+// CheckSpelling refuses the first spelling in body that spec/json-spelling.md has a
 // receiver refuse: a 64-bit integer that is not a string of the pinned form within
 // its range, a 32-bit integer that is not a number of that form within its range, a
 // member under its lowerCamelCase name, and a name given twice in one object, at any
@@ -234,7 +234,7 @@ var (
 
 // holdsManifest says whether a message is one the console receives with a manifest
 // in it, which it reads strictly itself: an `announce`, a pull `pair`, and the
-// `pair_result` a push connector answers with (design.md, ruling 82).
+// `pair_result` a push connector answers with (spec/manifest.md).
 func holdsManifest(md protoreflect.MessageDescriptor) bool {
 	if md == nil {
 		return false

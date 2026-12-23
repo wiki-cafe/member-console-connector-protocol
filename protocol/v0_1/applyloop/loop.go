@@ -2,10 +2,11 @@
 
 // Package applyloop carries out the records of protocol 0.1 for a connector, and
 // answers them. It exists once per protocol version, under the version's package,
-// and takes the version constant it needs from that package (design.md, ruling 44).
+// and takes the version constant it needs from that package (spec/versions.md).
 //
 // The loop carries out one recipient's records one at a time, across every process
-// that shares the Store it is given (ruling 60). It carries out every entry that can
+// that shares the Store it is given (spec/obligations.md, "One connector per
+// connection"). It carries out every entry that can
 // be and undoes none, keeps the highest generation begun and the highest carried out
 // whole per recipient, answers `stale` for anything below the first, `conflict` for
 // the second under another hash, and `failed` for a record not carried out whole. A
@@ -13,7 +14,8 @@
 // keeps the identifiers a forget removed, so a later record naming one is answered
 // `forgotten` with nothing passed to the connector's code. A record for a recipient
 // the specification reserves for tests is read like any other and carried out in
-// the store instead of the application (ruling 56).
+// the store instead of the application (spec/obligations.md, "A reserved test
+// recipient").
 //
 // A key an earlier record listed for a recipient and a later record omits is not
 // held (spec/obligations.md): the loop carries it out as a switch off or a limit of 0
@@ -28,7 +30,7 @@
 //
 // Every answer and every read-back item names the highest generation begun as
 // `begun_generation`, never below `applied_generation`, which keeps naming the
-// highest carried out whole (ruling 84). A `stale` answer's `begun_generation` is
+// highest carried out whole. A `stale` answer's `begun_generation` is
 // above the pushed generation, since `stale` is decided from the highest begun.
 package applyloop
 

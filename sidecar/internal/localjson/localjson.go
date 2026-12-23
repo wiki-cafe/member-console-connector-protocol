@@ -3,7 +3,8 @@
 // Package localjson is the JSON the sidecar speaks with its connector's own code. It is
 // the wire's spelling: snake_case names, every 64-bit number a JSON string, and a
 // member that is not populated left out, so that a count the application does not know
-// is absent and never 0 (design.md, ruling 46). One writer and one reader serve both
+// is absent and never 0 (spec/obligations.md, "The counts every answer and read-back
+// carries"). One writer and one reader serve both
 // the local interface and the wire, so the same vectors serve both.
 package localjson
 

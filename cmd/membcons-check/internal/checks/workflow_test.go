@@ -59,7 +59,7 @@ func TestStepProblemsFindsAStepThatCannotFail(t *testing.T) {
 	}
 }
 
-// The workflows ci.yaml and sidecar.yaml run the commands of task 3.6 and fail
+// The workflows ci.yaml and sidecar.yaml run the repository's checks and fail
 // the build on each: every step is a plain command, none is allowed to fail, and
 // none is conditional. The sidecar's tests are a workflow of their own only to
 // stay inside the forge's time limit, so that workflow runs on the same events.

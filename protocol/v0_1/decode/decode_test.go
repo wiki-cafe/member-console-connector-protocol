@@ -367,9 +367,9 @@ func TestTheConstantsHoldEveryClosedListOfTheDefinitions(t *testing.T) {
 	}
 }
 
-// Scenario "A receiver refuses any other spelling": the raw body is checked before
+// A receiver refuses any other spelling (spec/json-spelling.md): the raw body is checked before
 // protojson, which accepts each of these, at every depth.
-func TestEverySpellingRulingEightyThreeRefusesIsRefusedAtEveryDepth(t *testing.T) {
+func TestEverySpellingTheSpecificationRefusesIsRefusedAtEveryDepth(t *testing.T) {
 	rec := func(member string) string {
 		return `{"record": {"recipient": {"kind": "person", "id": "p"}, "generation": "1", "entitlements": [{"kind": "limit", "key": "k", ` + member + `}]}}`
 	}
@@ -422,8 +422,7 @@ func TestTheSpellingItWritesIsRead(t *testing.T) {
 	}
 }
 
-// The refusal's text is the receiver's own and never holds a value of the body
-// (design.md, ruling 32).
+// The refusal's text is the receiver's own and never holds a value of the body.
 func TestARefusalOfASpellingNeverEchoesTheValue(t *testing.T) {
 	const marker = "marker-value-7f3a"
 	for _, body := range []string{

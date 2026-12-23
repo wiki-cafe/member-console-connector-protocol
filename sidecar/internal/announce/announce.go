@@ -214,7 +214,8 @@ func (a *Announcer) announceOnce(ctx context.Context, last, ignoreRefusal bool) 
 	}
 	// A refusal of a known class and of one this version does not know are treated
 	// alike: shown, kept with the file's hash, and not announced again within the run
-	// until the file changes (design.md, ruling 82); a restart announces it once.
+	// until the file changes (spec/manifest.md, "What a console refuses"); a restart
+	// announces it once.
 	a.Show("the console refused the manifest: %s", describe(res.Problem, res.Field))
 	refusal := decode.ReadManifestRefusal(res.Problem, res.Field, res.Versions)
 	if refusal.Action == decode.AnnounceInLowerVersion && !last && slices.Contains(res.Versions, snap.Manifest.GetProtocolVersion()) {

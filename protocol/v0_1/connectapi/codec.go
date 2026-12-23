@@ -18,7 +18,7 @@ import (
 // the lowerCamelCase names by default (protojson.MarshalOptions{} in connect-go
 // v1.21.1), and this protocol writes snake_case, so every name on the wire
 // comes from here and from no runtime default. It refuses every spelling
-// design.md, ruling 83, refuses and reads the snake_case name only
+// spec/json-spelling.md has a receiver refuse and reads the snake_case name only
 // (decode.Unmarshal), and discards a field it does not know: only the console's reading of a
 // manifest is strict, and it is done from the raw body.
 //

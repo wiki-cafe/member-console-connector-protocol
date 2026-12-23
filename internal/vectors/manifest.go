@@ -19,7 +19,7 @@ import (
 	"membcons.dev/connector/protocol/v0_1/decode"
 )
 
-// The classes of a refusal (design.md, ruling 82, part 3).
+// The classes of a refusal (spec/manifest.md, "The problem classes").
 const (
 	UnsupportedVersion = "unsupported_version"
 	UnknownField       = "unknown_field"

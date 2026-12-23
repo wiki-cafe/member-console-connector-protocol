@@ -57,7 +57,7 @@ func hasFiles(root fs.FS, dir, suffix string) bool {
 // CheckVersionPackageKept is the check `version-package-kept`: every version the
 // register lists keeps its directory under proto/, a definition in it that
 // declares the package membcons.connector.<version>, and its committed Go code. A
-// package is never deleted or renamed (design.md, ruling 44), and buf has no rule
+// package is never deleted or renamed (spec/versions.md), and buf has no rule
 // for it. A version on disk that the register does not list yet is not a failure;
 // the register's -update adds it and never removes one.
 //

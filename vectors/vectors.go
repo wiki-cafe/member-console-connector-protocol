@@ -2,7 +2,7 @@
 
 // Package vectors holds the test vectors of protocol 0.1 as the files committed
 // under 0.1/, for a module outside this one that may not import a package under
-// internal/ (design.md, ruling 61). `membcons-vectors -check` keeps each file what
+// internal/. `membcons-vectors -check` keeps each file what
 // the generator computes.
 package vectors
 

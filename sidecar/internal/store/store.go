@@ -12,7 +12,8 @@
 // reached only through Recipients(id), which touches no other connection's section.
 //
 // Open takes an exclusive lock on a file beside the store, held until Close, so that a
-// second sidecar on the same store refuses to start (design.md, ruling 60). The lock is
+// second sidecar on the same store refuses to start (spec/obligations.md, "One
+// connector per connection"). The lock is
 // on a file of its own because the store file is replaced by a rename at every save.
 package store
 

@@ -15,8 +15,7 @@ import (
 
 // Dependencies is the name of the check that the helpers, the conformance suite and
 // the sidecar hold no Temporal SDK, and that the conformance suite and the sidecar
-// import nothing under the root module's internal/ (design.md, rulings 44 and 61;
-// tasks 2.1 and 5.7). The
+// import nothing under the root module's internal/. The
 // protocol is the same whether the console runs its workflows on Temporal or not,
 // and every connector imports the root module, so a Temporal package among its
 // dependencies would be a dependency forced on every connector's build.
@@ -93,7 +92,7 @@ func GoListDeps(dir string, env ...string) ([]string, error) {
 
 // CheckInternalImports returns a finding for each import path among imports, the
 // packages a nested module's own packages import, that lies under the root module's
-// internal/ (design.md, ruling 61; task 2.1): a nested module is versioned apart
+// internal/: a nested module is versioned apart
 // from the root module, and minimal version selection can pair it with a newer or
 // older root module than the one whose internal packages it was written against.
 func CheckInternalImports(module, rootModule string, imports []string) []Finding {

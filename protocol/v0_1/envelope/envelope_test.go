@@ -638,7 +638,7 @@ func TestAMalformedPairIsRefusedWithNoBodyAndReachesNoHandler(t *testing.T) {
 		"a padded proof":                pairBodyOf(connection, good, base64.StdEncoding.EncodeToString(make([]byte, 32))),
 		"a proof that is no string":     strings.Replace(pairBodyOf(connection, good, proof32), `"`+proof32+`"`, `7`, 1),
 		"a missing proof":               strings.Replace(pairBodyOf(connection, good, proof32), `"proof":"`+proof32+`",`, ``, 1),
-		// Only the snake_case names are read (design.md, ruling 83), so a pair that
+		// Only the snake_case names are read (spec/json-spelling.md), so a pair that
 		// writes its identifier and key in lowerCamelCase carries neither.
 		"lowerCamelCase names": strings.NewReplacer(`"connection_id"`, `"connectionId"`, `"caller_key"`, `"callerKey"`).
 			Replace(pairBodyOf(connection, good, proof32)),

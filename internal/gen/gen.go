@@ -303,7 +303,7 @@ func scalarSchema(f *protogen.Field) (obj, string, error) {
 	case protoreflect.Int64Kind, protoreflect.Sint64Kind, protoreflect.Sfixed64Kind:
 		// A 64-bit integer travels as a JSON string of one form, with no leading
 		// zero, no "-0", no "+", no space, no exponent and no fraction
-		// (spec/json-spelling.md, design.md ruling 83).
+		// (spec/json-spelling.md, "Numbers").
 		return obj{{"type", "string"}, {"pattern", int64Pattern}}, "string", nil
 	case protoreflect.Uint64Kind, protoreflect.Fixed64Kind:
 		return obj{{"type", "string"}, {"pattern", uint64Pattern}}, "string", nil
@@ -339,7 +339,7 @@ func fieldSchema(f *protogen.Field, ref func(*protogen.Message) string, inManife
 		return nil, fmt.Errorf("carries closed_list but is not a string")
 	}
 	// A message that holds another sender's null reads it as not set, except in
-	// the manifest, where the console refuses it (design.md, ruling 80). Every
+	// the manifest, where the console refuses it (spec/json-spelling.md, "Presence"). Every
 	// singular field reads null so, a message or a time included.
 	if !inManifest && !f.Desc.IsList() {
 		elem = withNull(elem)
