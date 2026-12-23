@@ -13,6 +13,7 @@ import (
 
 	v0_1 "membcons.dev/connector/protocol/v0_1"
 	"membcons.dev/connector/protocol/v0_1/decode"
+	"membcons.dev/connector/retry"
 	"membcons.dev/connector/sidecar/internal/flags"
 	"membcons.dev/connector/sidecar/internal/sidecar"
 )
@@ -159,6 +160,14 @@ func testRefusal(t *testing.T, problem, field string) {
 // refused bytes, and nothing is sent.
 func TestARefusedFileThatReturnsBeforeTheConsoleAnsweredOtherContentIsNotAnnounced(t *testing.T) {
 	r := newRig(t)
+	// The rig shortens every wait to 10 ms. The five minutes after a 400 stay long, or the
+	// other content could be sent again, and answered, before the file returns.
+	r.wait = func(_ int, retryAfter time.Duration) time.Duration {
+		if retryAfter == retry.MaxWait {
+			return time.Hour
+		}
+		return 10 * time.Millisecond
+	}
 	refused, err := os.ReadFile(r.manifest)
 	if err != nil {
 		t.Fatal(err)

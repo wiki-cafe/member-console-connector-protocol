@@ -15,10 +15,12 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -88,6 +90,8 @@ type Console struct {
 
 	// Stream is the feed and the full read the console serves.
 	Stream Stream
+
+	open atomic.Int64
 }
 
 // New starts a console on a connection.
@@ -97,7 +101,9 @@ func New(connectionID string) (*Console, error) {
 		return nil, err
 	}
 	c := &Console{Key: key, ConnectionID: connectionID}
-	c.Server = httptest.NewTLSServer(http.HandlerFunc(c.serve))
+	c.Server = httptest.NewUnstartedServer(http.HandlerFunc(c.serve))
+	c.Server.Config.ConnState = c.connState
+	c.Server.StartTLS()
 	pool := x509.NewCertPool()
 	pool.AddCert(c.Server.Certificate())
 	c.HTTP = &http.Client{
@@ -115,6 +121,29 @@ func (c *Console) SetConnectorKey(k ed25519.PublicKey) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.connectorKey = k
+}
+
+// connState counts the connections the console has accepted and not yet closed.
+func (c *Console) connState(_ net.Conn, state http.ConnState) {
+	switch state {
+	case http.StateNew:
+		c.open.Add(1)
+	case http.StateClosed, http.StateHijacked:
+		c.open.Add(-1)
+	}
+}
+
+// Drain waits until the console has closed every connection, and reports whether it did
+// within limit. A request of a sidecar that was closed can still be on its way to the
+// console; after Drain none is.
+func (c *Console) Drain(limit time.Duration) bool {
+	for deadline := time.Now().Add(limit); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		c.HTTP.CloseIdleConnections()
+		if c.open.Load() == 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // Close stops the console.
