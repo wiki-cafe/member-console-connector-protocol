@@ -18,8 +18,9 @@ const (
 	Passed  Outcome = "passed"
 	Failed  Outcome = "failed"
 	Skipped Outcome = "skipped"
-	// NotRun is a case the run did not take to its end, because a signal stopped the run
-	// before the case began or while it ran. It says nothing of the connector.
+	// NotRun is a case the run did not take to its end, because a signal, or an end of
+	// standard input under a request to the author, stopped the run before the case began
+	// or while it ran. It says nothing of the connector.
 	NotRun Outcome = "not_run"
 )
 

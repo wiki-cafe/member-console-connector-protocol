@@ -32,6 +32,8 @@ type Codes struct {
 	// one from in: it returns the line the author gave.
 	show  func(ctx context.Context, caseID string) (string, error)
 	given []string // every form of a code the suite has seen, for the report's redaction
+	// ended is the run's note of standard input ending; it is nil outside a run.
+	ended *inputEnd
 }
 
 // NewCodes starts with the code entered on the command line, which may be empty,
@@ -62,8 +64,8 @@ func (c *Codes) hold(entered string) error {
 
 // Live returns the secret of a live code for the case. When the suite holds none,
 // it names the case on the prompt, reads one line from standard input and holds it.
-// A line that is no code, and an end of input, return ErrNoCode, and the case is
-// reported failed. The read ends with ctx, so an interrupt does not wait for a line.
+// A line that is no code returns ErrNoCode, and the case is reported failed; an end of
+// input stops the run. The read ends with ctx, so an interrupt does not wait for a line.
 func (c *Codes) Live(ctx context.Context, caseID string) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -79,6 +81,12 @@ func (c *Codes) Live(ctx context.Context, caseID string) (string, error) {
 			return "", fmt.Errorf("%w: the driver program printed what is no code", ErrNoCode)
 		}
 		return c.secret, nil
+	}
+	const asked = "enter the code the connector shows"
+	if c.ended != nil {
+		if err := c.ended.stopped(); err != nil {
+			return "", err
+		}
 	}
 	if c.in == nil {
 		return "", ErrNoCode
@@ -108,6 +116,9 @@ func (c *Codes) Live(ctx context.Context, caseID string) (string, error) {
 	if strings.TrimSpace(line) == "" {
 		if err != nil && !errors.Is(err, io.EOF) {
 			return "", err
+		}
+		if errors.Is(err, io.EOF) && c.ended != nil {
+			return "", c.ended.end(caseID, asked)
 		}
 		return "", ErrNoCode
 	}

@@ -180,8 +180,8 @@ passed, failed, skipped or not run. A case is reported skipped when it needs an 
 class the manifest does not declare (`spec/obligations.md`, "The minimum connector"), in
 which case its `class` names the class, or when it does not apply to the run, as a case of
 the other transport does, in which case its `message` says why. A case is reported not run
-(`not_run`) when a signal stopped the run before the case began or while it ran; it says
-nothing of the connector. `--report FILE` also writes the JSON report, which the program
+(`not_run`) when a signal, or an end of standard input under a request to the author,
+stopped the run before the case began or while it ran; it says nothing of the connector. `--report FILE` also writes the JSON report, which the program
 prints on standard output.
 
 The report's `core` member says whether the core passed, so that a report read months
@@ -330,8 +330,11 @@ While it runs, the suite writes to standard error each thing it asks the author 
 in the form `the case <identifier> needs you to ...`, and waits for a line on standard
 input; press Enter when it is done. A line that begins with `skip` says the application
 cannot be made to, and fails the case; under pull, a line that begins with `refused`
-says the connector refused the code. "Running unattended with --driver", below, has a
-program answer in place of a person. The requests are:
+says the connector refused the code. Standard input that ends before the answer stops the
+run at that request: that case and those after it are `not_run`, `core` is `incomplete`
+(`failed` if a case had failed), and standard error says what was asked. "Running
+unattended with --driver", below, has a program answer in place of a person. The requests
+are:
 
 - make the connector's calls that change a key fail, by something outside the connector,
   until the refusal ends, and later end the refusal, which returns only once the

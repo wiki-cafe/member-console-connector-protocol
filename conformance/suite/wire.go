@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"membcons.dev/connector/protocol/v0_1"
@@ -50,6 +51,75 @@ type stdinDriver struct {
 	in     *bufio.Reader
 	out    io.Writer
 	caseID string
+	// ended is the run's note of standard input ending; it is nil outside a run.
+	ended *inputEnd
+}
+
+// inputEnd stops a run whose standard input ends while the author is asked for something: no
+// answer can come, so that a case that went on would be judged by what nobody did.
+type inputEnd struct {
+	// stop ends the run's context.
+	stop context.CancelCauseFunc
+	// out takes the sentence that says why the run stops.
+	out io.Writer
+
+	mu sync.Mutex
+	// asked is the last request shown, without its values' explanations.
+	asked string
+	err   *inputEndedError
+}
+
+// inputEndedError is what standard input ended under.
+type inputEndedError struct{ caseID, asked string }
+
+func (e *inputEndedError) Error() string {
+	return fmt.Sprintf("the run stopped at %s, which asked the author to %s: standard input has ended, and --driver PROGRAM answers such requests unattended", e.caseID, e.asked)
+}
+
+// note keeps what a prompt asks for. A prompt that asks again for a word names no request.
+func (s *inputEnd) note(prompt string) {
+	_, asked, ok := strings.Cut(prompt, " needs you to ")
+	if !ok {
+		return
+	}
+	for _, end := range []string{"\n", " (", ". ", ", then press Enter"} {
+		asked, _, _ = strings.Cut(asked, end)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.asked = asked
+}
+
+// stopped is the error of a run that standard input has ended, or nil.
+func (s *inputEnd) stopped() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.err == nil {
+		return nil
+	}
+	return s.err
+}
+
+// end stops the run at the case, which asked for asked, or for the last request noted when
+// asked is empty, and says so once.
+func (s *inputEnd) end(caseID, asked string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.err == nil {
+		if asked == "" {
+			asked = s.asked
+		}
+		at := "the case " + caseID
+		if caseID == "pairing" {
+			at = "pairing"
+		}
+		s.err = &inputEndedError{caseID: at, asked: asked}
+		if s.out != nil {
+			fmt.Fprintf(s.out, "membcons-conformance: %v\n", s.err)
+		}
+		s.stop(s.err)
+	}
+	return s.err
 }
 
 // NewStdinDriver returns the Driver that asks the author on out, as the program does when it is
@@ -75,6 +145,12 @@ func (d stdinDriver) askLine(ctx context.Context, prompt string) (string, error)
 // special says, and an answer that is a word of its own, as yes and no are, keeps
 // `refused` for itself.
 func (d stdinDriver) readLine(ctx context.Context, prompt string, special bool) (string, error) {
+	if d.ended != nil {
+		if err := d.ended.stopped(); err != nil {
+			return "", err
+		}
+		d.ended.note(prompt)
+	}
 	if d.in == nil {
 		return "", errors.New("no answer can be read: standard input is closed")
 	}
@@ -88,20 +164,32 @@ func (d stdinDriver) readLine(ctx context.Context, prompt string, special bool) 
 	got := make(chan reading, 1)
 	go func() {
 		line, err := d.in.ReadString('\n')
-		if special && err == nil && strings.HasPrefix(strings.TrimSpace(line), "refused") {
-			err = errors.New("the connector refused the code")
-		}
-		if err == nil && strings.HasPrefix(strings.TrimSpace(line), "skip") {
-			err = errors.New("the author skipped what the case asked")
-		}
 		got <- reading{line, err}
 	}()
+	var r reading
 	select {
-	case r := <-got:
-		return strings.TrimSpace(r.line), r.err
+	case r = <-got:
 	case <-ctx.Done():
 		return "", ctx.Err()
 	}
+	line, err := strings.TrimSpace(r.line), r.err
+	if errors.Is(err, io.EOF) {
+		if line == "" {
+			if d.ended != nil {
+				return "", d.ended.end(d.caseID, "")
+			}
+			return "", errors.New("no answer can be read: standard input has ended")
+		}
+		// A last line with no newline is an answer like any other.
+		err = nil
+	}
+	if special && err == nil && strings.HasPrefix(line, "refused") {
+		err = errors.New("the connector refused the code")
+	}
+	if err == nil && strings.HasPrefix(line, "skip") {
+		err = errors.New("the author skipped what the case asked")
+	}
+	return line, err
 }
 
 func (d stdinDriver) GivePullCode(ctx context.Context, code string) error {
