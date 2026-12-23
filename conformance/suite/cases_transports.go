@@ -34,8 +34,8 @@ func init() {
 		{ID: "protocol-transports/pull-first-poll-after-a-restart-does-not-skip-an-item-the-connector-refused", Group: ProtocolTransports, Run: pullRefusedItemIsNotSkipped},
 		{ID: "protocol-transports/pull-first-poll-after-a-restart-passes-an-item-with-an-unknown-op", Group: ProtocolTransports, Run: pullUnknownOpIsPassed},
 		{ID: "protocol-transports/pull-first-poll-after-a-restart-passes-an-item-a-later-item-of-its-record-settled", Group: ProtocolTransports, Run: pullSettledItemIsPassed},
-		{ID: "protocol-transports/pull-feed-read-while-the-first-page-of-the-full-read-is-refused", Group: ProtocolTransports, Run: pullFeedWhileFirstPageRefused},
 		{ID: "protocol-transports/pull-feed-read-while-the-first-page-of-the-full-read-is-answered-400", Group: ProtocolTransports, Run: pullFeedWhileFirstPageAnswered400},
+		{ID: "protocol-transports/pull-feed-read-while-the-first-page-of-the-full-read-is-refused", Group: ProtocolTransports, Run: pullFeedWhileFirstPageRefused},
 		{ID: "protocol-transports/pull-feed-read-while-every-record-is-read-again-after-position-lost", Group: ProtocolTransports, Run: pullFeedWhileReadingAgain},
 		// The case of the restart during the first read comes after every case that checks a
 		// position the connector saved: the connector it restarts may still be carrying out
@@ -747,9 +747,6 @@ func pullFeedWhileFirstPageRefused(t *T) error {
 // text requires the feed beside a read it refuses that way only for 503.
 func pullFeedWhileFirstPageAnswered400(t *T) error {
 	if err := only(t, Pull); err != nil {
-		return err
-	}
-	if err := bookRecipients(t, 2); err != nil {
 		return err
 	}
 	rec, body, err := freshApply(t)

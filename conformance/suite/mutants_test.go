@@ -391,6 +391,7 @@ var mutantRows = []mutantRow{
 		push: []string{},
 		pull: []string{
 			"protocol-transports/feed-read-while-the-full-read-runs",
+			readsTheFeedWhileAnswered400,
 			readsTheFeedWhileReadingAgain,
 			readsTheFeedWhileRefused,
 		},
@@ -674,7 +675,7 @@ var mutantRows = []mutantRow{
 		// The case is about the feed under pull: a push connector reads none.
 		name: "reads the feed only once the first page of its full read has arrived", faults: fixture.Faults{WaitsForTheFirstPageBeforeTheFeed: true}, groups: true,
 		push: []string{},
-		pull: []string{readsTheFeedWhileRefused},
+		pull: []string{readsTheFeedWhileAnswered400, readsTheFeedWhileRefused},
 	},
 	{
 		// The case is about the feed under pull: a push connector reads none.
