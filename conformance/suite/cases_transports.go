@@ -1167,9 +1167,16 @@ func feedUnknownPosition(t *T) error {
 // "The paged full read"). The case sets no time at which the connector answers the item:
 // it requires an answer, `applied` at the item's generation, within the time a case waits
 // for an answer after the item was served, during the read or after it. The item is a new
-// generation of the first record with the same entitlements.
+// generation of the first record with its entitlements and a switch on: a record that holds
+// only switches that are off, as an earlier case may have left it, is rightly answered
+// `unlinked` by a connector that lost its store before the read (spec/obligations.md,
+// "Linking an account to a recipient").
 func feedWhileFullRead(t *T) error {
 	if err := only(t, Pull); err != nil {
+		return err
+	}
+	km, _, err := t.manifestKeys()
+	if err != nil {
 		return err
 	}
 	if err := bookRecipients(t, 3); err != nil {
@@ -1224,7 +1231,7 @@ func feedWhileFullRead(t *T) error {
 			// request for the second page is answered as it is asked.
 			offer.Do(func() {
 				defer close(offered)
-				rec := t.record(first.Recipient, first.Generation+1, first.Entitlements...)
+				rec := t.record(first.Recipient, first.Generation+1, withSwitchOn(first.Entitlements, switchKeyFor(km, first.Recipient.GetKind()))...)
 				body, err := t.ApplyBody(rec)
 				if err != nil {
 					return
@@ -1310,6 +1317,21 @@ func feedWhileFullRead(t *T) error {
 	})
 	t.Console.Book(rec)
 	return nil
+}
+
+// withSwitchOn returns the entries with the switch key on; an empty key, of a kind of
+// recipient the manifest declares no switch for, leaves them as they are.
+func withSwitchOn(entries []*v0_1.Entry, key string) []*v0_1.Entry {
+	if key == "" {
+		return entries
+	}
+	out := []*v0_1.Entry{onSwitch(key)}
+	for _, e := range entries {
+		if e.GetKey() != key {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // ---------------------------------------------------------------- the read-back
