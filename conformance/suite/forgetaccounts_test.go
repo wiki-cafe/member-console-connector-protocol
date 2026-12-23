@@ -178,6 +178,11 @@ func TestAConnectorThatDeclaresUnlinkMustMakeNoAccount(t *testing.T) {
 			if res.Outcome != Failed || !strings.Contains(res.Message, "after the answer `unlinked` the application holds 1") || res.MessageSent == "" {
 				t.Errorf("a connector that declares unlink, answers unlinked and makes an account: %s: %s", res.Outcome, res.Message)
 			}
+			// The read-back says the switch is on for the person the connector answered `unlinked`.
+			res = runCaseWith(t, tr, unlinkMakesNoAccountCase, fixture.Faults{ReadsBackOnForAPersonItLeftUnlinked: true}, nil, onForget("unlink"), makesNone)
+			if res.Outcome != Failed || !strings.Contains(res.Message, "the read-back says the switch") {
+				t.Errorf("a connector whose read-back says the switch is on: %s: %s", res.Outcome, res.Message)
+			}
 			// A next action on the answer fails the case of a connector that keeps unlink, as it
 			// fails every case that gets an `unlinked` answer.
 			res = runCaseWith(t, tr, unlinkMakesNoAccountCase, fixture.Faults{AnswersUnlinkedWithSignIn: true}, nil, onForget("unlink"), makesNone)

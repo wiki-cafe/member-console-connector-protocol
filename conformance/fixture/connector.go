@@ -470,6 +470,10 @@ type Faults struct {
 	// AnswersAppliedWithoutAnAccount answers `applied` for a person it links no account to,
 	// and changes nothing in the application, where a correct connector answers `unlinked`.
 	AnswersAppliedWithoutAnAccount bool
+	// ReadsBackOnForAPersonItLeftUnlinked lists in the read-back, with each switch on, a person
+	// whose record it answered `unlinked`, where a switch of a recipient with no linked
+	// account reads off (spec/obligations.md, "A switch entry").
+	ReadsBackOnForAPersonItLeftUnlinked bool
 	// MakesAnAccountAndAnswersUnlinked declares `unlink` and, for a person who has no account,
 	// makes one, as a connector does that invites the person, and answers `unlinked`: the
 	// answer is right and the application holds the account, where a connector that declares
@@ -995,6 +999,7 @@ type Connector struct {
 	callerKeys     []ed25519.PublicKey             // PinsKeyOfWrongProof: the key of every caller of `pair`
 	lost           bool                            // MakesAgainAfterLostStore: the connector lost its store at least once
 	since          *linkedSince                    // the recipients linked since the last lost store
+	leftUnlinked   map[string][]*v0_1.ReadBackItem // ReadsBackOnForAPersonItLeftUnlinked: the persons each connection answered unlinked
 	forgotten      map[string][]*v0_1.ReadBackItem // ListsForgottenInReadBack: what each connection's read-back held of the recipients forgotten
 	answers        map[string]proto.Message        // AnswersARepeatedIdentifierFromItsStore: each answer to a record, by the identifier of the message
 	provedFailures map[*pairing.Verifier]int       // EndsAProvedCodeAfterFiveFailures: the failed proofs of each proved code
@@ -2375,6 +2380,9 @@ func (c *Connector) loopFor(connection string) *applyloop.Loop {
 	if c.opts.MakesNoAccountForAPerson {
 		app = makingNoAccount{Application: app, a: c.app, connection: connection}
 	}
+	if f.ReadsBackOnForAPersonItLeftUnlinked {
+		app = notingUnlinked{Application: app, c: c, connection: connection}
+	}
 	if f.AnswersAppliedWithoutAnAccount {
 		app = &appliedWithoutAnAccount{Application: app, none: map[string]bool{}}
 	}
@@ -2758,7 +2766,7 @@ func (s pushService) apply(ctx context.Context, req *connect.Request[v0_1.Apply]
 }
 
 func (s pushService) ReadBack(ctx context.Context, req *connect.Request[v0_1.ReadBack]) (*connect.Response[v0_1.ReadBackResult], error) {
-	if f := s.c.opts.Faults; !f.ListsForgottenInReadBack && !f.LeavesOutZeroCounts && !f.ReadsAppliedAsBegun && !f.LeavesSwitchedOffOutOfTheReadBack {
+	if f := s.c.opts.Faults; !f.ListsForgottenInReadBack && !f.LeavesOutZeroCounts && !f.ReadsAppliedAsBegun && !f.LeavesSwitchedOffOutOfTheReadBack && !f.ReadsBackOnForAPersonItLeftUnlinked {
 		return s.loop().Service().ReadBack(ctx, req)
 	}
 	connection := s.c.verifier(s.rt).Pairing().ConnectionID
