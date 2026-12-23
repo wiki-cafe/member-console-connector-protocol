@@ -596,7 +596,8 @@ The root README's "What the suite asks of the author" lists what the suite asks 
 runs. Each request is carried out in the application, by the connector's code and the
 sidecar together. When the suite asks to restart the connector, stop and start the
 connector's own code as well as the sidecar. When it asks to restart with its key, its
-pairing and its store deleted, delete whatever the connector's own programs made to keep
+pairing and its store deleted, stop the sidecar and the connector's code first, since code
+that is still carrying out a record writes its store back; then delete whatever the connector's own programs made to keep
 their own state, wherever it lives: the sidecar's `--store` file, which holds the sidecar's
 key, its pairing and its generations, and every file or table the connector's code made,
 such as a link from a recipient to an account or a copy of counts, including a table the
@@ -647,8 +648,8 @@ connector did. `restart` starts the sidecar without a code and without `--repair
 sidecar with no pairing and no code refuses to start: it writes `the sidecar is not paired`
 on standard error and exits with status 2. A store holds no pairing after `lose-store`, and
 after a pairing call that ended without a pairing, as above. Under pull `lose-store`
-therefore stops the sidecar and deletes its store, and the next `give-code` starts the
-sidecar. A `restart` request under pull that finds the store without a pairing stops the
+therefore stops the sidecar and the connector's code and deletes the store, and the next
+`give-code` starts the sidecar. A `restart` request under pull that finds the store without a pairing stops the
 programs and starts the sidecar, which exits 2 at once, as above, because it is not paired.
 The request itself exits 0, not 3, although the sidecar exits 2: the connector was started
 as asked, it sends nothing while it holds no pairing, and the case reads from the console
