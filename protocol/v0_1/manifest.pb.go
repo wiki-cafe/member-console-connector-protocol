@@ -343,8 +343,8 @@ func (x *ManifestKey) GetRename() bool {
 type ManifestOnForget struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// value is `delete`, `detach` or `unlink`. It governs the accounts the connection
-	// made and those an operator gave it, and a connector that makes accounts declares
-	// `delete` or `detach`, not `unlink`.
+	// made and no other, and a connector that makes accounts declares `delete` or
+	// `detach`, not `unlink`.
 	//
 	// The console refuses a manifest whose value is outside the list.
 	Value string `protobuf:"bytes,1,opt,name=value,proto3" json:"value,omitempty"`

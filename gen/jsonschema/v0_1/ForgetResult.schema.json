@@ -52,7 +52,7 @@
       ]
     },
     "outcome": {
-      "description": "outcome is `forgotten`, answered only once what the manifest's on_forget\nvalue requires is done. A push connector that dropped a console key answers\n`code_proved_twice`. A value outside the list reads as not done.",
+      "description": "outcome is `forgotten`, answered only once what the manifest's on_forget\nvalue requires is done, or `code_proved_twice` as in ApplyResult. A value\noutside the list reads as not done.",
       "type": [
         "string",
         "null"

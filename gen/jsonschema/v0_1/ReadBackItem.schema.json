@@ -16,7 +16,7 @@
       ]
     },
     "applied_generation": {
-      "description": "applied_generation is the highest generation the connector carried out\nwhole, 0 where it has carried out none.",
+      "description": "applied_generation is as in ApplyResult.",
       "type": [
         "string",
         "null"

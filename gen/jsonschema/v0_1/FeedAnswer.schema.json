@@ -52,7 +52,7 @@
       ]
     },
     "outcome": {
-      "description": "outcome is as in ApplyResult and ForgetResult, and absent on the answer to a\nread-back page.\n\nA console reads an outcome it does not know, or an absent, empty or `null`\none, as not done, as it does in ApplyResult.",
+      "description": "outcome is as in ApplyResult and ForgetResult, and absent on a page of the\nread-back.\n\nA console reads an outcome it does not know as not done, and an absent, empty\nor `null` one on any answer but a page of the read-back, as in ApplyResult.",
       "type": [
         "string",
         "null"

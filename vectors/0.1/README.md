@@ -23,6 +23,9 @@ Every secret, key and seed in these files is a test value. None protects anythin
 
 ## Messages
 
+`apply_result unlinked` carries `next_action: sign_in`, which no connector of 0.1
+sends (`spec/obligations.md`): it shows that a receiver accepts the field.
+
 `canonical` is the body a signature covers: UTF-8 JSON with no insignificant white
 space, the snake_case names of the definitions, members in field-number order, a
 64-bit integer as a string, a time and a duration as Protobuf's JSON mapping writes

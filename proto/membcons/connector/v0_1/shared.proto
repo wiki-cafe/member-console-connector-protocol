@@ -23,12 +23,15 @@ message Recipient {
   // `null` one, applies nothing of the record and answers with an error.
   string kind = 1 [(membcons.connector.closed_list) = {values: ["person", "workspace"]}];
 
-  // id is the identifier the console gave the recipient on this connection. It
-  // means nothing outside the connection.
+  // id is the identifier the console gave the recipient on this connection: 1 to
+  // 64 characters from `A-Z`, `a-z`, `0-9`, `-` and `_`. It never changes, no
+  // other recipient of the connection is ever given it, and it means nothing
+  // outside the connection.
   string id = 2;
 
   // organization_id is, for a workspace, the identifier the console gave the
-  // workspace's organization on the same connection. A person has none.
+  // workspace's organization on the same connection, in the form of `id`. A person
+  // has none.
   string organization_id = 3;
 }
 
@@ -89,8 +92,9 @@ message Entry {
 
   // delete_after, on every limit entry of a key whose steps end in a `reclaim`
   // and under any word, is the length before destruction the console holds, at
-  // least 30 days. A connector reads an absent value, or one not above 0, as no
-  // step and destroys nothing on that account.
+  // least 30 days. Under a step that does `reclaim`, a connector that reads it as
+  // absent, or as not above 0, applies no step and destroys nothing. A step that
+  // does `restrict` does not depend on it.
   google.protobuf.Duration delete_after = 7;
 
   // coming_steps, on a limit entry while its holder's clock counts or is paused,
@@ -140,11 +144,14 @@ message Record {
 // `null` or negative changes nothing the receiver stores, and an absent
 // `granted` is not reported.
 message ReportedEntry {
-  // key is the key's name as the manifest declares it.
+  // key is the key's name as an approved manifest of the connection declares or
+  // declared it.
   string key = 1;
 
-  // granted is, for a switch, whether the connector's application gives the
-  // recipient the key.
+  // granted is, for a switch, whether it reads on (spec/obligations.md, "A switch
+  // entry"). A switch of a recipient with no linked account reads off. Where the
+  // connector can tell its own lock from another's, another's alone does not make
+  // the switch read off.
   optional bool granted = 2;
 
   // limit is, for a limit, the limit the application holds for the recipient.
@@ -156,7 +163,8 @@ message ReportedEntry {
   // restricted counts what the connector restricted.
   optional int64 restricted = 5;
 
-  // locked counts what the recipient's use locks.
+  // locked counts what the recipient holds and cannot reach because the access is
+  // off.
   optional int64 locked = 6;
 
   // before_delete counts what waits in the manifest's before_delete state.

@@ -48,14 +48,16 @@ probe and the conformance suite never carry a real person's data.
 Every value in a message a connector sends, other than its manifest and region data, is
 one of:
 
-- a number;
+- a number, or `true` or `false`;
 - a time;
+- the protocol version;
 - a value from a list the specification closes (`json-spelling.md`);
 - an identifier the console minted;
+- the content hash the console sent, returned as it was sent;
 - a cursor or message identifier that the console only returns;
 - a public key or a pairing proof, each 32 bytes in unpadded base64url (`pairing.md`);
-- a name the connection's approved manifest declares, such as a key or a step's `id`,
-  in a field that names one;
+- a name that an approved manifest of the connection declares or declared, such as a
+  key or a step's `id`, in a field that names one;
 - in the version that defines lifecycle requests, a lifecycle state that the
   connection's approved manifest declares.
 
@@ -82,12 +84,13 @@ characters of unpadded base64url is returned unchanged in the request for the ne
 ### Commits, releases and failures
 
 Protocol 0.1 defines no acquire, commit or release: the usage messages are published
-by the version that first sends them, and the rules of this section bind that version.
-A commit and a release name the lease the console granted, and no message names the
-application's own identifier for a thing. A commit that names the application's
-identifier is refused. An acquire's idempotency key is the message identifier of its
-first attempt. A `failed` answer carries no reason and no text, and an error-shaped
-field that carries a sentence is neither stored nor logged.
+by the version that first sends them. That version starts from the rules of this
+section and may change them, except two: no message names the application's own
+identifier for a thing, and no answer carries text. A commit and a release name the
+lease the console granted. A commit that names the application's identifier is
+refused. An acquire's idempotency key is the message identifier of its first attempt.
+A `failed` answer carries no reason, and an error-shaped field that carries a sentence
+is neither stored nor logged.
 
 ## Region data
 

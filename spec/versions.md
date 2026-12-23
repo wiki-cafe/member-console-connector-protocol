@@ -11,7 +11,9 @@ A version is a major and a minor, written in the field `protocol_version` as
 - Every other message names, inside its signed body, the version its connection
   speaks. It is a member of the body of every operation and of the manifest, and
   not of `Recipient`, `Entry` or `Record`.
-- A receiver refuses a message of another major and applies nothing of it.
+- A receiver refuses a message of another major and applies nothing of it. A console
+  judges a `pair` and an `announce` by the version their manifest names
+  (`signatures.md`, "The checks every endpoint makes").
 
 ## The version a connection speaks
 
@@ -79,10 +81,14 @@ name. Every wire fix is therefore made in a 0.y before the one 1.0 aliases, and 
 wire fix found after both connectors pass ships as a new 0.y that both must pass
 before 1.0.
 
+No console has run the rules on limits, and the version whose consoles first approve
+a limited key may change any of them. 1.0 carries only limit declarations that a
+console approves and a connector has passed.
+
 ## Support
 
-Every console release published within 12 months after a major's successor is
-published speaks that major.
+From 1.0 on, every console release published within 12 months after a major's
+successor is published speaks that major. A 0.y has no such time.
 
 ## Packages
 

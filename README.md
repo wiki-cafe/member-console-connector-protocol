@@ -131,7 +131,8 @@ for the connector that speaks the protocol itself. In order:
    create, change the state of or delete what the application holds, and a manifest that
    carries those members without the class is refused. In this version the console acts on
    none of the classes and sends no such request (`spec/manifest.md`, "The classes").
-3. Make one Ed25519 key before the first proof, and keep it with the connector's store
+3. Make an Ed25519 key for each pairing code, before its first proof, and keep it with the
+   connector's store through that code's retries and for as long as that pairing holds
    (`spec/pairing.md`, `spec/obligations.md`). Sign every message and verify every
    message (`spec/signatures.md`); `sign/` holds the helper, and
    `vectors/0.1/signatures.json` the vectors to test it against.
@@ -500,26 +501,29 @@ program answer in place of a person. The requests are:
   When a switch goes off, the connector ends what the recipient holds through that switch
   and nothing else, other than for an administrator's account (`spec/obligations.md`, "A
   switch entry" and "An administrator's account, and the connector's own"): the recipient's sign-in, open
-  sessions and every token, key and application password held through the switch; anything
-  that would act later in the recipient's name through it, such as a scheduled post or job;
-  use to publish or share, where that is the switch's own use; and links the recipient made
-  to what is not otherwise public, where the application can turn them off and restore them.
-  It also leaves no other way in that the instance offers, one the person can use alone
-  included, such as a reset by email, a sign-in through another provider, a passkey or a
-  feed client's password, and it deletes or replaces nothing of the account but what it
-  ends, and marks only as `spec/obligations.md` allows. A mark inside the secret's own
-  field locks it, because the application's comparison of what the person presents with
-  the marked field then fails; a flag the connector keeps beside the account, which the
-  application does not act on, ends nothing, and the case fails it. When the switch comes
-  back on, the recipient's own sign-in works again without an administrator; the
-  credentials ended need not come back. A connector names, in its own documentation, the
-  ways in that it closes, and refuses to start where it can tell that a way in it cannot
-  close is turned on. It takes or destroys nothing that is held. The connector answers
-  `applied` only once the application has ended these, so a connector that ends sessions
-  after a delay waits before it answers. Where the application's own interface cannot end a person's access,
-  the connector ends it in the application's database or through a sign-in gate in front of
-  it. Where sign-in goes only through the console's OIDC, mint the credential as the
-  application's administrator or write a session;
+  sessions and every token, key and application password held through the switch; what
+  would act later in the recipient's name through it, such as a scheduled post, an
+  automatic reply or a forwarding of their mail, and the notices of what only the switch
+  lets them read, each turned off in place or, where the application cannot, named in the
+  documentation; use to publish or share, where that is the switch's own use; and links
+  the recipient made to what is not otherwise public, where the connector can turn them
+  off and restore them. It also leaves no other way in that the instance offers, one the
+  person can use alone included, such as a reset by email, a sign-in through another
+  provider, a passkey or a feed client's password, and it deletes or replaces nothing of
+  the account but what it ends, and marks only as `spec/obligations.md` allows. A mark
+  inside the secret's own field locks it, because the application's comparison of what the
+  person presents with the marked field then fails; a flag the connector keeps beside the
+  account, which the application does not act on, ends nothing, and the case fails it.
+  When the switch comes back on, the recipient's own sign-in works again without an
+  administrator; the credentials ended need not come back. A connector names, in its own
+  documentation, the ways in that it closes, and refuses to start where it can tell that a
+  way in it cannot close is turned on. It takes or destroys nothing that is held. The
+  connector answers `applied` only once the application has ended these, so a connector
+  whose sessions end only by running out answers `failed` until they have. Where the
+  application's own interface cannot end a person's access, the connector ends it in the
+  application's database or through a sign-in gate in front of it. Where sign-in goes only
+  through the console's OIDC, mint the credential as the application's administrator or
+  write a session;
 - for the case of a record that turns a switch off and comes twice before the one that turns
   it on, once for each kind of recipient, the person and the workspace, for which the
   manifest declares a switch, with the first switch of the kind in manifest order and the

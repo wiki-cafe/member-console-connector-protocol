@@ -56,7 +56,7 @@
       ]
     },
     "delete_after": {
-      "description": "delete_after, on every limit entry of a key whose steps end in a `reclaim`\nand under any word, is the length before destruction the console holds, at\nleast 30 days. A connector reads an absent value, or one not above 0, as no\nstep and destroys nothing on that account.",
+      "description": "delete_after, on every limit entry of a key whose steps end in a `reclaim`\nand under any word, is the length before destruction the console holds, at\nleast 30 days. Under a step that does `reclaim`, a connector that reads it as\nabsent, or as not above 0, applies no step and destroys nothing. A step that\ndoes `restrict` does not depend on it.",
       "type": [
         "string",
         "null"

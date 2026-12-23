@@ -5,7 +5,7 @@
   "type": "object",
   "properties": {
     "protocol_version": {
-      "description": "protocol_version is the version the connection speaks, as \"major.minor\",\ninside the signed body. A receiver refuses a message of another major and\napplies nothing of it. (Of a manifest, it is the version the declarations\nare written in.)",
+      "description": "protocol_version is the version the connection speaks, as \"major.minor\",\ninside the signed body. A receiver refuses a message of another major and\napplies nothing of it, but a console goes by the version the manifest names.\n(Of a manifest, it is the version the declarations are written in.)",
       "type": [
         "string",
         "null"

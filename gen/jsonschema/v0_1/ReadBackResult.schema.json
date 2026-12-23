@@ -52,7 +52,7 @@
       ]
     },
     "outcome": {
-      "description": "outcome is absent on a page. A push connector that dropped a console key\nanswers `code_proved_twice`. A value outside the list reads as not done.",
+      "description": "outcome is absent on a page, and `code_proved_twice` as in ApplyResult. A value\noutside the list reads as not done.",
       "type": [
         "string",
         "null"

@@ -28,8 +28,8 @@ type Pair struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// protocol_version is the version the connection speaks, as "major.minor",
 	// inside the signed body. A receiver refuses a message of another major and
-	// applies nothing of it. (Of a manifest, it is the version the declarations
-	// are written in.)
+	// applies nothing of it, but a console goes by the version the manifest names.
+	// (Of a manifest, it is the version the declarations are written in.)
 	ProtocolVersion string `protobuf:"bytes,1,opt,name=protocol_version,json=protocolVersion,proto3" json:"protocol_version,omitempty"`
 	// connection_id is the connection's identifier: 36 lowercase ASCII characters
 	// in the 8-4-4-4-12 form, compared byte for byte.
@@ -288,8 +288,8 @@ type Announce struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// protocol_version is the version the connection speaks, as "major.minor",
 	// inside the signed body. A receiver refuses a message of another major and
-	// applies nothing of it. (Of a manifest, it is the version the declarations
-	// are written in.)
+	// applies nothing of it, but a console goes by the version the manifest names.
+	// (Of a manifest, it is the version the declarations are written in.)
 	ProtocolVersion string `protobuf:"bytes,1,opt,name=protocol_version,json=protocolVersion,proto3" json:"protocol_version,omitempty"`
 	// connection_id is the connection's identifier: 36 lowercase ASCII characters
 	// in the 8-4-4-4-12 form, compared byte for byte.
@@ -379,7 +379,8 @@ type AnnounceResult struct {
 	// the identifier of the feed item it answers. The requester refuses an answer
 	// whose value is another identifier and counts it as not done.
 	InReplyTo string `protobuf:"bytes,4,opt,name=in_reply_to,json=inReplyTo,proto3" json:"in_reply_to,omitempty"`
-	// outcome is `staged`, `unchanged` or `refused`.
+	// outcome is `staged` for a manifest that waits for approval, `unchanged` for one
+	// equal to the approved manifest, or `refused`.
 	//
 	// A connector reads an outcome it does not know, or an absent, empty or `null`
 	// one, as a refusal it cannot correct by itself.
@@ -597,10 +598,12 @@ type ApplyResult struct {
 	// whose value is another identifier and counts it as not done.
 	InReplyTo string `protobuf:"bytes,4,opt,name=in_reply_to,json=inReplyTo,proto3" json:"in_reply_to,omitempty"`
 	// outcome is what the connector did with the record: `applied`, `failed`,
-	// `unlinked`, `linked_elsewhere`, `stale` or `conflict`, and `key_replaced` or
-	// `code_proved_twice` where those rules give them. `failed` carries no reason
-	// and no text. A refusal for a wrong connection, operation or version carries
-	// no outcome.
+	// `unlinked`, `linked_elsewhere`, `stale`, `conflict` or `forgotten`. A push
+	// connector answers `code_proved_twice` to a message signed by a console key it
+	// dropped because two keys proved its code (spec/pairing.md, "A code proved under
+	// a second key"). No connector sends `key_replaced`, which is the console's answer
+	// (KeyReplaced). `failed` carries no reason and no text. A refusal for a wrong
+	// connection, operation or version carries no outcome.
 	//
 	// A console reads an outcome it does not know, or an absent, empty or `null`
 	// one, as not done: it sends the record again and shows it.
@@ -615,7 +618,8 @@ type ApplyResult struct {
 	// recipient is the recipient the answer is about.
 	Recipient *Recipient `protobuf:"bytes,7,opt,name=recipient,proto3" json:"recipient,omitempty"`
 	// applied_generation is the highest generation the connector carried out
-	// whole, 0 where it has carried out none.
+	// whole, 0 where it has carried out none or where a repeat of that record was
+	// not carried out whole.
 	AppliedGeneration int64 `protobuf:"varint,8,opt,name=applied_generation,json=appliedGeneration,proto3" json:"applied_generation,omitempty"`
 	// applied_content_hash is the content hash of the record applied, where the
 	// connector keeps it.
@@ -833,8 +837,7 @@ type ReadBackItem struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// recipient is the recipient the item is about.
 	Recipient *Recipient `protobuf:"bytes,1,opt,name=recipient,proto3" json:"recipient,omitempty"`
-	// applied_generation is the highest generation the connector carried out
-	// whole, 0 where it has carried out none.
+	// applied_generation is as in ApplyResult.
 	AppliedGeneration int64 `protobuf:"varint,2,opt,name=applied_generation,json=appliedGeneration,proto3" json:"applied_generation,omitempty"`
 	// applied_content_hash is the content hash of the record applied, where the
 	// connector keeps it.
@@ -931,8 +934,8 @@ type ReadBackResult struct {
 	// the identifier of the feed item it answers. The requester refuses an answer
 	// whose value is another identifier and counts it as not done.
 	InReplyTo string `protobuf:"bytes,4,opt,name=in_reply_to,json=inReplyTo,proto3" json:"in_reply_to,omitempty"`
-	// outcome is absent on a page. A push connector that dropped a console key
-	// answers `code_proved_twice`. A value outside the list reads as not done.
+	// outcome is absent on a page, and `code_proved_twice` as in ApplyResult. A value
+	// outside the list reads as not done.
 	Outcome string `protobuf:"bytes,5,opt,name=outcome,proto3" json:"outcome,omitempty"`
 	// items reports the page's recipients.
 	Items []*ReadBackItem `protobuf:"bytes,6,rep,name=items,proto3" json:"items,omitempty"`
@@ -1120,8 +1123,8 @@ type ForgetResult struct {
 	// whose value is another identifier and counts it as not done.
 	InReplyTo string `protobuf:"bytes,4,opt,name=in_reply_to,json=inReplyTo,proto3" json:"in_reply_to,omitempty"`
 	// outcome is `forgotten`, answered only once what the manifest's on_forget
-	// value requires is done. A push connector that dropped a console key answers
-	// `code_proved_twice`. A value outside the list reads as not done.
+	// value requires is done, or `code_proved_twice` as in ApplyResult. A value
+	// outside the list reads as not done.
 	Outcome       string `protobuf:"bytes,5,opt,name=outcome,proto3" json:"outcome,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1484,11 +1487,11 @@ type FeedAnswer struct {
 	Op string `protobuf:"bytes,3,opt,name=op,proto3" json:"op,omitempty"`
 	// in_reply_to is the id of the feed item the answer is for.
 	InReplyTo string `protobuf:"bytes,4,opt,name=in_reply_to,json=inReplyTo,proto3" json:"in_reply_to,omitempty"`
-	// outcome is as in ApplyResult and ForgetResult, and absent on the answer to a
-	// read-back page.
+	// outcome is as in ApplyResult and ForgetResult, and absent on a page of the
+	// read-back.
 	//
-	// A console reads an outcome it does not know, or an absent, empty or `null`
-	// one, as not done, as it does in ApplyResult.
+	// A console reads an outcome it does not know as not done, and an absent, empty
+	// or `null` one on any answer but a page of the read-back, as in ApplyResult.
 	Outcome string `protobuf:"bytes,5,opt,name=outcome,proto3" json:"outcome,omitempty"`
 	// next_action is as in ApplyResult: read only when the outcome is `unlinked`,
 	// and a value outside the list, like an absent, empty or `null` one, means none.
@@ -1927,7 +1930,7 @@ type KeyReplaced struct {
 	// connection_id is the connection's identifier: 36 lowercase ASCII characters
 	// in the 8-4-4-4-12 form, compared byte for byte.
 	ConnectionId string `protobuf:"bytes,2,opt,name=connection_id,json=connectionId,proto3" json:"connection_id,omitempty"`
-	// op is the answer name that belongs to the request this body answers, such as `apply_result`. A receiver refuses a body whose op is any other value, or a
+	// op is the answer name that belongs to the request this body answers, such as `feed_items`. A receiver refuses a body whose op is any other value, or a
 	// value outside the list, and applies nothing of it.
 	Op string `protobuf:"bytes,3,opt,name=op,proto3" json:"op,omitempty"`
 	// in_reply_to is the message identifier of the request this body answers, or

@@ -86,7 +86,7 @@ func sampleManifest() *v0_1.Manifest {
 		MaxReadBackPage: 500, Identity: []string{"email"},
 		Keys: []*v0_1.ManifestKey{{Key: "wikifarm_editing", DisplayName: "Editing", Recipient: "person", Kind: "switch",
 			WhileOff: "The person's sites stay online and read-only."}},
-		OnForget: &v0_1.ManifestOnForget{Value: "detach", Sentence: "The account stays without the person's name and email address."},
+		OnForget: &v0_1.ManifestOnForget{Value: "detach", Sentence: "The account and what other people can reach in it stay without the person's name and email address, and what only the person could reach is deleted."},
 	}
 }
 
@@ -144,9 +144,9 @@ func buildMessages(pd *pairingData) (*messagesFile, error) {
 		&v0_1.Apply{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "apply", Record: reclaim},
 		&v0_1.ApplyResult{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "apply_result", InReplyTo: reqID, Outcome: "applied", Recipient: personRecipient, AppliedGeneration: 5, BegunGeneration: 5, AppliedContentHash: hashA, Entitlements: []*v0_1.ReportedEntry{reportedSwitch}},
 		&v0_1.ApplyResult{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "apply_result", InReplyTo: reqID, Outcome: "applied", Recipient: workspaceRecipient, AppliedGeneration: 12, BegunGeneration: 12, AppliedContentHash: hashB, Entitlements: []*v0_1.ReportedEntry{reportedLimit}},
-		&v0_1.ApplyResult{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "apply_result", InReplyTo: reqID, Outcome: "unlinked", NextAction: "sign_in", Recipient: personRecipient},
+		&v0_1.ApplyResult{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "apply_result", InReplyTo: reqID, Outcome: "unlinked", NextAction: "sign_in", Recipient: personRecipient, BegunGeneration: 5},
 		&v0_1.ApplyResult{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "apply_result", InReplyTo: reqID, Outcome: "failed", Recipient: personRecipient, AppliedGeneration: 4, BegunGeneration: 5},
-		&v0_1.ApplyResult{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "apply_result", InReplyTo: reqID, Outcome: "linked_elsewhere", Recipient: personRecipient},
+		&v0_1.ApplyResult{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "apply_result", InReplyTo: reqID, Outcome: "linked_elsewhere", Recipient: personRecipient, BegunGeneration: 5},
 		&v0_1.ApplyResult{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "apply_result", InReplyTo: reqID, Outcome: "stale", Recipient: personRecipient, AppliedGeneration: 7, BegunGeneration: 8},
 		&v0_1.ApplyResult{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "apply_result", InReplyTo: reqID, Outcome: "conflict", Recipient: personRecipient, AppliedGeneration: 5, BegunGeneration: 5, AppliedContentHash: hashB},
 		&v0_1.ReadBack{ProtocolVersion: "0.1", ConnectionId: ConnID, Op: "read_back"},

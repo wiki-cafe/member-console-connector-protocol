@@ -2,6 +2,10 @@
 
 # The limit entry
 
+No console approves a limited key at 0.1 (`manifest.md`, "Staging and approval"),
+and the version whose consoles first approve one may change any rule on limits
+(`versions.md`, "Below 1.0").
+
 A record lists its keys as entries. Every entry carries `kind`, which is `switch`
 for an on/off key and `limit` for a limited key. `allowance` and `balance` are
 reserved as entry kinds for later versions, and no version before one that
@@ -15,7 +19,7 @@ A switch entry carries `kind`, `key` and `granted`, and nothing else: no `limit`
 `granted` reads off.
 
 ```json
-{"kind": "switch", "key": "gpu", "granted": true}
+{"kind": "switch", "key": "wikifarm_editing", "granted": true}
 ```
 
 ## A limit entry
@@ -25,8 +29,8 @@ A limit entry carries `kind`, `key`, a `limit` of 0 or more, `over_limit`, and
 carries, where they apply, `delete_after` and `coming_steps`.
 
 ```json
-{"kind": "limit", "key": "sites", "limit": "1", "over_limit": "keep"}
-{"kind": "limit", "key": "sites", "limit": "1", "over_limit": "step", "step": "read_only"}
+{"kind": "limit", "key": "wikifarm_sites", "limit": "1", "over_limit": "keep", "delete_after": "2592000s"}
+{"kind": "limit", "key": "wikifarm_sites", "limit": "1", "over_limit": "step", "step": "read_only", "delete_after": "2592000s"}
 ```
 
 A `limit` that is absent, `null` or below 0 reads as a limit of 0 with no step.
@@ -68,12 +72,9 @@ Every limit entry of a key whose steps end in a `reclaim` carries `delete_after`
 the length before destruction that the console holds for that key, a duration of at
 least 30 days, under any word. `keep` carries it too.
 
-A connector that reads `delete_after` as absent, or as not above 0 (`"0s"`
-included), reads it as no step and destroys nothing on that account.
-
-```json
-{"kind": "limit", "key": "sites", "limit": "1", "over_limit": "keep", "delete_after": "2592000s"}
-```
+Under a step that does `reclaim`, a connector that reads `delete_after` as absent,
+or as not above 0 (`"0s"` included), applies no step and destroys nothing. A step
+that does `restrict` does not depend on it.
 
 ## The coming steps
 

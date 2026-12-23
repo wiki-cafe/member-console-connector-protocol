@@ -19,7 +19,7 @@
       ]
     },
     "op": {
-      "description": "op is the answer name that belongs to the request this body answers, such as `apply_result`. A receiver refuses a body whose op is any other value, or a\nvalue outside the list, and applies nothing of it.",
+      "description": "op is the answer name that belongs to the request this body answers, such as `feed_items`. A receiver refuses a body whose op is any other value, or a\nvalue outside the list, and applies nothing of it.",
       "type": [
         "string",
         "null"

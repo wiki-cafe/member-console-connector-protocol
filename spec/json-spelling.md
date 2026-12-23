@@ -88,7 +88,8 @@ string, and the definitions hold no enum.
   exponent or a fraction (`2e2` and `200.0` are refused).
 - A generation or a sequence of 0 is invalid. A page size or a wait of 0 means the
   default, except in a manifest, where `max_read_back_page` of 0 is refused.
-- `applied_generation` MAY be `"0"`, which means the connector has applied none.
+- `applied_generation` MAY be `"0"`, which means that no record stands carried out whole
+  (`obligations.md`, "The counts every answer and read-back carries").
 
 ## A receiver refuses any other spelling
 
@@ -256,6 +257,6 @@ sender acts on the HTTP status alone, whatever the body. What a sender does afte
 is in `transports.md`.
 
 A receiver gives a protocol error under push as the 400 `invalid_argument` answer above,
-and under pull, where a feed item has no error answer, by applying nothing and leaving the
-item unanswered and shown. Either counts as not done, and the console offers a record
-again by the rule of `transports.md`, "A record offered again".
+and under pull, where a feed item has no error answer, by applying nothing and leaving
+the item unanswered and shown. Either counts as not done, and the console sends a record
+again by the rule of `transports.md`, "When a record is delivered".

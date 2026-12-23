@@ -26,8 +26,8 @@ option go_package = "membcons.dev/connector/protocol/v0_1";
 message Pair {
   // protocol_version is the version the connection speaks, as "major.minor",
   // inside the signed body. A receiver refuses a message of another major and
-  // applies nothing of it. (Of a manifest, it is the version the declarations
-  // are written in.)
+  // applies nothing of it, but a console goes by the version the manifest names.
+  // (Of a manifest, it is the version the declarations are written in.)
   string protocol_version = 1;
 
   // connection_id is the connection's identifier: 36 lowercase ASCII characters
@@ -110,8 +110,8 @@ message PairResult {
 message Announce {
   // protocol_version is the version the connection speaks, as "major.minor",
   // inside the signed body. A receiver refuses a message of another major and
-  // applies nothing of it. (Of a manifest, it is the version the declarations
-  // are written in.)
+  // applies nothing of it, but a console goes by the version the manifest names.
+  // (Of a manifest, it is the version the declarations are written in.)
   string protocol_version = 1;
 
   // connection_id is the connection's identifier: 36 lowercase ASCII characters
@@ -147,7 +147,8 @@ message AnnounceResult {
   // whose value is another identifier and counts it as not done.
   string in_reply_to = 4;
 
-  // outcome is `staged`, `unchanged` or `refused`.
+  // outcome is `staged` for a manifest that waits for approval, `unchanged` for one
+  // equal to the approved manifest, or `refused`.
   //
   // A connector reads an outcome it does not know, or an absent, empty or `null`
   // one, as a refusal it cannot correct by itself.
@@ -225,10 +226,12 @@ message ApplyResult {
   string in_reply_to = 4;
 
   // outcome is what the connector did with the record: `applied`, `failed`,
-  // `unlinked`, `linked_elsewhere`, `stale` or `conflict`, and `key_replaced` or
-  // `code_proved_twice` where those rules give them. `failed` carries no reason
-  // and no text. A refusal for a wrong connection, operation or version carries
-  // no outcome.
+  // `unlinked`, `linked_elsewhere`, `stale`, `conflict` or `forgotten`. A push
+  // connector answers `code_proved_twice` to a message signed by a console key it
+  // dropped because two keys proved its code (spec/pairing.md, "A code proved under
+  // a second key"). No connector sends `key_replaced`, which is the console's answer
+  // (KeyReplaced). `failed` carries no reason and no text. A refusal for a wrong
+  // connection, operation or version carries no outcome.
   //
   // A console reads an outcome it does not know, or an absent, empty or `null`
   // one, as not done: it sends the record again and shows it.
@@ -246,7 +249,8 @@ message ApplyResult {
   Recipient recipient = 7;
 
   // applied_generation is the highest generation the connector carried out
-  // whole, 0 where it has carried out none.
+  // whole, 0 where it has carried out none or where a repeat of that record was
+  // not carried out whole.
   int64 applied_generation = 8;
 
   // applied_content_hash is the content hash of the record applied, where the
@@ -294,8 +298,7 @@ message ReadBackItem {
   // recipient is the recipient the item is about.
   Recipient recipient = 1;
 
-  // applied_generation is the highest generation the connector carried out
-  // whole, 0 where it has carried out none.
+  // applied_generation is as in ApplyResult.
   int64 applied_generation = 2;
 
   // applied_content_hash is the content hash of the record applied, where the
@@ -331,8 +334,8 @@ message ReadBackResult {
   // whose value is another identifier and counts it as not done.
   string in_reply_to = 4;
 
-  // outcome is absent on a page. A push connector that dropped a console key
-  // answers `code_proved_twice`. A value outside the list reads as not done.
+  // outcome is absent on a page, and `code_proved_twice` as in ApplyResult. A value
+  // outside the list reads as not done.
   string outcome = 5 [(membcons.connector.closed_list) = {values: ["applied", "failed", "unlinked", "linked_elsewhere", "stale", "conflict", "forgotten", "key_replaced", "code_proved_twice"]}];
 
   // items reports the page's recipients.
@@ -386,8 +389,8 @@ message ForgetResult {
   string in_reply_to = 4;
 
   // outcome is `forgotten`, answered only once what the manifest's on_forget
-  // value requires is done. A push connector that dropped a console key answers
-  // `code_proved_twice`. A value outside the list reads as not done.
+  // value requires is done, or `code_proved_twice` as in ApplyResult. A value
+  // outside the list reads as not done.
   string outcome = 5 [(membcons.connector.closed_list) = {values: ["applied", "failed", "unlinked", "linked_elsewhere", "stale", "conflict", "forgotten", "key_replaced", "code_proved_twice"]}];
 }
 
@@ -488,11 +491,11 @@ message FeedAnswer {
   // in_reply_to is the id of the feed item the answer is for.
   string in_reply_to = 4;
 
-  // outcome is as in ApplyResult and ForgetResult, and absent on the answer to a
-  // read-back page.
+  // outcome is as in ApplyResult and ForgetResult, and absent on a page of the
+  // read-back.
   //
-  // A console reads an outcome it does not know, or an absent, empty or `null`
-  // one, as not done, as it does in ApplyResult.
+  // A console reads an outcome it does not know as not done, and an absent, empty
+  // or `null` one on any answer but a page of the read-back, as in ApplyResult.
   string outcome = 5 [(membcons.connector.closed_list) = {values: ["applied", "failed", "unlinked", "linked_elsewhere", "stale", "conflict", "forgotten", "key_replaced", "code_proved_twice"]}];
 
   // next_action is as in ApplyResult: read only when the outcome is `unlinked`,
@@ -619,7 +622,7 @@ message KeyReplaced {
   // in the 8-4-4-4-12 form, compared byte for byte.
   string connection_id = 2;
 
-  // op is the answer name that belongs to the request this body answers, such as `apply_result`. A receiver refuses a body whose op is any other value, or a
+  // op is the answer name that belongs to the request this body answers, such as `feed_items`. A receiver refuses a body whose op is any other value, or a
   // value outside the list, and applies nothing of it.
   string op = 3 [(membcons.connector.closed_list) = {values: ["pair", "pair_result", "announce", "announce_result", "apply", "apply_result", "read_back", "read_back_result", "forget", "forget_result", "feed", "feed_items", "position_lost", "feed_answer", "feed_answer_result", "full_read", "full_read_page"]}];
 
