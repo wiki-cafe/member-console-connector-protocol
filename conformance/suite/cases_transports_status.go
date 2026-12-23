@@ -30,7 +30,7 @@ func init() {
 // path after the script is set, or, where once is set, the first one after it returns true.
 type refusedTwice struct {
 	what, path string
-	once       func() bool
+	once       func(id string) bool
 	id         string
 	seen       int
 }
@@ -73,7 +73,7 @@ func otherStatusSentAgain(t *T) error {
 					continue
 				}
 				if r.id == "" {
-					if r.once != nil && !r.once() {
+					if r.once != nil && !r.once(id) {
 						return nil
 					}
 					r.id = id
@@ -154,16 +154,21 @@ func otherStatusSentAgain(t *T) error {
 			// again.
 			var lost atomic.Bool
 			mu.Lock()
-			refused[1].once = func() bool {
-				pages := eventsOn(t.Console.Events(), v0_1.PathRecords)
-				if !lost.Load() || len(pages) == 0 {
+			refused[1].once = func(id string) bool {
+				if !lost.Load() {
 					return false
 				}
-				cursor, _ := bodyMember(pages[len(pages)-1].Body, "cursor")
-				return cursor == ""
+				// The page the console looks at, by its identifier: another may have come meanwhile.
+				for _, e := range eventsOn(t.Console.Events(), v0_1.PathRecords) {
+					if e.ID == id {
+						cursor, _ := bodyMember(e.Body, "cursor")
+						return cursor == ""
+					}
+				}
+				return false
 			}
 			// The page's identifier is noted before the console looks at the next poll.
-			refused = append(refused, &refusedTwice{what: "poll of the feed", path: v0_1.PathFeed, once: func() bool { return refused[1].id != "" }})
+			refused = append(refused, &refusedTwice{what: "poll of the feed", path: v0_1.PathFeed, once: func(string) bool { return refused[1].id != "" }})
 			mu.Unlock()
 			t.Console.SetScript(Script{Intercept: intercept, FeedLost: 1, Rewrite: func(path string, a *Answer) {
 				if strings.HasSuffix(path, v0_1.PathFeed) && bytes.Contains(a.Body, []byte(decode.OpPositionLost)) {
