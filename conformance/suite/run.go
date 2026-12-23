@@ -275,7 +275,11 @@ func Run(ctx context.Context, cfg Config, o Options) (Report, error) {
 			// The code is given to the driver program on its standard input and shown
 			// nowhere.
 			if err := cmdDriver.forCase("pairing").GivePullCode(ctx, console.PullCode()); err != nil {
-				ps = pairingState{err: fmt.Errorf("the connector did not take the pull code: %w", err)}
+				if isCodeRefusal(err) {
+					ps = pairingState{err: fmt.Errorf("the connector refused the pull code: %w", err)}
+				} else {
+					ps = pairingState{err: notGiven("", err)}
+				}
 			} else {
 				ps = waitPull(ctx, console, cfg.PairTimeout)
 			}

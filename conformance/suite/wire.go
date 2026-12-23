@@ -36,7 +36,9 @@ var ErrNotApplicable = errors.New("not applicable")
 // for a line on standard input.
 type Driver interface {
 	// GivePullCode gives a pull connector the code its console shows. It returns an
-	// error when the connector refuses the code before it makes any call.
+	// error when the connector refuses the code before it makes any call, and one when it
+	// cannot give the code. Only an error with a method CodeRefused() bool that says true
+	// is read as the connector's refusal; every other error is the driver's own failure.
 	GivePullCode(ctx context.Context, code string) error
 	// Restart stops the connector's process and starts it again with its key, its
 	// pairing and its store as they were.
@@ -184,7 +186,7 @@ func (d stdinDriver) readLine(ctx context.Context, prompt string, special bool) 
 		err = nil
 	}
 	if special && err == nil && strings.HasPrefix(line, "refused") {
-		err = errors.New("the connector refused the code")
+		err = refusedLine{}
 	}
 	if err == nil && strings.HasPrefix(line, "skip") {
 		err = errors.New("the author skipped what the case asked")
@@ -202,6 +204,37 @@ func (d stdinDriver) Restart(ctx context.Context) error {
 
 func (d stdinDriver) LoseStore(ctx context.Context) error {
 	return d.ask(ctx, "restart the connector with its key, its pairing and its store deleted, leaving the application as it is")
+}
+
+// isCodeRefusal says whether a driver's error says that the connector refused the code.
+func isCodeRefusal(err error) bool {
+	var r interface{ CodeRefused() bool }
+	return errors.As(err, &r) && r.CodeRefused()
+}
+
+// refusedLine is the error of an author who answered a request with a line that starts with
+// refused.
+type refusedLine struct{}
+
+func (refusedLine) Error() string     { return "the connector refused the code" }
+func (refusedLine) CodeRefused() bool { return true }
+
+// giveCode gives a pull connector the code, and words a failure as the connector's refusal
+// only where the driver says it was one. which, when it is not empty, says which code.
+func (t *T) giveCode(code, which string) error {
+	err := t.Driver.GivePullCode(t.Ctx, code)
+	switch {
+	case err == nil:
+		return nil
+	case isCodeRefusal(err):
+		return fmt.Errorf("the connector refused the code%s: %w", which, err)
+	}
+	return notGiven(which, err)
+}
+
+// notGiven is the failure of a driver that did not give the connector a code.
+func notGiven(which string, err error) error {
+	return fmt.Errorf("the driver did not give the connector the code%s: %w", which, err)
 }
 
 // Reply is what a connector answered to one message of the console.

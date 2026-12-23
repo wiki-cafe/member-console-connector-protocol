@@ -171,8 +171,8 @@ func pairPullAgain(t *T) error {
 	if err != nil {
 		return err
 	}
-	if err := t.Driver.GivePullCode(t.Ctx, code); err != nil {
-		return fmt.Errorf("the connector refused a code: %w", err)
+	if err := t.giveCode(code, ""); err != nil {
+		return err
 	}
 	return awaitPairing(t, before)
 }
@@ -970,8 +970,8 @@ func codeFormsPair(t *T) error {
 		if err != nil {
 			return err
 		}
-		if err := t.Driver.GivePullCode(t.Ctx, code); err != nil {
-			return fmt.Errorf("the connector refused the code with its secret entered as %q (%s): %w", f.Entered, f.Name, err)
+		if err := t.giveCode(code, fmt.Sprintf(" with its secret entered as %q (%s)", f.Entered, f.Name)); err != nil {
+			return err
 		}
 		if !t.Console.Await(t.Ctx, 15*time.Second, func([]Event) bool { return t.Console.Pairings() > before }) {
 			return fmt.Errorf("the connector did not pair with its secret entered as %q (%s)", f.Entered, f.Name)
@@ -1006,7 +1006,11 @@ func shortCodeSendsNoProof(t *T) error {
 		if err != nil {
 			return err
 		}
-		_ = t.Driver.GivePullCode(t.Ctx, code) // a connector may refuse the code outright
+		// A connector may refuse the code outright; a driver that did not give it has left
+		// nothing to judge.
+		if err := t.Driver.GivePullCode(t.Ctx, code); err != nil && !isCodeRefusal(err) {
+			return notGiven(fmt.Sprintf(" with its secret entered as %q (%s)", f.Entered, f.Name), err)
+		}
 		entered = append(entered, f.Entered)
 		t.Console.Settle(t.Ctx, 800*time.Millisecond)
 		if got := pairingEvents(t, n); len(got) > 0 {
@@ -1037,8 +1041,8 @@ func pullFailure(t *T, script Script, code func() (string, error), what string) 
 	t.Console.SetScript(script)
 	n := t.Console.EventCount()
 	problem := func() error {
-		if err := t.Driver.GivePullCode(t.Ctx, text); err != nil {
-			return fmt.Errorf("the connector refused the code: %w", err)
+		if err := t.giveCode(text, ""); err != nil {
+			return err
 		}
 		if !t.Console.Await(t.Ctx, 10*time.Second, func(events []Event) bool { return len(pairingEvents(t, n)) > 0 }) {
 			return fmt.Errorf("the connector made no pairing call")
@@ -1100,8 +1104,8 @@ func secondKeyFirst(t *T) error {
 	}})
 	n := t.Console.EventCount()
 	problem := func() error {
-		if err := t.Driver.GivePullCode(t.Ctx, code); err != nil {
-			return fmt.Errorf("the connector refused the code: %w", err)
+		if err := t.giveCode(code, ""); err != nil {
+			return err
 		}
 		if !t.Console.Await(t.Ctx, 10*time.Second, func([]Event) bool { return len(pairingEvents(t, n)) > 0 }) {
 			return fmt.Errorf("the connector made no pairing call")
@@ -1146,8 +1150,8 @@ func lostAnswerRetried(t *T) error {
 	const lost = 3
 	t.Console.SetScript(Script{DropPairAnswers: lost})
 	defer t.Console.SetScript(Script{})
-	if err := t.Driver.GivePullCode(t.Ctx, code); err != nil {
-		return fmt.Errorf("the connector refused the code: %w", err)
+	if err := t.giveCode(code, ""); err != nil {
+		return err
 	}
 	calls := func() []Event { return pairingEvents(t, n) }
 	if !t.Console.Await(t.Ctx, t.patienceForArrival(), func([]Event) bool { return len(calls()) > 0 }) {
@@ -1207,9 +1211,9 @@ func codeGivenAgainAfterARestart(t *T) error {
 	n := t.Console.EventCount()
 	// Every answer to a call is lost, though the console took the call.
 	t.Console.SetScript(Script{DropPairAnswers: 1 << 20})
-	if err := t.Driver.GivePullCode(t.Ctx, code); err != nil {
+	if err := t.giveCode(code, ""); err != nil {
 		t.Console.SetScript(Script{})
-		return fmt.Errorf("the connector refused the code: %w", err)
+		return err
 	}
 	if !t.Console.Await(t.Ctx, t.patienceForArrival(), func([]Event) bool { return len(pairingEvents(t, n)) >= 1 }) {
 		t.Console.SetScript(Script{})
@@ -1225,8 +1229,8 @@ func codeGivenAgainAfterARestart(t *T) error {
 	}
 	again := len(pairingEvents(t, n))
 	before := t.Console.Pairings()
-	if err := t.Driver.GivePullCode(t.Ctx, code); err != nil {
-		return fmt.Errorf("the connector refused the code it was given again: %w", err)
+	if err := t.giveCode(code, " it was given again"); err != nil {
+		return err
 	}
 	if !t.Console.Await(t.Ctx, t.patienceForArrival(), func([]Event) bool { return len(pairingEvents(t, n)) > again }) {
 		return afterRefusals(t, fmt.Errorf("the connector made no call with the code it was given again after it restarted"))
@@ -1284,8 +1288,8 @@ func pairingCallPastSixAttempts(t *T) error {
 	before := t.Console.Pairings()
 	n := t.Console.EventCount()
 	return afterRefusals(t, func() error {
-		if err := t.Driver.GivePullCode(t.Ctx, code); err != nil {
-			return fmt.Errorf("the connector refused the code: %w", err)
+		if err := t.giveCode(code, ""); err != nil {
+			return err
 		}
 		calls := func() []Event { return pairingEvents(t, n) }
 		if !t.Console.Await(t.Ctx, t.patienceForArrival(), func([]Event) bool { return len(calls()) > 0 }) {
@@ -1337,8 +1341,8 @@ func unacceptedAuthority(t *T) error {
 	t.Console.ServeUntrusted(true)
 	defer t.Console.ServeUntrusted(false)
 	n := t.Console.EventCount()
-	if err := t.Driver.GivePullCode(t.Ctx, code); err != nil {
-		return fmt.Errorf("the connector refused the code: %w", err)
+	if err := t.giveCode(code, ""); err != nil {
+		return err
 	}
 	// The connector is watched for as long as the case waits for the call of a code that
 	// is good: a connector on a schedule of its own, or one that sends late, sends then.
