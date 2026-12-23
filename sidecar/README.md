@@ -76,7 +76,8 @@ page, is bounded by the push timeout, ten seconds unless an operator set another
 sidecar's calls to the code happen inside that one call. A read-back page calls `/counts`
 once for each recipient it lists, one after another, so the code keeps `/counts` fast, or
 declares a small `max_read_back_page` in its manifest (`spec/manifest.md`), so that a page
-of calls fits in the push timeout. Each body is a message of the protocol, written as
+of calls fits in the push timeout. Under pull the conformance suite waits 15 seconds for a
+page. Each body is a message of the protocol, written as
 `spec/json-spelling.md` says: snake_case names, every 64-bit integer (a `generation`, a
 `limit`, a count) a JSON string, a time as `"2027-03-01T00:00:00Z"`, a duration as
 `"2592000s"`, and a `granted` written `false` and a count written `"0"` whenever they

@@ -312,7 +312,8 @@ read should go back to its shortest wait after one it can: a case with many such
 otherwise takes up to ten minutes for each.
 
 Run a connector that works on a schedule continuously for the suite: the cases wait 15
-seconds for its answer.
+seconds for its answer. Under pull that is the bound on each answer to a feed item, a
+read-back page included, and under push each call the suite makes ends after 30 seconds.
 
 Under push, the console calls the connector. Start the connector at an https address
 first, read the push code it shows (`spec/pairing.md`; for the sidecar,

@@ -436,8 +436,11 @@ func applyWithBodyFor(t *T, name string, add func([]byte) ([]byte, error), id fu
 	if err != nil {
 		return nil, "", err
 	}
-	if !rep.Answered || rep.Outcome != decode.OutcomeApplied {
-		return nil, "", t.fail(rep, "a message with the member %s at every level, sent under the identifier %q, was not applied: outcome %q, status %d (an answer that names another identifier than %q is no answer)", name, sent, rep.Outcome, rep.Status, sent)
+	if !rep.Answered {
+		return nil, "", t.noAnswer(rep, fmt.Sprintf("a message with the member %s at every level, sent under the identifier %q (an answer that names another identifier is no answer)", name, sent), patience)
+	}
+	if rep.Outcome != decode.OutcomeApplied {
+		return nil, "", t.fail(rep, "a message with the member %s at every level, sent under the identifier %q, was not applied: outcome %q", name, sent, rep.Outcome)
 	}
 	for _, e := range rep.Entitlements {
 		if e.Key == key && e.Granted != nil && *e.Granted {

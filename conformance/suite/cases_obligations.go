@@ -129,7 +129,7 @@ func (t *T) applyUnbooked(rec *v0_1.Record) (*Reply, error) {
 		return rep, err
 	}
 	if !rep.Answered {
-		return rep, t.fail(rep, "the connector gave no answer to a record (status %d)", rep.Status)
+		return rep, t.noAnswer(rep, "a record", patience)
 	}
 	return rep, nil
 }
@@ -165,7 +165,7 @@ func (t *T) applyEdited(rec *v0_1.Record, book bool, edit func(record map[string
 		return rep, err
 	}
 	if !rep.Answered {
-		return rep, t.fail(rep, "the connector gave no answer to a record (status %d)", rep.Status)
+		return rep, t.noAnswer(rep, "a record", patience)
 	}
 	if book {
 		t.Console.Book(rec)
@@ -207,6 +207,9 @@ func readBackOf(t *T, r *v0_1.Recipient) (*v0_1.ReadBackItem, *Reply, error) {
 
 // wantOutcome fails when an answer is not the outcome.
 func (t *T) wantOutcome(rep *Reply, want, what string) error {
+	if !rep.Answered {
+		return t.noAnswer(rep, what, patience)
+	}
 	if rep.Outcome != want {
 		return t.fail(rep, "%s was answered %q, not %q%s", what, rep.Outcome, want, t.givenNote(rep))
 	}

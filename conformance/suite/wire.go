@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -277,6 +278,21 @@ func (t *T) fail(rep *Reply, format string, args ...any) error {
 	return f
 }
 
+// noAnswer is the failure of a message of the console that came back with no answer: what was
+// asked, what came back and the bound that passed.
+func (t *T) noAnswer(rep *Reply, asked string, wait time.Duration) error {
+	return t.fail(rep, "the connector %s to %s", cameBack(rep, wait), asked)
+}
+
+// cameBack says what came in place of an answer. A pull connector's answer has no HTTP status
+// of its own, so that a silence is named by how long the suite waited.
+func cameBack(rep *Reply, wait time.Duration) string {
+	if rep != nil && rep.Status != 0 && rep.Status != http.StatusOK {
+		return fmt.Sprintf("answered with HTTP status %d, which is no answer,", rep.Status)
+	}
+	return fmt.Sprintf("gave no answer within %v", wait)
+}
+
 // patience is how long a case waits for a pull connector's answer to an item it
 // expects to be answered, and refusing is how long for one it expects to be refused.
 const (
@@ -315,6 +331,10 @@ func (t *T) sendPush(op, id string, body []byte) (*Reply, error) {
 	resp, err := t.Push.SendRaw(t.Ctx, paths[op], id, body)
 	rep := &Reply{Status: resp.Status, Exchange: resp.Exchange}
 	if err != nil {
+		var timeout net.Error
+		if errors.As(err, &timeout) && timeout.Timeout() {
+			return rep, t.fail(rep, "the connector gave no answer within %v to the %s call: %v", t.Push.client.Timeout, op, err)
+		}
 		return rep, t.fail(rep, "the connector could not be reached: %v", err)
 	}
 	if resp.Status != http.StatusOK {
@@ -498,7 +518,7 @@ func (t *T) ApplyUnder(id string, rec *v0_1.Record) (*Reply, error) {
 		return rep, err
 	}
 	if !rep.Answered {
-		return rep, t.fail(rep, "the connector gave no answer to a record")
+		return rep, t.noAnswer(rep, "a record", patience)
 	}
 	t.Console.Book(rec)
 	return rep, nil
@@ -517,7 +537,11 @@ func (t *T) ReadBack(cursor string, limit int) (*Reply, error) {
 	}
 	rep, err := t.Send(decode.OpReadBack, body, patience)
 	if err == nil && !rep.Answered {
-		err = t.fail(rep, "the connector gave no answer to a read-back request (status %d)", rep.Status)
+		asked := "a read-back page"
+		if limit > 0 {
+			asked = fmt.Sprintf("a read-back page of up to %d recipients", limit)
+		}
+		err = t.noAnswer(rep, asked, patience)
 	}
 	return rep, err
 }
@@ -570,7 +594,7 @@ func (t *T) Forget(r *v0_1.Recipient) (*Reply, error) {
 	}
 	rep, err := t.Send(decode.OpForget, body, patience)
 	if err == nil && !rep.Answered {
-		err = t.fail(rep, "the connector gave no answer to a forget (status %d)", rep.Status)
+		err = t.noAnswer(rep, "a forget", patience)
 	}
 	return rep, err
 }

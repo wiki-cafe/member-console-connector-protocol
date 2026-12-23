@@ -121,7 +121,7 @@ func appliedRecord(t *T) (*v0_1.Record, *Reply, error) {
 		return rec, rep, err
 	}
 	if !rep.Answered {
-		return rec, rep, t.fail(rep, "the connector gave no answer to a record")
+		return rec, rep, t.noAnswer(rep, "a record", patience)
 	}
 	if rep.Outcome != decode.OutcomeApplied {
 		return rec, rep, t.fail(rep, "a record was answered %q, not applied%s", rep.Outcome, t.givenNote(rep))
@@ -1002,7 +1002,7 @@ func pullRepeatedOffer(t *T) error {
 			return err
 		}
 		if !rep.Answered {
-			return t.fail(rep, "the %s offer of the record %s was not carried out: the connector gave no answer", ordinalN(i), recordID(rec))
+			return t.noAnswer(rep, fmt.Sprintf("the %s offer of the record %s, which was not carried out", ordinalN(i), recordID(rec)), patience)
 		}
 		if rep.Outcome != decode.OutcomeApplied || rep.AppliedGeneration != rec.Generation {
 			return t.fail(rep, "the %s offer of the record %s was answered %q at generation %d, not applied at %d",
