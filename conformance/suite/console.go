@@ -63,8 +63,11 @@ type Console struct {
 	// active counts the requests being handled now, by path.
 	active   map[string]int
 	lastBusy map[string]time.Time
-	feed     feedState
-	book     map[string]*v0_1.Record
+	// announceRefused is set while the last announcement the console answered was not
+	// answered 200, which its sender has still to send again.
+	announceRefused bool
+	feed            feedState
+	book            map[string]*v0_1.Record
 	// PageSize is how many records a page of the full read holds; it defaults to 200,
 	// the most the specification allows.
 	PageSize int

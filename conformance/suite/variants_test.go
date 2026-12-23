@@ -164,7 +164,10 @@ func TestACorrectConnectorPassesTheCaseOfAnotherStatus(t *testing.T) {
 		"under pull": {transport: Pull},
 		"under push, announcing only after a restart": {Push, []func(*fixture.Options){func(o *fixture.Options) { o.AnnouncesOnlyAfterARestart = true }}},
 		"under push, announcing beside the read":      {Push, []func(*fixture.Options){func(o *fixture.Options) { o.AnnouncesBesideItsRead = true }}},
-		"under pull with one worker":                  {Pull, []func(*fixture.Options){func(o *fixture.Options) { o.OneWorker = true }}},
+		"under push, announcing two seconds after its read began": {Push, []func(*fixture.Options){func(o *fixture.Options) {
+			o.AnnouncesBesideItsRead, o.AnnouncementDelay = true, 2*time.Second
+		}}},
+		"under pull with one worker": {Pull, []func(*fixture.Options){func(o *fixture.Options) { o.OneWorker = true }}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

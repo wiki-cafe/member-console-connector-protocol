@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package suite
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"membcons.dev/connector/conformance/fixture"
+	"membcons.dev/connector/protocol/v0_1"
+)
+
+// slowDriver is a driver that takes a while before it stops the connector, as a driver program
+// or an author does: the connector still runs, and sends what it has to send, meanwhile.
+type slowDriver struct{ *fixture.Connector }
+
+const slowness = 6 * time.Second
+
+func (d slowDriver) Restart(ctx context.Context) error {
+	time.Sleep(slowness)
+	return d.Connector.Restart(ctx)
+}
+
+func (d slowDriver) LoseStore(ctx context.Context) error {
+	time.Sleep(slowness)
+	return d.Connector.LoseStore(ctx)
+}
+
+// A request the connector was answered with no 200 before a case began, and has still to send
+// again, is not the request the case refuses: the process that sends it may be one the case
+// then ends, and nothing sends it a second time. A console that has not yet pinned the key of
+// a connector paired a moment ago answers its first announcements so.
+func TestAnAnnouncementStillToBeSentAgainIsNotTheOneACaseRefuses(t *testing.T) {
+	// The console answers the announcement of a restart 503 four times and lets the next one
+	// through, which the connector sends four seconds after the fourth.
+	leaves := Case{ID: "connector-pairing/leaves-an-announcement-to-send-again", Group: ConnectorPairing, Run: func(c *T) error {
+		var mu sync.Mutex
+		refused := 0
+		c.Console.SetScript(Script{Intercept: func(path, _ string) *Canned {
+			mu.Lock()
+			defer mu.Unlock()
+			if !strings.HasSuffix(path, v0_1.PathManifest) || refused == 4 {
+				return nil
+			}
+			refused++
+			return &Canned{Status: http.StatusServiceUnavailable}
+		}})
+		n := c.Console.EventCount()
+		if err := c.Driver.(slowDriver).Connector.Restart(c.Ctx); err != nil {
+			return err
+		}
+		c.Console.Await(c.Ctx, 20*time.Second, func([]Event) bool { return len(announcesAfter(c, n)) >= 4 })
+		return nil
+	}}
+	// Under push only: the reference connector under pull answers no feed item, the case's own
+	// among them, until its announcement is taken.
+	for _, id := range []string{refusedAnnouncementCase, otherStatusCase} {
+		t.Run(id, func(t *testing.T) {
+			t.Parallel()
+			cfg, o, conn := startReference(t, Push, func(string) bool { return false }, fixture.Faults{})
+			c, ok := Default.Lookup(id)
+			if !ok {
+				t.Fatalf("%s is not registered", id)
+			}
+			o.Registry, o.Driver = registryOf(t, leaves, c), slowDriver{conn}
+			rep, err := Run(context.Background(), cfg, o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := outcomes(rep)[id]; got.Outcome != Passed {
+				t.Errorf("%s: %s", got.Outcome, got.Message)
+			}
+		})
+	}
+}
+
+// The case waits for the announcement of the connector's pairing before it sets what it
+// refuses: one still on its way from a process the case then ends is the same request.
+func TestAnAnnouncementNotYetSentIsNotTheOneACaseRefuses(t *testing.T) {
+	cfg, o, conn := startReference(t, Push, func(string) bool { return false }, fixture.Faults{},
+		func(o *fixture.Options) { o.AnnouncesBesideItsRead, o.AnnouncementDelay = true, 3*time.Second })
+	c, ok := Default.Lookup(refusedAnnouncementCase)
+	if !ok {
+		t.Fatalf("%s is not registered", refusedAnnouncementCase)
+	}
+	o.Registry, o.Driver = registryOf(t, c), slowDriver{conn}
+	rep, err := Run(context.Background(), cfg, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := rep.Results[0]; got.Outcome != Passed {
+		t.Errorf("%s: %s", got.Outcome, got.Message)
+	}
+}

@@ -89,10 +89,14 @@ func otherStatusSentAgain(t *T) error {
 			}
 			return nil
 		}
-		t.Console.SetScript(Script{Intercept: intercept})
-		start := t.Console.EventCount()
+		var start int
+		refuse := func() {
+			t.Console.SetScript(Script{Intercept: intercept})
+			start = t.Console.EventCount()
+		}
 
 		if pull {
+			refuse()
 			// The connector restarts first, for its announcement: an answer it sends again from
 			// memory after the refusal below is then caught.
 			if err := t.Driver.Restart(t.Ctx); err != nil {
@@ -138,7 +142,7 @@ func otherStatusSentAgain(t *T) error {
 			mu.Unlock()
 			t.Console.SetScript(Script{Intercept: intercept, FeedLost: 1})
 		} else {
-			if _, err := readAgain(t); err != nil {
+			if _, err := readAgainUnder(t, refuse); err != nil {
 				return err
 			}
 			arrived := func(r *refusedTwice) func([]Event) bool {
@@ -199,6 +203,11 @@ func otherStatusSentAgain(t *T) error {
 						between = true
 					}
 				}
+				// Under push the connector may have nothing left to send once it has sent its
+				// announcement: its read may have met both refusals before. It then held nothing back.
+				if !between && !pull {
+					between = sentTwiceBefore(all[1:], attempts, got[2].At.Add(-time.Minute))
+				}
 				if !between {
 					return &Failure{Message: "the connector sent no other request while its announcement, answered with HTTP status 400, waited to be sent again: a 400 holds up no other request", Sent: got[1].Body}
 				}
@@ -220,6 +229,17 @@ func otherStatusSentAgain(t *T) error {
 		}
 		return storeKept(t, rec)
 	}())
+}
+
+// sentTwiceBefore says whether there is another request the case refused and each was sent
+// a second time before until: none of them waited behind the announcement.
+func sentTwiceBefore(others []*refusedTwice, attempts func(*refusedTwice) []Event, until time.Time) bool {
+	for _, r := range others {
+		if got := attempts(r); len(got) < 2 || !got[1].At.Before(until) {
+			return false
+		}
+	}
+	return len(others) > 0
 }
 
 // isJSONContentType says whether a content type is application/json, with or without

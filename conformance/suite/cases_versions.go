@@ -125,9 +125,12 @@ const restartPatience = 60 * time.Second
 // announcement again until it is answered, so an announcement of that kind, still in flight
 // when a case counts the events it saw or sets its script, would be taken for one the case's
 // restart caused, and be answered by the script that is meant for the restart's. A connector
-// that announced nothing is left to the case, which reports it.
+// that announced nothing is left to the case, which reports it. An announcement answered otherwise
+// than 200 and still to be sent again, as a console answers one that arrives before it has pinned
+// the key, is waited for too: nothing is in flight while its sender waits.
 func announcedAndQuiet(t *T) {
 	t.Console.Await(t.Ctx, restartPatience, func([]Event) bool { return len(announcesAfter(t, 0)) > 0 })
+	t.Console.AwaitAnnouncementTaken(t.Ctx, t.patienceForRetry())
 	t.Console.AwaitQuiet(t.Ctx, 30*time.Second, 500*time.Millisecond, v0_1.PathFeed)
 }
 

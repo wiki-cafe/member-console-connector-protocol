@@ -231,6 +231,7 @@ func (c *Console) observe(next http.Handler) http.Handler {
 			})
 			c.poke()
 			c.mu.Unlock()
+			c.answered(r.URL.Path, http.StatusUnauthorized)
 			envelope.Refuse(w, http.StatusUnauthorized, "unauthenticated", "the signature is refused")
 			return
 		}
@@ -274,6 +275,11 @@ func (c *Console) observe(next http.Handler) http.Handler {
 			canned = intercept(r.URL.Path, r.Header.Get("webhook-id"))
 		}
 		if canned != nil {
+			status := canned.Status
+			if canned.Drop {
+				status = 0
+			}
+			c.answered(r.URL.Path, status)
 			if canned.Delay > 0 {
 				select {
 				case <-time.After(canned.Delay):
@@ -318,6 +324,7 @@ func (c *Console) observe(next http.Handler) http.Handler {
 			w.Header()[k] = v
 		}
 		w.Header().Set("Content-Length", strconv.Itoa(len(a.Body)))
+		c.answered(r.URL.Path, a.Status)
 		a.Writing = time.Now()
 		w.WriteHeader(a.Status)
 		_, _ = w.Write(a.Body)
@@ -325,6 +332,29 @@ func (c *Console) observe(next http.Handler) http.Handler {
 			_ = http.NewResponseController(w).Flush()
 			script.Delivered(r.URL.Path, a)
 		}
+	})
+}
+
+// answered notes the status an announcement was answered with.
+func (c *Console) answered(path string, status int) {
+	if !strings.HasSuffix(path, v0_1.PathManifest) {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.announceRefused = status != http.StatusOK
+	c.poke()
+}
+
+// AwaitAnnouncementTaken waits until the last announcement the console answered was answered
+// 200, or it answered none, or ctx ends or within passes, and reports whether it was so. A
+// request answered otherwise is sent again after its sender's wait, with nothing in flight
+// meanwhile: a case that set its script before then would take it for the one it looks for.
+func (c *Console) AwaitAnnouncementTaken(ctx context.Context, within time.Duration) bool {
+	return c.Await(ctx, within, func([]Event) bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return !c.announceRefused
 	})
 }
 

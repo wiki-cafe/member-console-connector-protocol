@@ -174,6 +174,9 @@ type Options struct {
 	// AnnouncesOnlyAfterARestart sends no announcement after a pairing under push, and
 	// AnnouncesBesideItsRead sends it beside the first page of the read that follows.
 	AnnouncesOnlyAfterARestart, AnnouncesBesideItsRead bool
+	// AnnouncementDelay waits this long before an announcement sent beside the read
+	// (AnnouncesBesideItsRead), so that the read's requests come first.
+	AnnouncementDelay time.Duration
 	// HandsSharedThingsOverByAPerson gives no answer to a forget under `delete` of an account
 	// that shares a thing: the application has no call to hand it on.
 	HandsSharedThingsOverByAPerson bool
@@ -395,6 +398,9 @@ type Faults struct {
 	// of a full read is answered 400, as a connector does that starts its feed on the statuses
 	// it reads as no answer alone, where a correct connector's other requests go on.
 	ReadsNoFeedWhileItsReadIsAnswered400 bool
+	// HoldsItsRequestsBehindARefusedAnnouncement sends nothing else while its announcement,
+	// answered 400, waits to be sent again, where a correct connector's other requests go on.
+	HoldsItsRequestsBehindARefusedAnnouncement bool
 	// ForgetsTheKeyOfACodeOnRestart, under pull, keeps no key for the codes it has proved
 	// when it restarts, so that a code given to it again after a restart is proved under a
 	// new key, where a correct connector proves it under the key it first proved it under.
@@ -2080,7 +2086,7 @@ func (c *Connector) announce(rt *runtime, base, connection string, keys func() s
 		defer rt.wg.Done()
 		defer close(done)
 		c.sendAnnouncement(rt, base, connection, keys, func(status int) {
-			if status == http.StatusBadRequest {
+			if status == http.StatusBadRequest && !c.opts.Faults.HoldsItsRequestsBehindARefusedAnnouncement {
 				once.Do(func() { close(bad) })
 			}
 		})
@@ -2671,6 +2677,11 @@ func (c *Connector) afterPush(rt *runtime, base, connection string) {
 		rt.wg.Add(1)
 		go func() {
 			defer rt.wg.Done()
+			select {
+			case <-time.After(c.opts.AnnouncementDelay):
+			case <-rt.ctx.Done():
+				return
+			}
 			c.sendAnnouncement(rt, base, connection, keys, func(int) {})
 		}()
 	default:
