@@ -34,7 +34,7 @@ never `0`.
 | the sidecar asks what is held | `POST <connector>/counts` | `recipient` and `entitlements` naming the keys | the same shape with the counts the code knows |
 | the sidecar forgets a recipient | `POST <connector>/forget` | `recipient` | `{"outcome": "forgotten"}` once the code has finished |
 | the code asks for a push code | `POST /pairing` on `--listen` | none | the code, see below |
-| the code or an operator reads it | `GET /pairing` on `--listen` | none | the live code or why the last one ended |
+| the code or an operator asks how the pairing stands | `GET /pairing` on `--listen` | none | the same without the code |
 
 A record reaches the code whole, one recipient at a time, in one call. The same generation
 is posted again whenever the console sends the record again: until it is delivered
@@ -59,7 +59,10 @@ the code refuses to start where it can tell that one it cannot close is turned o
 The local interface listens on `127.0.0.1` and `::1` only. `--listen` and `--connector`
 refuse any address that is not a loopback address. Nothing in a call shows that the sidecar
 made it: whoever reaches the `--connector` address can post a forget to the code, and
-whoever reaches `--listen` can read a push code. Run both where no other user or program can
+whoever reaches `--listen` can have a push code by `POST /pairing`. `GET /pairing` never
+shows the code, so that a program on the machine that fetches any address for a visitor,
+such as a proxy, hands none out; a request with an `Origin`, or whose `Host` is neither a
+loopback address nor `localhost`, is refused. Run both where no other user or program can
 reach them.
 
 ## The three calls to the connector's code

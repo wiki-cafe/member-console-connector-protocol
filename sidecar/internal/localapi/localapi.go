@@ -33,7 +33,12 @@ func Handler(c Config) http.Handler {
 	mux := http.NewServeMux()
 	if c.Pairing != nil {
 		mux.HandleFunc("GET /pairing", func(w http.ResponseWriter, r *http.Request) {
-			localjson.Object(w, http.StatusOK, c.Pairing.View())
+			// How the pairing stands, never the code: many programs fetch an address for
+			// somebody else and show what came back, and all of them send `GET`. Whoever
+			// holds the code can pair the sidecar with a console of their own.
+			v := c.Pairing.View()
+			v.Code = ""
+			localjson.Object(w, http.StatusOK, v)
 		})
 		mux.HandleFunc("POST /pairing", func(w http.ResponseWriter, r *http.Request) {
 			v, err := c.Pairing.MakeCode()
@@ -50,7 +55,7 @@ func Handler(c Config) http.Handler {
 // sameMachineOnly refuses a request that names a host other than the loopback addresses
 // and `localhost`, and a request a web page sent (it carries an `Origin`): a page in a
 // browser on the sidecar's machine reaches the loopback interface by rebinding a name
-// to it, and the interface shows the live push code. The connector's own code sends
+// to it, and the interface answers `POST /pairing` with the live push code. The connector's own code sends
 // neither.
 func sameMachineOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
