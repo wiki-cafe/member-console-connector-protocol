@@ -6,9 +6,9 @@ import (
 	"bufio"
 	"context"
 	"errors"
-	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -178,6 +178,11 @@ func TestAConnectorThatDeclaresUnlinkMustMakeNoAccount(t *testing.T) {
 			if res.Outcome != Failed || !strings.Contains(res.Message, "after the answer `unlinked` the application holds 1") || res.MessageSent == "" {
 				t.Errorf("a connector that declares unlink, answers unlinked and makes an account: %s: %s", res.Outcome, res.Message)
 			}
+			// The read-back says the switch is on for the person the connector answered `unlinked`.
+			res = runCaseWith(t, tr, unlinkMakesNoAccountCase, fixture.Faults{ReadsBackOnForAPersonItLeftUnlinked: true}, nil, onForget("unlink"), makesNone)
+			if res.Outcome != Failed || !strings.Contains(res.Message, "the read-back says the switch") {
+				t.Errorf("a connector whose read-back says the switch is on: %s: %s", res.Outcome, res.Message)
+			}
 			// A next action on the answer fails the case of a connector that keeps unlink, as it
 			// fails every case that gets an `unlinked` answer.
 			res = runCaseWith(t, tr, unlinkMakesNoAccountCase, fixture.Faults{AnswersUnlinkedWithSignIn: true}, nil, onForget("unlink"), makesNone)
@@ -188,18 +193,24 @@ func TestAConnectorThatDeclaresUnlinkMustMakeNoAccount(t *testing.T) {
 	}
 }
 
-// Where the manifest's identity names no email, the suite makes no account by hand, and the
-// case of a person with no account is skipped and says why.
-func TestTheCaseOfAPersonWithNoAccountIsSkippedWhereTheIdentityNamesNoEmail(t *testing.T) {
-	noEmail := func(o *fixture.Options) {
-		m := proto.Clone(fixture.Manifest()).(*v0_1.Manifest)
-		m.OnForget.Value = "unlink"
-		m.Identity = slices.DeleteFunc(slices.Clone(m.Identity), func(s string) bool { return s == "email" })
-		o.Manifest = m
-	}
-	res := runCaseWith(t, Push, unlinkMakesNoAccountCase, fixture.Faults{}, nil, noEmail, func(o *fixture.Options) { o.MakesNoAccountForAPerson = true })
-	if res.Outcome != Skipped || !strings.Contains(res.Message, "identity names no email") {
-		t.Errorf("%s: %s", res.Outcome, res.Message)
+// The case of a person with no account runs whatever the identity names, none included, since
+// the suite knows for whom it asked the driver for an account: a correct connector passes it,
+// and one that answers `applied` for a person it has no account of fails it.
+func TestTheCaseOfAPersonWithNoAccountRunsForEveryIdentity(t *testing.T) {
+	for _, identity := range [][]string{{}, {"email"}, {"oidc_subject"}, {"email", "oidc_subject"}} {
+		for _, tr := range []string{Push, Pull} {
+			t.Run(strings.Join(identity, "+")+" "+tr, func(t *testing.T) {
+				t.Parallel()
+				res := runCaseWith(t, tr, unlinkMakesNoAccountCase, fixture.Faults{}, nil, personOnlyUnlink(identity...))
+				if res.Outcome != Passed {
+					t.Errorf("a connector that makes no account: %s: %s", res.Outcome, res.Message)
+				}
+				res = runCaseWith(t, tr, unlinkMakesNoAccountCase, fixture.Faults{AnswersAppliedWithoutAnAccount: true}, nil, personOnlyUnlink(identity...))
+				if res.Outcome != Failed || !strings.Contains(res.Message, "was answered \"applied\", not \"unlinked\"") {
+					t.Errorf("a connector that answers applied without an account: %s: %s", res.Outcome, res.Message)
+				}
+			})
+		}
 	}
 }
 
@@ -334,5 +345,25 @@ func TestAConnectorThatKeepsItsNotesOnlyInItsStoreAndLosesThemFailsTheCaseOfTheA
 				}
 			})
 		}
+	}
+}
+
+// A connector may still be carrying out the records of its full read when the console has
+// served the last page, and it reads the feed and answers what is pushed meanwhile. A record
+// that holds only switches that are off and reaches it then, from a connector that keeps its
+// link only in the store it lost, finds no link and is rightly answered `unlinked`. The case of
+// a switch that was on at the loss therefore sends the record that turned it on again first.
+func TestASlowFullReadPassesTheCaseOfAnAccountTheConnectionDidNotMake(t *testing.T) {
+	slow := func(o *fixture.Options) {
+		o.KeepsTheLinkOnlyInItsStore = true
+		o.SlowPages = 3 * time.Second
+	}
+	for _, tr := range []string{Push, Pull} {
+		t.Run(tr, func(t *testing.T) {
+			t.Parallel()
+			if res := runCaseWith(t, tr, forgetHandmadeCase, fixture.Faults{}, nil, onForget("unlink"), slow); res.Outcome != Passed {
+				t.Errorf("%s: %s", res.Outcome, res.Message)
+			}
+		})
 	}
 }

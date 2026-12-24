@@ -357,8 +357,11 @@ func applyOne(t *T, km keyMap, v vec) error {
 	if err != nil {
 		return err
 	}
-	if !rep.Answered || rep.Outcome != decode.OutcomeApplied {
-		return t.fail(rep, "a body the vectors accept (%s) was not applied: outcome %q, status %d", v.Name, rep.Outcome, rep.Status)
+	if !rep.Answered {
+		return t.noAnswer(rep, fmt.Sprintf("a body the vectors accept (%s)", v.Name), patience)
+	}
+	if rep.Outcome != decode.OutcomeApplied {
+		return t.fail(rep, "a body the vectors accept (%s) was not applied: outcome %q", v.Name, rep.Outcome)
 	}
 	for _, e := range rep.Entitlements {
 		want, ok := expect[e.Key]

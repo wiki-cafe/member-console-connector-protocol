@@ -153,6 +153,8 @@ const (
 	restartsDuringTheFirstRead = "protocol-transports/pull-restart-during-the-first-read-reads-every-record-again"
 	// readsTheFeedWhileRefused makes the console refuse a pull connector's first full read with 503.
 	readsTheFeedWhileRefused = "protocol-transports/pull-feed-read-while-the-first-page-of-the-full-read-is-refused"
+	// readsTheFeedWhileAnswered400 answers a later page of a pull connector's full read 400.
+	readsTheFeedWhileAnswered400 = "protocol-transports/pull-feed-read-while-a-later-page-of-the-full-read-is-answered-400"
 	// readsTheFeedWhileReadingAgain answers a pull connector's feed position_lost and refuses its read with 503.
 	readsTheFeedWhileReadingAgain = "protocol-transports/pull-feed-read-while-every-record-is-read-again-after-position-lost"
 	// keepsAPollsIdentifier answers a pull connector's poll of the feed 401 and then 503.
@@ -274,6 +276,12 @@ var breakRows = []struct {
 		readsTheFeedWhileRefused, fixture.Faults{WaitsForTheFirstPageBeforeTheFeed: true}},
 	{"polls from the first page's feed position after its feed was read while the read was refused", Pull,
 		readsTheFeedWhileRefused, fixture.Faults{JumpsToTheFirstPagesFeedPosition: true}},
+	{"holds its other requests behind a refused announcement", Push,
+		otherStatusCase, fixture.Faults{HoldsItsRequestsBehindARefusedAnnouncement: true}},
+	{"holds its other requests behind a refused announcement", Pull,
+		otherStatusCase, fixture.Faults{HoldsItsRequestsBehindARefusedAnnouncement: true}},
+	{"stops its feed while a page of its full read is answered 400", Pull,
+		readsTheFeedWhileAnswered400, fixture.Faults{StopsItsFeedWhileAPageIsAnswered400: true}},
 	{"reads no feed while it reads every record again after position_lost", Pull,
 		readsTheFeedWhileReadingAgain, fixture.Faults{ReadsNoFeedWhileItReadsAgain: true}},
 	{"gives up a poll of the feed after one attempt that got no answer", Pull,
@@ -489,6 +497,12 @@ func TestARefusalCasePassesAConnectorWhoseClockIsSetRightBetweenAttempts(t *test
 	}
 }
 
+// breakWords are what the failure of a row of breakRows says, by the row's name, where the
+// failure must name the cause.
+var breakWords = map[string]string{
+	"holds its other requests behind a refused announcement": "answered with HTTP status 400",
+}
+
 // A connector that breaks a rule fails the case that checks it, and only that case.
 func TestACaseFailsAConnectorThatBreaksItsRule(t *testing.T) {
 	only := func(id string) func(string) bool { return func(got string) bool { return got == id } }
@@ -499,6 +513,9 @@ func TestACaseFailsAConnectorThatBreaksItsRule(t *testing.T) {
 			rep := runWith(t, tc.transport, only(tc.id), tc.faults)
 			if len(rep.Results) != 1 || rep.Results[0].Outcome != Failed {
 				t.Fatalf("results = %+v, want the one case failed", rep.Results)
+			}
+			if want := breakWords[tc.name]; !strings.Contains(rep.Results[0].Message, want) {
+				t.Errorf("the failure says %q, want %q in it", rep.Results[0].Message, want)
 			}
 			if longCases[tc.id] {
 				// Five minutes a run: a correct connector passes it in TestTheProgramExitsZeroAgainstTheReferenceConnector.
@@ -516,6 +533,7 @@ func TestACaseFailsAConnectorThatBreaksItsRule(t *testing.T) {
 // passes every case of the core and exits 0, and its report holds no code, secret or
 // private key.
 func TestTheProgramExitsZeroAgainstTheReferenceConnector(t *testing.T) {
+	t.Parallel()
 	for _, tr := range []string{Push, Pull} {
 		t.Run(tr, func(t *testing.T) {
 			t.Parallel()

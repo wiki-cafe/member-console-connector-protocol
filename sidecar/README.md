@@ -34,7 +34,7 @@ never `0`.
 | the sidecar asks what is held | `POST <connector>/counts` | `recipient` and `entitlements` naming the keys | the same shape with the counts the code knows |
 | the sidecar forgets a recipient | `POST <connector>/forget` | `recipient` | `{"outcome": "forgotten"}` once the code has finished |
 | the code asks for a push code | `POST /pairing` on `--listen` | none | the code, see below |
-| the code or an operator reads it | `GET /pairing` on `--listen` | none | the live code or why the last one ended |
+| the code or an operator asks how the pairing stands | `GET /pairing` on `--listen` | none | the same without the code |
 
 A record reaches the code whole, one recipient at a time, in one call. The same generation
 is posted again whenever the console sends the record again: until it is delivered
@@ -59,7 +59,10 @@ the code refuses to start where it can tell that one it cannot close is turned o
 The local interface listens on `127.0.0.1` and `::1` only. `--listen` and `--connector`
 refuse any address that is not a loopback address. Nothing in a call shows that the sidecar
 made it: whoever reaches the `--connector` address can post a forget to the code, and
-whoever reaches `--listen` can read a push code. Run both where no other user or program can
+whoever reaches `--listen` can have a push code by `POST /pairing`. `GET /pairing` never
+shows the code, so that a program on the machine that fetches any address for a visitor,
+such as a proxy, hands none out; a request with an `Origin`, or whose `Host` is neither a
+loopback address nor `localhost`, is refused. Run both where no other user or program can
 reach them.
 
 ## The three calls to the connector's code
@@ -76,7 +79,8 @@ page, is bounded by the push timeout, ten seconds unless an operator set another
 sidecar's calls to the code happen inside that one call. A read-back page calls `/counts`
 once for each recipient it lists, one after another, so the code keeps `/counts` fast, or
 declares a small `max_read_back_page` in its manifest (`spec/manifest.md`), so that a page
-of calls fits in the push timeout. Each body is a message of the protocol, written as
+of calls fits in the push timeout. Under pull the conformance suite waits 15 seconds for a
+page. Each body is a message of the protocol, written as
 `spec/json-spelling.md` says: snake_case names, every 64-bit integer (a `generation`, a
 `limit`, a count) a JSON string, a time as `"2027-03-01T00:00:00Z"`, a duration as
 `"2592000s"`, and a `granted` written `false` and a count written `"0"` whenever they
@@ -596,7 +600,8 @@ The root README's "What the suite asks of the author" lists what the suite asks 
 runs. Each request is carried out in the application, by the connector's code and the
 sidecar together. When the suite asks to restart the connector, stop and start the
 connector's own code as well as the sidecar. When it asks to restart with its key, its
-pairing and its store deleted, delete whatever the connector's own programs made to keep
+pairing and its store deleted, stop the sidecar and the connector's code first, since code
+that is still carrying out a record writes its store back; then delete whatever the connector's own programs made to keep
 their own state, wherever it lives: the sidecar's `--store` file, which holds the sidecar's
 key, its pairing and its generations, and every file or table the connector's code made,
 such as a link from a recipient to an account or a copy of counts, including a table the
@@ -647,8 +652,9 @@ connector did. `restart` starts the sidecar without a code and without `--repair
 sidecar with no pairing and no code refuses to start: it writes `the sidecar is not paired`
 on standard error and exits with status 2. A store holds no pairing after `lose-store`, and
 after a pairing call that ended without a pairing, as above. Under pull `lose-store`
-therefore stops the sidecar and deletes its store, and the next `give-code` starts the
-sidecar. A `restart` request under pull that finds the store without a pairing stops the
+therefore stops the sidecar and the connector's code and deletes the store, and the next
+`give-code` starts both again: the connector's code first, so that it answers when the
+sidecar calls it, and then the sidecar. A `restart` request under pull that finds the store without a pairing stops the
 programs and starts the sidecar, which exits 2 at once, as above, because it is not paired.
 The request itself exits 0, not 3, although the sidecar exits 2: the connector was started
 as asked, it sends nothing while it holds no pairing, and the case reads from the console

@@ -18,8 +18,9 @@ const (
 	Passed  Outcome = "passed"
 	Failed  Outcome = "failed"
 	Skipped Outcome = "skipped"
-	// NotRun is a case the run did not take to its end, because a signal stopped the run
-	// before the case began or while it ran. It says nothing of the connector.
+	// NotRun is a case the run did not take to its end, because a signal, or an end of
+	// standard input under a request to the author, stopped the run before the case began
+	// or while it ran. It says nothing of the connector.
 	NotRun Outcome = "not_run"
 )
 
@@ -93,8 +94,9 @@ type Report struct {
 	// software, so a report has none to name.
 	ConnectorVersion string `json:"connector_version,omitempty"`
 	Transport        string `json:"transport"`
-	// Core is the core's result. It is incomplete until the last case ends, so that a
-	// file left by a run that was killed claims no pass.
+	// Core is the core's result. It is incomplete until the last case ends, whatever has
+	// failed by then, so that a reader of the file written while the run goes on does not
+	// take the run for over, and a file left by a run that was killed claims no result.
 	Core Core `json:"core"`
 	// EndedAt is when the run ended, in RFC 3339 and UTC; it is empty in a file written
 	// before the run ends.
@@ -113,14 +115,19 @@ type Report struct {
 	// not a signal stopped it on the way; a report that was not given the end of its
 	// run is incomplete.
 	ended bool
+	// running is set on the report a run hands out before it has ended.
+	running bool
 }
 
 // Verdict is the core's result, from which the report's Core and the exit status both
-// come. It is failed when pairing or a case failed, even in a run that stopped early.
+// come. It is incomplete while the run goes on. Once it has ended it is failed when pairing or a case failed, even in a run that stopped early.
 // Otherwise it is passed only when the run went through every case, none was left not
 // run, and at least one case ran, a case that skipped itself counting as run; any other
 // report is incomplete.
 func (r Report) Verdict() Core {
+	if r.running {
+		return CoreIncomplete
+	}
 	if r.Pairing != nil && r.Pairing.Outcome == Failed {
 		return CoreFailed
 	}

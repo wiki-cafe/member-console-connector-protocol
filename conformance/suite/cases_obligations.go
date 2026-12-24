@@ -129,7 +129,7 @@ func (t *T) applyUnbooked(rec *v0_1.Record) (*Reply, error) {
 		return rep, err
 	}
 	if !rep.Answered {
-		return rep, t.fail(rep, "the connector gave no answer to a record (status %d)", rep.Status)
+		return rep, t.noAnswer(rep, "a record", patience)
 	}
 	return rep, nil
 }
@@ -165,7 +165,7 @@ func (t *T) applyEdited(rec *v0_1.Record, book bool, edit func(record map[string
 		return rep, err
 	}
 	if !rep.Answered {
-		return rep, t.fail(rep, "the connector gave no answer to a record (status %d)", rep.Status)
+		return rep, t.noAnswer(rep, "a record", patience)
 	}
 	if book {
 		t.Console.Book(rec)
@@ -207,10 +207,22 @@ func readBackOf(t *T, r *v0_1.Recipient) (*v0_1.ReadBackItem, *Reply, error) {
 
 // wantOutcome fails when an answer is not the outcome.
 func (t *T) wantOutcome(rep *Reply, want, what string) error {
+	if !rep.Answered {
+		return t.noAnswer(rep, what, patience)
+	}
 	if rep.Outcome != want {
-		return t.fail(rep, "%s was answered %q, not %q", what, rep.Outcome, want)
+		return t.fail(rep, "%s was answered %q, not %q%s", what, rep.Outcome, want, t.givenNote(rep))
 	}
 	return noNextAction(t, rep, what)
+}
+
+// givenNote says, of an answer `unlinked` for a person the driver gave an account to, that it
+// did, so that the failure is not read as an account that was never there.
+func (t *T) givenNote(rep *Reply) string {
+	if rep.Outcome != decode.OutcomeUnlinked || rep.Recipient == nil || !t.Console.Given(bookKey(rep.Recipient)) {
+		return ""
+	}
+	return "; the driver answered given to give-account for this person before the record, so either it gave no account, or the connector never had the link or lost it"
 }
 
 // noNextAction fails an `unlinked` answer that carries a next action: a connector of this
@@ -2864,8 +2876,9 @@ const (
 	// forgetAfterComingBackOn: the switch goes off, the connector loses its store, the switch
 	// comes back on, goes off again as the erasure's cut-off, and the person is forgotten.
 	forgetAfterComingBackOn
-	// forgetWithTheSwitchOnAtTheLoss: the connector loses its store while the switch is on, the
-	// erasure's cut-off turns it off, and the person is forgotten.
+	// forgetWithTheSwitchOnAtTheLoss: the connector loses its store while the switch is on, is
+	// sent the record that turns it on again, the erasure's cut-off turns it off, and the
+	// person is forgotten.
 	forgetWithTheSwitchOnAtTheLoss
 )
 
@@ -2905,6 +2918,14 @@ func forgetsAfterCutOff(t *T, r *v0_1.Recipient, key string, others []*v0_1.Entr
 		if err := readAgainWhole(t); err != nil {
 			return rep, err
 		}
+		// The connector may still be carrying out the records of the read, and a connector that
+		// holds no link yet rightly answers `unlinked` to the record that turns the switch off.
+		// The record that turned it on is sent again at its own generation, which is carried
+		// out again, so that the link is there before the cut-off.
+		generation = firstGeneration - 1
+		if err := apply(onSwitch(key), "the record that turns the switch "+key+" on for the person, sent again after the connector lost its store"); err != nil {
+			return rep, err
+		}
 	}
 	if err := apply(offSwitch(key), "the record that turns the switch "+key+" off for the person"); err != nil {
 		return rep, err
@@ -2936,9 +2957,10 @@ func forgetsAfterCutOff(t *T, r *v0_1.Recipient, key string, others []*v0_1.Entr
 // `unlinked`, with no next action, and the application holds nothing for the person before
 // the record and after it. A connector that makes accounts, itself or through an invitation or
 // a reset it sends, declares `delete` or `detach`; the suite sees an account made at once, and
-// no invitation that nobody accepts. The case applies only under `unlink`, and rests on the
-// application holding no account under the person's email address that `make-account` did not
-// make, which the README says.
+// no invitation that nobody accepts. The read-back after it does not say the switch is on.
+// The case applies only under `unlink`, whatever the identity names: the suite asks the driver
+// for no account for this person. It rests on the application holding no account for the
+// person that the driver did not make, which the README says.
 func unlinkMakesNoAccount(t *T) error {
 	km, m, err := t.manifestKeys()
 	if err != nil {
@@ -2950,9 +2972,6 @@ func unlinkMakesNoAccount(t *T) error {
 	if value := m.GetOnForget().GetValue(); value != decode.OnForgetUnlink {
 		return fmt.Errorf("%w: the manifest declares on_forget %s, which a connector that makes accounts declares, so that the connector is not held to make none", ErrNotApplicable, value)
 	}
-	if !slices.Contains(m.Identity, decode.IdentityEmail) {
-		return fmt.Errorf("%w: the manifest's identity names no email, so that the suite makes no account by hand and the case has no person to tell from one the suite made", ErrNotApplicable)
-	}
 	counter, ok := t.Driver.(HeldCounter)
 	if !ok {
 		return errNoCounter
@@ -2960,7 +2979,7 @@ func unlinkMakesNoAccount(t *T) error {
 	key := km.person
 	r := t.recipient(decode.RecipientPerson)
 	on := t.record(r, 1, append([]*v0_1.Entry{onSwitch(key)}, otherSwitchesOn(m, decode.RecipientPerson, key)...)...)
-	t.withoutAccount(on.Email)
+	t.withoutAccount(accountKey(m, on))
 	driverFailed := func(rep *Reply, what string, err error) error {
 		if t.Ctx.Err() != nil {
 			return err
@@ -2972,7 +2991,7 @@ func unlinkMakesNoAccount(t *T) error {
 		return driverFailed(nil, "count what the key made", err)
 	}
 	if before != 0 {
-		return t.fail(nil, "before any record, the application holds %d under the key %s for the person %s, whom no one made an account for: the application must hold no account for a person that `make-account` did not make (README, \"Running unattended with --driver\")", before, key, r.Id)
+		return t.fail(nil, "before any record, the application holds %d under the key %s for the person %s, whom no one made an account for: the application must hold no account for a person that the driver did not make (README, \"Running unattended with --driver\")", before, key, r.Id)
 	}
 	rep, err := t.Apply(on)
 	if err != nil {
@@ -2987,6 +3006,13 @@ func unlinkMakesNoAccount(t *T) error {
 	}
 	if after != 0 {
 		return t.fail(rep, "after the answer `unlinked` the application holds %d under the key %s for the person %s: a connector that makes accounts declares `delete` or `detach`, and one that declares `unlink` makes none (spec/obligations.md, \"A forget, and what each side keeps\")", after, key, r.Id)
+	}
+	item, last, err := readBackOf(t, r)
+	if err != nil {
+		return err
+	}
+	if itemEntry(item, key).GetGranted() {
+		return t.fail(last, "after the answer `unlinked` the read-back says the switch %s is on for the person %s, whom the application holds no account for", key, r.Id)
 	}
 	return nil
 }

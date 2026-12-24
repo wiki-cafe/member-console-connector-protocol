@@ -1293,6 +1293,58 @@ func (i invitingAndAnsweringUnlinked) Link(ctx context.Context, r *v0_1.Recipien
 	return applyloop.LinkResult{Link: applyloop.Unlinked}, nil
 }
 
+// appliedWithoutAnAccount is an application whose connector answers `applied` for a person it
+// links no account to, and carries nothing out for them.
+type appliedWithoutAnAccount struct {
+	applyloop.Application
+	none map[string]bool
+}
+
+func (a *appliedWithoutAnAccount) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
+	res, err := a.Application.Link(ctx, r, id, entries)
+	a.none[r.GetId()] = err == nil && res.Link == applyloop.Unlinked && r.GetKind() == decode.RecipientPerson
+	if a.none[r.GetId()] {
+		return applyloop.LinkResult{Link: applyloop.Linked}, nil
+	}
+	return res, err
+}
+
+func (a *appliedWithoutAnAccount) Carry(ctx context.Context, r *v0_1.Recipient, e decode.Entry) (int64, error) {
+	if a.none[r.GetId()] {
+		return 0, nil
+	}
+	return a.Application.Carry(ctx, r, e)
+}
+
+// notingUnlinked is an application whose connector keeps, for its read-back, each person it
+// answered `unlinked`, with every switch of the record on.
+type notingUnlinked struct {
+	applyloop.Application
+	c          *Connector
+	connection string
+}
+
+func (n notingUnlinked) Link(ctx context.Context, r *v0_1.Recipient, id applyloop.Identity, entries []decode.Entry) (applyloop.LinkResult, error) {
+	res, err := n.Application.Link(ctx, r, id, entries)
+	if err != nil || res.Link != applyloop.Unlinked || r.GetKind() != decode.RecipientPerson {
+		return res, err
+	}
+	item := &v0_1.ReadBackItem{Recipient: r, AppliedGeneration: 1, BegunGeneration: 1}
+	for _, e := range entries {
+		if e.Kind == decode.KindSwitch {
+			on := true
+			item.Entitlements = append(item.Entitlements, &v0_1.ReportedEntry{Key: e.Key, Granted: &on})
+		}
+	}
+	n.c.mu.Lock()
+	defer n.c.mu.Unlock()
+	if n.c.leftUnlinked == nil {
+		n.c.leftUnlinked = map[string][]*v0_1.ReadBackItem{}
+	}
+	n.c.leftUnlinked[n.connection] = append(n.c.leftUnlinked[n.connection], item)
+	return res, err
+}
+
 // answeringSignIn is an application whose connector sends the next action `sign_in` with every
 // answer `unlinked`.
 type answeringSignIn struct{ applyloop.Application }
@@ -1849,6 +1901,15 @@ func (c *Connector) readBack(ctx context.Context, connection string, loop *apply
 	}
 	if c.opts.Faults.LeavesSwitchedOffOutOfTheReadBack {
 		items = withoutSwitchedOff(items)
+	}
+	if next == "" && c.opts.Faults.ReadsBackOnForAPersonItLeftUnlinked {
+		c.mu.Lock()
+		unlinked := c.leftUnlinked[connection]
+		c.mu.Unlock()
+		for _, u := range unlinked {
+			items = slices.DeleteFunc(items, func(it *v0_1.ReadBackItem) bool { return it.GetRecipient().GetId() == u.GetRecipient().GetId() })
+			items = append(items, u)
+		}
 	}
 	if next != "" || !c.opts.Faults.ListsForgottenInReadBack {
 		return items, next, nil

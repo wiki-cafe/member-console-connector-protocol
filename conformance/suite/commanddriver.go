@@ -320,6 +320,9 @@ type driverFailure struct {
 
 func (f *driverFailure) Error() string { return f.msg }
 
+// CodeRefused says that give-code exited 4: the connector refused the code.
+func (f *driverFailure) CodeRefused() bool { return f.refused }
+
 // cannotRun words a failure that says the driver cannot do what was asked as a case that
 // could not be run, as the answer `skip` on standard input is.
 func cannotRun(err error) error {

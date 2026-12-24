@@ -231,6 +231,7 @@ func (c *Console) observe(next http.Handler) http.Handler {
 			})
 			c.poke()
 			c.mu.Unlock()
+			c.answered(r.URL.Path, http.StatusUnauthorized, nil)
 			envelope.Refuse(w, http.StatusUnauthorized, "unauthenticated", "the signature is refused")
 			return
 		}
@@ -274,6 +275,11 @@ func (c *Console) observe(next http.Handler) http.Handler {
 			canned = intercept(r.URL.Path, r.Header.Get("webhook-id"))
 		}
 		if canned != nil {
+			status := canned.Status
+			if canned.Drop {
+				status = 0
+			}
+			c.answered(r.URL.Path, status, c.message(r, body))
 			if canned.Delay > 0 {
 				select {
 				case <-time.After(canned.Delay):
@@ -318,6 +324,8 @@ func (c *Console) observe(next http.Handler) http.Handler {
 			w.Header()[k] = v
 		}
 		w.Header().Set("Content-Length", strconv.Itoa(len(a.Body)))
+		c.answered(r.URL.Path, a.Status, c.message(r, body))
+		c.answerRefused(r.URL.Path, a.Status, body)
 		a.Writing = time.Now()
 		w.WriteHeader(a.Status)
 		_, _ = w.Write(a.Body)
@@ -325,6 +333,76 @@ func (c *Console) observe(next http.Handler) http.Handler {
 			_ = http.NewResponseController(w).Flush()
 			script.Delivered(r.URL.Path, a)
 		}
+	})
+}
+
+// answerRefused notes the status with which an answer to a feed item was refused.
+func (c *Console) answerRefused(path string, status int, body []byte) {
+	if status == http.StatusOK || !strings.HasSuffix(path, v0_1.PathFeedAnswers) {
+		return
+	}
+	id, ok := bodyMember(body, "in_reply_to")
+	if !ok {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.refusedAnswers == nil {
+		c.refusedAnswers = map[string]int{}
+	}
+	c.refusedAnswers[id] = status
+}
+
+// RefusedAnswer is the status with which the console last refused an answer to the item,
+// 0 when it refused none.
+func (c *Console) RefusedAnswer(id string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.refusedAnswers[id]
+}
+
+// message is a request as its signature is checked.
+func (c *Console) message(r *http.Request, body []byte) *sign.Message {
+	return &sign.Message{
+		ConnectionID: c.ConnectionID(),
+		WebhookID:    r.Header.Get("webhook-id"),
+		Timestamp:    r.Header.Get("webhook-timestamp"),
+		Signature:    r.Header.Get("webhook-signature"),
+		Body:         body,
+	}
+}
+
+// answered notes the status an announcement was answered with, and the announcement itself
+// where it was answered 401.
+func (c *Console) answered(path string, status int, m *sign.Message) {
+	if !strings.HasSuffix(path, v0_1.PathManifest) {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.announceRefused = status != http.StatusOK
+	c.announceUnverified, c.announceReceived = nil, time.Now()
+	if status == http.StatusUnauthorized {
+		c.announceUnverified = m
+	}
+	c.poke()
+}
+
+// AwaitAnnouncementTaken waits until the console owes no announcement: the last one it
+// answered was answered 200, or it answered none, or that one was answered 401 and is not
+// signed by the key the console holds now, so that its sender never sends it again. It
+// waits until ctx ends or within passes, and reports whether it was so. A request answered
+// otherwise is sent again after its sender's wait, with nothing in flight meanwhile: a case
+// that set its script before then would take it for the one it looks for.
+func (c *Console) AwaitAnnouncementTaken(ctx context.Context, within time.Duration) bool {
+	return c.Await(ctx, within, func([]Event) bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if !c.announceRefused {
+			return true
+		}
+		return c.announceUnverified != nil && c.connectorKey != nil &&
+			sign.Verify(*c.announceUnverified, []ed25519.PublicKey{c.connectorKey}, c.announceReceived) != nil
 	})
 }
 

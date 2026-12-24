@@ -180,8 +180,8 @@ passed, failed, skipped or not run. A case is reported skipped when it needs an 
 class the manifest does not declare (`spec/obligations.md`, "The minimum connector"), in
 which case its `class` names the class, or when it does not apply to the run, as a case of
 the other transport does, in which case its `message` says why. A case is reported not run
-(`not_run`) when a signal stopped the run before the case began or while it ran; it says
-nothing of the connector. `--report FILE` also writes the JSON report, which the program
+(`not_run`) when a signal, or an end of standard input under a request to the author,
+stopped the run before the case began or while it ran; it says nothing of the connector. `--report FILE` also writes the JSON report, which the program
 prints on standard output.
 
 The report's `core` member says whether the core passed, so that a report read months
@@ -191,7 +191,7 @@ later needs no exit status beside it:
 | --- | --- | --- |
 | `passed` | every case ran, a case that skipped itself counting as run, none failed, and pairing succeeded | 0 |
 | `failed` | a case failed or pairing failed, even in a run that stopped early | 1 |
-| `incomplete` | the run stopped before every case ran and no case had failed, or no case ran at all | 3 |
+| `incomplete` | the run stopped before every case ran and no case had failed, or no case ran at all; also the file of a run that has not ended | 3 |
 
 The exit status 2 means the run could not begin, or its report could not be written. A
 connector passes the core on a transport when a run on that transport exits 0 and its
@@ -257,8 +257,9 @@ second signal ends the program at once, without writing the report.
 
 With `--report FILE`, the program writes the file when the run begins and again after
 every case, replacing it whole each time, and `core` is `incomplete` until the last case
-ends. A run that is killed, or ended by a second signal, leaves a file that lists the
-cases that ended and claims no pass. A case that passed may carry a `note`, in the suite's
+ends, whatever has failed by then: `results` names each case that has ended with its
+outcome. A file without `ended_at` is of a run that has not ended, or was killed. A run
+that is killed, or ended by a second signal, leaves such a file, which claims no result. A case that passed may carry a `note`, in the suite's
 own fixed words but for the names a driver gives the other ways in. It names a round or a
 try the case left out and why: the second round's replacement of the secret after the driver
 answered `none` to `replace-secret`, the try of the other way in after it answered `none` to
@@ -287,23 +288,34 @@ answered with HTTP status 400 came after those runs and adds more than five minu
 the program prints the report only when the run ends. What it writes on standard error
 while it runs is what it asks of the author, so a run that prints nothing is not stuck.
 
+The suite plays the console and listens at `--public-url`. It starts neither the
+connector nor the sidecar: you, or your driver program, do.
+
 Under pull, the connector calls the console:
 
 ```
-membcons-conformance --transport pull --public-url https://localhost:8443 --report report.json
+membcons-conformance --transport pull --public-url https://localhost:8443 \
+  --driver ./driver.sh --report report.json
 ```
 
-When the run begins, the suite prints the pull code on standard error, under "the pull
-code, for the connector's author to give it", and waits for the connector to pair for
-`--pair-timeout` (ten minutes by default). Give that code to the connector as its pull
-code (`spec/pairing.md`; for the sidecar, "Running under pull" in `sidecar/README.md`).
+With `--driver` the suite gives the pull code to the program's `give-code` and prints
+none, and the program answers what else the suite asks ([Running unattended with
+--driver](#running-unattended-with---driver)). Without it, a person answers at the
+keyboard: when the run begins, the suite prints the pull code on standard error, under
+"the pull code, for the connector's author to give it". Give that code to the connector
+as its pull code (`spec/pairing.md`; for the sidecar, "Running under pull" in
+`sidecar/README.md`). Either way the suite waits for the connector to pair for
+`--pair-timeout` (ten minutes by default).
 A case that gives the feed an item the connector must not read serves it once and answers
 the next poll with no items. A connector that waits longer after each answer it cannot
 read should go back to its shortest wait after one it can: a case with many such items
 otherwise takes up to ten minutes for each.
 
 Run a connector that works on a schedule continuously for the suite: the cases wait 15
-seconds for its answer.
+seconds for its answer. Under pull that is the bound on each answer to a feed item, a
+read-back page included, and under push each call the suite makes ends after 30 seconds. A console ends a push after ten
+seconds unless its operator set another time (`spec/transports.md`), so that a connector that
+takes longer passes the suite and fails against such a console.
 
 Under push, the console calls the connector. Start the connector at an https address
 first, read the push code it shows (`spec/pairing.md`; for the sidecar,
@@ -312,7 +324,8 @@ first, read the push code it shows (`spec/pairing.md`; for the sidecar,
 ```
 SSL_CERT_FILE="$HOME/.local/share/membcons-conformance/trust.pem" \
 membcons-conformance --transport push --public-url https://localhost:8443 \
-  --address https://localhost:9443 --code '<the code the connector shows>' --report report.json
+  --address https://localhost:9443 --code '<the code the connector shows>' \
+  --driver ./driver.sh --report report.json
 ```
 
 `SSL_CERT_FILE` names the authorities the suite trusts for the connector's certificate. The
@@ -320,8 +333,8 @@ line above names the suite's `trust.pem`, at its path on Linux, for a certificat
 `membcons-conformance cert` issued ("Trusting the suite's certificates", below); for a
 certificate of another authority, name a file that holds that authority.
 
-A case that needs a new code names itself on standard error, and the suite reads the
-code from standard input; with `--driver` (see below) the driver's `show-code` gives it.
+A case that needs a new code gets it from the driver's `show-code`; without `--driver`,
+it names itself on standard error and the suite reads the code from standard input.
 `membcons-conformance --help` lists the other flags.
 
 ### What the suite asks of the author
@@ -330,8 +343,11 @@ While it runs, the suite writes to standard error each thing it asks the author 
 in the form `the case <identifier> needs you to ...`, and waits for a line on standard
 input; press Enter when it is done. A line that begins with `skip` says the application
 cannot be made to, and fails the case; under pull, a line that begins with `refused`
-says the connector refused the code. "Running unattended with --driver", below, has a
-program answer in place of a person. The requests are:
+says the connector refused the code. Standard input that ends before the answer stops the
+run at that request: that case and those after it are `not_run`, `core` is `incomplete`
+(`failed` if a case had failed), and standard error says what was asked. "Running
+unattended with --driver", below, has a program answer in place of a person. The requests
+are:
 
 - make the connector's calls that change a key fail, by something outside the connector,
   until the refusal ends, and later end the refusal, which returns only once the
@@ -452,9 +468,7 @@ program answer in place of a person. The requests are:
   - under `on_forget` `unlink`, for a person that no `make-account` made an account for,
     before and after a record that turns a switch on, which must be answered `unlinked`
     with no next action, and fails any count above 0, since a connector that makes
-    accounts declares `delete` or `detach` and one that declares `unlink` makes none; the
-    case is skipped when the manifest's identity names no `email`, because the suite then
-    makes no account by hand to tell from one a connector made;
+    accounts declares `delete` or `detach` and one that declares `unlink` makes none;
   - after a restart with the store deleted, while the connector's first request for its
     records waits;
   - for an account made by hand, before and after the record that holds only a switch that
@@ -692,7 +706,8 @@ program answer in place of a person. The requests are:
   deleted; and an account an operator gave,
   forgotten under any value, keeps its identity, what it holds and its sign-in, since a
   forget deletes and detaches only what the connection made. The second needs
-  `account-state`, and is skipped where the manifest declares no identity item;
+  `account-state`; where the manifest declares no identity item, `anonymous` passes it as
+  `identified` does, and `gone` fails it;
 - sign up as a stranger, by every way the application offers, and say `yes` where that gave
   an account that no administrator approved and that may do what the switch allows, `no`,
   or `none` where there is no sign-up or the switch is not sign-in to the account itself;
@@ -764,14 +779,14 @@ verbs and their values are:
 | Verb | Values | What the program does |
 | --- | --- | --- |
 | `restart` | | restart the connector, keeping its key and its store |
-| `lose-store` | | restart it with its key, its pairing and its store deleted: the files and the tables the connector's code made to keep its own state, never a field of the application's own rows, and nothing else |
+| `lose-store` | | stop every process of the connector first, since one still carrying out a record writes its store back; then restart it with its key, its pairing and its store deleted: the files and the tables the connector's code made to keep its own state, never a field of the application's own rows, and nothing else |
 | `give-code` | | give the connector the code on standard input |
 | `show-code` | | push: print the code the connector shows now, on one line |
 | `refuse-entry` | `KEY` | make the connector's calls that change `KEY` fail, by something outside the connector: a setting, a permission or a trigger on a table of the application, never on one the connector made |
 | `allow-entries` | | end every refusal, and return once the application answers again |
 | `switch-off` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | turn the switch `KEY` off in the application, for the recipient; print the line `none`, and change nothing, when no act an administrator could do by hand reads as this connection's switch being off, and anything else, or nothing, when it is off |
 | `make-account` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | make, in the application, by hand as its administrator would and never through the connector, the account that the switch `KEY` gates, for the person whose email address is `EMAIL`, with the identity in the field the connector's documentation names as the one it finds it in (confirmed, or marked confirmed by hand), and the provider identity `ISSUER SUBJECT` bound where the manifest declares `oidc_subject`; no record has linked it; print nothing or `made`, or the line `none` where the application refuses an address with an accented letter, where the connector names no such field, or links no account made so because it could not find it again after losing its store |
-| `give-account` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | give to the recipient `ID` the account that the switch `KEY` gates for the person whose email address is `EMAIL` (empty where the manifest does not declare `email`) and whose provider identity is `ISSUER SUBJECT` (given only where the manifest declares `oidc_subject`; where it declares no identity item, `EMAIL` is empty and there is no `ISSUER SUBJECT`, and the recipient `KIND ID` is given an account): the account the application already holds for the identity, or one you make as the administrator makes any account, given the way the connector's documentation says an operator gives an account (its configuration, then a restart where it says so); print `given`, `none` where the connector makes accounts and has no way to give one, or `refused` where the application holds no account to give and refuses a new one under the address of one it deleted |
+| `give-account` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | give to the recipient `ID` the account that the switch `KEY` gates for the person whose email address is `EMAIL` (empty where the manifest does not declare `email`) and whose provider identity is `ISSUER SUBJECT` (given only where the manifest declares `oidc_subject`; where it declares no identity item, `EMAIL` is empty and there is no `ISSUER SUBJECT`, and the recipient `KIND ID` is given an account): the account the application already holds for the identity, or one you make as the administrator makes any account, given the way the connector's documentation says an operator gives an account (its configuration, then a restart where it says so); print `given`, `none` where the connector makes accounts and has no way to give one, or `refused` where the application holds no account to give and refuses a new one under the address of one it deleted. Give it that way only, never by writing in the connector's store, which a running connector overwrites |
 | `rename-account` | `KIND ID EMAIL KEY NAME [ISSUER SUBJECT]` | give the account `open-access` noted, found by the application's own identifier of it, the name `NAME` (its username or login name, lowercase letters and digits where the suite supplies it) as its holder renames it (you may write, as the administrator, what that act writes); print the name it had before, on one line, or `none`, changing nothing, where the holder cannot give it that name, as where only an administrator renames an account and a connector may keep its link by the name |
 | `share-things` | `KIND ID EMAIL KEY OTHER-ID OTHER-EMAIL [ISSUER SUBJECT]` | put into the account, as the person does, one thing only they reach, one the account shares with the second person's account with the right to change it and, where the application has such a link, one that whoever holds a link can open; print `shared`, or `none` where an account holds nothing of its own or shares nothing |
 | `look-at-things` | `KIND ID EMAIL KEY OTHER-ID OTHER-EMAIL [ISSUER SUBJECT]` | find the things by the application's own identifiers noted by `share-things`, and print three lines, `private`, `shared` and `linked`, each followed by `gone` (nobody can use it, one kept only to be restored included), `closed` or `open`, and `linked` by `none` where there is no such link |
@@ -922,6 +937,9 @@ The program's exit status says what happened:
 | 3 | the program cannot do what was asked: the case fails and says so |
 | 4 | `give-code` only: the connector refused the code before it made any call |
 | 64 | the program does not know the verb: the case fails and names it, except for `try-sign-in`, which it leaves out, and the suite then asks `try-access` with a fresh sign-in, and for `lift-flag`, which has the case about a repeat skipped where it asks |
+
+A Go program that runs the suite with a `suite.Driver` of its own says the same with a
+`*suite.RefusedCodeError` from `GivePullCode`; any other error is the driver's failure.
 
 Any other status, output that is not what the verb needs, and a request that takes longer
 than `--driver-timeout` (five minutes by default) fail the case. A request that times out

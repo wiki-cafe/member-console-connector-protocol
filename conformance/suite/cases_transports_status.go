@@ -3,11 +3,13 @@
 package suite
 
 import (
+	"bytes"
 	"fmt"
 	"mime"
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"membcons.dev/connector/protocol/v0_1"
@@ -28,7 +30,7 @@ func init() {
 // path after the script is set, or, where once is set, the first one after it returns true.
 type refusedTwice struct {
 	what, path string
-	once       func() bool
+	once       func(id string) bool
 	id         string
 	seen       int
 }
@@ -71,7 +73,7 @@ func otherStatusSentAgain(t *T) error {
 					continue
 				}
 				if r.id == "" {
-					if r.once != nil && !r.once() {
+					if r.once != nil && !r.once(id) {
 						return nil
 					}
 					r.id = id
@@ -89,10 +91,42 @@ func otherStatusSentAgain(t *T) error {
 			}
 			return nil
 		}
-		t.Console.SetScript(Script{Intercept: intercept})
-		start := t.Console.EventCount()
+		// held names, in the failure of a request that did not come, the refusal of the
+		// announcement that a connector may be holding it behind.
+		held := func() string {
+			mu.Lock()
+			defer mu.Unlock()
+			if refused[0].path != v0_1.PathManifest || refused[0].seen < 2 {
+				return ""
+			}
+			return "; its announcement had been answered with HTTP status 400 and waited to be sent again, and a 400 holds up no other request"
+		}
+		var start int
+		refuse := func() {
+			t.Console.SetScript(Script{Intercept: intercept})
+			start = t.Console.EventCount()
+		}
 
 		if pull {
+			// The page the console refuses is the first one of the read that follows the lost
+			// position. A connector restarted before its full read ended reads every record again
+			// at once, and the lost position ends that read, whose requests it rightly never sends
+			// again: the condition stands before that read can ask.
+			var lost atomic.Bool
+			refused[1].once = func(id string) bool {
+				if !lost.Load() {
+					return false
+				}
+				// The page the console looks at, by its identifier: another may have come meanwhile.
+				for _, e := range eventsOn(t.Console.Events(), v0_1.PathRecords) {
+					if e.ID == id {
+						cursor, _ := bodyMember(e.Body, "cursor")
+						return cursor == ""
+					}
+				}
+				return false
+			}
+			refuse()
 			// The connector restarts first, for its announcement: an answer it sends again from
 			// memory after the refusal below is then caught.
 			if err := t.Driver.Restart(t.Ctx); err != nil {
@@ -105,40 +139,62 @@ func otherStatusSentAgain(t *T) error {
 			}) {
 				return fmt.Errorf("the connector, restarted, sent no announcement for the console to refuse")
 			}
-			// Then the answer to a feed item is refused, and the feed is polled after it.
-			fresh, body, err := freshApply(t)
-			if err != nil {
-				return err
+			// Then the answer to a feed item is refused, and the feed is polled after it. A
+			// connector restarted before its full read ended asks for the first page again and
+			// reads the feed from that page's feed_position, before which an item offered earlier
+			// lies: such an item is offered again once the page was answered.
+			var answered bool
+			for offers := 1; !answered && offers <= 3; offers++ {
+				fresh, body, err := freshApply(t)
+				if err != nil {
+					return err
+				}
+				raw, _, err := pullItem(decode.OpApply, recordID(fresh), body)
+				if err != nil {
+					return err
+				}
+				offered, readAgain := t.Console.EventCount(), false
+				t.Console.Offer(&v0_1.FeedItem{Id: recordID(fresh), Op: decode.OpApply}, raw, "")
+				t.Console.Await(t.Ctx, t.patienceForArrival(), func([]Event) bool {
+					mu.Lock()
+					answered = answerID != ""
+					mu.Unlock()
+					for _, e := range eventsOn(t.Console.EventsFrom(offered), v0_1.PathRecords) {
+						cursor, _ := bodyMember(e.Body, "cursor")
+						readAgain = readAgain || cursor == ""
+					}
+					return answered || readAgain
+				})
+				if !answered && readAgain {
+					t.Console.AwaitQuiet(t.Ctx, 30*time.Second, 500*time.Millisecond, v0_1.PathFeed)
+				}
+				t.Console.Withdraw(recordID(fresh))
+				if !readAgain {
+					break
+				}
 			}
-			raw, _, err := pullItem(decode.OpApply, recordID(fresh), body)
-			if err != nil {
-				return err
-			}
-			t.Console.Offer(&v0_1.FeedItem{Id: recordID(fresh), Op: decode.OpApply}, raw, "")
-			answered := t.Console.Await(t.Ctx, t.patienceForArrival(), func([]Event) bool {
-				mu.Lock()
-				defer mu.Unlock()
-				return answerID != ""
-			})
-			t.Console.Withdraw(recordID(fresh))
 			if !answered {
-				return fmt.Errorf("the connector sent no answer to a feed item for the console to refuse")
+				return fmt.Errorf("the connector sent no answer to a feed item for the console to refuse%s", held())
 			}
 			after := t.Console.EventCount()
 			if !t.Console.Await(t.Ctx, t.patienceForArrival(), func([]Event) bool {
 				return len(eventsOn(t.Console.EventsFrom(after), v0_1.PathFeed)) > 0
 			}) {
-				return fmt.Errorf("the connector did not poll the feed again after its answer to a feed item was answered with HTTP status 400: the refusal stops nothing else")
+				return fmt.Errorf("the connector did not poll the feed again after its answer to a feed item was answered with HTTP status 400: the refusal stops nothing else%s", held())
 			}
 			// The full read comes with a feed position the console says it lost. A poll of the feed
 			// is refused once the read has asked for a page.
 			mu.Lock()
 			// The page's identifier is noted before the console looks at the next poll.
-			refused = append(refused, &refusedTwice{what: "poll of the feed", path: v0_1.PathFeed, once: func() bool { return refused[1].id != "" }})
+			refused = append(refused, &refusedTwice{what: "poll of the feed", path: v0_1.PathFeed, once: func(string) bool { return refused[1].id != "" }})
 			mu.Unlock()
-			t.Console.SetScript(Script{Intercept: intercept, FeedLost: 1})
+			t.Console.SetScript(Script{Intercept: intercept, FeedLost: 1, Rewrite: func(path string, a *Answer) {
+				if strings.HasSuffix(path, v0_1.PathFeed) && bytes.Contains(a.Body, []byte(decode.OpPositionLost)) {
+					lost.Store(true)
+				}
+			}})
 		} else {
-			if _, err := readAgain(t); err != nil {
+			if _, err := readAgainUnder(t, refuse); err != nil {
 				return err
 			}
 			arrived := func(r *refusedTwice) func([]Event) bool {
@@ -177,7 +233,7 @@ func otherStatusSentAgain(t *T) error {
 				if !t.Console.Await(t.Ctx, patience, func([]Event) bool { return len(attempts(r)) >= n }) {
 					got := attempts(r)
 					if len(got) == 0 {
-						return fmt.Errorf("the connector sent no %s for the console to refuse", r.what)
+						return fmt.Errorf("the connector sent no %s for the console to refuse%s", r.what, held())
 					}
 					return &Failure{Message: fmt.Sprintf("the connector sent its %s %d times under its identifier and not again within %v of an answer of HTTP status %d: an answer with another status than 200 is no answer, and the request is sent again", r.what, len(got), patience, []int{http.StatusBadGateway, http.StatusBadRequest}[len(got)-1]), Sent: got[len(got)-1].Body}
 				}
@@ -198,6 +254,11 @@ func otherStatusSentAgain(t *T) error {
 					if e.ID != got[0].ID && e.At.After(got[0].At) && e.At.Before(got[2].At.Add(-time.Minute)) {
 						between = true
 					}
+				}
+				// Under push the connector may have nothing left to send once it has sent its
+				// announcement: its read may have met both refusals before. It then held nothing back.
+				if !between && !pull {
+					between = sentTwiceBefore(all[1:], attempts, got[2].At.Add(-time.Minute))
 				}
 				if !between {
 					return &Failure{Message: "the connector sent no other request while its announcement, answered with HTTP status 400, waited to be sent again: a 400 holds up no other request", Sent: got[1].Body}
@@ -220,6 +281,17 @@ func otherStatusSentAgain(t *T) error {
 		}
 		return storeKept(t, rec)
 	}())
+}
+
+// sentTwiceBefore says whether there is another request the case refused and each was sent
+// a second time before until: none of them waited behind the announcement.
+func sentTwiceBefore(others []*refusedTwice, attempts func(*refusedTwice) []Event, until time.Time) bool {
+	for _, r := range others {
+		if got := attempts(r); len(got) < 2 || !got[1].At.Before(until) {
+			return false
+		}
+	}
+	return len(others) > 0
 }
 
 // isJSONContentType says whether a content type is application/json, with or without

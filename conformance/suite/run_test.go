@@ -395,11 +395,11 @@ func TestPushCaseNeedingALiveCodeReadsFurtherCodeFromStandardInput(t *testing.T)
 			t.Errorf("the case was not named when the code was asked for: %q", prompt.String())
 		}
 	})
-	t.Run("no code comes", func(t *testing.T) {
+	t.Run("an empty line in place of a code", func(t *testing.T) {
 		tc := newTestConnector(t, trustedAuthority, sampleManifest(t), "")
 		ln, public := consoleAt(t)
 		rep, err := Run(context.Background(), pushConfig(t, tc, public), Options{
-			Registry: registryOf(t, needs), Listener: ln, Stdin: strings.NewReader(""),
+			Registry: registryOf(t, needs), Listener: ln, Stdin: strings.NewReader("\n"),
 		})
 		if err != nil {
 			t.Fatal(err)

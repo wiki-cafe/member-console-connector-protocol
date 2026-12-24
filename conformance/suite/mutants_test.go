@@ -382,7 +382,7 @@ var mutantRows = []mutantRow{
 		// The case is about the feed under pull: a push connector reads none.
 		name: "reads no feed between the first page of its full read and the last", faults: fixture.Faults{StopsReadingTheFeedDuringARead: true}, groups: true,
 		push: []string{},
-		pull: []string{"protocol-transports/feed-read-while-the-full-read-runs"},
+		pull: []string{"protocol-transports/feed-read-while-the-full-read-runs", readsTheFeedWhileAnswered400},
 	},
 	{
 		// The case is about the feed under pull: a push connector reads none. The two cases
@@ -391,6 +391,7 @@ var mutantRows = []mutantRow{
 		push: []string{},
 		pull: []string{
 			"protocol-transports/feed-read-while-the-full-read-runs",
+			readsTheFeedWhileAnswered400,
 			readsTheFeedWhileReadingAgain,
 			readsTheFeedWhileRefused,
 		},
@@ -684,6 +685,12 @@ var mutantRows = []mutantRow{
 	},
 	{
 		// The case is about the feed under pull: a push connector reads none.
+		name: "stops its feed while a page of its full read is answered 400", faults: fixture.Faults{StopsItsFeedWhileAPageIsAnswered400: true}, groups: true,
+		push: []string{},
+		pull: []string{readsTheFeedWhileAnswered400},
+	},
+	{
+		// The case is about the feed under pull: a push connector reads none.
 		name: "reads no feed while it reads every record again after position_lost", faults: fixture.Faults{ReadsNoFeedWhileItReadsAgain: true}, groups: true,
 		push: []string{},
 		pull: []string{readsTheFeedWhileReadingAgain},
@@ -853,8 +860,25 @@ var mutantRows = []mutantRow{
 	},
 }
 
+// The rows run in two tests because the build runs the tests named TestEachMutant in a part
+// of their own, which all of the rows would hold past its time limit: every third row runs in
+// the part of the remaining tests.
 func TestEachMutantFailsExactlyTheCasesItBreaks(t *testing.T) {
-	for _, tc := range mutantRows {
+	eachMutant(t, func(row int) bool { return row%3 != 0 })
+}
+
+func TestEveryThirdMutantFailsExactlyTheCasesItBreaks(t *testing.T) {
+	// Beside the runs of the whole program, which leave the part's other slots idle.
+	t.Parallel()
+	eachMutant(t, func(row int) bool { return row%3 == 0 })
+}
+
+// eachMutant runs the rows of mutantRows that run selects by their index.
+func eachMutant(t *testing.T, run func(row int) bool) {
+	for row, tc := range mutantRows {
+		if !run(row) {
+			continue
+		}
 		for _, tr := range []string{Push, Pull} {
 			want := append([]string(nil), tc.failedBy(tr)...)
 			sort.Strings(want)

@@ -129,3 +129,31 @@ func TestARequestThatNamesAnotherHostOrCarriesAnOriginIsRefusedAndShowsNoCode(t 
 		}
 	}
 }
+
+// shown is a push sidecar with a code live.
+type shown struct{ fake }
+
+func (shown) View() pair.View {
+	return pair.View{State: pair.StateLive, Code: "A0CDE-1GHJK", LapsesAt: "2026-11-27T13:00:00Z"}
+}
+
+// A program on the sidecar's machine that fetches an address for a visitor makes a `GET`, so
+// that `GET` says how the pairing stands and never shows the code; `POST` shows it.
+func TestOnlyPostShowsTheLiveCode(t *testing.T) {
+	h := localapi.Handler(localapi.Config{Pairing: &shown{}})
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		w := do(h, method, "/pairing", "", "")
+		if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "A0CDE") || strings.Contains(w.Body.String(), `"code"`) {
+			t.Errorf("%s: %d %s", method, w.Code, w.Body.String())
+		}
+	}
+	w := do(h, http.MethodGet, "/pairing", "", "")
+	for _, want := range []string{`"state":"live"`, `"lapses_at":"2026-11-27T13:00:00Z"`} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("GET says %s, want %s", w.Body.String(), want)
+		}
+	}
+	if w := do(h, http.MethodPost, "/pairing", "", ""); !strings.Contains(w.Body.String(), "A0CDE-1GHJK") {
+		t.Errorf("POST: %s", w.Body.String())
+	}
+}

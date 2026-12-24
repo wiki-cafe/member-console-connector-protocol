@@ -21,6 +21,12 @@ import (
 	"membcons.dev/connector/sign"
 )
 
+// codeRefused is the error of a code the connector refused before any call, as the suite's
+// Driver says it.
+type codeRefused struct{ error }
+
+func (codeRefused) CodeRefused() bool { return true }
+
 // GivePullCode gives a pull connector the code its console shows, as its operator
 // does. A code the connector reads as malformed is refused here and no call is made;
 // otherwise the connector makes its first call in the background, with the key it
@@ -41,7 +47,7 @@ func (c *Connector) GivePullCode(ctx context.Context, code string) error {
 		}
 	}
 	if err != nil {
-		return err
+		return codeRefused{err}
 	}
 	// A connector that is paired stays paired, and keeps reading its feed, until a
 	// pairing with the new code succeeds.
@@ -376,6 +382,9 @@ func (c *Connector) pullRun(rt *runtime, pc pairing.PullCode, paired bool) {
 			c.saveFeedPosition(pc.ConnectionID, items.Position)
 		}
 		for _, item := range items.Items {
+			if c.pageRefused.Load() {
+				continue
+			}
 			if c.opts.Faults.NeverAnswersAnItemServedDuringARead && item.GetOp() == decode.OpApply && reader != nil && !reader.over() {
 				continue
 			}

@@ -43,11 +43,12 @@ func TestAPushCodeIsMadeByPostPairingAndShownAsTwoGroupsOfFiveWithItsLapseTime(t
 	if want := r.now.Add(time.Hour).Format(time.RFC3339); v.LapsesAt != want {
 		t.Errorf("lapses at %q, want %q", v.LapsesAt, want)
 	}
-	// A second request, and GET, while the code is live give the same code.
+	// A second request while the code is live gives the same code, and GET says when it
+	// lapses without showing it.
 	_, again, _ := getJSON(t, http.MethodPost, localURL(sc, "/pairing"))
 	_, get, _ := getJSON(t, http.MethodGet, localURL(sc, "/pairing"))
-	if again.Code != v.Code || get.Code != v.Code || get.LapsesAt != v.LapsesAt {
-		t.Errorf("%q %q %q", v.Code, again.Code, get.Code)
+	if again.Code != v.Code || get.State != pair.StateLive || get.Code != "" || get.LapsesAt != v.LapsesAt {
+		t.Errorf("%q %q %+v", v.Code, again.Code, get)
 	}
 	// The secret is in no line shown to the operator and in no file.
 	if strings.Contains(r.shown.all(), strings.ReplaceAll(v.Code, "-", "")) || strings.Contains(r.shown.all(), v.Code) {

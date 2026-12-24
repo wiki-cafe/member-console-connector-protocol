@@ -159,7 +159,8 @@ type pairingState struct {
 
 // Run plays the console toward one connector: it serves the console, pairs, runs
 // each group of the registry in order, and returns the report. A case that fails
-// does not stop its group or a later one. Once ctx is cancelled no further case begins:
+// does not stop its group or a later one. Once ctx is cancelled, or standard input ends
+// under a request to the author, no further case begins:
 // the case in flight, whatever it returned, and every later case are reported not_run,
 // and pairing that ctx cut short is not reported failed. An error is returned only when
 // the run could not begin.
@@ -207,8 +208,12 @@ func Run(ctx context.Context, cfg Config, o Options) (Report, error) {
 	} else if o.Stdin != nil {
 		in = bufio.NewReader(o.Stdin)
 	}
+	// Standard input that ends under a request stops the run as a signal does.
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	ended := &inputEnd{stop: stop, out: o.Stderr}
 	t := &T{Ctx: ctx, Config: cfg, Console: console, Driver: o.Driver, retryPatience: o.retryPatience, keyAnswered: o.keyAnswered}
-	t.drive = func(caseID string) Driver { return stdinDriver{in: in, out: o.Stderr, caseID: caseID} }
+	t.drive = func(caseID string) Driver { return stdinDriver{in: in, out: o.Stderr, caseID: caseID, ended: ended} }
 	if cmdDriver != nil {
 		t.Driver = nil
 		t.drive = func(caseID string) Driver { return cmdDriver.forCase(caseID) }
@@ -233,6 +238,7 @@ func Run(ctx context.Context, cfg Config, o Options) (Report, error) {
 			held = append(held, keyForms(k)...)
 		}
 		r.Redact(held...)
+		r.running = !rep.ended
 		r.Core = r.Verdict()
 		return r
 	}
@@ -261,6 +267,7 @@ func Run(ctx context.Context, cfg Config, o Options) (Report, error) {
 		if err != nil {
 			return Report{}, err
 		}
+		codes.ended = ended
 		t.Push, t.Codes = pusher, codes
 		ps = pairPush(ctx, console, pusher, codes)
 		secrets = codes.Secrets
@@ -269,7 +276,11 @@ func Run(ctx context.Context, cfg Config, o Options) (Report, error) {
 			// The code is given to the driver program on its standard input and shown
 			// nowhere.
 			if err := cmdDriver.forCase("pairing").GivePullCode(ctx, console.PullCode()); err != nil {
-				ps = pairingState{err: fmt.Errorf("the connector did not take the pull code: %w", err)}
+				if isCodeRefusal(err) {
+					ps = pairingState{err: fmt.Errorf("the connector refused the pull code: %w", err)}
+				} else {
+					ps = pairingState{err: notGiven("", err)}
+				}
 			} else {
 				ps = waitPull(ctx, console, cfg.PairTimeout)
 			}
@@ -302,11 +313,21 @@ func Run(ctx context.Context, cfg Config, o Options) (Report, error) {
 	}
 	warned := false
 	cases := o.Registry.Cases()
+	saidWhy := false
 	for i, c := range cases {
 		var res Result
-		if ctx.Err() != nil {
+		if ctx.Err() == nil {
+			res = runCase(t, c, ps)
+		}
+		if ctx.Err() == nil {
+			// The run goes on: res is the case's own.
+		} else if why := ended.stopped(); why != nil && !saidWhy {
+			// The case the run stopped at, or the first one where it stopped at pairing.
+			saidWhy = true
+			res = Result{ID: c.ID, Outcome: NotRun, Message: why.Error()}
+		} else if res.ID == "" {
 			res = Result{ID: c.ID, Outcome: NotRun, Message: "the run was stopped before the case began"}
-		} else if res = runCase(t, c, ps); ctx.Err() != nil {
+		} else {
 			// A case that returns once the run was stopped may have failed for that
 			// reason alone, so it says nothing of the connector.
 			res = Result{ID: c.ID, Outcome: NotRun, Message: "the run was stopped while the case ran"}

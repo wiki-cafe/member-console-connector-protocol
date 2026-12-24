@@ -610,7 +610,7 @@ func answersNameTheRequest(t *T) error {
 	}
 	check := func(what, id string, rep *Reply) error {
 		if !rep.Answered {
-			return t.fail(rep, "the connector gave no answer to %s", what)
+			return t.noAnswer(rep, what, patience)
 		}
 		var head struct {
 			InReplyTo string `json:"in_reply_to"`
@@ -668,7 +668,7 @@ func repeatedWebhookID(t *T) error {
 			return err
 		}
 		if !rep.Answered {
-			return t.fail(rep, "the connector gave no answer to the %s time the message %s was sent", ordinal(i), id)
+			return t.noAnswer(rep, fmt.Sprintf("the %s time the message %s was sent", ordinal(i), id), patience)
 		}
 		if rep.Outcome != decode.OutcomeApplied {
 			return t.fail(rep, "the %s time the message %s was sent the connector answered %q", ordinal(i), id, rep.Outcome)

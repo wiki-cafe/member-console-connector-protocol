@@ -11,9 +11,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptrace"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"membcons.dev/connector/protocol/v0_1"
@@ -35,7 +39,9 @@ var ErrNotApplicable = errors.New("not applicable")
 // for a line on standard input.
 type Driver interface {
 	// GivePullCode gives a pull connector the code its console shows. It returns an
-	// error when the connector refuses the code before it makes any call.
+	// error when the connector refuses the code before it makes any call, and one when it
+	// cannot give the code. Only an error with a method CodeRefused() bool that says true
+	// is read as the connector's refusal; every other error is the driver's own failure.
 	GivePullCode(ctx context.Context, code string) error
 	// Restart stops the connector's process and starts it again with its key, its
 	// pairing and its store as they were.
@@ -50,6 +56,75 @@ type stdinDriver struct {
 	in     *bufio.Reader
 	out    io.Writer
 	caseID string
+	// ended is the run's note of standard input ending; it is nil outside a run.
+	ended *inputEnd
+}
+
+// inputEnd stops a run whose standard input ends while the author is asked for something: no
+// answer can come, so that a case that went on would be judged by what nobody did.
+type inputEnd struct {
+	// stop ends the run's context.
+	stop context.CancelCauseFunc
+	// out takes the sentence that says why the run stops.
+	out io.Writer
+
+	mu sync.Mutex
+	// asked is the last request shown, without its values' explanations.
+	asked string
+	err   *inputEndedError
+}
+
+// inputEndedError is what standard input ended under.
+type inputEndedError struct{ caseID, asked string }
+
+func (e *inputEndedError) Error() string {
+	return fmt.Sprintf("the run stopped at %s, which asked the author to %s: standard input has ended, and --driver PROGRAM answers such requests unattended", e.caseID, e.asked)
+}
+
+// note keeps what a prompt asks for. A prompt that asks again for a word names no request.
+func (s *inputEnd) note(prompt string) {
+	_, asked, ok := strings.Cut(prompt, " needs you to ")
+	if !ok {
+		return
+	}
+	for _, end := range []string{"\n", " (", ". ", ", then press Enter"} {
+		asked, _, _ = strings.Cut(asked, end)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.asked = asked
+}
+
+// stopped is the error of a run that standard input has ended, or nil.
+func (s *inputEnd) stopped() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.err == nil {
+		return nil
+	}
+	return s.err
+}
+
+// end stops the run at the case, which asked for asked, or for the last request noted when
+// asked is empty, and says so once.
+func (s *inputEnd) end(caseID, asked string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.err == nil {
+		if asked == "" {
+			asked = s.asked
+		}
+		at := "the case " + caseID
+		if caseID == "pairing" {
+			at = "pairing"
+		}
+		s.err = &inputEndedError{caseID: at, asked: asked}
+		if s.out != nil {
+			fmt.Fprintf(s.out, "membcons-conformance: %v\n", s.err)
+		}
+		s.stop(s.err)
+	}
+	return s.err
 }
 
 // NewStdinDriver returns the Driver that asks the author on out, as the program does when it is
@@ -75,6 +150,12 @@ func (d stdinDriver) askLine(ctx context.Context, prompt string) (string, error)
 // special says, and an answer that is a word of its own, as yes and no are, keeps
 // `refused` for itself.
 func (d stdinDriver) readLine(ctx context.Context, prompt string, special bool) (string, error) {
+	if d.ended != nil {
+		if err := d.ended.stopped(); err != nil {
+			return "", err
+		}
+		d.ended.note(prompt)
+	}
 	if d.in == nil {
 		return "", errors.New("no answer can be read: standard input is closed")
 	}
@@ -88,20 +169,32 @@ func (d stdinDriver) readLine(ctx context.Context, prompt string, special bool) 
 	got := make(chan reading, 1)
 	go func() {
 		line, err := d.in.ReadString('\n')
-		if special && err == nil && strings.HasPrefix(strings.TrimSpace(line), "refused") {
-			err = errors.New("the connector refused the code")
-		}
-		if err == nil && strings.HasPrefix(strings.TrimSpace(line), "skip") {
-			err = errors.New("the author skipped what the case asked")
-		}
 		got <- reading{line, err}
 	}()
+	var r reading
 	select {
-	case r := <-got:
-		return strings.TrimSpace(r.line), r.err
+	case r = <-got:
 	case <-ctx.Done():
 		return "", ctx.Err()
 	}
+	line, err := strings.TrimSpace(r.line), r.err
+	if errors.Is(err, io.EOF) {
+		if line == "" {
+			if d.ended != nil {
+				return "", d.ended.end(d.caseID, "")
+			}
+			return "", errors.New("no answer can be read: standard input has ended")
+		}
+		// A last line with no newline is an answer like any other.
+		err = nil
+	}
+	if special && err == nil && strings.HasPrefix(line, "refused") {
+		err = &RefusedCodeError{}
+	}
+	if err == nil && strings.HasPrefix(line, "skip") {
+		err = errors.New("the author skipped what the case asked")
+	}
+	return line, err
 }
 
 func (d stdinDriver) GivePullCode(ctx context.Context, code string) error {
@@ -114,6 +207,50 @@ func (d stdinDriver) Restart(ctx context.Context) error {
 
 func (d stdinDriver) LoseStore(ctx context.Context) error {
 	return d.ask(ctx, "restart the connector with its key, its pairing and its store deleted, leaving the application as it is")
+}
+
+// isCodeRefusal says whether a driver's error says that the connector refused the code.
+func isCodeRefusal(err error) bool {
+	var r interface{ CodeRefused() bool }
+	return errors.As(err, &r) && r.CodeRefused()
+}
+
+// RefusedCodeError is the error a driver returns from GivePullCode when the connector
+// refused the code before it made any call, as a driver program says with exit status 4.
+type RefusedCodeError struct {
+	// Reason is what the connector said, nil where the driver was told nothing more.
+	Reason error
+}
+
+func (e *RefusedCodeError) Error() string {
+	if e.Reason == nil {
+		return "the connector refused the code"
+	}
+	return "the connector refused the code: " + e.Reason.Error()
+}
+
+// Unwrap returns the reason.
+func (e *RefusedCodeError) Unwrap() error { return e.Reason }
+
+// CodeRefused says that the connector refused the code.
+func (e *RefusedCodeError) CodeRefused() bool { return true }
+
+// giveCode gives a pull connector the code, and words a failure as the connector's refusal
+// only where the driver says it was one. which, when it is not empty, says which code.
+func (t *T) giveCode(code, which string) error {
+	err := t.Driver.GivePullCode(t.Ctx, code)
+	switch {
+	case err == nil:
+		return nil
+	case isCodeRefusal(err):
+		return fmt.Errorf("the connector refused the code%s: %w", which, err)
+	}
+	return notGiven(which, err)
+}
+
+// notGiven is the failure of a driver that did not give the connector a code.
+func notGiven(which string, err error) error {
+	return fmt.Errorf("the driver did not give the connector the code%s: %w", which, err)
 }
 
 // Reply is what a connector answered to one message of the console.
@@ -138,6 +275,10 @@ type Reply struct {
 	NextCursor         string
 	// Exchange is the message sent and the answer received.
 	Exchange Exchange
+	// Under pull, where no answer came: unfetched is set when the item was put into no answer
+	// to a poll, and refusedAnswer is the status with which the console refused an answer to it.
+	unfetched     bool
+	refusedAnswer int
 }
 
 func newID() string {
@@ -154,6 +295,26 @@ func (t *T) fail(rep *Reply, format string, args ...any) error {
 		f.Sent, f.Received = rep.Exchange.Sent, rep.Exchange.Received
 	}
 	return f
+}
+
+// noAnswer is the failure of a message of the console that came back with no answer: what was
+// asked, what came back and the bound that passed. A pull connector's answer has no HTTP
+// status of its own, so that a silence is named by how long the suite waited, and by whether
+// the connector fetched the item and whether the console refused what it answered.
+func (t *T) noAnswer(rep *Reply, asked string, wait time.Duration) error {
+	switch {
+	case rep == nil:
+	// 400, 401 and 413 are answers: the request was refused.
+	case rep.Status == http.StatusBadRequest || rep.Status == http.StatusUnauthorized || rep.Status == http.StatusRequestEntityTooLarge:
+		return t.fail(rep, "the connector refused %s with HTTP status %d", asked, rep.Status)
+	case rep.Status != 0 && rep.Status != http.StatusOK:
+		return t.fail(rep, "the connector answered with HTTP status %d, which is no answer, to %s", rep.Status, asked)
+	case rep.refusedAnswer != 0:
+		return t.fail(rep, "the console refused the connector's answer to %s with HTTP status %d, and no other came within %v", asked, rep.refusedAnswer, wait)
+	case rep.unfetched:
+		return t.fail(rep, "the connector did not fetch from the feed, within %v, the item that carries %s", wait, asked)
+	}
+	return t.fail(rep, "the connector gave no answer within %v to %s", wait, asked)
 }
 
 // patience is how long a case waits for a pull connector's answer to an item it
@@ -191,9 +352,17 @@ var paths = map[string]string{
 }
 
 func (t *T) sendPush(op, id string, body []byte) (*Reply, error) {
-	resp, err := t.Push.SendRaw(t.Ctx, paths[op], id, body)
+	// reached is set once a connection to the connector stands, so that a timeout before it
+	// is not read as the connector's silence.
+	var reached atomic.Bool
+	ctx := httptrace.WithClientTrace(t.Ctx, &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { reached.Store(true) }})
+	resp, err := t.Push.SendRaw(ctx, paths[op], id, body)
 	rep := &Reply{Status: resp.Status, Exchange: resp.Exchange}
 	if err != nil {
+		var timeout net.Error
+		if errors.As(err, &timeout) && timeout.Timeout() && reached.Load() {
+			return rep, t.fail(rep, "the connector gave no answer within %v to the %s call: %v", t.Push.client.Timeout, op, err)
+		}
 		return rep, t.fail(rep, "the connector could not be reached: %v", err)
 	}
 	if resp.Status != http.StatusOK {
@@ -316,6 +485,7 @@ func (t *T) offerPull(id, op string, raw json.RawMessage, version string, wait t
 		rep.AppliedGeneration, rep.BegunGeneration, rep.AppliedContentHash = a.AppliedGeneration, a.BegunGeneration, a.AppliedContentHash
 		rep.Entitlements, rep.Items, rep.NextCursor = a.Entitlements, a.Items, a.NextCursor
 	case <-time.After(wait):
+		rep.unfetched, rep.refusedAnswer = t.Console.ServedAt(id).IsZero(), t.Console.RefusedAnswer(id)
 		t.Console.Withdraw(id)
 	case <-t.Ctx.Done():
 		t.Console.Withdraw(id)
@@ -377,7 +547,7 @@ func (t *T) ApplyUnder(id string, rec *v0_1.Record) (*Reply, error) {
 		return rep, err
 	}
 	if !rep.Answered {
-		return rep, t.fail(rep, "the connector gave no answer to a record")
+		return rep, t.noAnswer(rep, "a record", patience)
 	}
 	t.Console.Book(rec)
 	return rep, nil
@@ -396,7 +566,11 @@ func (t *T) ReadBack(cursor string, limit int) (*Reply, error) {
 	}
 	rep, err := t.Send(decode.OpReadBack, body, patience)
 	if err == nil && !rep.Answered {
-		err = t.fail(rep, "the connector gave no answer to a read-back request (status %d)", rep.Status)
+		asked := "a read-back page"
+		if limit > 0 {
+			asked = fmt.Sprintf("a read-back page of up to %d recipients", limit)
+		}
+		err = t.noAnswer(rep, asked, patience)
 	}
 	return rep, err
 }
@@ -449,7 +623,7 @@ func (t *T) Forget(r *v0_1.Recipient) (*Reply, error) {
 	}
 	rep, err := t.Send(decode.OpForget, body, patience)
 	if err == nil && !rep.Answered {
-		err = t.fail(rep, "the connector gave no answer to a forget (status %d)", rep.Status)
+		err = t.noAnswer(rep, "a forget", patience)
 	}
 	return rep, err
 }

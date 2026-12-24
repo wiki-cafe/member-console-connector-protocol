@@ -4,7 +4,6 @@ package suite
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"testing"
 
@@ -15,7 +14,7 @@ import (
 type refusingDriver struct{ stdinDriver }
 
 func (refusingDriver) GivePullCode(context.Context, string) error {
-	return errors.New("the connector says the code is not one it can read")
+	return &driverFailure{msg: "the connector says the code is not one it can read", refused: true}
 }
 
 // A case that makes the console a new connection and cannot pair the connector to it leaves the console
@@ -35,7 +34,7 @@ func TestACaseAfterOneThatCouldNotPairAgainNamesWhyThereIsNoManifest(t *testing.
 	}}
 	ps := pairingState{ok: true}
 
-	if res := runCase(tc, pairs, ps); res.Outcome != Failed || !strings.Contains(res.Message, "refused a code") {
+	if res := runCase(tc, pairs, ps); res.Outcome != Failed || !strings.Contains(res.Message, "refused the code") {
 		t.Fatalf("the case that pairs again: %+v", res)
 	}
 	res := runCase(tc, needs, ps)

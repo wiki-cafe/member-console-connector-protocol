@@ -34,6 +34,7 @@ func init() {
 		{ID: "protocol-transports/pull-first-poll-after-a-restart-does-not-skip-an-item-the-connector-refused", Group: ProtocolTransports, Run: pullRefusedItemIsNotSkipped},
 		{ID: "protocol-transports/pull-first-poll-after-a-restart-passes-an-item-with-an-unknown-op", Group: ProtocolTransports, Run: pullUnknownOpIsPassed},
 		{ID: "protocol-transports/pull-first-poll-after-a-restart-passes-an-item-a-later-item-of-its-record-settled", Group: ProtocolTransports, Run: pullSettledItemIsPassed},
+		{ID: "protocol-transports/pull-feed-read-while-a-later-page-of-the-full-read-is-answered-400", Group: ProtocolTransports, Run: pullFeedWhileALaterPageAnswered400},
 		{ID: "protocol-transports/pull-feed-read-while-the-first-page-of-the-full-read-is-refused", Group: ProtocolTransports, Run: pullFeedWhileFirstPageRefused},
 		{ID: "protocol-transports/pull-feed-read-while-every-record-is-read-again-after-position-lost", Group: ProtocolTransports, Run: pullFeedWhileReadingAgain},
 		// The case of the restart during the first read comes after every case that checks a
@@ -120,10 +121,10 @@ func appliedRecord(t *T) (*v0_1.Record, *Reply, error) {
 		return rec, rep, err
 	}
 	if !rep.Answered {
-		return rec, rep, t.fail(rep, "the connector gave no answer to a record")
+		return rec, rep, t.noAnswer(rep, "a record", patience)
 	}
 	if rep.Outcome != decode.OutcomeApplied {
-		return rec, rep, t.fail(rep, "a record was answered %q, not applied", rep.Outcome)
+		return rec, rep, t.fail(rep, "a record was answered %q, not applied%s", rep.Outcome, t.givenNote(rep))
 	}
 	t.Console.Book(rec)
 	return rec, rep, nil
@@ -736,6 +737,92 @@ func pullFeedWhileFirstPageRefused(t *T) error {
 	return nil
 }
 
+// pullFeedWhileALaterPageAnswered400 makes the connector read every record after it pairs
+// again, in pages of one record, and has the console answer 400 to every request of that read
+// but the first, while the feed holds an item for the connector. The first page came with the
+// position the connector reads the feed from, and it reads the feed while it reads the pages
+// (spec/transports.md, "The paged full read"). A request answered 400 is sent again only at the
+// backoff's cap, while the sender's other requests go on ("A refused request, and what a sender
+// does"), so that the connector must poll the feed and answer the item meanwhile. The case does
+// not wait the five minutes: the connector then loses its store and pairs again, and must read
+// every record. A first page answered 400 is not tried: the connector has no feed_position
+// then, and the text does not require it to have begun its feed. A status read as no answer,
+// such as 404 or 500, is not tried either: the text requires the feed beside a read it refuses
+// that way only for 503.
+func pullFeedWhileALaterPageAnswered400(t *T) error {
+	if err := only(t, Pull); err != nil {
+		return err
+	}
+	if err := bookRecipients(t, 2); err != nil {
+		return err
+	}
+	restore := withPageSize(t, 1)
+	defer restore()
+	rec, body, err := freshApply(t)
+	if err != nil {
+		return err
+	}
+	raw, _, err := pullItem(decode.OpApply, recordID(rec), body)
+	if err != nil {
+		return err
+	}
+	var (
+		mu      sync.Mutex
+		pages   int
+		refused bool
+	)
+	err = func() error {
+		n, err := readAgainUnder(t, func() {
+			t.Console.SetScript(Script{Intercept: func(path, _ string) *Canned {
+				if !strings.HasSuffix(path, v0_1.PathRecords) {
+					return nil
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				if pages++; pages == 1 {
+					return nil
+				}
+				refused = true
+				return &Canned{Status: http.StatusBadRequest, Code: "invalid_argument", Message: "the request is refused"}
+			}})
+		})
+		if err != nil {
+			return err
+		}
+		if !t.Console.Await(t.Ctx, t.patienceForArrival(), func([]Event) bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return refused
+		}) {
+			if len(eventsOn(t.Console.EventsFrom(n), v0_1.PathRecords)) == 0 {
+				return fmt.Errorf("the connector did not ask for the records after it paired again")
+			}
+			return fmt.Errorf("the connector did not ask for the second page of its full read")
+		}
+		// The connector reads the console's answer before the item is offered.
+		t.Console.Settle(t.Ctx, time.Second)
+		reply := t.Console.Offer(&v0_1.FeedItem{Id: recordID(rec), Op: decode.OpApply}, raw, "")
+		defer t.Console.Withdraw(recordID(rec))
+		select {
+		case r := <-reply:
+			t.Record(body, r.Raw)
+			t.Console.Book(rec)
+			return nil
+		case <-time.After(t.patienceForArrival()):
+			return &Failure{Message: fmt.Sprintf("the console answered a later page of the connector's full read with HTTP status 400, and the connector did not answer the item %s the feed held for it: its other requests go on while a request answered 400 waits to be sent again", recordID(rec)), Sent: raw}
+		case <-t.Ctx.Done():
+			return t.Ctx.Err()
+		}
+	}()
+	// Whatever the case found, the read that waits out its five minutes is ended with the
+	// process that holds it, so that no later case meets it.
+	t.Console.SetScript(Script{})
+	if again := readAgainWhole(t); err == nil {
+		err = again
+	}
+	return err
+}
+
 // pullFeedWhileReadingAgain answers the feed `position_lost`, as a console does that no
 // longer holds the position the connector named, which makes the connector read every
 // record again. The console answers every request of that read with 503 and the feed
@@ -939,7 +1026,7 @@ func pullRepeatedOffer(t *T) error {
 			return err
 		}
 		if !rep.Answered {
-			return t.fail(rep, "the %s offer of the record %s was not carried out: the connector gave no answer", ordinalN(i), recordID(rec))
+			return t.noAnswer(rep, fmt.Sprintf("the %s offer of the record %s, which was not carried out", ordinalN(i), recordID(rec)), patience)
 		}
 		if rep.Outcome != decode.OutcomeApplied || rep.AppliedGeneration != rec.Generation {
 			return t.fail(rep, "the %s offer of the record %s was answered %q at generation %d, not applied at %d",
@@ -1167,9 +1254,16 @@ func feedUnknownPosition(t *T) error {
 // "The paged full read"). The case sets no time at which the connector answers the item:
 // it requires an answer, `applied` at the item's generation, within the time a case waits
 // for an answer after the item was served, during the read or after it. The item is a new
-// generation of the first record with the same entitlements.
+// generation of the first record with its entitlements and a switch on: a record that holds
+// only switches that are off, as an earlier case may have left it, is rightly answered
+// `unlinked` by a connector that lost its store before the read (spec/obligations.md,
+// "Linking an account to a recipient").
 func feedWhileFullRead(t *T) error {
 	if err := only(t, Pull); err != nil {
+		return err
+	}
+	km, _, err := t.manifestKeys()
+	if err != nil {
 		return err
 	}
 	if err := bookRecipients(t, 3); err != nil {
@@ -1224,7 +1318,7 @@ func feedWhileFullRead(t *T) error {
 			// request for the second page is answered as it is asked.
 			offer.Do(func() {
 				defer close(offered)
-				rec := t.record(first.Recipient, first.Generation+1, first.Entitlements...)
+				rec := t.record(first.Recipient, first.Generation+1, withSwitchOn(first.Entitlements, switchKeyFor(km, first.Recipient.GetKind()))...)
 				body, err := t.ApplyBody(rec)
 				if err != nil {
 					return
@@ -1298,10 +1392,19 @@ func feedWhileFullRead(t *T) error {
 			return t.Ctx.Err()
 		}
 	}
-	if a := answer.Answer; a.GetOutcome() != decode.OutcomeApplied || a.GetAppliedGeneration() != rec.Generation {
+	// The connector lost its store before this read: an account an operator gave, whose link it
+	// kept there alone and finds no other way, it rightly answers `unlinked`.
+	if a := answer.Answer; a.GetOutcome() == decode.OutcomeUnlinked && t.mayStayUnlinked(bookKey(rec.Recipient)) {
+		t.noteGivenUnlinked()
+	} else if a.GetOutcome() != decode.OutcomeApplied || a.GetAppliedGeneration() != rec.Generation {
+		lost := ""
+		if a.GetOutcome() == decode.OutcomeUnlinked {
+			lost = "; the driver deleted the connector's store before this read"
+		}
 		return &Failure{
-			Message: fmt.Sprintf("the connector answered the record %s %q at generation %d, not applied at generation %d", id, a.GetOutcome(), a.GetAppliedGeneration(), rec.Generation),
-			Sent:    raw, Received: answer.Raw,
+			Message: fmt.Sprintf("the connector answered the record %s %q at generation %d, not applied at generation %d%s%s", id, a.GetOutcome(), a.GetAppliedGeneration(), rec.Generation,
+				t.givenNote(&Reply{Outcome: a.GetOutcome(), Recipient: rec.Recipient}), lost),
+			Sent: raw, Received: answer.Raw,
 		}
 	}
 	// The read ends with its last page, which the console answers once the item was served.
@@ -1310,6 +1413,21 @@ func feedWhileFullRead(t *T) error {
 	})
 	t.Console.Book(rec)
 	return nil
+}
+
+// withSwitchOn returns the entries with the switch key on; an empty key, of a kind of
+// recipient the manifest declares no switch for, leaves them as they are.
+func withSwitchOn(entries []*v0_1.Entry, key string) []*v0_1.Entry {
+	if key == "" {
+		return entries
+	}
+	out := []*v0_1.Entry{onSwitch(key)}
+	for _, e := range entries {
+		if e.GetKey() != key {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // ---------------------------------------------------------------- the read-back
@@ -1681,8 +1799,18 @@ func afterRefusals(t *T, err error) error {
 // awaitNothingInFlight waits until the connector's requests but its polls of the feed have
 // ended, so that a request of a pairing or of a case before, still sent or sent again, is not
 // taken for the request the case refuses, which the case counts from the script it sets next.
+// An announcement answered otherwise than 200 is waited for until it was sent again and taken,
+// and so, under push, is the first one of a connector that has sent none yet: what a process has still to
+// send when a case ends it may reach the console after the case set its script.
 // The poll of the feed is left out: it is held open and never ends.
 func awaitNothingInFlight(t *T, what string) error {
+	// Only under push does an announcement follow a pairing. A connector that announces only
+	// after a restart is waited for in vain, and one that never sends a refused announcement
+	// again fails the case about that and no other.
+	if t.Config.Transport == Push {
+		t.Console.Await(t.Ctx, restartPatience, func([]Event) bool { return len(announcesAfter(t, 0)) > 0 })
+	}
+	t.Console.AwaitAnnouncementTaken(t.Ctx, t.patienceForRetry())
 	if !t.Console.AwaitQuiet(t.Ctx, 30*time.Second, 500*time.Millisecond, v0_1.PathFeed) {
 		return fmt.Errorf("the connector's requests did not end within 30 seconds, so that the case could %s with nothing else in flight", what)
 	}
@@ -1739,6 +1867,12 @@ func refusedFullReadPage(t *T) error {
 	if err := awaitNothingInFlight(t, "refuse the second page of its full read"); err != nil {
 		return err
 	}
+	// Under pull the read the case asks for leaves the process running, and a read begun
+	// before it may be carrying out a page, with nothing in flight meanwhile. Under push the
+	// case stops the process.
+	if t.Config.Transport == Pull && !t.Console.AwaitFullReadEnd(t.Ctx, 30*time.Second) {
+		return fmt.Errorf("the connector's full read, begun before the case, did not reach its last page within 30 seconds, so that the case could refuse the second page of its full read")
+	}
 	restore := withPageSize(t, max(t.Console.BookSize()-1, 1))
 	defer restore()
 	return afterRefusals(t, func() error {
@@ -1748,12 +1882,18 @@ func refusedFullReadPage(t *T) error {
 		if t.Config.Transport == Pull {
 			base.FeedLost = 1
 		}
-		target, stop := refuseRequest(t, base, v0_1.PathRecords, 2)
-		defer stop()
+		var (
+			target func() string
+			stop   = func() {}
+		)
+		defer func() { stop() }()
+		refuse := func() { target, stop = refuseRequest(t, base, v0_1.PathRecords, 2) }
 		if t.Config.Transport == Push {
-			if _, err := readAgain(t); err != nil {
+			if _, err := readAgainUnder(t, refuse); err != nil {
 				return err
 			}
+		} else {
+			refuse()
 		}
 		attempts := func() []Event { return attemptsOf(t, n, v0_1.PathRecords, target) }
 		if err := sentAgainAfterRefusals(t, "page of the full read", attempts); err != nil {
@@ -1768,6 +1908,18 @@ func refusedFullReadPage(t *T) error {
 		}
 		return storeKept(t, rec)
 	}())
+}
+
+// readAgainUnder makes the connector lose its store, sets what the console is to do and pairs
+// the connector again: what the process that was stopped had still to send is met by no
+// script of the case.
+func readAgainUnder(t *T, script func()) (int, error) {
+	if err := t.Driver.LoseStore(t.Ctx); err != nil {
+		return t.Console.EventCount(), err
+	}
+	script()
+	n := t.Console.EventCount()
+	return n, pairAgain(t)
 }
 
 // readEndedWithTheRecords checks that the full read the refused page belonged to, the one after
@@ -2022,23 +2174,24 @@ func fullReadPastEightAttempts(t *T) error {
 		id      string
 		refused int
 	)
-	t.Console.SetScript(Script{Intercept: func(path, got string) *Canned {
-		if !strings.HasSuffix(path, v0_1.PathRecords) {
-			return nil
-		}
-		mu.Lock()
-		defer mu.Unlock()
-		if id == "" {
-			id = got
-		}
-		if got != id || refused >= unanswered {
-			return nil
-		}
-		refused++
-		return &Canned{Status: http.StatusServiceUnavailable}
-	}})
 	return afterRefusals(t, func() error {
-		n, err := readAgain(t)
+		n, err := readAgainUnder(t, func() {
+			t.Console.SetScript(Script{Intercept: func(path, got string) *Canned {
+				if !strings.HasSuffix(path, v0_1.PathRecords) {
+					return nil
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				if id == "" {
+					id = got
+				}
+				if got != id || refused >= unanswered {
+					return nil
+				}
+				refused++
+				return &Canned{Status: http.StatusServiceUnavailable}
+			}})
+		})
 		if err != nil {
 			return err
 		}
