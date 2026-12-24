@@ -533,6 +533,7 @@ func TestACaseFailsAConnectorThatBreaksItsRule(t *testing.T) {
 // passes every case of the core and exits 0, and its report holds no code, secret or
 // private key.
 func TestTheProgramExitsZeroAgainstTheReferenceConnector(t *testing.T) {
+	t.Parallel()
 	for _, tr := range []string{Push, Pull} {
 		t.Run(tr, func(t *testing.T) {
 			t.Parallel()
