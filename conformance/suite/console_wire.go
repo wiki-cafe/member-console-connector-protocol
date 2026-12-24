@@ -593,6 +593,38 @@ func (f *feedState) positionBeforeTheRead() int {
 	return f.seq
 }
 
+// offerAgainUnserved moves each `apply` item that no poll was served and that lies at or
+// before a position behind the head of the feed, as items offered anew. The suite books a
+// record once it was answered, so that a full read does not stand for the record of an item
+// that still waits, and a connector that reads the feed from the position of the read's first
+// page would never be served it: a connector restarted before its full read ended is one.
+// The items after the position that no poll was served move behind them, so that the feed
+// keeps its order and an older record of a recipient does not follow a newer one.
+func (f *feedState) offerAgainUnserved(position int) {
+	var kept, again []*feedEntry
+	missed := false
+	for _, e := range f.entries {
+		switch {
+		case e.answered || !e.servedAt.IsZero():
+			kept = append(kept, e)
+		case e.seq > position:
+			again = append(again, e)
+		case e.item.Op == decode.OpApply:
+			again, missed = append(again, e), true
+		default:
+			kept = append(kept, e)
+		}
+	}
+	if !missed {
+		return
+	}
+	for _, e := range again {
+		f.seq++
+		e.seq = f.seq
+	}
+	f.entries = append(kept, again...)
+}
+
 // forgetOfferedAgain says whether a later item of the feed offers the forget again.
 func forgetOfferedAgain(e *feedEntry, later []*feedEntry) bool {
 	who := e.item.GetRecipient()
@@ -1046,8 +1078,12 @@ func (s consoleService) FullRead(ctx context.Context, req *connect.Request[v0_1.
 		c.poke()
 	}
 	if cursor == "" && c.transport == Pull {
-		out.FeedPosition = strconv.Itoa(c.feed.positionBeforeTheRead())
-		if positionHook != nil {
+		position := c.feed.positionBeforeTheRead()
+		out.FeedPosition = strconv.Itoa(position)
+		if positionHook == nil {
+			c.feed.offerAgainUnserved(position)
+			c.poke()
+		} else {
 			// The hook is the case's own and does not call the console.
 			out.FeedPosition = positionHook(out.FeedPosition)
 		}
