@@ -108,52 +108,11 @@ func otherStatusSentAgain(t *T) error {
 		}
 
 		if pull {
-			refuse()
-			// The connector restarts first, for its announcement: an answer it sends again from
-			// memory after the refusal below is then caught.
-			if err := t.Driver.Restart(t.Ctx); err != nil {
-				return err
-			}
-			if !t.Console.Await(t.Ctx, t.patienceForArrival(), func([]Event) bool {
-				mu.Lock()
-				defer mu.Unlock()
-				return refused[0].id != ""
-			}) {
-				return fmt.Errorf("the connector, restarted, sent no announcement for the console to refuse")
-			}
-			// Then the answer to a feed item is refused, and the feed is polled after it.
-			fresh, body, err := freshApply(t)
-			if err != nil {
-				return err
-			}
-			raw, _, err := pullItem(decode.OpApply, recordID(fresh), body)
-			if err != nil {
-				return err
-			}
-			t.Console.Offer(&v0_1.FeedItem{Id: recordID(fresh), Op: decode.OpApply}, raw, "")
-			answered := t.Console.Await(t.Ctx, t.patienceForArrival(), func([]Event) bool {
-				mu.Lock()
-				defer mu.Unlock()
-				return answerID != ""
-			})
-			t.Console.Withdraw(recordID(fresh))
-			if !answered {
-				return fmt.Errorf("the connector sent no answer to a feed item for the console to refuse%s", held())
-			}
-			after := t.Console.EventCount()
-			if !t.Console.Await(t.Ctx, t.patienceForArrival(), func([]Event) bool {
-				return len(eventsOn(t.Console.EventsFrom(after), v0_1.PathFeed)) > 0
-			}) {
-				return fmt.Errorf("the connector did not poll the feed again after its answer to a feed item was answered with HTTP status 400: the refusal stops nothing else%s", held())
-			}
-			// The full read comes with a feed position the console says it lost. A poll of the feed
-			// is refused once the read has asked for a page.
 			// The page the console refuses is the first one of the read that follows the lost
 			// position. A connector restarted before its full read ended reads every record again
 			// at once, and the lost position ends that read, whose requests it rightly never sends
-			// again.
+			// again: the condition stands before that read can ask.
 			var lost atomic.Bool
-			mu.Lock()
 			refused[1].once = func(id string) bool {
 				if !lost.Load() {
 					return false
@@ -167,6 +126,65 @@ func otherStatusSentAgain(t *T) error {
 				}
 				return false
 			}
+			refuse()
+			// The connector restarts first, for its announcement: an answer it sends again from
+			// memory after the refusal below is then caught.
+			if err := t.Driver.Restart(t.Ctx); err != nil {
+				return err
+			}
+			if !t.Console.Await(t.Ctx, t.patienceForArrival(), func([]Event) bool {
+				mu.Lock()
+				defer mu.Unlock()
+				return refused[0].id != ""
+			}) {
+				return fmt.Errorf("the connector, restarted, sent no announcement for the console to refuse")
+			}
+			// Then the answer to a feed item is refused, and the feed is polled after it. A
+			// connector restarted before its full read ended asks for the first page again and
+			// reads the feed from that page's feed_position, before which an item offered earlier
+			// lies: such an item is offered again once the page was answered.
+			var answered bool
+			for offers := 1; !answered && offers <= 3; offers++ {
+				fresh, body, err := freshApply(t)
+				if err != nil {
+					return err
+				}
+				raw, _, err := pullItem(decode.OpApply, recordID(fresh), body)
+				if err != nil {
+					return err
+				}
+				offered, readAgain := t.Console.EventCount(), false
+				t.Console.Offer(&v0_1.FeedItem{Id: recordID(fresh), Op: decode.OpApply}, raw, "")
+				t.Console.Await(t.Ctx, t.patienceForArrival(), func([]Event) bool {
+					mu.Lock()
+					answered = answerID != ""
+					mu.Unlock()
+					for _, e := range eventsOn(t.Console.EventsFrom(offered), v0_1.PathRecords) {
+						cursor, _ := bodyMember(e.Body, "cursor")
+						readAgain = readAgain || cursor == ""
+					}
+					return answered || readAgain
+				})
+				if !answered && readAgain {
+					t.Console.AwaitQuiet(t.Ctx, 30*time.Second, 500*time.Millisecond, v0_1.PathFeed)
+				}
+				t.Console.Withdraw(recordID(fresh))
+				if !readAgain {
+					break
+				}
+			}
+			if !answered {
+				return fmt.Errorf("the connector sent no answer to a feed item for the console to refuse%s", held())
+			}
+			after := t.Console.EventCount()
+			if !t.Console.Await(t.Ctx, t.patienceForArrival(), func([]Event) bool {
+				return len(eventsOn(t.Console.EventsFrom(after), v0_1.PathFeed)) > 0
+			}) {
+				return fmt.Errorf("the connector did not poll the feed again after its answer to a feed item was answered with HTTP status 400: the refusal stops nothing else%s", held())
+			}
+			// The full read comes with a feed position the console says it lost. A poll of the feed
+			// is refused once the read has asked for a page.
+			mu.Lock()
 			// The page's identifier is noted before the console looks at the next poll.
 			refused = append(refused, &refusedTwice{what: "poll of the feed", path: v0_1.PathFeed, once: func(string) bool { return refused[1].id != "" }})
 			mu.Unlock()
