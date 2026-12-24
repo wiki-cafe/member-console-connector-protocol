@@ -55,6 +55,9 @@ type Config struct {
 	// A step it declares is read as it declares it, and the file's steps are read
 	// beside them.
 	Approved func() decode.Declared
+	// Stopping ends when the sidecar stops, which ends the calls that post a record; nil
+	// ends none.
+	Stopping context.Context
 }
 
 // known says whether the manifest the connector's code is written for declares a key of a
@@ -250,13 +253,18 @@ func (a *application) Link(ctx context.Context, r *v0_1.Recipient, _ applyloop.I
 		return applyloop.LinkResult{}, err
 	}
 	var answer v0_1.ApplyResult
-	// The call for a pushed record does not end with ctx, which a console that hangs up
-	// ends: the code may have the record and not yet have begun it, and the recipient
-	// stays locked until the code has answered or the client's time is up, so that no
-	// newer record and no forget is posted before it.
-	posting := ctx
-	if c.pushed {
-		posting = context.WithoutCancel(ctx)
+	// A call does not end with ctx, which a console that hangs up ends, and so does a read
+	// of the records that another one replaces: the code may have the record and not yet
+	// have begun it, and the recipient stays locked until the code has answered or the
+	// client's time is up, so that no newer record and no forget is posted before it. Only
+	// the sidecar's own stop ends it. A read that has ended already posts nothing more.
+	if !c.pushed && ctx.Err() != nil {
+		return applyloop.LinkResult{Link: applyloop.Linked}, nil
+	}
+	posting, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancel()
+	if a.cfg.Stopping != nil {
+		defer context.AfterFunc(a.cfg.Stopping, cancel)()
 	}
 	if err := a.cfg.Connector.Post(posting, "/records", post, &answer); err != nil {
 		return applyloop.LinkResult{Link: applyloop.Linked}, nil
