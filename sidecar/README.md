@@ -92,6 +92,11 @@ sidecar was paired to; a mark that locks a password names the connection by it
 be lost with its store, after which the code could lift none of its marks.
 The definitions are in `proto/membcons/connector/v0_1/`.
 
+A sidecar that gives up on a call, after those 30 seconds, because it was stopped or
+because under pull it began the full read again, may then post a newer record while the
+older one still waits in the code, so the code takes the recipient's lock as soon as a call
+arrives and changes nothing for a call whose connection the sidecar has closed.
+
 ### `POST /records`
 
 The body is a `Record` (`shared.proto`): `recipient`, `generation`, `entitlements` and, for

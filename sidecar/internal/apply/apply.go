@@ -127,6 +127,8 @@ func (a *Applier) Loop() *applyloop.Loop { return a.loop }
 type call struct {
 	rec    *v0_1.Record
 	answer *v0_1.ApplyResult
+	// pushed is set for a record the console pushed.
+	pushed bool
 }
 
 type callKey struct{}
@@ -197,7 +199,9 @@ type service struct {
 }
 
 func (s service) Apply(ctx context.Context, req *connect.Request[v0_1.Apply]) (*connect.Response[v0_1.ApplyResult], error) {
-	res, err := s.Service.Apply(withCall(ctx, req.Msg.GetRecord()), req)
+	ctx = withCall(ctx, req.Msg.GetRecord())
+	callOf(ctx).pushed = true
+	res, err := s.Service.Apply(ctx, req)
 	outcome := ""
 	if err == nil {
 		outcome = res.Msg.GetOutcome()
@@ -246,7 +250,15 @@ func (a *application) Link(ctx context.Context, r *v0_1.Recipient, _ applyloop.I
 		return applyloop.LinkResult{}, err
 	}
 	var answer v0_1.ApplyResult
-	if err := a.cfg.Connector.Post(ctx, "/records", post, &answer); err != nil {
+	// The call for a pushed record does not end with ctx, which a console that hangs up
+	// ends: the code may have the record and not yet have begun it, and the recipient
+	// stays locked until the code has answered or the client's time is up, so that no
+	// newer record and no forget is posted before it.
+	posting := ctx
+	if c.pushed {
+		posting = context.WithoutCancel(ctx)
+	}
+	if err := a.cfg.Connector.Post(posting, "/records", post, &answer); err != nil {
 		return applyloop.LinkResult{Link: applyloop.Linked}, nil
 	}
 	c.answer = &answer
