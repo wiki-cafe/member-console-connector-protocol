@@ -278,7 +278,12 @@ func TestAPullSidecarStoppedDuringItsFirstReadReadsEveryRecordAgainAfterARestart
 	cd.hold()
 	sc := r.pullWith(cd)
 	eventually(t, "the record held in the code", func() bool { return cd.count("/records") == 1 })
+	stopping := time.Now()
 	sc.Close()
+	// A stop ends the call, and does not wait for the client's time to be up.
+	if took := time.Since(stopping); took > 5*time.Second {
+		t.Errorf("the stop took %v", took)
+	}
 	cd.release()
 	if c := r.stored(); c.Read || c.FeedPosition != "" {
 		t.Fatalf("a read that was stopped is kept as finished: read %v, feed position %q", c.Read, c.FeedPosition)
@@ -326,16 +331,21 @@ func TestAReadThatPositionLostEndedWritesNothingToTheStore(t *testing.T) {
 	eventually(t, "the first read held in the code", func() bool { return cd.count("/records") == 1 })
 
 	// The feed answers position_lost while the first read is still carrying out its
-	// records: that read is ended and a new one begins, which the code holds as well.
+	// records: that read is ended and a new one begins.
 	r.console.SetPages("pB", []*v0_1.Record{switchRecord("p1", 1)})
 	r.console.LoseFeedPosition()
 	eventually(t, "the second read", func() bool { return r.readsBegun() == 2 })
-	eventually(t, "the second read held in the code", func() bool { return cd.count("/records") == 2 })
+	// The code may still carry out the record of the ended read, so that the recipient stays
+	// locked: the second read posts its record only once that call is answered.
 	time.Sleep(200 * time.Millisecond)
+	if n := cd.count("/records"); n != 1 {
+		t.Errorf("%d records posted while the code holds the first", n)
+	}
 	if c := r.stored(); c.Read || c.FeedPosition != "" {
 		t.Fatalf("the read that was ended wrote to the store: read %v, feed position %q", c.Read, c.FeedPosition)
 	}
 	cd.release()
+	eventually(t, "the second read's record", func() bool { return cd.count("/records") == 2 })
 	eventually(t, "the second read kept", func() bool { return r.stored().Read })
 }
 
@@ -648,4 +658,31 @@ func TestAPullSidecarRestartedDuringItsFirstReadAnswersAnItemOfferedAfterTheRest
 		t.Errorf("the item offered after the restart was answered after %v, with the read's second page still to come", d)
 	}
 	eventually(t, "the read kept as finished", func() bool { return r.stored().Read })
+}
+
+// A sidecar that is paired again starts a new read while the old one's record may be with
+// the code: the recipient stays locked until that call is answered, so that the newer
+// record is not passed by the older one.
+func TestAPairingAgainKeepsTheRecipientLockedWhileTheCodeHasARecord(t *testing.T) {
+	r := newRig(t)
+	cd := newCode(t)
+	args := r.args(flags.Push, "--connector", cd.address())
+	sc := r.start(args...)
+	r.pairPush(sc)
+	sc.Close()
+
+	r.console.SetPages("pA", []*v0_1.Record{switchRecord("p1", 1)})
+	cd.hold()
+	sc = r.start(append(args, "--repair")...)
+	eventually(t, "the record held in the code", func() bool { return cd.count("/records") == 1 })
+	r.console.SetPages("pB", []*v0_1.Record{switchRecord("p1", 2)})
+	reads := r.readsBegun()
+	r.pairPush(sc)
+	eventually(t, "the new read", func() bool { return r.readsBegun() > reads })
+	time.Sleep(200 * time.Millisecond)
+	if n := cd.count("/records"); n != 1 {
+		t.Errorf("%d records posted while the code holds the first", n)
+	}
+	cd.release()
+	eventually(t, "the newer record", func() bool { return cd.count("/records") == 2 })
 }

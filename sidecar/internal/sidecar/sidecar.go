@@ -396,6 +396,7 @@ func (s *Sidecar) applierFor(id string) *apply.Applier {
 		Ledger:    s.store.Recipients(id),
 		Connector: s.Connector,
 		Log:       s.opts.Log, ConnectionID: id,
+		Stopping: s.ctx,
 		Manifest: func() *v0_1.Manifest { return s.source.Current().Manifest },
 		Approved: func() decode.Declared {
 			c, _ := s.store.Connection(id)
