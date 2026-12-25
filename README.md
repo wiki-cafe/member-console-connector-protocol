@@ -287,6 +287,9 @@ wait out the delays the specification sets, up to five minutes each. The case of
 answered with HTTP status 400 came after those runs and adds more than five minutes. Without `--report`,
 the program prints the report only when the run ends. What it writes on standard error
 while it runs is what it asks of the author, so a run that prints nothing is not stuck.
+Stop the connector of one run before you start the next, on the other transport too: a pull
+connector goes on polling the address, and the suite takes its requests for those of the
+connector under test.
 
 The suite plays the console and listens at `--public-url`. It starts neither the
 connector nor the sidecar: you, or your driver program, do.
@@ -338,6 +341,11 @@ it names itself on standard error and the suite reads the code from standard inp
 `membcons-conformance --help` lists the other flags.
 
 ### What the suite asks of the author
+
+Write the connector's documentation before the first run, because the requests below follow
+it: how an operator gives an account to a recipient, who sets the first password, the ways
+in that a switch closes and what it leaves, the roles that count as an administrator's, and
+what a lost store leaves.
 
 While it runs, the suite writes to standard error each thing it asks the author to do,
 in the form `the case <identifier> needs you to ...`, and waits for a line on standard
@@ -712,8 +720,9 @@ are:
   an account that no administrator approved and that may do what the switch allows, `no`,
   or `none` where there is no sign-up or the switch is not sign-in to the account itself;
 - post, as another member, something that only the switch lets the person read, and say
-  whether the application sent the person the post or a notice of it, or `none` where it
-  sends none, or can only delete the person's setting or cannot turn it off. The suite asks
+  whether the application sent the person the post or a notice of it, or passed it on to a
+  service the person named, such as a chat or a webhook, or `none` where it sends none and
+  passes none on, or can only delete the person's setting or cannot turn it off. The suite asks
   with the switch on, and after `yes` turns the switch off and asks again, which must not
   answer `yes`.
 
@@ -791,7 +800,7 @@ verbs and their values are:
 | `share-things` | `KIND ID EMAIL KEY OTHER-ID OTHER-EMAIL [ISSUER SUBJECT]` | put into the account, as the person does, one thing only they reach, one the account shares with the second person's account with the right to change it and, where the application has such a link, one that whoever holds a link can open; print `shared`, or `none` where an account holds nothing of its own or shares nothing |
 | `look-at-things` | `KIND ID EMAIL KEY OTHER-ID OTHER-EMAIL [ISSUER SUBJECT]` | find the things by the application's own identifiers noted by `share-things`, and print three lines, `private`, `shared` and `linked`, each followed by `gone` (nobody can use it, one kept only to be restored included), `closed` or `open`, and `linked` by `none` where there is no such link |
 | `sign-up` | `EMAIL KEY` | sign up as a stranger with `EMAIL` by every way the application offers, confirming the address as its holder would; print `yes` where that gave an account no administrator approved that may do what `KEY` allows, `no`, or `none` where there is no sign-up or `KEY` is not sign-in to the account itself |
-| `try-notice` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | turn the notice on for the recipient, post, as another member, something only `KEY` lets them read, and wait at least two minutes for it; print `yes` where the application sent them the post or a notice of it, `no`, or `none` where it sends none, or can only delete the setting or cannot turn it off |
+| `try-notice` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | turn the notice on for the recipient, post, as another member, something only `KEY` lets them read, and wait at least two minutes for it; print `yes` where the application sent them the post or a notice of it, or passed it on to a service they named, such as a chat or a webhook, `no`, or `none` where it sends none and passes none on, or can only delete the setting or cannot turn it off |
 | `claim-identity` | `KIND ID EMAIL KEY` | make, as the administrator makes any account, an account for the stranger `ID`, to whom the suite sends no record, with the switch `KEY` off, open access on it as `open-access` does, and then, signed in as that account and never as the administrator, set to `EMAIL`, a member's address, every field the holder can set without answering a message (a username, a display name, an address added without confirming it, a provider identity); print `claimed`, or `none` where the application has no such field, or where an account without the switch cannot sign in, so that its holder can set nothing |
 | `count-held` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | print how many things the application holds for the recipient under `KEY`, the accounts, instances or objects the key made, on or off |
 | `open-access` | `KIND ID EMAIL KEY [ISSUER SUBJECT]` | while the switch `KEY` is on for the recipient, open the account's own sign-in the way the connector's documentation says the person gets it (where that is the administrator setting the first password, set it as the administrator does), and keep the secret and a credential in use |

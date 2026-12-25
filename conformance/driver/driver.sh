@@ -279,8 +279,8 @@ give-account)
 	# account to a recipient: in its configuration, and then a restart of the connector
 	# where the documentation says so. Give the account the application already holds for
 	# the identity; where it holds none, make one, as the application's administrator makes
-	# any account, and give that. Make no record's link by hand and write nothing in the
-	# connector's store. The suite asks for it after make-account printed none, so that a
+	# any account, and give that. Leave a lock on the account as it is. Make no record's link by
+	# hand and write nothing in the connector's store. The suite asks for it after make-account printed none, so that a
 	# record that turns a switch on has an account to carry out: a connector that declares
 	# unlink makes no account and finds none by the identity, and links only one it was
 	# given. Print one line, given. Print refused, and give nothing, only where the
@@ -376,7 +376,9 @@ open-access)
 	# any file or table the connector made, in a spare column or anywhere the application
 	# has no use for it. Open too every other way in that the application issues through
 	# the key, when it issues one: a feed client's password, an application password or
-	# a key, which try-other-access tries. Keep what you opened in a file only this
+	# a key, which try-other-access tries. Where one of them opens on an account the
+	# administrator made and not on one the connector made, the connector made the account
+	# incomplete: that is a fault of the connector, not a way in to leave out. Keep what you opened in a file only this
 	# program reads, found again by
 	# $1 $2 $4; never in the connector, the application's records or the connector's
 	# store, and never on standard output or error. Note in that file, too, the
@@ -630,9 +632,10 @@ try-notice)
 	# $1 to $4 are as for open-access. Turn the notice on for the person first. Then post,
 	# as another member, something that only the
 	# switch $4 lets the person read, and see whether the application sends the person the
-	# post or a notice of it, such as an email, waiting at least two minutes, or as long as the
+	# post or a notice of it, such as an email, or passes it on to a service the person named,
+	# such as a chat or a webhook, waiting at least two minutes, or as long as the
 	# application takes to send one. Print one line: yes, no, or none where the
-	# application sends none, or can only delete the person's setting or cannot turn it off,
+	# application sends none and passes none on, or can only delete the person's setting or cannot turn it off,
 	# which the connector's documentation then names. The suite asks with the switch on, and
 	# after yes asks again with the switch off.
 	not_written try-notice

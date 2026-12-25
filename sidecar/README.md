@@ -94,8 +94,11 @@ The definitions are in `proto/membcons/connector/v0_1/`.
 
 A sidecar that gives up on a call, after those 30 seconds or because it was stopped, may
 then post a newer record while the older one still waits in the code, so the code takes the
-recipient's lock as soon as a call arrives and changes nothing for a call whose connection
-the sidecar has closed.
+recipient's lock as soon as a call arrives and changes nothing for a call whose HTTP request
+the sidecar has given up (in Go, `r.Context()` is done). That is not the connection
+`Membcons-Connection-Id` names: a new value there means that the sidecar was paired to a new
+connection. Its calls are carried out, and the links the code made under the former one do
+not hold for it.
 
 ### `POST /records`
 
