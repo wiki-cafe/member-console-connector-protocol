@@ -667,11 +667,15 @@ func TestAPairingAgainKeepsTheRecipientLockedWhileTheCodeHasARecord(t *testing.T
 	r := newRig(t)
 	cd := newCode(t)
 	args := r.args(flags.Push, "--connector", cd.address())
+	// Refused, the first read is not kept as finished, however long the sidecar runs, so
+	// that the one started again reads.
+	r.console.RefuseRecords(true)
 	sc := r.start(args...)
 	r.pairPush(sc)
 	sc.Close()
 
 	r.console.SetPages("pA", []*v0_1.Record{switchRecord("p1", 1)})
+	r.console.RefuseRecords(false)
 	cd.hold()
 	sc = r.start(append(args, "--repair")...)
 	eventually(t, "the record held in the code", func() bool { return cd.count("/records") == 1 })

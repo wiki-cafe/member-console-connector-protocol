@@ -259,6 +259,11 @@ func (l *Loop) Apply(ctx context.Context, rec *v0_1.Record) (Answer, error) {
 	if l.cfg.Known != nil {
 		listed = slices.DeleteFunc(listed, func(ref KeyRef) bool { return !l.cfg.Known(k.Kind, ref.Key) })
 	}
+	// A reserved recipient's record lists a key for nobody else: listed once, a key that
+	// a member's record leaves out would read as not held.
+	if isReserved(who) {
+		listed = nil
+	}
 	declaredKeys, err := l.cfg.Store.AddDeclared(ctx, k.Kind, listed)
 	if err != nil {
 		return Answer{}, err
@@ -416,6 +421,13 @@ func align(keys []KeyRef, counts []EntryCounts) []EntryCounts {
 func (l *Loop) applyReserved(ctx context.Context, k Key, st State, read decode.Record, declaredKeys []KeyRef) (Answer, error) {
 	st.Begun = max(st.Begun, read.Generation)
 	st.OrganizationID = read.Recipient.GetOrganizationId()
+	// What its own earlier records listed counts for it alone.
+	declaredKeys = slices.Clip(declaredKeys)
+	for _, own := range st.Keys {
+		if (l.cfg.Known == nil || l.cfg.Known(k.Kind, own.Key)) && !slices.ContainsFunc(declaredKeys, func(d KeyRef) bool { return d.Key == own.Key }) {
+			declaredKeys = append(declaredKeys, own)
+		}
+	}
 	entries := append(slices.Clone(read.Entries), omitted(read.Entries, declaredKeys)...)
 	st.Keys = keysOfEntries(entries)
 	st.Reserved = st.Reserved[:0:0]
